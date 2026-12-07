@@ -21,7 +21,7 @@ from custom_components.homeems.const import DOMAIN
 OPTIONS = {
     "phases": 1, "fuse_a": 25, "voltage": 230, "safety_margin_a": 1,
     "grid_power_entity": "sensor.grid_power", "grid_power_invert": False,
-    "tariff_type": "dynamic", "price_entities": ["sensor.prices"], "price_all_in": True,
+    "tariff_type": "blocks", "price_entity": "sensor.prices", "price_attribute": "prices", "price_all_in": True,
     "export_mode": "import", "net_metering": False,
     "house_source": "derived", "fallback_w": 400,
 }
@@ -79,6 +79,7 @@ def entry(hass: HomeAssistant) -> MockConfigEntry:
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to("2026-12-07 20:00:00+00:00")  # noon in the test time zone; results must not depend on the real time of day
     _set_states(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -192,3 +193,75 @@ async def test_unload(hass: HomeAssistant, entry: MockConfigEntry, freezer: Froz
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+def _entry_with(hass: HomeAssistant, **options) -> MockConfigEntry:
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options={**OPTIONS, **options})
+    e.add_to_hass(hass)
+    return e
+
+
+async def test_price_blocks_today_and_tomorrow(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-07 10:07:00+01:00")
+    entry = _entry_with(hass, price_attribute="today", price_tomorrow_attribute="tomorrow", price_scale=0.001,
+                        export_mode="import_minus", export_below_import=0.02)
+    _set_states(hass)
+    today = [300.0] * 24
+    today[10] = 250.0
+    hass.states.async_set("sensor.prices", "250", {"today": today, "tomorrow": [100.0] * 96})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=1))
+    _set_states(hass)
+    hass.states.async_set("sensor.prices", "250", {"today": today, "tomorrow": [100.0] * 96})
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    rt = entry.runtime_data
+    assert rt.import_price == pytest.approx(0.25)
+    assert rt.export_price == pytest.approx(0.23)
+    # tomorrow's quarters are known, so the horizon runs to the end of tomorrow
+    end = dt_util.as_local(dt_util.utc_from_timestamp(rt.tariff.horizon_end(dt_util.utcnow().timestamp())))
+    assert end.date().isoformat() == "2026-12-09" and end.hour == 0
+
+
+async def test_current_price_uses_history_pattern(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    entry = _entry_with(hass, tariff_type="current", price_entity="sensor.price_now", price_forecast="history")
+    _set_states(hass)
+    hass.states.async_set("sensor.price_now", "0.31")
+    from unittest.mock import patch
+
+    profile = {q: (0.10 if q < 24 else 0.30) for q in range(96)}  # cheap 00:00-06:00
+    with patch("custom_components.homeems.runtime.price_profile", return_value=profile):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    rt = entry.runtime_data
+    assert rt.import_price == pytest.approx(0.31)
+    blocks = rt.tariff.blocks(dt_util.utcnow().timestamp(), dt_util.utcnow().timestamp() + 36 * 3600)
+    cheap = [b for b in blocks if b[2] == pytest.approx(0.10)]
+    assert cheap, "the learned night prices are used for the coming hours"
+    assert all(dt_util.as_local(dt_util.utc_from_timestamp(b[0])).hour < 6 for b in cheap)
+
+
+async def test_websocket_plan(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    import json
+
+    from custom_components.homeems.websocket import plan_payload
+
+    await _setup(hass, entry, freezer)
+    devs = {d.name: d.id for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)}
+    await hass.services.async_call(DOMAIN, "schedule_appliance", {"device_id": devs["Dishwasher"]}, blocking=True)
+    await hass.async_block_till_done()
+    data = json.loads(json.dumps(plan_payload(entry.runtime_data)))  # must be plain JSON
+    assert data["status"] == "shadow" and data["valid"] is True
+    assert len(data["slots"]) > 40 and data["slots"][0]["s"] <= data["now"]
+    assert data["battery"]["name"] == "Battery" and data["battery"]["soc"] == 50
+    assert data["chargers"][0]["name"] == "Driveway"
+    app = data["appliances"][0]
+    assert app["status"] == "waiting" and app["planned_start"]
+    # the planned run shows up as a load in the slots
+    assert any(app["id"] in s["loads"] for s in data["slots"])

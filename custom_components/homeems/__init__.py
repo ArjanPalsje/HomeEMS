@@ -115,6 +115,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_SET_EV_SOC, set_ev_soc, EV_SOC_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_REPLAN, replan, REPLAN_SCHEMA)
 
+    from .websocket import async_register as register_ws  # noqa: PLC0415
+
+    register_ws(hass)  # data source of the bundled cards
     if "frontend" in hass.config.components:
         # The bundled cards; skipped in setups without a frontend (e.g. tests).
         from .frontend import async_register_card  # noqa: PLC0415

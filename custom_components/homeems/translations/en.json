@@ -27,57 +27,110 @@
           "tariff_type": "Tariff type"
         }
       },
-      "tariff_dynamic": {
-        "title": "Dynamic tariff",
+      "tariff_current": {
+        "title": "Current price",
         "data": {
-          "price_entities": "Price sensors",
-          "price_attribute": "Forecast attribute",
-          "price_value_key": "Price field",
+          "price_entity": "Price sensor",
+          "price_forecast": "Prices for the coming hours",
+          "price_history_days": "Learn from the last",
           "price_scale": "Price scale factor",
           "price_all_in": "Prices are all-in",
           "markup_pct": "Markup (percent)",
           "markup_fixed": "Markup per kWh",
           "energy_tax": "Energy tax per kWh",
-          "vat_pct": "VAT",
+          "vat_pct": "VAT"
+        },
+        "data_description": {
+          "price_history_days": "Days of price history used for the expected daily pattern.",
+          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
+          "price_all_in": "On: the sensor already includes tax, VAT and markup."
+        },
+        "description": "The sensor only shows the price of this moment. For planning, HomeEMS expects the coming hours from the price pattern of the last days, or keeps the current price."
+      },
+      "tariff_blocks": {
+        "title": "Price blocks",
+        "data": {
+          "price_entity": "Price sensor",
+          "price_attribute": "Attribute with today's prices",
+          "price_tomorrow_entity": "Sensor with tomorrow's prices",
+          "price_tomorrow_attribute": "Attribute with tomorrow's prices",
+          "price_value_key": "Price field",
+          "market_value_key": "Market price field",
+          "price_scale": "Price scale factor",
+          "price_all_in": "Prices are all-in",
+          "markup_pct": "Markup (percent)",
+          "markup_fixed": "Markup per kWh",
+          "energy_tax": "Energy tax per kWh",
+          "vat_pct": "VAT"
+        },
+        "data_description": {
+          "price_attribute": "A list of 24 or 96 prices (hour / quarter), or a list with times. Leave empty to detect lists with times automatically.",
+          "price_tomorrow_entity": "Only needed when tomorrow's prices are on another sensor.",
+          "price_tomorrow_attribute": "E.g. 'tomorrow'. Leave empty when there is no separate list for tomorrow.",
+          "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
+          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
+          "price_all_in": "On: the sensor already includes tax, VAT and markup."
+        },
+        "description": "Prices per hour or quarter for today and, when published, tomorrow. A list of plain numbers is read in order from midnight (24 = hours, 96 = quarters)."
+      },
+      "tariff_export": {
+        "title": "Export compensation",
+        "data": {
           "export_mode": "Export compensation",
+          "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_adjust": "Export adjustment per kWh",
           "export_entities": "Export price sensors",
           "export_value_key": "Export price field",
-          "market_value_key": "Market price field",
-          "export_fixed_price": "Export price per kWh",
-          "export_adjust": "Export adjustment per kWh",
           "export_include_vat": "Add VAT to export price",
           "export_floor_zero": "Never below zero",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
-          "price_entities": "Sensors with the price forecast in their attributes (Nord Pool, ENTSO-e, energy suppliers, …). Several sensors are merged, e.g. today and tomorrow.",
-          "price_attribute": "Leave empty for automatic detection.",
-          "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
-          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
-          "price_all_in": "On: the sensor already includes tax, VAT and markup.",
           "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
           "export_adjust": "Added to the export price (negative for a feed-in cost).",
           "net_metering": "Exported energy offsets imported energy at the import price.",
           "net_metering_end": "From this date the export compensation applies."
         }
       },
       "tariff_fixed": {
-        "title": "Fixed tariff",
+        "title": "One price",
         "data": {
           "fixed_normal_price": "Price per kWh (normal)",
-          "fixed_dual": "Dual rate",
-          "fixed_low_price": "Price per kWh (low)",
-          "low_start": "Low rate starts",
-          "low_end": "Low rate ends",
-          "weekend_low": "Low rate all weekend",
+          "export_mode": "Export compensation",
           "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_floor_zero": "Never below zero",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
-          "fixed_dual": "Normal and low rate.",
           "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date the export compensation applies."
+        }
+      },
+      "tariff_day_night": {
+        "title": "Day / night rate",
+        "data": {
+          "fixed_normal_price": "Price per kWh (normal)",
+          "fixed_low_price": "Price per kWh (low)",
+          "low_start": "Low rate starts",
+          "low_end": "Low rate ends",
+          "weekend_low": "Low rate all weekend",
+          "export_mode": "Export compensation",
+          "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_floor_zero": "Never below zero",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
           "net_metering_end": "From this date the export compensation applies."
         }
@@ -108,6 +161,8 @@
       }
     },
     "error": {
+      "price_not_numeric": "This sensor has no numeric price right now.",
+      "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
       "house_entity_required": "Choose a house consumption sensor.",
       "capacity_required": "Enter a capacity or a capacity sensor.",
       "direction_required": "A direction select with both options is required.",
@@ -172,57 +227,110 @@
           "tariff_type": "Tariff type"
         }
       },
-      "tariff_dynamic": {
-        "title": "Dynamic tariff",
+      "tariff_current": {
+        "title": "Current price",
         "data": {
-          "price_entities": "Price sensors",
-          "price_attribute": "Forecast attribute",
-          "price_value_key": "Price field",
+          "price_entity": "Price sensor",
+          "price_forecast": "Prices for the coming hours",
+          "price_history_days": "Learn from the last",
           "price_scale": "Price scale factor",
           "price_all_in": "Prices are all-in",
           "markup_pct": "Markup (percent)",
           "markup_fixed": "Markup per kWh",
           "energy_tax": "Energy tax per kWh",
-          "vat_pct": "VAT",
+          "vat_pct": "VAT"
+        },
+        "data_description": {
+          "price_history_days": "Days of price history used for the expected daily pattern.",
+          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
+          "price_all_in": "On: the sensor already includes tax, VAT and markup."
+        },
+        "description": "The sensor only shows the price of this moment. For planning, HomeEMS expects the coming hours from the price pattern of the last days, or keeps the current price."
+      },
+      "tariff_blocks": {
+        "title": "Price blocks",
+        "data": {
+          "price_entity": "Price sensor",
+          "price_attribute": "Attribute with today's prices",
+          "price_tomorrow_entity": "Sensor with tomorrow's prices",
+          "price_tomorrow_attribute": "Attribute with tomorrow's prices",
+          "price_value_key": "Price field",
+          "market_value_key": "Market price field",
+          "price_scale": "Price scale factor",
+          "price_all_in": "Prices are all-in",
+          "markup_pct": "Markup (percent)",
+          "markup_fixed": "Markup per kWh",
+          "energy_tax": "Energy tax per kWh",
+          "vat_pct": "VAT"
+        },
+        "data_description": {
+          "price_attribute": "A list of 24 or 96 prices (hour / quarter), or a list with times. Leave empty to detect lists with times automatically.",
+          "price_tomorrow_entity": "Only needed when tomorrow's prices are on another sensor.",
+          "price_tomorrow_attribute": "E.g. 'tomorrow'. Leave empty when there is no separate list for tomorrow.",
+          "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
+          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
+          "price_all_in": "On: the sensor already includes tax, VAT and markup."
+        },
+        "description": "Prices per hour or quarter for today and, when published, tomorrow. A list of plain numbers is read in order from midnight (24 = hours, 96 = quarters)."
+      },
+      "tariff_export": {
+        "title": "Export compensation",
+        "data": {
           "export_mode": "Export compensation",
+          "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_adjust": "Export adjustment per kWh",
           "export_entities": "Export price sensors",
           "export_value_key": "Export price field",
-          "market_value_key": "Market price field",
-          "export_fixed_price": "Export price per kWh",
-          "export_adjust": "Export adjustment per kWh",
           "export_include_vat": "Add VAT to export price",
           "export_floor_zero": "Never below zero",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
-          "price_entities": "Sensors with the price forecast in their attributes (Nord Pool, ENTSO-e, energy suppliers, …). Several sensors are merged, e.g. today and tomorrow.",
-          "price_attribute": "Leave empty for automatic detection.",
-          "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
-          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
-          "price_all_in": "On: the sensor already includes tax, VAT and markup.",
           "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
           "export_adjust": "Added to the export price (negative for a feed-in cost).",
           "net_metering": "Exported energy offsets imported energy at the import price.",
           "net_metering_end": "From this date the export compensation applies."
         }
       },
       "tariff_fixed": {
-        "title": "Fixed tariff",
+        "title": "One price",
         "data": {
           "fixed_normal_price": "Price per kWh (normal)",
-          "fixed_dual": "Dual rate",
-          "fixed_low_price": "Price per kWh (low)",
-          "low_start": "Low rate starts",
-          "low_end": "Low rate ends",
-          "weekend_low": "Low rate all weekend",
+          "export_mode": "Export compensation",
           "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_floor_zero": "Never below zero",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
-          "fixed_dual": "Normal and low rate.",
           "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date the export compensation applies."
+        }
+      },
+      "tariff_day_night": {
+        "title": "Day / night rate",
+        "data": {
+          "fixed_normal_price": "Price per kWh (normal)",
+          "fixed_low_price": "Price per kWh (low)",
+          "low_start": "Low rate starts",
+          "low_end": "Low rate ends",
+          "weekend_low": "Low rate all weekend",
+          "export_mode": "Export compensation",
+          "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_floor_zero": "Never below zero",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
           "net_metering_end": "From this date the export compensation applies."
         }
@@ -276,6 +384,8 @@
       }
     },
     "error": {
+      "price_not_numeric": "This sensor has no numeric price right now.",
+      "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
       "house_entity_required": "Choose a house consumption sensor.",
       "capacity_required": "Enter a capacity or a capacity sensor.",
       "direction_required": "A direction select with both options is required.",
@@ -351,6 +461,8 @@
         }
       },
       "error": {
+        "price_not_numeric": "This sensor has no numeric price right now.",
+        "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
         "house_entity_required": "Choose a house consumption sensor.",
         "capacity_required": "Enter a capacity or a capacity sensor.",
         "direction_required": "A direction select with both options is required.",
@@ -425,6 +537,8 @@
         }
       },
       "error": {
+        "price_not_numeric": "This sensor has no numeric price right now.",
+        "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
         "house_entity_required": "Choose a house consumption sensor.",
         "capacity_required": "Enter a capacity or a capacity sensor.",
         "direction_required": "A direction select with both options is required.",
@@ -486,6 +600,8 @@
         }
       },
       "error": {
+        "price_not_numeric": "This sensor has no numeric price right now.",
+        "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
         "house_entity_required": "Choose a house consumption sensor.",
         "capacity_required": "Enter a capacity or a capacity sensor.",
         "direction_required": "A direction select with both options is required.",
@@ -521,16 +637,25 @@
     },
     "tariff_type": {
       "options": {
-        "dynamic": "Dynamic (hourly / quarter-hourly prices)",
-        "fixed": "Fixed (single or dual rate)"
+        "current": "Current price (a sensor with only the price right now)",
+        "blocks": "Price blocks (24 / 96 prices for today, optionally tomorrow)",
+        "fixed": "One price",
+        "day_night": "Day / night rate"
       }
     },
     "export_mode": {
       "options": {
         "fixed": "Fixed price",
+        "import_minus": "Import price minus an amount",
+        "import": "Same as import price",
         "market": "Market price",
-        "entity": "From price sensor",
-        "import": "Same as import price"
+        "entity": "From price sensor"
+      }
+    },
+    "price_forecast": {
+      "options": {
+        "history": "Expected from the price history",
+        "flat": "Same as the current price"
       }
     },
     "house_source": {

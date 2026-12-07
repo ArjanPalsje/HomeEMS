@@ -183,3 +183,109 @@ def coverage_end(blocks: list[Block], start: float) -> float:
             break
         t = b1
     return t
+
+
+# --------------------------------------------------------------------- day blocks (24 / 96 values)
+
+
+def _numbers(value: Any) -> list[float] | None:
+    """A list that only holds numbers (or None for gaps), else None."""
+    if not isinstance(value, list) or not value:
+        return None
+    out: list[float] = []
+    for item in value:
+        if item is None:
+            out.append(float("nan"))
+            continue
+        num = _number(item)
+        if num is None:
+            return None
+        out.append(num)
+    return out
+
+
+def blocks_from_values(values: list[float], day_start: float, day_end: float, scale: float = 1.0) -> list[Block]:
+    """Positional prices for one local day: 24 hourly or 96 quarter values.
+
+    The day is split evenly, so 23/25 (or 92/100) values on daylight-saving
+    days fit as well. Gaps (NaN) are skipped.
+    """
+    if not values or day_end <= day_start:
+        return []
+    step = (day_end - day_start) / len(values)
+    out: list[Block] = []
+    for i, v in enumerate(values):
+        if v != v:  # NaN
+            continue
+        out.append((day_start + i * step, day_start + (i + 1) * step, v * scale))
+    return out
+
+
+def parse_day(
+    attributes: Mapping[str, Any],
+    attribute: str | None,
+    day_start: float,
+    day_end: float,
+    value_key: str | None = None,
+    scale: float = 1.0,
+) -> list[Block]:
+    """Prices for one day from an attribute.
+
+    A plain list of numbers is positional (24 / 96 per day). Lists of dicts
+    or ``{timestamp: price}`` maps carry their own times. Without
+    ``attribute`` every attribute with timestamps is used.
+    """
+    if attribute:
+        nums = _numbers(attributes.get(attribute))
+        if nums is not None:
+            return blocks_from_values(nums, day_start, day_end, scale)
+    return parse_forecast(attributes, attribute, value_key, scale)
+
+
+# --------------------------------------------------------------------- profile from history
+
+
+def profile_from_history(
+    points: list[tuple[float, float]], slot_s: float, offset_fn, until: float, days: int = 7,
+) -> dict[int, float]:
+    """Time-weighted mean price per slot of the day over the last ``days``.
+
+    ``points`` are (timestamp, price) state changes in time order; each value
+    holds until the next point (the last until ``until``). ``offset_fn(ts)``
+    gives the seconds since local midnight, so the profile follows local time.
+    """
+    sums: dict[int, float] = {}
+    weights: dict[int, float] = {}
+    start_limit = until - days * 86400
+    pts = sorted(p for p in points if p[1] == p[1])
+    for i, (t0, value) in enumerate(pts):
+        t1 = pts[i + 1][0] if i + 1 < len(pts) else until
+        t0 = max(t0, start_limit)
+        t = t0
+        while t < t1:
+            off = offset_fn(t)
+            slot = int(off // slot_s)
+            nxt = min(t1, t + (slot + 1) * slot_s - off)
+            if nxt <= t:
+                nxt = t1
+            sums[slot] = sums.get(slot, 0.0) + value * (nxt - t)
+            weights[slot] = weights.get(slot, 0.0) + (nxt - t)
+            t = nxt
+    return {k: sums[k] / weights[k] for k in sums if weights[k] > 0}
+
+
+def blocks_from_profile(
+    profile: dict[int, float], start: float, end: float, slot_s: float, offset_fn, fallback: float,
+) -> list[Block]:
+    """Blocks from a slot-of-day profile; missing slots use ``fallback``."""
+    out: list[Block] = []
+    t = start
+    while t < end:
+        off = offset_fn(t)
+        slot = int(off // slot_s)
+        nxt = min(end, t + (slot + 1) * slot_s - off)
+        if nxt <= t:
+            nxt = min(end, t + slot_s)
+        out.append((t, nxt, profile.get(slot, fallback)))
+        t = nxt
+    return out

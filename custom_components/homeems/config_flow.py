@@ -15,10 +15,10 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntry, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow, OptionsFlow, SubentryFlowResult,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector as sel
 
-from .adapters.sources import solar_forecast_entries
+from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BATTERY_POWER,
@@ -40,7 +40,7 @@ from .const import (
     CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_NAME, CONF_NET_METERING,
     CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
-    CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_ENTITIES, CONF_PRICE_SCALE,
+    CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
     CONF_PRICE_VALUE_KEY, CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_READY_ENTITY, CONF_READY_STATES,
     CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_RUNNING_STATES, CONF_RUNNING_THRESHOLD_W, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SETTLE_S, CONF_SLOT_MINUTES,
@@ -51,7 +51,9 @@ from .const import (
     CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, CONTROL_SIGNED, DEFAULTS, DOMAIN,
     EXPORT_ENTITY, EXPORT_FIXED, EXPORT_IMPORT, EXPORT_MARKET, HOUSE_DERIVED, HOUSE_SENSOR, NAME, PRESET_ANKER,
     PRESET_GENERIC, PRESET_GOE, PRESET_MIELE, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, SUBENTRY_CHARGER,
-    TARIFF_DYNAMIC, TARIFF_FIXED,
+    TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_HISTORY_DAYS,
+    CONF_PRICE_TOMORROW_ATTRIBUTE, CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_FLAT,
+    PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT, TARIFF_DAY_NIGHT, TARIFF_TYPES,
 )
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
@@ -155,45 +157,122 @@ def meters_schema(c: dict[str, Any]) -> vol.Schema:
 
 
 def tariff_type_schema(c: dict[str, Any]) -> vol.Schema:
-    return vol.Schema({_req(CONF_TARIFF_TYPE, c): _choice([TARIFF_DYNAMIC, TARIFF_FIXED], "tariff_type")})
+    return vol.Schema({vol.Required(CONF_TARIFF_TYPE, default=tariff_type(c)): _choice(TARIFF_TYPES, "tariff_type")})
 
 
-def dynamic_schema(c: dict[str, Any]) -> vol.Schema:
-    return vol.Schema({
-        _req(CONF_PRICE_ENTITIES, c): _ent(["sensor"], True),
-        _opt(CONF_PRICE_ATTRIBUTE, c): TEXT,
-        _opt(CONF_PRICE_VALUE_KEY, c): TEXT,
+def _composition(c: dict[str, Any]) -> dict:
+    return {
         _req(CONF_PRICE_SCALE, c): _num(0.000001, 1000, 0.000001),
         _req(CONF_PRICE_ALL_IN, c): BOOL,
         _req(CONF_MARKUP_PCT, c): _num(-100, 100, 0.01, "%"),
         _req(CONF_MARKUP_FIXED, c): _num(-10, 10, 0.00001),
         _req(CONF_ENERGY_TAX, c): _num(0, 10, 0.00001),
         _req(CONF_VAT_PCT, c): _num(0, 100, 0.1, "%"),
-        _req(CONF_EXPORT_MODE, c): _choice([EXPORT_FIXED, EXPORT_MARKET, EXPORT_ENTITY, EXPORT_IMPORT], "export_mode"),
-        _opt(CONF_EXPORT_ENTITIES, c): _ent(["sensor"], True),
-        _opt(CONF_EXPORT_VALUE_KEY, c): TEXT,
-        _opt(CONF_MARKET_VALUE_KEY, c): TEXT,
-        _req(CONF_EXPORT_FIXED, c): _num(-10, 10, 0.00001),
-        _req(CONF_EXPORT_ADJUST, c): _num(-10, 10, 0.00001),
-        _req(CONF_EXPORT_INCLUDE_VAT, c): BOOL,
-        _req(CONF_EXPORT_FLOOR_ZERO, c): BOOL,
-        _req(CONF_NET_METERING, c): BOOL,
-        _opt(CONF_NET_METERING_END, c): DATE,
+    }
+
+
+def current_schema(c: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({
+        _req(CONF_PRICE_ENTITY, c): _ent(["sensor", "input_number", "number"]),
+        _req(CONF_PRICE_FORECAST, c): _choice([PRICE_FORECAST_HISTORY, PRICE_FORECAST_FLAT], "price_forecast"),
+        _req(CONF_PRICE_HISTORY_DAYS, c): _num(1, 60, 1, "d"),
+        **_composition(c),
     })
 
 
+def blocks_schema(c: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({
+        _req(CONF_PRICE_ENTITY, c): _ent(["sensor"]),
+        _opt(CONF_PRICE_ATTRIBUTE, c): TEXT,
+        _opt(CONF_PRICE_TOMORROW_ENTITY, c): _ent(["sensor"]),
+        _opt(CONF_PRICE_TOMORROW_ATTRIBUTE, c): TEXT,
+        _opt(CONF_PRICE_VALUE_KEY, c): TEXT,
+        _opt(CONF_MARKET_VALUE_KEY, c): TEXT,
+        **_composition(c),
+    })
+
+
+DYNAMIC_EXPORT = [EXPORT_FIXED, EXPORT_IMPORT_MINUS, EXPORT_IMPORT, EXPORT_MARKET, EXPORT_ENTITY]
+FIXED_EXPORT = [EXPORT_FIXED, EXPORT_IMPORT_MINUS]
+
+
+def _net(c: dict[str, Any]) -> dict:
+    return {_req(CONF_NET_METERING, c): BOOL, _opt(CONF_NET_METERING_END, c): DATE}
+
+
+def export_schema(c: dict[str, Any]) -> vol.Schema:
+    """Export compensation for the dynamic price types."""
+    return vol.Schema({
+        vol.Required(CONF_EXPORT_MODE, default=c.get(CONF_EXPORT_MODE) if c.get(CONF_EXPORT_MODE) in DYNAMIC_EXPORT
+                     else EXPORT_FIXED): _choice(DYNAMIC_EXPORT, "export_mode"),
+        _req(CONF_EXPORT_FIXED, c): _num(-10, 10, 0.00001),
+        _req(CONF_EXPORT_BELOW, c): _num(-10, 10, 0.00001),
+        _req(CONF_EXPORT_ADJUST, c): _num(-10, 10, 0.00001),
+        _opt(CONF_EXPORT_ENTITIES, c): _ent(["sensor"], True),
+        _opt(CONF_EXPORT_VALUE_KEY, c): TEXT,
+        _req(CONF_EXPORT_INCLUDE_VAT, c): BOOL,
+        _req(CONF_EXPORT_FLOOR_ZERO, c): BOOL,
+        **_net(c),
+    })
+
+
+def _fixed_export(c: dict[str, Any]) -> dict:
+    return {
+        vol.Required(CONF_EXPORT_MODE, default=c.get(CONF_EXPORT_MODE) if c.get(CONF_EXPORT_MODE) in FIXED_EXPORT
+                     else EXPORT_FIXED): _choice(FIXED_EXPORT, "export_mode"),
+        _req(CONF_EXPORT_FIXED, c): _num(-10, 10, 0.00001),
+        _req(CONF_EXPORT_BELOW, c): _num(-10, 10, 0.00001),
+        _req(CONF_EXPORT_FLOOR_ZERO, c): BOOL,
+        **_net(c),
+    }
+
+
 def fixed_schema(c: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({_req(CONF_FIXED_NORMAL, c): _num(0, 10, 0.00001), **_fixed_export(c)})
+
+
+def day_night_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
         _req(CONF_FIXED_NORMAL, c): _num(0, 10, 0.00001),
-        _req(CONF_FIXED_DUAL, c): BOOL,
         _req(CONF_FIXED_LOW, c): _num(0, 10, 0.00001),
         _req(CONF_LOW_START, c): TIME,
         _req(CONF_LOW_END, c): TIME,
         _req(CONF_WEEKEND_LOW, c): BOOL,
-        _req(CONF_EXPORT_FIXED, c): _num(-10, 10, 0.00001),
-        _req(CONF_NET_METERING, c): BOOL,
-        _opt(CONF_NET_METERING_END, c): DATE,
+        **_fixed_export(c),
     })
+
+
+TARIFF_STEPS = {
+    TARIFF_CURRENT: "tariff_current",
+    TARIFF_BLOCKS: "tariff_blocks",
+    TARIFF_FIXED: "tariff_fixed",
+    TARIFF_DAY_NIGHT: "tariff_day_night",
+}
+
+
+def _list_attributes(state) -> str:
+    names = [k for k, v in state.attributes.items() if isinstance(v, (list, dict))]
+    return ", ".join(names) or "-"
+
+
+def check_prices(hass: HomeAssistant, kind: str, data: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """Errors and placeholders for the price step: are prices found right now?"""
+    placeholders = {"attributes": "-"}
+    entity_id = data.get(CONF_PRICE_ENTITY)
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None:
+        return {}, placeholders  # sensor not available yet: accept, it is checked at runtime
+    if kind == TARIFF_CURRENT:
+        try:
+            float(state.state)
+        except (TypeError, ValueError):
+            return {CONF_PRICE_ENTITY: "price_not_numeric"}, placeholders
+        return {}, placeholders
+    placeholders["attributes"] = _list_attributes(state)
+    tariff = build_tariff(hass, {**data, CONF_TARIFF_TYPE: TARIFF_BLOCKS})
+    if not getattr(tariff, "import_blocks", None):
+        return {CONF_PRICE_ATTRIBUTE: "no_prices_found"}, placeholders
+    return {}, placeholders
 
 
 def forecast_schema(c: dict[str, Any], solar_entries: dict[str, str]) -> vol.Schema:
@@ -274,22 +353,48 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_tariff_type(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             self._data.update(user_input)
-            if user_input[CONF_TARIFF_TYPE] == TARIFF_FIXED:
-                return await self.async_step_tariff_fixed()
-            return await self.async_step_tariff_dynamic()
+            self._data.pop(CONF_FIXED_DUAL, None)
+            return await getattr(self, f"async_step_{TARIFF_STEPS[user_input[CONF_TARIFF_TYPE]]}")()
         return self.async_show_form(step_id="tariff_type", data_schema=tariff_type_schema(self._data))
 
-    async def async_step_tariff_dynamic(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def _price_step(self, step_id: str, schema_fn, user_input: dict[str, Any] | None, next_step) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"attributes": "-"}
+        if user_input is not None:
+            data = {**self._data, **_clean(user_input)}
+            errors, placeholders = check_prices(self.hass, self._data[CONF_TARIFF_TYPE], data)
+            if not errors:
+                self._data = data
+                return await next_step()
+        schema = schema_fn(self._data)
+        if user_input is not None:
+            schema = self.add_suggested_values_to_schema(schema, user_input)
+        return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors,
+                                    description_placeholders=placeholders)
+
+    async def async_step_tariff_current(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._price_step("tariff_current", current_schema, user_input, self.async_step_tariff_export)
+
+    async def async_step_tariff_blocks(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._price_step("tariff_blocks", blocks_schema, user_input, self.async_step_tariff_export)
+
+    async def async_step_tariff_export(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             self._data.update(_clean(user_input))
             return await self.async_step_forecast()
-        return self.async_show_form(step_id="tariff_dynamic", data_schema=dynamic_schema(self._data))
+        return self.async_show_form(step_id="tariff_export", data_schema=export_schema(self._data))
 
     async def async_step_tariff_fixed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             self._data.update(_clean(user_input))
             return await self.async_step_forecast()
         return self.async_show_form(step_id="tariff_fixed", data_schema=fixed_schema(self._data))
+
+    async def async_step_tariff_day_night(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._data.update(_clean(user_input))
+            return await self.async_step_forecast()
+        return self.async_show_form(step_id="tariff_day_night", data_schema=day_night_schema(self._data))
 
     async def async_step_forecast(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -305,57 +410,80 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HomeEMSOptionsFlow(OptionsFlow):
+    """Menu with one form per topic; the tariff is a small chain of forms."""
+
     def __init__(self) -> None:
-        self._data: dict[str, Any] = {}
+        self._data: dict[str, Any] | None = None
 
     @property
     def _conf(self) -> dict[str, Any]:
-        return {**self.config_entry.options, **self._data}
+        if self._data is None:
+            self._data = dict(self.config_entry.options)
+        return self._data
+
+    def _store(self, user_input: dict[str, Any], schema: vol.Schema) -> None:
+        """Merge a form into the options; cleared optional fields are removed."""
+        conf = self._conf
+        for marker in schema.schema:
+            if isinstance(marker, vol.Optional) and not isinstance(marker, vol.Required) and str(marker) not in user_input:
+                conf.pop(str(marker), None)
+        conf.update(_clean(_normalise(user_input)))
+
+    def _finish(self) -> ConfigFlowResult:
+        return self.async_create_entry(data=self._conf)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "control"])
 
-    def _save(self, user_input: dict[str, Any], schema: vol.Schema) -> ConfigFlowResult:
-        merged = {**self.config_entry.options, **self._data}
-        # optional fields that were cleared must be removed
-        for marker in schema.schema:
-            key = str(marker)
-            if key not in user_input and isinstance(marker, vol.Optional):
-                merged.pop(key, None)
-        merged.update(_clean(_normalise(user_input)))
-        return self.async_create_entry(data=merged)
+    async def _simple(self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._store(user_input, schema)
+            return self._finish()
+        return self.async_show_form(step_id=step_id, data_schema=schema)
 
     async def async_step_grid(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        schema = grid_schema(self._conf)
-        if user_input is not None:
-            return self._save(user_input, schema)
-        return self.async_show_form(step_id="grid", data_schema=schema)
+        return await self._simple("grid", grid_schema(self._conf), user_input)
 
     async def async_step_meters(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        schema = meters_schema(self._conf)
-        if user_input is not None:
-            return self._save(user_input, schema)
-        return self.async_show_form(step_id="meters", data_schema=schema)
+        return await self._simple("meters", meters_schema(self._conf), user_input)
+
+    async def async_step_control(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("control", control_schema(self._conf), user_input)
 
     async def async_step_tariff_type(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            self._data.update(user_input)
-            if user_input[CONF_TARIFF_TYPE] == TARIFF_FIXED:
-                return await self.async_step_tariff_fixed()
-            return await self.async_step_tariff_dynamic()
+            self._conf.update(user_input)
+            self._conf.pop(CONF_FIXED_DUAL, None)
+            return await getattr(self, f"async_step_{TARIFF_STEPS[user_input[CONF_TARIFF_TYPE]]}")()
         return self.async_show_form(step_id="tariff_type", data_schema=tariff_type_schema(self._conf))
 
-    async def async_step_tariff_dynamic(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        schema = dynamic_schema(self._conf)
+    async def _price_step(self, step_id: str, schema_fn, user_input: dict[str, Any] | None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"attributes": "-"}
+        schema = schema_fn(self._conf)
         if user_input is not None:
-            return self._save(user_input, schema)
-        return self.async_show_form(step_id="tariff_dynamic", data_schema=schema)
+            errors, placeholders = check_prices(self.hass, self._conf[CONF_TARIFF_TYPE], {**self._conf, **user_input})
+            if not errors:
+                self._store(user_input, schema)
+                return await self.async_step_tariff_export()
+            schema = self.add_suggested_values_to_schema(schema, user_input)
+        return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors,
+                                    description_placeholders=placeholders)
+
+    async def async_step_tariff_current(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._price_step("tariff_current", current_schema, user_input)
+
+    async def async_step_tariff_blocks(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._price_step("tariff_blocks", blocks_schema, user_input)
+
+    async def async_step_tariff_export(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("tariff_export", export_schema(self._conf), user_input)
 
     async def async_step_tariff_fixed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        schema = fixed_schema(self._conf)
-        if user_input is not None:
-            return self._save(user_input, schema)
-        return self.async_show_form(step_id="tariff_fixed", data_schema=schema)
+        return await self._simple("tariff_fixed", fixed_schema(self._conf), user_input)
+
+    async def async_step_tariff_day_night(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("tariff_day_night", day_night_schema(self._conf), user_input)
 
     async def async_step_forecast(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entries = await solar_forecast_entries(self.hass)
@@ -365,14 +493,9 @@ class HomeEMSOptionsFlow(OptionsFlow):
             if user_input.get(CONF_HOUSE_SOURCE) == HOUSE_SENSOR and not user_input.get(CONF_HOUSE_ENTITY):
                 errors[CONF_HOUSE_ENTITY] = "house_entity_required"
             else:
-                return self._save(user_input, schema)
+                self._store(user_input, schema)
+                return self._finish()
         return self.async_show_form(step_id="forecast", data_schema=schema, errors=errors)
-
-    async def async_step_control(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        schema = control_schema(self._conf)
-        if user_input is not None:
-            return self._save(user_input, schema)
-        return self.async_show_form(step_id="control", data_schema=schema)
 
 
 # ------------------------------------------------------------------ subentries

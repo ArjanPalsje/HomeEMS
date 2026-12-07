@@ -28,41 +28,97 @@ async def _start(hass: HomeAssistant) -> dict:
     return result
 
 
-async def test_flow_dynamic_tariff(recorder_mock, hass: HomeAssistant) -> None:
+COMPOSITION = {"price_scale": 1, "price_all_in": True, "markup_pct": 0, "markup_fixed": 0, "energy_tax": 0, "vat_pct": 21}
+EXPORT = {"export_mode": "import_minus", "export_fixed_price": 0, "export_below_import": 0.02, "export_adjust": 0,
+          "export_include_vat": False, "export_floor_zero": False, "net_metering": True, "net_metering_end": "2027-01-01"}
+FORECAST = {"house_exclude_planned": True, "history_days": 14, "weekday_weight": 2, "recent_weight": 2,
+            "extra_pct": 10, "fallback_w": 400, "solar_combine": "mean", "solar_scale": 1}
+
+
+async def test_flow_price_blocks(recorder_mock, hass: HomeAssistant) -> None:
+    # a Nord Pool-like sensor: 24 numbers for today, 24 for tomorrow
+    hass.states.async_set("sensor.prices", "0.3", {"today": [0.3] * 24, "tomorrow": [0.2] * 24, "unit": "EUR/kWh"})
     result = await _start(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"tariff_type": "dynamic"})
-    assert result["step_id"] == "tariff_dynamic"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"tariff_type": "blocks"})
+    assert result["step_id"] == "tariff_blocks"
+    # wrong attribute -> error that lists the attributes that do hold lists
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"price_entity": "sensor.prices", "price_attribute": "raw_today", **COMPOSITION})
+    assert result["errors"] == {"price_attribute": "no_prices_found"}
+    assert result["description_placeholders"]["attributes"] == "today, tomorrow"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "price_entities": ["sensor.prices"], "price_scale": 1, "price_all_in": True, "markup_pct": 0,
-        "markup_fixed": 0, "energy_tax": 0, "vat_pct": 21, "export_mode": "import", "export_fixed_price": 0,
-        "export_adjust": 0, "export_include_vat": False, "export_floor_zero": False,
-        "net_metering": True, "net_metering_end": "2027-01-01",
-    })
+        "price_entity": "sensor.prices", "price_attribute": "today", "price_tomorrow_attribute": "tomorrow", **COMPOSITION})
+    assert result["step_id"] == "tariff_export"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], EXPORT)
     assert result["step_id"] == "forecast"
     # house sensor chosen but missing -> error
-    base = {"house_exclude_planned": True, "history_days": 14, "weekday_weight": 2, "recent_weight": 2,
-            "extra_pct": 10, "fallback_w": 400, "solar_combine": "mean", "solar_scale": 1}
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {**base, "house_source": "sensor"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {**FORECAST, "house_source": "sensor"})
     assert result["errors"] == {"house_entity": "house_entity_required"}
     with _no_setup():
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {**base, "house_source": "derived"})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {**FORECAST, "house_source": "derived"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "My EMS"
     opts = result["options"]
-    assert opts["phases"] == 3 and opts["tariff_type"] == "dynamic"
+    assert opts["phases"] == 3 and opts["tariff_type"] == "blocks"
+    assert opts["price_attribute"] == "today" and opts["price_tomorrow_attribute"] == "tomorrow"
+    assert opts["export_mode"] == "import_minus" and opts["export_below_import"] == 0.02
     assert opts["net_metering"] is True and opts["net_metering_end"] == "2027-01-01"
     assert "name" not in opts
 
 
-async def test_flow_fixed_dual_tariff(recorder_mock, hass: HomeAssistant) -> None:
+async def test_flow_current_price(recorder_mock, hass: HomeAssistant) -> None:
+    hass.states.async_set("sensor.price_now", "unknown")
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"tariff_type": "current"})
+    assert result["step_id"] == "tariff_current"
+    data = {"price_entity": "sensor.price_now", "price_forecast": "history", "price_history_days": 7, **COMPOSITION}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["errors"] == {"price_entity": "price_not_numeric"}
+    hass.states.async_set("sensor.price_now", "0.27")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["step_id"] == "tariff_export"
+
+
+async def test_flow_one_price(recorder_mock, hass: HomeAssistant) -> None:
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"tariff_type": "fixed"})
     assert result["step_id"] == "tariff_fixed"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "fixed_normal_price": 0.30, "fixed_dual": True, "fixed_low_price": 0.25, "low_start": "23:00:00",
-        "low_end": "07:00:00", "weekend_low": True, "export_fixed_price": 0.05, "net_metering": False,
+        "fixed_normal_price": 0.30, "export_mode": "import_minus", "export_fixed_price": 0, "export_below_import": 0.03,
+        "export_floor_zero": False, "net_metering": False,
     })
     assert result["step_id"] == "forecast"
+
+
+async def test_flow_day_night(recorder_mock, hass: HomeAssistant) -> None:
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"tariff_type": "day_night"})
+    assert result["step_id"] == "tariff_day_night"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "fixed_normal_price": 0.30, "fixed_low_price": 0.25, "low_start": "23:00:00", "low_end": "07:00:00",
+        "weekend_low": True, "export_mode": "fixed", "export_fixed_price": 0.05, "export_below_import": 0,
+        "export_floor_zero": False, "net_metering": False,
+    })
+    assert result["step_id"] == "forecast"
+
+
+async def test_options_switch_tariff_type(recorder_mock, hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={
+        "grid_power_entity": "sensor.grid_power", "tariff_type": "fixed", "fixed_normal_price": 0.3, "fixed_dual": True,
+        "fixed_low_price": 0.2})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "tariff_type"})
+    assert result["data_schema"]({})["tariff_type"] == "day_night"  # old 'fixed + dual' shows as day/night
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"tariff_type": "fixed"})
+    assert result["step_id"] == "tariff_fixed"
+    with _no_setup():
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "fixed_normal_price": 0.28, "export_mode": "fixed", "export_fixed_price": 0.01, "export_below_import": 0,
+            "export_floor_zero": False, "net_metering": False})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["tariff_type"] == "fixed" and "fixed_dual" not in entry.options
+    assert entry.options["fixed_normal_price"] == 0.28
 
 
 def _no_setup():

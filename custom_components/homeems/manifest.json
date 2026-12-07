@@ -4,7 +4,8 @@
   "after_dependencies": [
     "energy",
     "frontend",
-    "http"
+    "http",
+    "websocket_api"
   ],
   "codeowners": [],
   "config_flow": true,

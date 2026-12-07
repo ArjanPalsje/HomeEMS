@@ -27,57 +27,110 @@
           "tariff_type": "Soort tarief"
         }
       },
-      "tariff_dynamic": {
-        "title": "Dynamisch tarief",
+      "tariff_current": {
+        "title": "Huidige prijs",
         "data": {
-          "price_entities": "Prijssensoren",
-          "price_attribute": "Attribuut met verwachting",
-          "price_value_key": "Prijsveld",
+          "price_entity": "Prijssensor",
+          "price_forecast": "Prijzen voor de komende uren",
+          "price_history_days": "Leren van de laatste",
           "price_scale": "Schaalfactor prijs",
           "price_all_in": "Prijzen zijn all-in",
           "markup_pct": "Opslag (procent)",
           "markup_fixed": "Opslag per kWh",
           "energy_tax": "Energiebelasting per kWh",
-          "vat_pct": "Btw",
+          "vat_pct": "Btw"
+        },
+        "data_description": {
+          "price_history_days": "Dagen prijshistorie voor het verwachte dagpatroon.",
+          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag."
+        },
+        "description": "De sensor toont alleen de prijs van dit moment. Voor de planning verwacht HomeEMS de komende uren uit het prijspatroon van de laatste dagen, of houdt de huidige prijs aan."
+      },
+      "tariff_blocks": {
+        "title": "Prijsblokken",
+        "data": {
+          "price_entity": "Prijssensor",
+          "price_attribute": "Attribuut met prijzen van vandaag",
+          "price_tomorrow_entity": "Sensor met prijzen van morgen",
+          "price_tomorrow_attribute": "Attribuut met prijzen van morgen",
+          "price_value_key": "Prijsveld",
+          "market_value_key": "Veld marktprijs",
+          "price_scale": "Schaalfactor prijs",
+          "price_all_in": "Prijzen zijn all-in",
+          "markup_pct": "Opslag (procent)",
+          "markup_fixed": "Opslag per kWh",
+          "energy_tax": "Energiebelasting per kWh",
+          "vat_pct": "Btw"
+        },
+        "data_description": {
+          "price_attribute": "Een lijst met 24 of 96 prijzen (uur / kwartier), of een lijst met tijden. Leeg laten om lijsten met tijden automatisch te vinden.",
+          "price_tomorrow_entity": "Alleen nodig als de prijzen van morgen op een andere sensor staan.",
+          "price_tomorrow_attribute": "Bijv. 'tomorrow'. Leeg laten als er geen aparte lijst voor morgen is.",
+          "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
+          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag."
+        },
+        "description": "Prijzen per uur of kwartier voor vandaag en, zodra bekend, morgen. Een lijst met alleen getallen wordt op volgorde vanaf middernacht gelezen (24 = uren, 96 = kwartieren)."
+      },
+      "tariff_export": {
+        "title": "Terugleververgoeding",
+        "data": {
           "export_mode": "Terugleververgoeding",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_adjust": "Correctie teruglevering per kWh",
           "export_entities": "Sensoren terugleverprijs",
           "export_value_key": "Veld terugleverprijs",
-          "market_value_key": "Veld marktprijs",
-          "export_fixed_price": "Terugleverprijs per kWh",
-          "export_adjust": "Correctie teruglevering per kWh",
           "export_include_vat": "Btw over terugleverprijs",
           "export_floor_zero": "Nooit onder nul",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
-          "price_entities": "Sensoren met de prijsverwachting in hun attributen (Nord Pool, ENTSO-e, energieleveranciers, …). Meerdere sensoren worden samengevoegd, bijv. vandaag en morgen.",
-          "price_attribute": "Leeg laten voor automatische herkenning.",
-          "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
-          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
-          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag.",
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
           "export_adjust": "Opgeteld bij de terugleverprijs (negatief voor terugleverkosten).",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
           "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
         }
       },
       "tariff_fixed": {
-        "title": "Vast tarief",
+        "title": "Eén prijs",
         "data": {
           "fixed_normal_price": "Prijs per kWh (normaal)",
-          "fixed_dual": "Dubbel tarief",
-          "fixed_low_price": "Prijs per kWh (dal)",
-          "low_start": "Daltarief begint",
-          "low_end": "Daltarief eindigt",
-          "weekend_low": "Hele weekend daltarief",
+          "export_mode": "Terugleververgoeding",
           "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_floor_zero": "Nooit onder nul",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
-          "fixed_dual": "Normaal- en daltarief.",
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+        }
+      },
+      "tariff_day_night": {
+        "title": "Dag- / nachttarief",
+        "data": {
+          "fixed_normal_price": "Prijs per kWh (normaal)",
+          "fixed_low_price": "Prijs per kWh (dal)",
+          "low_start": "Daltarief begint",
+          "low_end": "Daltarief eindigt",
+          "weekend_low": "Hele weekend daltarief",
+          "export_mode": "Terugleververgoeding",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_floor_zero": "Nooit onder nul",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
           "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
         }
@@ -108,6 +161,8 @@
       }
     },
     "error": {
+      "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
+      "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
       "house_entity_required": "Kies een sensor voor het huisverbruik.",
       "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
       "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -172,57 +227,110 @@
           "tariff_type": "Soort tarief"
         }
       },
-      "tariff_dynamic": {
-        "title": "Dynamisch tarief",
+      "tariff_current": {
+        "title": "Huidige prijs",
         "data": {
-          "price_entities": "Prijssensoren",
-          "price_attribute": "Attribuut met verwachting",
-          "price_value_key": "Prijsveld",
+          "price_entity": "Prijssensor",
+          "price_forecast": "Prijzen voor de komende uren",
+          "price_history_days": "Leren van de laatste",
           "price_scale": "Schaalfactor prijs",
           "price_all_in": "Prijzen zijn all-in",
           "markup_pct": "Opslag (procent)",
           "markup_fixed": "Opslag per kWh",
           "energy_tax": "Energiebelasting per kWh",
-          "vat_pct": "Btw",
+          "vat_pct": "Btw"
+        },
+        "data_description": {
+          "price_history_days": "Dagen prijshistorie voor het verwachte dagpatroon.",
+          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag."
+        },
+        "description": "De sensor toont alleen de prijs van dit moment. Voor de planning verwacht HomeEMS de komende uren uit het prijspatroon van de laatste dagen, of houdt de huidige prijs aan."
+      },
+      "tariff_blocks": {
+        "title": "Prijsblokken",
+        "data": {
+          "price_entity": "Prijssensor",
+          "price_attribute": "Attribuut met prijzen van vandaag",
+          "price_tomorrow_entity": "Sensor met prijzen van morgen",
+          "price_tomorrow_attribute": "Attribuut met prijzen van morgen",
+          "price_value_key": "Prijsveld",
+          "market_value_key": "Veld marktprijs",
+          "price_scale": "Schaalfactor prijs",
+          "price_all_in": "Prijzen zijn all-in",
+          "markup_pct": "Opslag (procent)",
+          "markup_fixed": "Opslag per kWh",
+          "energy_tax": "Energiebelasting per kWh",
+          "vat_pct": "Btw"
+        },
+        "data_description": {
+          "price_attribute": "Een lijst met 24 of 96 prijzen (uur / kwartier), of een lijst met tijden. Leeg laten om lijsten met tijden automatisch te vinden.",
+          "price_tomorrow_entity": "Alleen nodig als de prijzen van morgen op een andere sensor staan.",
+          "price_tomorrow_attribute": "Bijv. 'tomorrow'. Leeg laten als er geen aparte lijst voor morgen is.",
+          "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
+          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag."
+        },
+        "description": "Prijzen per uur of kwartier voor vandaag en, zodra bekend, morgen. Een lijst met alleen getallen wordt op volgorde vanaf middernacht gelezen (24 = uren, 96 = kwartieren)."
+      },
+      "tariff_export": {
+        "title": "Terugleververgoeding",
+        "data": {
           "export_mode": "Terugleververgoeding",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_adjust": "Correctie teruglevering per kWh",
           "export_entities": "Sensoren terugleverprijs",
           "export_value_key": "Veld terugleverprijs",
-          "market_value_key": "Veld marktprijs",
-          "export_fixed_price": "Terugleverprijs per kWh",
-          "export_adjust": "Correctie teruglevering per kWh",
           "export_include_vat": "Btw over terugleverprijs",
           "export_floor_zero": "Nooit onder nul",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
-          "price_entities": "Sensoren met de prijsverwachting in hun attributen (Nord Pool, ENTSO-e, energieleveranciers, …). Meerdere sensoren worden samengevoegd, bijv. vandaag en morgen.",
-          "price_attribute": "Leeg laten voor automatische herkenning.",
-          "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
-          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
-          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag.",
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
           "export_adjust": "Opgeteld bij de terugleverprijs (negatief voor terugleverkosten).",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
           "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
         }
       },
       "tariff_fixed": {
-        "title": "Vast tarief",
+        "title": "Eén prijs",
         "data": {
           "fixed_normal_price": "Prijs per kWh (normaal)",
-          "fixed_dual": "Dubbel tarief",
-          "fixed_low_price": "Prijs per kWh (dal)",
-          "low_start": "Daltarief begint",
-          "low_end": "Daltarief eindigt",
-          "weekend_low": "Hele weekend daltarief",
+          "export_mode": "Terugleververgoeding",
           "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_floor_zero": "Nooit onder nul",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
-          "fixed_dual": "Normaal- en daltarief.",
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+        }
+      },
+      "tariff_day_night": {
+        "title": "Dag- / nachttarief",
+        "data": {
+          "fixed_normal_price": "Prijs per kWh (normaal)",
+          "fixed_low_price": "Prijs per kWh (dal)",
+          "low_start": "Daltarief begint",
+          "low_end": "Daltarief eindigt",
+          "weekend_low": "Hele weekend daltarief",
+          "export_mode": "Terugleververgoeding",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_floor_zero": "Nooit onder nul",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
           "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
         }
@@ -276,6 +384,8 @@
       }
     },
     "error": {
+      "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
+      "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
       "house_entity_required": "Kies een sensor voor het huisverbruik.",
       "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
       "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -351,6 +461,8 @@
         }
       },
       "error": {
+        "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
+        "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
         "house_entity_required": "Kies een sensor voor het huisverbruik.",
         "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
         "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -425,6 +537,8 @@
         }
       },
       "error": {
+        "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
+        "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
         "house_entity_required": "Kies een sensor voor het huisverbruik.",
         "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
         "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -486,6 +600,8 @@
         }
       },
       "error": {
+        "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
+        "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
         "house_entity_required": "Kies een sensor voor het huisverbruik.",
         "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
         "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -521,16 +637,25 @@
     },
     "tariff_type": {
       "options": {
-        "dynamic": "Dynamisch (uur- of kwartierprijzen)",
-        "fixed": "Vast (enkel- of dubbeltarief)"
+        "current": "Huidige prijs (een sensor met alleen de prijs van nu)",
+        "blocks": "Prijsblokken (24 / 96 prijzen voor vandaag, eventueel morgen)",
+        "fixed": "Eén prijs",
+        "day_night": "Dag- / nachttarief"
       }
     },
     "export_mode": {
       "options": {
         "fixed": "Vaste prijs",
+        "import_minus": "Afnameprijs min een bedrag",
+        "import": "Gelijk aan afnameprijs",
         "market": "Marktprijs",
-        "entity": "Uit prijssensor",
-        "import": "Gelijk aan afnameprijs"
+        "entity": "Uit prijssensor"
+      }
+    },
+    "price_forecast": {
+      "options": {
+        "history": "Verwacht uit de prijshistorie",
+        "flat": "Gelijk aan de huidige prijs"
       }
     },
     "house_source": {

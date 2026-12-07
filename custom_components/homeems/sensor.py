@@ -12,13 +12,14 @@ from homeassistant.components.sensor import (
     SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfElectricCurrent, UnitOfEnergy, UnitOfPower
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfElectricCurrent, UnitOfEnergy, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY
+from .const import LOAD_MODELS, CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY
 from .core.appliance import JOB_STATES
+from .core.flexload import LEVELS
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -101,6 +102,10 @@ MAIN_SENSORS: tuple[EMSSensorDescription, ...] = (
     EMSSensorDescription(key="status", value_fn=lambda rt, _: rt.status,
                          attrs_fn=lambda rt, _: {"control_active": rt.active, "plan_error": rt.plan_error}),
     EMSSensorDescription(key="plan", value_fn=_plan_state, attrs_fn=_plan_attrs),
+    EMSSensorDescription(key="self_tuning_status", value_fn=lambda rt, _: rt.tuning_info()["state"],
+                         device_class=SensorDeviceClass.ENUM, options=["learning", "tuned", "off"],
+                         entity_category=EntityCategory.DIAGNOSTIC,
+                         attrs_fn=lambda rt, _: {k: v for k, v in rt.tuning_info().items() if k not in ("state", "enabled")}),
     EMSSensorDescription(key="import_price", value_fn=lambda rt, _: _round(rt.import_price, 5),
                          state_class=SensorStateClass.MEASUREMENT, price=True, suggested_display_precision=3),
     EMSSensorDescription(key="export_price", value_fn=lambda rt, _: _round(rt.export_price, 5),
@@ -184,6 +189,21 @@ APPLIANCE_SENSORS: tuple[EMSSensorDescription, ...] = (
                          attrs_fn=lambda rt, a: {"duration_min": round(a.profile().duration_s / 60)}),
 )
 
+LOAD_SENSORS: tuple[EMSSensorDescription, ...] = (
+    EMSSensorDescription(key="load_status", value_fn=lambda rt, fl: fl.level,
+                         device_class=SensorDeviceClass.ENUM, options=LEVELS,
+                         attrs_fn=lambda rt, fl: {
+                             "reason": fl.reason, "temperature": fl.adapter.temperature(),
+                             "comfort_temperature": fl.comfort_now(), "controlled": fl.enabled and rt.active,
+                             "planned_hours": round(fl.planned_s / 3600, 2), "shortfall_hours": round(fl.shortfall_s / 3600, 2),
+                         }),
+    EMSSensorDescription(key="load_target_temperature", value_fn=lambda rt, fl: fl.target,
+                         device_class=SensorDeviceClass.TEMPERATURE, state_class=SensorStateClass.MEASUREMENT),
+    EMSSensorDescription(key="load_run_today", value_fn=lambda rt, fl: round(fl.run_today_s / 3600, 2),
+                         device_class=SensorDeviceClass.DURATION, native_unit_of_measurement=UnitOfTime.HOURS,
+                         attrs_fn=lambda rt, fl: {"period_end": _ts(fl.period_end).isoformat() if fl.period_end else None}),
+)
+
 
 class EMSSensor(HomeEMSEntity, SensorEntity):
     entity_description: EMSSensorDescription
@@ -198,6 +218,8 @@ class EMSSensor(HomeEMSEntity, SensorEntity):
             self._attr_native_unit_of_measurement = f"{runtime.hass.config.currency}{PRICE_UNIT_SUFFIX}"
         if desc.device_class == SensorDeviceClass.MONETARY:
             self._attr_native_unit_of_measurement = runtime.hass.config.currency
+        if desc.device_class == SensorDeviceClass.TEMPERATURE:
+            self._attr_native_unit_of_measurement = runtime.hass.config.units.temperature_unit
 
     @property
     def native_value(self) -> Any:
@@ -222,3 +244,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for a in rt.appliances.values():
         async_add_entities([EMSSensor(rt, d, a, a.subentry_id, a.name, "Appliance") for d in APPLIANCE_SENSORS],
                            config_subentry_id=a.subentry_id)
+    for fl in rt.loads.values():
+        descs = [d for d in LOAD_SENSORS if fl.thermal or d.key != "load_target_temperature"]
+        async_add_entities([EMSSensor(rt, d, fl, fl.subentry_id, fl.name, LOAD_MODELS.get(fl.kind)) for d in descs],
+                           config_subentry_id=fl.subentry_id)
+

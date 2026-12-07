@@ -168,7 +168,12 @@
       "direction_required": "A direction select with both options is required.",
       "min_above_max": "Minimum is above maximum.",
       "enable_options_required": "Enter the options for charging and stopping.",
-      "start_entity_required": "Choose an entity to start the appliance."
+      "start_entity_required": "Choose an entity to start the appliance.",
+      "control_entity_required": "Choose the thermostat or switch to control.",
+      "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
+      "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+      "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
+      "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
     }
   },
   "options": {
@@ -391,7 +396,12 @@
       "direction_required": "A direction select with both options is required.",
       "min_above_max": "Minimum is above maximum.",
       "enable_options_required": "Enter the options for charging and stopping.",
-      "start_entity_required": "Choose an entity to start the appliance."
+      "start_entity_required": "Choose an entity to start the appliance.",
+      "control_entity_required": "Choose the thermostat or switch to control.",
+      "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
+      "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+      "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
+      "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
     }
   },
   "config_subentries": {
@@ -419,44 +429,86 @@
             "name": "Name",
             "soc_entity": "State of charge",
             "capacity_kwh": "Usable capacity",
-            "capacity_entity": "Capacity sensor",
-            "min_soc": "Minimum state of charge",
-            "min_soc_entity": "Minimum state of charge (entity)",
-            "max_soc": "Maximum state of charge",
-            "max_soc_entity": "Maximum state of charge (entity)",
-            "battery_power_entity": "Battery power",
-            "battery_power_invert": "Invert battery power sign",
-            "charge_power_entity": "Charging power",
-            "discharge_power_entity": "Discharging power",
-            "control_type": "Control method",
-            "setpoint_entity": "Power setpoint",
-            "setpoint_invert": "Invert setpoint sign",
-            "direction_entity": "Direction select",
-            "direction_charge_option": "Option for charging",
-            "direction_discharge_option": "Option for discharging",
+            "capacity_entity": "Capacity from a sensor",
+            "control_type": "Control",
+            "setpoint_entity": "Power setting",
             "max_charge_w": "Maximum charging power",
-            "max_discharge_w": "Maximum discharging power",
-            "charge_efficiency": "Charging efficiency",
-            "discharge_efficiency_low": "Discharging efficiency (low power)",
-            "discharge_efficiency_high": "Discharging efficiency (high power)",
-            "allow_grid_charge": "Allow charging from the grid",
-            "allow_export": "Allow discharging to the grid",
-            "wear_cost": "Wear cost per kWh",
-            "write_min_delta_w": "Minimum change before writing",
-            "write_min_interval_s": "Minimum time between writes",
-            "response_s": "Response time",
-            "measure_delay_s": "Measurement delay",
-            "mode_entity": "Operating mode select",
-            "mode_option": "Required mode",
-            "mode_restore_s": "Restore mode after"
+            "max_discharge_w": "Maximum discharging power"
           },
           "data_description": {
-            "capacity_entity": "Overrides the fixed capacity.",
-            "battery_power_entity": "Positive = charging.",
-            "charge_power_entity": "Use when there is no signed battery power sensor.",
-            "response_s": "Time the device needs to reach a new setpoint.",
-            "measure_delay_s": "Time before the device's own power sensor shows a change.",
-            "mode_entity": "Mode the battery must be in to accept setpoints."
+            "soc_entity": "Sensor with the battery's state of charge in %.",
+            "capacity_kwh": "Energy between empty and full. Not needed when you choose a capacity sensor.",
+            "capacity_entity": "When set, this sensor is used instead of the fixed capacity.",
+            "control_type": "How HomeEMS tells the battery what to do.",
+            "setpoint_entity": "Number entity HomeEMS writes the desired power to."
+          },
+          "sections": {
+            "limits": {
+              "name": "Charge limits",
+              "data": {
+                "min_soc": "Lowest state of charge",
+                "min_soc_entity": "Lowest state of charge from the battery",
+                "max_soc": "Highest state of charge",
+                "max_soc_entity": "Highest state of charge from the battery",
+                "allow_grid_charge": "Charge from the grid when cheap",
+                "allow_export": "Discharge to the grid when expensive"
+              },
+              "data_description": {
+                "min_soc": "HomeEMS never discharges below this.",
+                "min_soc_entity": "Optional: follow the discharge limit set in the battery itself. Overrides the value above.",
+                "max_soc": "HomeEMS never charges above this.",
+                "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above.",
+                "allow_export": "Only useful when exported energy is paid well."
+              }
+            },
+            "measurement": {
+              "name": "Measurement",
+              "data": {
+                "battery_power_entity": "Battery power",
+                "battery_power_invert": "Sensor shows discharging as positive",
+                "charge_power_entity": "Charging power (separate sensor)",
+                "discharge_power_entity": "Discharging power (separate sensor)"
+              },
+              "data_description": {
+                "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging.",
+                "charge_power_entity": "Only when there is no battery power sensor with a sign.",
+                "discharge_power_entity": "Only when there is no battery power sensor with a sign."
+              }
+            },
+            "control": {
+              "name": "Control details",
+              "data": {
+                "setpoint_invert": "Setting: discharging is positive",
+                "direction_entity": "Direction (select)",
+                "direction_charge_option": "Option for charging",
+                "direction_discharge_option": "Option for discharging",
+                "mode_entity": "Operating mode (select)",
+                "mode_option": "Mode for control by HomeEMS",
+                "mode_restore_s": "Check the mode every"
+              },
+              "data_description": {
+                "direction_entity": "Only for control with a setting plus a direction.",
+                "mode_entity": "Mode the battery must be in to accept settings from HomeEMS."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "charge_efficiency": "Charging efficiency",
+                "discharge_efficiency_low": "Discharging efficiency (low power)",
+                "discharge_efficiency_high": "Discharging efficiency (high power)",
+                "wear_cost": "Wear cost per kWh",
+                "write_min_delta_w": "Minimum change before writing",
+                "write_min_interval_s": "Minimum time between writes",
+                "response_s": "Response time",
+                "measure_delay_s": "Measurement delay"
+              },
+              "data_description": {
+                "wear_cost": "Cost of cycling the battery; a cycle must save more than this.",
+                "response_s": "Time the device needs to reach a new setpoint.",
+                "measure_delay_s": "Time before the device's own power sensor shows a change."
+              }
+            }
           }
         }
       },
@@ -468,7 +520,12 @@
         "direction_required": "A direction select with both options is required.",
         "min_above_max": "Minimum is above maximum.",
         "enable_options_required": "Enter the options for charging and stopping.",
-        "start_entity_required": "Choose an entity to start the appliance."
+        "start_entity_required": "Choose an entity to start the appliance.",
+        "control_entity_required": "Choose the thermostat or switch to control.",
+        "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
+        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+        "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
       },
       "abort": {
         "reconfigure_successful": "Saved.",
@@ -497,42 +554,68 @@
           "title": "EV charger",
           "data": {
             "name": "Name",
-            "current_entity": "Charging current",
-            "enable_entity": "Enable charging",
-            "enable_on_option": "Option to charge",
-            "enable_off_option": "Option to stop",
-            "charger_power_entity": "Charging power",
-            "charger_energy_entity": "Energy meter",
-            "connected_entity": "Car connected",
-            "connected_states": "States that mean connected",
+            "current_entity": "Charging current setting",
             "charger_phases": "Charger phases",
             "charger_phase": "Phase (1-phase charger)",
             "min_current_a": "Minimum current",
             "max_current_a": "Maximum current",
-            "safety_band_a": "Safety band",
-            "upscale_delay_s": "Calm time before increasing",
-            "max_up_step_a": "Maximum increase per step",
-            "response_s": "Response time",
-            "measure_delay_s": "Measurement delay",
-            "start_delay_s": "Start delay",
-            "stop_delay_s": "Stop delay",
-            "current_write_interval_s": "Minimum time between writes",
-            "ev_capacity_kwh": "Car battery capacity",
-            "ev_soc_entity": "Car state of charge",
-            "ev_charge_efficiency": "Charging efficiency",
-            "default_target_soc": "Default target",
-            "default_departure": "Default departure",
-            "battery_may_supply": "Home battery may charge the car",
-            "ev_solar_priority": "Solar surplus to the car first"
+            "charger_power_entity": "Charging power",
+            "charger_energy_entity": "Energy meter",
+            "connected_entity": "Car connected"
           },
           "data_description": {
-            "enable_entity": "Switch or select that allows / stops charging.",
+            "current_entity": "Number entity for the charging current in A.",
             "charger_energy_entity": "Cumulative kWh; used for the SOC estimate and charging reports.",
-            "safety_band_a": "Coming closer than this to the limit counts as 'tight'.",
-            "upscale_delay_s": "The current only goes up after this long without being in the safety band. Short peaks (e.g. an induction hob) are ignored; decreases are always immediate.",
-            "response_s": "Time the device needs to reach a new setpoint.",
-            "measure_delay_s": "Time before the device's own power sensor shows a change.",
-            "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value."
+            "connected_entity": "Sensor that shows whether a car is plugged in."
+          },
+          "sections": {
+            "car": {
+              "name": "Car",
+              "data": {
+                "ev_capacity_kwh": "Car battery capacity",
+                "ev_soc_entity": "Car state of charge",
+                "default_target_soc": "Default target",
+                "default_departure": "Default departure",
+                "ev_charge_efficiency": "Charging efficiency",
+                "ev_solar_priority": "Solar surplus to the car first",
+                "battery_may_supply": "Home battery may charge the car"
+              },
+              "data_description": {
+                "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value."
+              }
+            },
+            "switching": {
+              "name": "Switching and connection",
+              "data": {
+                "enable_entity": "Charging on / off",
+                "enable_on_option": "Option for charging",
+                "enable_off_option": "Option for stopping",
+                "connected_states": "States that mean 'connected'"
+              },
+              "data_description": {
+                "enable_entity": "Switch or select that allows or stops charging. Optional.",
+                "connected_states": "Leave empty for on / true."
+              }
+            },
+            "control": {
+              "name": "Current control",
+              "data": {
+                "safety_band_a": "Safety band",
+                "upscale_delay_s": "Calm time before increasing",
+                "max_up_step_a": "Maximum increase per step",
+                "start_delay_s": "Start delay",
+                "stop_delay_s": "Stop delay",
+                "response_s": "Response time",
+                "measure_delay_s": "Measurement delay",
+                "current_write_interval_s": "Minimum time between writes"
+              },
+              "data_description": {
+                "safety_band_a": "Coming closer than this to the limit counts as 'tight'.",
+                "upscale_delay_s": "The current only goes up after this long without being in the safety band. Short peaks (e.g. an induction hob) are ignored; decreases are always immediate.",
+                "response_s": "Time the device needs to reach a new setpoint.",
+                "measure_delay_s": "Time before the device's own power sensor shows a change."
+              }
+            }
           }
         }
       },
@@ -544,7 +627,12 @@
         "direction_required": "A direction select with both options is required.",
         "min_above_max": "Minimum is above maximum.",
         "enable_options_required": "Enter the options for charging and stopping.",
-        "start_entity_required": "Choose an entity to start the appliance."
+        "start_entity_required": "Choose an entity to start the appliance.",
+        "control_entity_required": "Choose the thermostat or switch to control.",
+        "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
+        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+        "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -558,7 +646,14 @@
       "entry_type": "Appliance",
       "step": {
         "user": {
-          "title": "Appliance",
+          "title": "Add an appliance",
+          "data": {
+            "kind": "Type of device"
+          },
+          "description": "What kind of device do you want HomeEMS to plan?"
+        },
+        "program": {
+          "title": "Program device",
           "data": {
             "preset": "Device type",
             "device_id": "Device"
@@ -569,34 +664,312 @@
           "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
         },
         "details": {
-          "title": "Appliance",
+          "title": "Program device",
           "data": {
             "name": "Name",
-            "actuator": "Start method",
-            "start_entity": "Start entity",
-            "stop_entity": "Stop entity",
-            "switch_off_after_run": "Switch off after the run",
-            "ready_entity": "Ready entity",
-            "ready_states": "Ready states",
+            "actuator": "How to start",
+            "start_entity": "Start button or switch",
             "power_entity": "Power",
-            "running_threshold_w": "Running above",
-            "state_entity": "Status entity",
-            "running_states": "Running states",
-            "duration_min": "Run duration",
+            "duration_min": "Usual run time",
             "energy_kwh": "Energy per run",
-            "profile_shape": "Power profile",
-            "learn_profile": "Learn from previous runs",
-            "default_finish_time": "Default ready by",
-            "max_ahead_h": "Plan at most ahead",
-            "confirm_timeout_s": "Start confirmation timeout",
-            "end_debounce_s": "End detection delay",
-            "protected": "Protected",
+            "default_finish_time": "Ready by (default)",
             "auto_schedule_when_ready": "Plan automatically when ready"
           },
           "data_description": {
-            "ready_entity": "Shows that the appliance is ready for a remote start.",
-            "protected": "Never stop this appliance once it runs."
-          }
+            "power_entity": "Measured power of this device. Optional, improves detection and learning.",
+            "auto_schedule_when_ready": "As soon as the device reports it is ready for a remote start."
+          },
+          "sections": {
+            "detection": {
+              "name": "Detection",
+              "data": {
+                "ready_entity": "Ready for remote start",
+                "ready_states": "States that mean 'ready'",
+                "state_entity": "Program status",
+                "running_states": "States that mean 'running'",
+                "running_threshold_w": "Running above",
+                "stop_entity": "Stop button or switch",
+                "switch_off_after_run": "Switch off after the run"
+              },
+              "data_description": {
+                "ready_entity": "Entity that shows the device is ready to be started remotely.",
+                "running_threshold_w": "Power above which the device counts as running.",
+                "stop_entity": "Optional, to stop a running program."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "profile_shape": "Power profile",
+                "learn_profile": "Learn from previous runs",
+                "max_ahead_h": "Plan at most ahead",
+                "confirm_timeout_s": "Start confirmation timeout",
+                "end_debounce_s": "End detection delay",
+                "protected": "Not from the home battery"
+              },
+              "data_description": {
+                "protected": "This device uses grid or solar power only; the home battery does not supply it."
+              }
+            }
+          },
+          "description": "HomeEMS starts the program at the cheapest moment before 'ready by'. Only the top fields are usually needed."
+        },
+        "heating": {
+          "title": "Heating or heat pump",
+          "data": {
+            "name": "Name",
+            "flex_control": "Control via",
+            "control_entity": "Thermostat or switch",
+            "temperature_entity": "Temperature sensor",
+            "comfort_temperature": "Comfort temperature",
+            "rated_power_w": "Power when running",
+            "power_entity": "Power"
+          },
+          "data_description": {
+            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
+            "comfort_temperature": "The normal setting. You can also change it later on the device page.",
+            "rated_power_w": "Estimate used for the plan.",
+            "power_entity": "Measured power of this device. Optional, improves detection and learning."
+          },
+          "sections": {
+            "comfort": {
+              "name": "Comfort limits",
+              "data": {
+                "min_temperature": "Never below",
+                "max_temperature": "Never above",
+                "comfort_entity": "Comfort temperature from an entity"
+              },
+              "data_description": {
+                "comfort_entity": "Optional, for example a helper you change by schedule. Overrides the comfort temperature."
+              }
+            },
+            "price": {
+              "name": "Price and solar",
+              "data": {
+                "cheap_share_pct": "Extra in the cheapest",
+                "boost_offset": "Extra by",
+                "expensive_share_pct": "Save in the most expensive",
+                "eco_offset": "Save by",
+                "use_solar_surplus": "Use solar surplus",
+                "surplus_threshold_w": "Surplus needed"
+              },
+              "data_description": {
+                "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
+                "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
+                "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_threshold_w": "Leave empty to use the power when running."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "hysteresis": "Switching band",
+                "min_on_min": "Minimum on time",
+                "min_off_min": "Minimum off time",
+                "setpoint_interval_min": "Change the setting at most every",
+                "surplus_delay_s": "Surplus delay",
+                "running_threshold_w": "Running above",
+                "protected": "Not from the home battery"
+              },
+              "data_description": {
+                "hysteresis": "With a switch: on below the target minus this, off above the target plus this.",
+                "min_on_min": "Protects compressors and pumps.",
+                "surplus_delay_s": "The surplus must last this long before starting or stopping.",
+                "running_threshold_w": "Power above which the device counts as running.",
+                "protected": "This device uses grid or solar power only; the home battery does not supply it."
+              }
+            }
+          },
+          "description": "In cheap or sunny hours HomeEMS raises the setting a little (pre-heating), in expensive hours it lowers it a little. Always between the limits you set."
+        },
+        "cooling": {
+          "title": "Air conditioning or cooling",
+          "data": {
+            "name": "Name",
+            "flex_control": "Control via",
+            "control_entity": "Thermostat or switch",
+            "temperature_entity": "Temperature sensor",
+            "comfort_temperature": "Comfort temperature",
+            "rated_power_w": "Power when running",
+            "power_entity": "Power"
+          },
+          "data_description": {
+            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
+            "comfort_temperature": "The normal setting. You can also change it later on the device page.",
+            "rated_power_w": "Estimate used for the plan.",
+            "power_entity": "Measured power of this device. Optional, improves detection and learning."
+          },
+          "sections": {
+            "comfort": {
+              "name": "Comfort limits",
+              "data": {
+                "min_temperature": "Never below",
+                "max_temperature": "Never above",
+                "comfort_entity": "Comfort temperature from an entity"
+              },
+              "data_description": {
+                "comfort_entity": "Optional, for example a helper you change by schedule. Overrides the comfort temperature."
+              }
+            },
+            "price": {
+              "name": "Price and solar",
+              "data": {
+                "cheap_share_pct": "Extra in the cheapest",
+                "boost_offset": "Extra by",
+                "expensive_share_pct": "Save in the most expensive",
+                "eco_offset": "Save by",
+                "use_solar_surplus": "Use solar surplus",
+                "surplus_threshold_w": "Surplus needed"
+              },
+              "data_description": {
+                "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
+                "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
+                "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_threshold_w": "Leave empty to use the power when running."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "hysteresis": "Switching band",
+                "min_on_min": "Minimum on time",
+                "min_off_min": "Minimum off time",
+                "setpoint_interval_min": "Change the setting at most every",
+                "surplus_delay_s": "Surplus delay",
+                "running_threshold_w": "Running above",
+                "protected": "Not from the home battery"
+              },
+              "data_description": {
+                "hysteresis": "With a switch: on below the target minus this, off above the target plus this.",
+                "min_on_min": "Protects compressors and pumps.",
+                "surplus_delay_s": "The surplus must last this long before starting or stopping.",
+                "running_threshold_w": "Power above which the device counts as running.",
+                "protected": "This device uses grid or solar power only; the home battery does not supply it."
+              }
+            }
+          },
+          "description": "In cheap or sunny hours HomeEMS cools a little further (pre-cooling), in expensive hours a little less. Always between the limits you set."
+        },
+        "hot_water": {
+          "title": "Boiler or hot water",
+          "data": {
+            "name": "Name",
+            "flex_control": "Control via",
+            "control_entity": "Thermostat or switch",
+            "temperature_entity": "Temperature sensor",
+            "comfort_temperature": "Comfort temperature",
+            "rated_power_w": "Power when running",
+            "power_entity": "Power"
+          },
+          "data_description": {
+            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
+            "comfort_temperature": "The normal setting. You can also change it later on the device page.",
+            "rated_power_w": "Estimate used for the plan.",
+            "power_entity": "Measured power of this device. Optional, improves detection and learning."
+          },
+          "sections": {
+            "comfort": {
+              "name": "Comfort limits",
+              "data": {
+                "min_temperature": "Never below",
+                "max_temperature": "Never above",
+                "comfort_entity": "Comfort temperature from an entity"
+              },
+              "data_description": {
+                "comfort_entity": "Optional, for example a helper you change by schedule. Overrides the comfort temperature."
+              }
+            },
+            "price": {
+              "name": "Price, solar and running time",
+              "data": {
+                "cheap_share_pct": "Extra in the cheapest",
+                "boost_offset": "Extra by",
+                "expensive_share_pct": "Save in the most expensive",
+                "eco_offset": "Save by",
+                "use_solar_surplus": "Use solar surplus",
+                "surplus_threshold_w": "Surplus needed",
+                "daily_hours": "Running time per day",
+                "ready_by_time": "Ready by"
+              },
+              "data_description": {
+                "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
+                "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
+                "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_threshold_w": "Leave empty to use the power when running.",
+                "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "hysteresis": "Switching band",
+                "min_on_min": "Minimum on time",
+                "min_off_min": "Minimum off time",
+                "setpoint_interval_min": "Change the setting at most every",
+                "surplus_delay_s": "Surplus delay",
+                "running_threshold_w": "Running above",
+                "protected": "Not from the home battery"
+              },
+              "data_description": {
+                "hysteresis": "With a switch: on below the target minus this, off above the target plus this.",
+                "min_on_min": "Protects compressors and pumps.",
+                "surplus_delay_s": "The surplus must last this long before starting or stopping.",
+                "running_threshold_w": "Power above which the device counts as running.",
+                "protected": "This device uses grid or solar power only; the home battery does not supply it."
+              }
+            }
+          },
+          "description": "Heat the water further when power is cheap or the sun shines, a bit less when it is expensive. With a switch you can also plan a running time per day."
+        },
+        "switched": {
+          "title": "Switchable load",
+          "data": {
+            "name": "Name",
+            "control_entity": "Thermostat or switch",
+            "rated_power_w": "Power when running",
+            "power_entity": "Power",
+            "daily_hours": "Running time per day",
+            "ready_by_time": "Ready by"
+          },
+          "data_description": {
+            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "rated_power_w": "Estimate used for the plan.",
+            "power_entity": "Measured power of this device. Optional, improves detection and learning.",
+            "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar."
+          },
+          "sections": {
+            "price": {
+              "name": "Solar",
+              "data": {
+                "use_solar_surplus": "Use solar surplus",
+                "surplus_threshold_w": "Surplus needed"
+              },
+              "data_description": {
+                "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_threshold_w": "Leave empty to use the power when running."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "min_on_min": "Minimum on time",
+                "min_off_min": "Minimum off time",
+                "surplus_delay_s": "Surplus delay",
+                "running_threshold_w": "Running above",
+                "protected": "Not from the home battery"
+              },
+              "data_description": {
+                "min_on_min": "Protects compressors and pumps.",
+                "surplus_delay_s": "The surplus must last this long before starting or stopping.",
+                "running_threshold_w": "Power above which the device counts as running.",
+                "protected": "This device uses grid or solar power only; the home battery does not supply it."
+              }
+            }
+          },
+          "description": "For a pump, a boiler on a smart plug, a dehumidifier, … HomeEMS plans the running time per day in the cheapest hours and can run it extra on solar surplus."
         }
       },
       "error": {
@@ -607,7 +980,12 @@
         "direction_required": "A direction select with both options is required.",
         "min_above_max": "Minimum is above maximum.",
         "enable_options_required": "Enter the options for charging and stopping.",
-        "start_entity_required": "Choose an entity to start the appliance."
+        "start_entity_required": "Choose an entity to start the appliance.",
+        "control_entity_required": "Choose the thermostat or switch to control.",
+        "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
+        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+        "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -675,8 +1053,8 @@
     },
     "control_type": {
       "options": {
-        "signed_number": "One setpoint (+ charge / − discharge)",
-        "number_direction": "Setpoint plus direction select"
+        "signed_number": "One setting (+ charge / − discharge)",
+        "number_direction": "Setting plus a direction"
       }
     },
     "preset": {
@@ -709,6 +1087,32 @@
       "options": {
         "uniform": "Even",
         "heat_first": "Heating first (washers, dishwashers)"
+      }
+    },
+    "appliance_kind": {
+      "options": {
+        "program": "Program device: dishwasher, washing machine, dryer",
+        "heating": "Heating or heat pump",
+        "cooling": "Air conditioning or cooling",
+        "hot_water": "Boiler or hot water",
+        "switched": "Switchable load: pump, smart plug, dehumidifier"
+      }
+    },
+    "flex_control": {
+      "options": {
+        "thermostat": "Thermostat (HomeEMS changes the setting)",
+        "switch": "Switch (HomeEMS switches on and off)"
+      }
+    },
+    "default_name": {
+      "options": {
+        "battery": "Home battery",
+        "ev_charger": "EV charger",
+        "program": "Appliance",
+        "heating": "Heating",
+        "cooling": "Air conditioning",
+        "hot_water": "Boiler",
+        "switched": "Switched load"
       }
     }
   },
@@ -794,6 +1198,31 @@
       },
       "appliance_expected_energy": {
         "name": "Expected energy"
+      },
+      "load_status": {
+        "name": "Status",
+        "state": {
+          "boost": "Extra (cheap or sunny)",
+          "normal": "Normal",
+          "eco": "Saving (expensive)",
+          "on": "On (planned)",
+          "off": "Off",
+          "surplus": "On (solar surplus)"
+        }
+      },
+      "load_target_temperature": {
+        "name": "Target temperature"
+      },
+      "load_run_today": {
+        "name": "Running time this period"
+      },
+      "self_tuning_status": {
+        "name": "Self-tuning",
+        "state": {
+          "learning": "Learning",
+          "tuned": "Tuned",
+          "off": "Off"
+        }
       }
     },
     "select": {
@@ -831,6 +1260,12 @@
       },
       "ev_manual_soc": {
         "name": "Current state of charge"
+      },
+      "load_comfort_temperature": {
+        "name": "Comfort temperature"
+      },
+      "load_daily_hours": {
+        "name": "Running time per day"
       }
     },
     "time": {
@@ -847,8 +1282,14 @@
       "control_active": {
         "name": "Control devices"
       },
+      "self_tuning": {
+        "name": "Self-tuning"
+      },
       "appliance_auto_schedule": {
         "name": "Plan automatically"
+      },
+      "load_control": {
+        "name": "Controlled by HomeEMS"
       }
     },
     "button": {
@@ -860,6 +1301,9 @@
       },
       "appliance_cancel": {
         "name": "Cancel"
+      },
+      "reset_tuning": {
+        "name": "Reset what was learned"
       }
     },
     "binary_sensor": {

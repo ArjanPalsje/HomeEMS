@@ -5,6 +5,7 @@
     "energy",
     "frontend",
     "http",
+    "panel_custom",
     "websocket_api"
   ],
   "codeowners": [],
@@ -17,5 +18,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/OWNER/homeems/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

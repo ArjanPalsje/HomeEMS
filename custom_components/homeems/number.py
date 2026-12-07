@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfEnergy
+from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_EV_SOC_ENTITY
+from .const import LOAD_MODELS, CONF_COMFORT_ENTITY, CONF_EV_SOC_ENTITY, CONF_MAX_TEMP, CONF_MIN_TEMP
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -41,6 +41,34 @@ class ChargerNumber(HomeEMSEntity, NumberEntity):
         self.runtime.update_charger(self.subentry_id, **{self._attr_name_attr: value})
 
 
+class LoadNumber(HomeEMSEntity, NumberEntity):
+    """Comfort temperature or running hours per day of a flexible load."""
+
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str, key: str, attr: str) -> None:
+        fl = rt.loads[sid]
+        super().__init__(rt, key, sid, fl.name, LOAD_MODELS.get(fl.kind))
+        self._attr_name_attr = attr
+        if attr == "comfort":
+            self._attr_device_class = NumberDeviceClass.TEMPERATURE
+            self._attr_native_unit_of_measurement = rt.hass.config.units.temperature_unit
+            self._attr_native_min_value = float(fl.conf.get(CONF_MIN_TEMP) or 0)
+            self._attr_native_max_value = float(fl.conf.get(CONF_MAX_TEMP) or 90)
+            self._attr_native_step = 0.5
+        else:
+            self._attr_device_class = NumberDeviceClass.DURATION
+            self._attr_native_unit_of_measurement = UnitOfTime.HOURS
+            self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = 0, 24, 0.25
+
+    @property
+    def native_value(self) -> float | None:
+        return getattr(self.runtime.loads[self.subentry_id], self._attr_name_attr)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.runtime.async_update_load(self.subentry_id, **{self._attr_name_attr: value})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     for sid, c in rt.chargers.items():
@@ -52,3 +80,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         if not c.conf.get(CONF_EV_SOC_ENTITY):
             entities.append(ChargerNumber(rt, sid, "ev_manual_soc", "manual_soc", PERCENTAGE, 100))
         async_add_entities(entities, config_subentry_id=sid)
+    for sid, fl in rt.loads.items():
+        entities: list[NumberEntity] = []
+        if fl.thermal and not fl.conf.get(CONF_COMFORT_ENTITY):
+            entities.append(LoadNumber(rt, sid, "load_comfort_temperature", "comfort"))
+        if fl.daily or fl.kind == "switched":
+            entities.append(LoadNumber(rt, sid, "load_daily_hours", "daily_hours"))
+        if entities:
+            async_add_entities(entities, config_subentry_id=sid)

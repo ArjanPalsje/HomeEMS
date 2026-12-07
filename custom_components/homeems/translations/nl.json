@@ -168,7 +168,12 @@
       "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
       "min_above_max": "Minimum ligt boven maximum.",
       "enable_options_required": "Vul de opties voor laden en stoppen in.",
-      "start_entity_required": "Kies een entiteit om het apparaat te starten."
+      "start_entity_required": "Kies een entiteit om het apparaat te starten.",
+      "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
+      "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
+      "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+      "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
+      "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
     }
   },
   "options": {
@@ -391,7 +396,12 @@
       "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
       "min_above_max": "Minimum ligt boven maximum.",
       "enable_options_required": "Vul de opties voor laden en stoppen in.",
-      "start_entity_required": "Kies een entiteit om het apparaat te starten."
+      "start_entity_required": "Kies een entiteit om het apparaat te starten.",
+      "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
+      "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
+      "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+      "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
+      "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
     }
   },
   "config_subentries": {
@@ -417,46 +427,88 @@
           "title": "Thuisaccu",
           "data": {
             "name": "Naam",
-            "soc_entity": "Laadtoestand",
+            "soc_entity": "Laadtoestand (SOC)",
             "capacity_kwh": "Bruikbare capaciteit",
-            "capacity_entity": "Sensor capaciteit",
-            "min_soc": "Minimale laadtoestand",
-            "min_soc_entity": "Minimale laadtoestand (entiteit)",
-            "max_soc": "Maximale laadtoestand",
-            "max_soc_entity": "Maximale laadtoestand (entiteit)",
-            "battery_power_entity": "Accuvermogen",
-            "battery_power_invert": "Teken accuvermogen omdraaien",
-            "charge_power_entity": "Laadvermogen",
-            "discharge_power_entity": "Ontlaadvermogen",
+            "capacity_entity": "Capaciteit uit sensor",
             "control_type": "Aansturing",
             "setpoint_entity": "Vermogensinstelling",
-            "setpoint_invert": "Teken instelling omdraaien",
-            "direction_entity": "Keuzelijst richting",
-            "direction_charge_option": "Optie voor laden",
-            "direction_discharge_option": "Optie voor ontladen",
             "max_charge_w": "Maximaal laadvermogen",
-            "max_discharge_w": "Maximaal ontlaadvermogen",
-            "charge_efficiency": "Rendement laden",
-            "discharge_efficiency_low": "Rendement ontladen (laag vermogen)",
-            "discharge_efficiency_high": "Rendement ontladen (hoog vermogen)",
-            "allow_grid_charge": "Laden van het net toestaan",
-            "allow_export": "Ontladen naar het net toestaan",
-            "wear_cost": "Slijtagekosten per kWh",
-            "write_min_delta_w": "Minimale wijziging voor schrijven",
-            "write_min_interval_s": "Minimale tijd tussen schrijfacties",
-            "response_s": "Reactietijd",
-            "measure_delay_s": "Meetvertraging",
-            "mode_entity": "Keuzelijst bedrijfsmodus",
-            "mode_option": "Vereiste modus",
-            "mode_restore_s": "Modus herstellen na"
+            "max_discharge_w": "Maximaal ontlaadvermogen"
           },
           "data_description": {
-            "capacity_entity": "Gaat voor de vaste capaciteit.",
-            "battery_power_entity": "Positief = laden.",
-            "charge_power_entity": "Gebruiken als er geen accuvermogen met teken is.",
-            "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
-            "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien.",
-            "mode_entity": "Modus waarin de accu instellingen accepteert."
+            "soc_entity": "Sensor met de laadtoestand van de accu in %.",
+            "capacity_kwh": "Energie tussen leeg en vol. Niet nodig als je een capaciteitssensor kiest.",
+            "capacity_entity": "Als je deze kiest, wordt deze sensor gebruikt in plaats van de vaste capaciteit.",
+            "control_type": "Hoe HomeEMS de accu vertelt wat hij moet doen.",
+            "setpoint_entity": "Getal-entiteit waarin HomeEMS het gewenste vermogen zet."
+          },
+          "sections": {
+            "limits": {
+              "name": "Laadgrenzen",
+              "data": {
+                "min_soc": "Laagste laadtoestand",
+                "min_soc_entity": "Laagste laadtoestand uit de accu",
+                "max_soc": "Hoogste laadtoestand",
+                "max_soc_entity": "Hoogste laadtoestand uit de accu",
+                "allow_grid_charge": "Laden van het net als het goedkoop is",
+                "allow_export": "Ontladen naar het net als het duur is"
+              },
+              "data_description": {
+                "min_soc": "HomeEMS ontlaadt de accu nooit verder dan dit.",
+                "min_soc_entity": "Optioneel: volg de ontlaadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
+                "max_soc": "HomeEMS laadt de accu nooit verder dan dit.",
+                "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
+                "allow_export": "Alleen zinvol als teruglevering goed betaald wordt."
+              }
+            },
+            "measurement": {
+              "name": "Metingen",
+              "data": {
+                "battery_power_entity": "Accuvermogen",
+                "battery_power_invert": "Sensor toont ontladen als positief",
+                "charge_power_entity": "Laadvermogen (aparte sensor)",
+                "discharge_power_entity": "Ontlaadvermogen (aparte sensor)"
+              },
+              "data_description": {
+                "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen.",
+                "charge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
+                "discharge_power_entity": "Alleen als er geen accuvermogen met plus en min is."
+              }
+            },
+            "control": {
+              "name": "Details aansturing",
+              "data": {
+                "setpoint_invert": "Instelling: ontladen is positief",
+                "direction_entity": "Richting (keuzelijst)",
+                "direction_charge_option": "Keuze voor laden",
+                "direction_discharge_option": "Keuze voor ontladen",
+                "mode_entity": "Bedrijfsmodus (keuzelijst)",
+                "mode_option": "Modus voor sturing door HomeEMS",
+                "mode_restore_s": "Modus controleren elke"
+              },
+              "data_description": {
+                "direction_entity": "Alleen bij aansturing met een instelling plus een richting.",
+                "mode_entity": "Modus waarin de accu instellingen van HomeEMS accepteert."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "charge_efficiency": "Rendement laden",
+                "discharge_efficiency_low": "Rendement ontladen (laag vermogen)",
+                "discharge_efficiency_high": "Rendement ontladen (hoog vermogen)",
+                "wear_cost": "Slijtagekosten per kWh",
+                "write_min_delta_w": "Minimale wijziging voor schrijven",
+                "write_min_interval_s": "Minimale tijd tussen schrijfacties",
+                "response_s": "Reactietijd",
+                "measure_delay_s": "Meetvertraging"
+              },
+              "data_description": {
+                "wear_cost": "Kosten van het gebruik van de accu; een laadcyclus moet meer opleveren dan dit.",
+                "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
+                "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien."
+              }
+            }
           }
         }
       },
@@ -468,7 +520,12 @@
         "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
         "min_above_max": "Minimum ligt boven maximum.",
         "enable_options_required": "Vul de opties voor laden en stoppen in.",
-        "start_entity_required": "Kies een entiteit om het apparaat te starten."
+        "start_entity_required": "Kies een entiteit om het apparaat te starten.",
+        "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
+        "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
+        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+        "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen.",
@@ -497,42 +554,68 @@
           "title": "Laadpaal",
           "data": {
             "name": "Naam",
-            "current_entity": "Laadstroom",
-            "enable_entity": "Laden inschakelen",
-            "enable_on_option": "Optie voor laden",
-            "enable_off_option": "Optie voor stoppen",
-            "charger_power_entity": "Laadvermogen",
-            "charger_energy_entity": "Energiemeter",
-            "connected_entity": "Auto aangesloten",
-            "connected_states": "Toestanden voor aangesloten",
+            "current_entity": "Instelling laadstroom",
             "charger_phases": "Fasen laadpaal",
             "charger_phase": "Fase (1-fase laadpaal)",
             "min_current_a": "Minimale stroom",
             "max_current_a": "Maximale stroom",
-            "safety_band_a": "Veiligheidsband",
-            "upscale_delay_s": "Rustige tijd voor verhogen",
-            "max_up_step_a": "Maximale verhoging per stap",
-            "response_s": "Reactietijd",
-            "measure_delay_s": "Meetvertraging",
-            "start_delay_s": "Startvertraging",
-            "stop_delay_s": "Stopvertraging",
-            "current_write_interval_s": "Minimale tijd tussen schrijfacties",
-            "ev_capacity_kwh": "Accucapaciteit auto",
-            "ev_soc_entity": "Laadtoestand auto",
-            "ev_charge_efficiency": "Laadrendement",
-            "default_target_soc": "Standaarddoel",
-            "default_departure": "Standaard vertrektijd",
-            "battery_may_supply": "Thuisaccu mag de auto laden",
-            "ev_solar_priority": "Zonne-overschot eerst naar de auto"
+            "charger_power_entity": "Laadvermogen",
+            "charger_energy_entity": "Energiemeter",
+            "connected_entity": "Auto aangesloten"
           },
           "data_description": {
-            "enable_entity": "Schakelaar of keuzelijst die laden toestaat of stopt.",
+            "current_entity": "Getal-entiteit voor de laadstroom in A.",
             "charger_energy_entity": "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten.",
-            "safety_band_a": "Dichter dan dit bij de grens komen geldt als 'krap'.",
-            "upscale_delay_s": "De stroom gaat pas omhoog na zo lang niet in de veiligheidsband te zijn geweest. Korte pieken (bijv. een inductieplaat) worden genegeerd; verlagen gebeurt altijd direct.",
-            "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
-            "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien.",
-            "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd."
+            "connected_entity": "Sensor die laat zien of er een auto is aangesloten."
+          },
+          "sections": {
+            "car": {
+              "name": "Auto",
+              "data": {
+                "ev_capacity_kwh": "Accucapaciteit auto",
+                "ev_soc_entity": "Laadtoestand auto",
+                "default_target_soc": "Standaarddoel",
+                "default_departure": "Standaard vertrektijd",
+                "ev_charge_efficiency": "Laadrendement",
+                "ev_solar_priority": "Zonne-overschot eerst naar de auto",
+                "battery_may_supply": "Thuisaccu mag de auto laden"
+              },
+              "data_description": {
+                "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd."
+              }
+            },
+            "switching": {
+              "name": "Schakelen en aansluiting",
+              "data": {
+                "enable_entity": "Laden aan / uit",
+                "enable_on_option": "Keuze voor laden",
+                "enable_off_option": "Keuze voor stoppen",
+                "connected_states": "Toestanden voor 'aangesloten'"
+              },
+              "data_description": {
+                "enable_entity": "Schakelaar of keuzelijst die laden toestaat of stopt. Optioneel.",
+                "connected_states": "Leeg laten voor on / true."
+              }
+            },
+            "control": {
+              "name": "Stroomregeling",
+              "data": {
+                "safety_band_a": "Veiligheidsband",
+                "upscale_delay_s": "Rustige tijd voor verhogen",
+                "max_up_step_a": "Maximale verhoging per stap",
+                "start_delay_s": "Startvertraging",
+                "stop_delay_s": "Stopvertraging",
+                "response_s": "Reactietijd",
+                "measure_delay_s": "Meetvertraging",
+                "current_write_interval_s": "Minimale tijd tussen schrijfacties"
+              },
+              "data_description": {
+                "safety_band_a": "Dichter dan dit bij de grens komen geldt als 'krap'.",
+                "upscale_delay_s": "De stroom gaat pas omhoog na zo lang niet in de veiligheidsband te zijn geweest. Korte pieken (bijv. een inductieplaat) worden genegeerd; verlagen gebeurt altijd direct.",
+                "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
+                "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien."
+              }
+            }
           }
         }
       },
@@ -544,7 +627,12 @@
         "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
         "min_above_max": "Minimum ligt boven maximum.",
         "enable_options_required": "Vul de opties voor laden en stoppen in.",
-        "start_entity_required": "Kies een entiteit om het apparaat te starten."
+        "start_entity_required": "Kies een entiteit om het apparaat te starten.",
+        "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
+        "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
+        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+        "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -558,7 +646,14 @@
       "entry_type": "Apparaat",
       "step": {
         "user": {
-          "title": "Apparaat",
+          "title": "Apparaat toevoegen",
+          "data": {
+            "kind": "Soort apparaat"
+          },
+          "description": "Wat voor apparaat wil je door HomeEMS laten plannen?"
+        },
+        "program": {
+          "title": "Programma-apparaat",
           "data": {
             "preset": "Soort apparaat",
             "device_id": "Apparaat"
@@ -569,34 +664,312 @@
           "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
         },
         "details": {
-          "title": "Apparaat",
+          "title": "Programma-apparaat",
           "data": {
             "name": "Naam",
-            "actuator": "Startmethode",
-            "start_entity": "Start-entiteit",
-            "stop_entity": "Stop-entiteit",
-            "switch_off_after_run": "Uitschakelen na afloop",
-            "ready_entity": "Gereed-entiteit",
-            "ready_states": "Gereed-toestanden",
+            "actuator": "Hoe starten",
+            "start_entity": "Startknop of schakelaar",
             "power_entity": "Vermogen",
-            "running_threshold_w": "Draait boven",
-            "state_entity": "Status-entiteit",
-            "running_states": "Draai-toestanden",
-            "duration_min": "Looptijd",
+            "duration_min": "Gebruikelijke looptijd",
             "energy_kwh": "Energie per keer",
-            "profile_shape": "Vermogensprofiel",
-            "learn_profile": "Leren van eerdere keren",
             "default_finish_time": "Standaard klaar om",
-            "max_ahead_h": "Maximaal vooruit plannen",
-            "confirm_timeout_s": "Wachttijd startbevestiging",
-            "end_debounce_s": "Vertraging einde-detectie",
-            "protected": "Beschermd",
-            "auto_schedule_when_ready": "Automatisch plannen als gereed"
+            "auto_schedule_when_ready": "Automatisch plannen zodra klaar"
           },
           "data_description": {
-            "ready_entity": "Geeft aan dat het apparaat klaar is voor starten op afstand.",
-            "protected": "Dit apparaat nooit stoppen als het eenmaal draait."
-          }
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
+            "auto_schedule_when_ready": "Zodra het apparaat meldt dat het klaar is om op afstand te starten."
+          },
+          "sections": {
+            "detection": {
+              "name": "Herkenning",
+              "data": {
+                "ready_entity": "Klaar voor starten op afstand",
+                "ready_states": "Toestanden voor 'klaar'",
+                "state_entity": "Programmastatus",
+                "running_states": "Toestanden voor 'bezig'",
+                "running_threshold_w": "Draait boven",
+                "stop_entity": "Stopknop of schakelaar",
+                "switch_off_after_run": "Uitschakelen na afloop"
+              },
+              "data_description": {
+                "ready_entity": "Entiteit die laat zien dat het apparaat op afstand gestart kan worden.",
+                "running_threshold_w": "Vermogen waarboven het apparaat als 'bezig' geldt.",
+                "stop_entity": "Optioneel, om een lopend programma te stoppen."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "profile_shape": "Vermogensprofiel",
+                "learn_profile": "Leren van eerdere keren",
+                "max_ahead_h": "Maximaal vooruit plannen",
+                "confirm_timeout_s": "Wachttijd startbevestiging",
+                "end_debounce_s": "Vertraging einde-detectie",
+                "protected": "Niet uit de thuisaccu"
+              },
+              "data_description": {
+                "protected": "Dit apparaat gebruikt alleen net- of zonnestroom; de thuisaccu levert er niet aan."
+              }
+            }
+          },
+          "description": "HomeEMS start het programma op het goedkoopste moment voor 'klaar om'. Meestal zijn alleen de bovenste velden nodig."
+        },
+        "heating": {
+          "title": "Verwarming of warmtepomp",
+          "data": {
+            "name": "Naam",
+            "flex_control": "Aansturen via",
+            "control_entity": "Thermostaat of schakelaar",
+            "temperature_entity": "Temperatuursensor",
+            "comfort_temperature": "Comforttemperatuur",
+            "rated_power_w": "Vermogen tijdens draaien",
+            "power_entity": "Vermogen"
+          },
+          "data_description": {
+            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
+            "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
+            "rated_power_w": "Schatting voor de planning.",
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."
+          },
+          "sections": {
+            "comfort": {
+              "name": "Comfortgrenzen",
+              "data": {
+                "min_temperature": "Nooit lager dan",
+                "max_temperature": "Nooit hoger dan",
+                "comfort_entity": "Comforttemperatuur uit entiteit"
+              },
+              "data_description": {
+                "comfort_entity": "Optioneel, bijvoorbeeld een helper die je via een schema aanpast. Gaat boven de comforttemperatuur."
+              }
+            },
+            "price": {
+              "name": "Prijs en zon",
+              "data": {
+                "cheap_share_pct": "Extra in de goedkoopste",
+                "boost_offset": "Extra met",
+                "expensive_share_pct": "Zuinig in de duurste",
+                "eco_offset": "Zuinig met",
+                "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_threshold_w": "Benodigd overschot"
+              },
+              "data_description": {
+                "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
+                "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
+                "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "hysteresis": "Schakelband",
+                "min_on_min": "Minimale aan-tijd",
+                "min_off_min": "Minimale uit-tijd",
+                "setpoint_interval_min": "Instelling hooguit wijzigen elke",
+                "surplus_delay_s": "Vertraging overschot",
+                "running_threshold_w": "Draait boven",
+                "protected": "Niet uit de thuisaccu"
+              },
+              "data_description": {
+                "hysteresis": "Bij een schakelaar: aan onder het doel min dit, uit boven het doel plus dit.",
+                "min_on_min": "Beschermt compressoren en pompen.",
+                "surplus_delay_s": "Het overschot moet zo lang duren voordat er gestart of gestopt wordt.",
+                "running_threshold_w": "Vermogen waarboven het apparaat als 'bezig' geldt.",
+                "protected": "Dit apparaat gebruikt alleen net- of zonnestroom; de thuisaccu levert er niet aan."
+              }
+            }
+          },
+          "description": "In goedkope of zonnige uren zet HomeEMS de instelling iets hoger (voorverwarmen), in dure uren iets lager. Altijd binnen de grenzen die je instelt."
+        },
+        "cooling": {
+          "title": "Airco of koeling",
+          "data": {
+            "name": "Naam",
+            "flex_control": "Aansturen via",
+            "control_entity": "Thermostaat of schakelaar",
+            "temperature_entity": "Temperatuursensor",
+            "comfort_temperature": "Comforttemperatuur",
+            "rated_power_w": "Vermogen tijdens draaien",
+            "power_entity": "Vermogen"
+          },
+          "data_description": {
+            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
+            "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
+            "rated_power_w": "Schatting voor de planning.",
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."
+          },
+          "sections": {
+            "comfort": {
+              "name": "Comfortgrenzen",
+              "data": {
+                "min_temperature": "Nooit lager dan",
+                "max_temperature": "Nooit hoger dan",
+                "comfort_entity": "Comforttemperatuur uit entiteit"
+              },
+              "data_description": {
+                "comfort_entity": "Optioneel, bijvoorbeeld een helper die je via een schema aanpast. Gaat boven de comforttemperatuur."
+              }
+            },
+            "price": {
+              "name": "Prijs en zon",
+              "data": {
+                "cheap_share_pct": "Extra in de goedkoopste",
+                "boost_offset": "Extra met",
+                "expensive_share_pct": "Zuinig in de duurste",
+                "eco_offset": "Zuinig met",
+                "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_threshold_w": "Benodigd overschot"
+              },
+              "data_description": {
+                "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
+                "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
+                "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "hysteresis": "Schakelband",
+                "min_on_min": "Minimale aan-tijd",
+                "min_off_min": "Minimale uit-tijd",
+                "setpoint_interval_min": "Instelling hooguit wijzigen elke",
+                "surplus_delay_s": "Vertraging overschot",
+                "running_threshold_w": "Draait boven",
+                "protected": "Niet uit de thuisaccu"
+              },
+              "data_description": {
+                "hysteresis": "Bij een schakelaar: aan onder het doel min dit, uit boven het doel plus dit.",
+                "min_on_min": "Beschermt compressoren en pompen.",
+                "surplus_delay_s": "Het overschot moet zo lang duren voordat er gestart of gestopt wordt.",
+                "running_threshold_w": "Vermogen waarboven het apparaat als 'bezig' geldt.",
+                "protected": "Dit apparaat gebruikt alleen net- of zonnestroom; de thuisaccu levert er niet aan."
+              }
+            }
+          },
+          "description": "In goedkope of zonnige uren koelt HomeEMS iets verder (voorkoelen), in dure uren iets minder. Altijd binnen de grenzen die je instelt."
+        },
+        "hot_water": {
+          "title": "Boiler of warm water",
+          "data": {
+            "name": "Naam",
+            "flex_control": "Aansturen via",
+            "control_entity": "Thermostaat of schakelaar",
+            "temperature_entity": "Temperatuursensor",
+            "comfort_temperature": "Comforttemperatuur",
+            "rated_power_w": "Vermogen tijdens draaien",
+            "power_entity": "Vermogen"
+          },
+          "data_description": {
+            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
+            "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
+            "rated_power_w": "Schatting voor de planning.",
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."
+          },
+          "sections": {
+            "comfort": {
+              "name": "Comfortgrenzen",
+              "data": {
+                "min_temperature": "Nooit lager dan",
+                "max_temperature": "Nooit hoger dan",
+                "comfort_entity": "Comforttemperatuur uit entiteit"
+              },
+              "data_description": {
+                "comfort_entity": "Optioneel, bijvoorbeeld een helper die je via een schema aanpast. Gaat boven de comforttemperatuur."
+              }
+            },
+            "price": {
+              "name": "Prijs, zon en draaitijd",
+              "data": {
+                "cheap_share_pct": "Extra in de goedkoopste",
+                "boost_offset": "Extra met",
+                "expensive_share_pct": "Zuinig in de duurste",
+                "eco_offset": "Zuinig met",
+                "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_threshold_w": "Benodigd overschot",
+                "daily_hours": "Draaitijd per dag",
+                "ready_by_time": "Klaar om"
+              },
+              "data_description": {
+                "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
+                "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
+                "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
+                "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "hysteresis": "Schakelband",
+                "min_on_min": "Minimale aan-tijd",
+                "min_off_min": "Minimale uit-tijd",
+                "setpoint_interval_min": "Instelling hooguit wijzigen elke",
+                "surplus_delay_s": "Vertraging overschot",
+                "running_threshold_w": "Draait boven",
+                "protected": "Niet uit de thuisaccu"
+              },
+              "data_description": {
+                "hysteresis": "Bij een schakelaar: aan onder het doel min dit, uit boven het doel plus dit.",
+                "min_on_min": "Beschermt compressoren en pompen.",
+                "surplus_delay_s": "Het overschot moet zo lang duren voordat er gestart of gestopt wordt.",
+                "running_threshold_w": "Vermogen waarboven het apparaat als 'bezig' geldt.",
+                "protected": "Dit apparaat gebruikt alleen net- of zonnestroom; de thuisaccu levert er niet aan."
+              }
+            }
+          },
+          "description": "Water verder opwarmen als stroom goedkoop is of de zon schijnt, iets minder als het duur is. Met een schakelaar kun je ook een draaitijd per dag plannen."
+        },
+        "switched": {
+          "title": "Schakelbare verbruiker",
+          "data": {
+            "name": "Naam",
+            "control_entity": "Thermostaat of schakelaar",
+            "rated_power_w": "Vermogen tijdens draaien",
+            "power_entity": "Vermogen",
+            "daily_hours": "Draaitijd per dag",
+            "ready_by_time": "Klaar om"
+          },
+          "data_description": {
+            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "rated_power_w": "Schatting voor de planning.",
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
+            "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon."
+          },
+          "sections": {
+            "price": {
+              "name": "Zon",
+              "data": {
+                "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_threshold_w": "Benodigd overschot"
+              },
+              "data_description": {
+                "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "min_on_min": "Minimale aan-tijd",
+                "min_off_min": "Minimale uit-tijd",
+                "surplus_delay_s": "Vertraging overschot",
+                "running_threshold_w": "Draait boven",
+                "protected": "Niet uit de thuisaccu"
+              },
+              "data_description": {
+                "min_on_min": "Beschermt compressoren en pompen.",
+                "surplus_delay_s": "Het overschot moet zo lang duren voordat er gestart of gestopt wordt.",
+                "running_threshold_w": "Vermogen waarboven het apparaat als 'bezig' geldt.",
+                "protected": "Dit apparaat gebruikt alleen net- of zonnestroom; de thuisaccu levert er niet aan."
+              }
+            }
+          },
+          "description": "Voor een pomp, een boiler op een slimme stekker, een ontvochtiger, … HomeEMS plant de draaitijd per dag in de goedkoopste uren en kan extra draaien op zonne-overschot."
         }
       },
       "error": {
@@ -607,7 +980,12 @@
         "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
         "min_above_max": "Minimum ligt boven maximum.",
         "enable_options_required": "Vul de opties voor laden en stoppen in.",
-        "start_entity_required": "Kies een entiteit om het apparaat te starten."
+        "start_entity_required": "Kies een entiteit om het apparaat te starten.",
+        "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
+        "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
+        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+        "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -676,7 +1054,7 @@
     "control_type": {
       "options": {
         "signed_number": "Eén instelling (+ laden / − ontladen)",
-        "number_direction": "Instelling plus keuzelijst richting"
+        "number_direction": "Instelling plus richting"
       }
     },
     "preset": {
@@ -709,6 +1087,32 @@
       "options": {
         "uniform": "Gelijkmatig",
         "heat_first": "Eerst verwarmen (wasmachine, vaatwasser)"
+      }
+    },
+    "appliance_kind": {
+      "options": {
+        "program": "Programma-apparaat: vaatwasser, wasmachine, droger",
+        "heating": "Verwarming of warmtepomp",
+        "cooling": "Airco of koeling",
+        "hot_water": "Boiler of warm water",
+        "switched": "Schakelbare verbruiker: pomp, slimme stekker, ontvochtiger"
+      }
+    },
+    "flex_control": {
+      "options": {
+        "thermostat": "Thermostaat (HomeEMS past de instelling aan)",
+        "switch": "Schakelaar (HomeEMS zet aan en uit)"
+      }
+    },
+    "default_name": {
+      "options": {
+        "battery": "Thuisaccu",
+        "ev_charger": "Laadpaal",
+        "program": "Apparaat",
+        "heating": "Verwarming",
+        "cooling": "Airco",
+        "hot_water": "Boiler",
+        "switched": "Schakelbare verbruiker"
       }
     }
   },
@@ -794,6 +1198,31 @@
       },
       "appliance_expected_energy": {
         "name": "Verwachte energie"
+      },
+      "load_status": {
+        "name": "Status",
+        "state": {
+          "boost": "Extra (goedkoop of zon)",
+          "normal": "Normaal",
+          "eco": "Zuinig (duur)",
+          "on": "Aan (gepland)",
+          "off": "Uit",
+          "surplus": "Aan (zonne-overschot)"
+        }
+      },
+      "load_target_temperature": {
+        "name": "Doeltemperatuur"
+      },
+      "load_run_today": {
+        "name": "Draaitijd deze periode"
+      },
+      "self_tuning_status": {
+        "name": "Zelflerend",
+        "state": {
+          "learning": "Aan het leren",
+          "tuned": "Afgesteld",
+          "off": "Uit"
+        }
       }
     },
     "select": {
@@ -831,6 +1260,12 @@
       },
       "ev_manual_soc": {
         "name": "Huidige laadtoestand"
+      },
+      "load_comfort_temperature": {
+        "name": "Comforttemperatuur"
+      },
+      "load_daily_hours": {
+        "name": "Draaitijd per dag"
       }
     },
     "time": {
@@ -847,8 +1282,14 @@
       "control_active": {
         "name": "Apparaten aansturen"
       },
+      "self_tuning": {
+        "name": "Zelflerend afstellen"
+      },
       "appliance_auto_schedule": {
         "name": "Automatisch plannen"
+      },
+      "load_control": {
+        "name": "Gestuurd door HomeEMS"
       }
     },
     "button": {
@@ -860,6 +1301,9 @@
       },
       "appliance_cancel": {
         "name": "Annuleren"
+      },
+      "reset_tuning": {
+        "name": "Geleerde waarden wissen"
       }
     },
     "binary_sensor": {

@@ -1,35 +1,42 @@
 /*!
  * HomeEMS cards — part of the HomeEMS integration for Home Assistant.
  *   custom:homeems-status-card    what HomeEMS does now, and why
- *   custom:homeems-plan-card      price, power and battery over the planning horizon
- *   custom:homeems-schedule-card  when each device is planned to run
- * Data: websocket command "homeems/plan" (one call for the whole plan).
+ *   custom:homeems-plan-card      price, power and battery: measured (left) and planned (right)
+ *   custom:homeems-schedule-card  when each device runs
+ *   custom:homeems-devices-card   every device with its controls
+ *   homeems-panel                 the "HomeEMS" sidebar dashboard (tabs), registered by the integration
+ * Data: websocket command "homeems/plan" (one call for everything).
  */
 (() => {
 'use strict';
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 /* ------------------------------------------------------------------ texts */
 const I18N = {
   en: {
-    status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule',
-    shadow: 'Shadow mode — calculating only, devices are not controlled', active: 'Controlling devices',
-    starting: 'Starting', no_grid_measurement: 'No grid measurement — devices in safe state', error: 'Error',
+    status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
+    tab_overview: 'Overview', tab_planning: 'Planning', tab_devices: 'Devices', tab_charging: 'Charging sessions',
+    shadow: 'Shadow mode', shadow_long: 'Calculating only — devices are not controlled', active: 'Controlling', active_long: 'HomeEMS controls the devices',
+    control_toggle: 'Control devices', starting: 'Starting', no_grid_measurement: 'No grid measurement', error: 'Error',
     price_now: 'Price now', grid: 'Grid', free: 'Free capacity', battery: 'Battery', savings: 'Saved so far',
     importing: 'import', exporting: 'export', cheap: 'cheap', normal: 'average', expensive: 'expensive',
-    rank: '{q} of the next 24 h', updated: 'Plan of {t}', invalid: 'No valid plan', no_data: 'Waiting for HomeEMS…',
-    not_found: 'HomeEMS is not set up or not loaded.',
+    rank: '{q} for the next 24 h', updated: 'Plan of {t}', invalid: 'No valid plan', no_data: 'Waiting for HomeEMS…',
+    not_found: 'HomeEMS is not set up or not loaded.', no_devices: 'No devices yet. Add a battery, charger or appliance on the HomeEMS integration page.',
     next: 'Coming up', nothing_next: 'Nothing planned', plan_saves: 'The plan saves {v} over the next {h} h compared to no battery.',
     import_price: 'Import price', export_price: 'Export price', price: 'Price', power: 'Power', soc: 'Battery charge',
     house: 'House', devices: 'Car & appliances', battery_series: 'Battery (+ charge / − discharge)', solar: 'Solar',
     now: 'now', min: 'min', table: 'Table', chart: 'Chart', time: 'Time', grid_flow: 'Grid',
+    measured: 'Measured', expected: 'Planned', measured_tag: 'measured', no_history: 'measurements appear here',
     a_charge_grid: 'charge from grid', a_charge_solar: 'charge from solar', a_discharge: 'discharge', a_hold: 'hold', a_idle: 'idle',
     departure: 'departure', ready_by: 'ready by', planned: 'planned', cost_now: 'now: {v}', cost_planned: 'planned: {v}',
     ev_charge_at: 'charges from {t}', ev_need: '{v} kWh needed', ev_short: '{v} kWh short before departure',
-    soc_est: 'estimated', target: 'target {v}%',
+    soc_est: 'estimated', target: 'target {v}%', comfort: 'Comfort', temp_now: 'Now', target_temp: 'Target',
+    run_today: '{a} of {b} h done', run_left: 'ready by {t}', hours_day: 'Hours per day', controlled: 'Controlled by HomeEMS',
+    plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', mode: 'Mode', target_soc: 'Target', dep: 'Departure',
+    extra: 'extra', eco: 'saving', on_lbl: 'on',
     // battery reasons
-    r_plan_grid_charge: 'Charging from the grid: this is one of the cheapest moments in the plan.',
-    r_plan_discharge: 'Supplying the house: the price is high now, the stored energy is worth more now than later.',
+    r_plan_grid_charge: 'Charging from the grid: one of the cheapest moments in the plan.',
+    r_plan_discharge: 'Supplying the house: the price is high now, so the stored energy is worth most now.',
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
     r_zero_grid: 'Keeping the grid at zero: charging with surplus, supplying the house when needed.',
@@ -39,32 +46,56 @@ const I18N = {
     c_not_connected: 'No car connected.', c_mode_off: 'Charging is off.', c_below_min_soc: 'Below the minimum charge: charging at full power.',
     c_full: 'Car is full.', c_solar: 'Charging with solar surplus.', c_min_solar: 'Charging at minimum current plus solar surplus.',
     c_target_reached: 'Target reached.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
-    c_planned: 'Charging now: a planned cheap slot.', c_waiting_for_cheap_slot: 'Waiting for a cheaper slot.',
+    c_planned: 'Charging now: a planned cheap moment.', c_waiting_for_cheap_slot: 'Waiting for a cheaper moment.',
     // appliance status
     s_idle: 'Idle', s_waiting: 'Planned', s_starting: 'Starting', s_running: 'Running', s_done: 'Done', s_uncertain: 'Uncertain',
     s_expired: 'Expired', s_failed: 'Failed', s_cancelled: 'Cancelled',
-    m_auto: 'automatic', m_zero_grid: 'zero on the meter', m_charge: 'charge', m_hold: 'hold', m_off: 'off',
-    e_off: 'off', e_solar: 'solar', e_min_solar: 'min + solar', e_normal: 'normal', e_fast: 'fast', e_smart: 'smart',
+    m_auto: 'Automatic', m_zero_grid: 'Zero on the meter', m_charge: 'Charge', m_hold: 'Hold', m_off: 'Off',
+    e_off: 'Off', e_solar: 'Solar', e_min_solar: 'Min + solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart',
     cheap_exp: 'cheap → expensive',
+    // flexible loads
+    k_heating: 'Heating', k_cooling: 'Cooling', k_hot_water: 'Hot water', k_switched: 'Switched load',
+    l_heating_boost: 'Pre-heating: power is cheap or the sun shines.', l_heating_eco: 'A bit cooler: power is expensive now.',
+    l_heating_normal: 'At the comfort temperature.',
+    l_cooling_boost: 'Pre-cooling: power is cheap or the sun shines.', l_cooling_eco: 'A bit warmer: power is expensive now.',
+    l_cooling_normal: 'At the comfort temperature.',
+    l_hot_water_boost: 'Heating the water further: power is cheap or the sun shines.', l_hot_water_eco: 'Saving: power is expensive now.',
+    l_hot_water_normal: 'At the normal temperature.',
+    l_on: 'Running: a planned cheap moment.', l_surplus: 'Running on solar surplus.', l_off: 'Off until the next planned moment.',
+    lr_min_on_time: 'Stays on for its minimum on time.', lr_min_off_time: 'Stays off for its minimum off time.',
+    lr_below_min: 'On: below the lower limit.', lr_above_max: 'Off: above the upper limit.',
+    lr_waiting_interval: 'Waiting a moment before changing the setting again.', lr_no_comfort_temperature: 'No comfort temperature set.',
+    l_not_controlled: 'Not controlled by HomeEMS.',
+    tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
+    t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
+    t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
+    t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_phases: '{n}: charges at {v} of nominal',
+    t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
+    t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
   },
   nl: {
-    status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat',
-    shadow: 'Schaduwmodus — alleen berekenen, apparaten worden niet aangestuurd', active: 'Stuurt apparaten aan',
-    starting: 'Opstarten', no_grid_measurement: 'Geen netmeting — apparaten in veilige stand', error: 'Fout',
+    status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
+    tab_overview: 'Overzicht', tab_planning: 'Planning', tab_devices: 'Apparaten', tab_charging: 'Laadsessies',
+    shadow: 'Schaduwmodus', shadow_long: 'Alleen berekenen — apparaten worden niet aangestuurd', active: 'Stuurt aan', active_long: 'HomeEMS stuurt de apparaten aan',
+    control_toggle: 'Apparaten aansturen', starting: 'Opstarten', no_grid_measurement: 'Geen netmeting', error: 'Fout',
     price_now: 'Prijs nu', grid: 'Net', free: 'Vrije capaciteit', battery: 'Accu', savings: 'Tot nu bespaard',
     importing: 'afname', exporting: 'teruglevering', cheap: 'goedkoop', normal: 'gemiddeld', expensive: 'duur',
-    rank: '{q} van de komende 24 uur', updated: 'Planning van {t}', invalid: 'Geen geldige planning', no_data: 'Wachten op HomeEMS…',
-    not_found: 'HomeEMS is niet ingesteld of niet geladen.',
+    rank: '{q} voor de komende 24 uur', updated: 'Planning van {t}', invalid: 'Geen geldige planning', no_data: 'Wachten op HomeEMS…',
+    not_found: 'HomeEMS is niet ingesteld of niet geladen.', no_devices: 'Nog geen apparaten. Voeg een accu, laadpaal of apparaat toe op de integratiepagina van HomeEMS.',
     next: 'Wat komt er', nothing_next: 'Niets gepland', plan_saves: 'De planning bespaart {v} over de komende {h} uur ten opzichte van geen accu.',
     import_price: 'Afnameprijs', export_price: 'Terugleverprijs', price: 'Prijs', power: 'Vermogen', soc: 'Lading accu',
     house: 'Huis', devices: 'Auto & apparaten', battery_series: 'Accu (+ laden / − ontladen)', solar: 'Zon',
     now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', time: 'Tijd', grid_flow: 'Net',
+    measured: 'Gemeten', expected: 'Planning', measured_tag: 'gemeten', no_history: 'hier verschijnen de metingen',
     a_charge_grid: 'laden van net', a_charge_solar: 'laden met zon', a_discharge: 'ontladen', a_hold: 'vasthouden', a_idle: 'rust',
     departure: 'vertrek', ready_by: 'klaar om', planned: 'gepland', cost_now: 'nu: {v}', cost_planned: 'gepland: {v}',
     ev_charge_at: 'laadt vanaf {t}', ev_need: '{v} kWh nodig', ev_short: '{v} kWh tekort voor vertrek',
-    soc_est: 'geschat', target: 'doel {v}%',
-    r_plan_grid_charge: 'Laden van het net: dit is een van de goedkoopste momenten in de planning.',
-    r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu meer waard dan later.',
+    soc_est: 'geschat', target: 'doel {v}%', comfort: 'Comfort', temp_now: 'Nu', target_temp: 'Doel',
+    run_today: '{a} van {b} uur gedraaid', run_left: 'klaar om {t}', hours_day: 'Uren per dag', controlled: 'Gestuurd door HomeEMS',
+    plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', mode: 'Modus', target_soc: 'Doel', dep: 'Vertrek',
+    extra: 'extra', eco: 'zuinig', on_lbl: 'aan',
+    r_plan_grid_charge: 'Laden van het net: een van de goedkoopste momenten in de planning.',
+    r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu het meest waard.',
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
@@ -76,29 +107,49 @@ const I18N = {
     c_planned: 'Laadt nu: een gepland goedkoop moment.', c_waiting_for_cheap_slot: 'Wacht op een goedkoper moment.',
     s_idle: 'Inactief', s_waiting: 'Gepland', s_starting: 'Starten', s_running: 'Bezig', s_done: 'Klaar', s_uncertain: 'Onzeker',
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
-    m_auto: 'automatisch', m_zero_grid: 'nul op de meter', m_charge: 'laden', m_hold: 'vasthouden', m_off: 'uit',
-    e_off: 'uit', e_solar: 'zon', e_min_solar: 'min + zon', e_normal: 'normaal', e_fast: 'snel', e_smart: 'slim',
+    m_auto: 'Automatisch', m_zero_grid: 'Nul op de meter', m_charge: 'Laden', m_hold: 'Vasthouden', m_off: 'Uit',
+    e_off: 'Uit', e_solar: 'Zon', e_min_solar: 'Min + zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim',
     cheap_exp: 'goedkoop → duur',
+    k_heating: 'Verwarming', k_cooling: 'Koeling', k_hot_water: 'Warm water', k_switched: 'Schakelbare verbruiker',
+    l_heating_boost: 'Voorverwarmen: stroom is goedkoop of de zon schijnt.', l_heating_eco: 'Iets koeler: stroom is nu duur.',
+    l_heating_normal: 'Op comforttemperatuur.',
+    l_cooling_boost: 'Voorkoelen: stroom is goedkoop of de zon schijnt.', l_cooling_eco: 'Iets warmer: stroom is nu duur.',
+    l_cooling_normal: 'Op comforttemperatuur.',
+    l_hot_water_boost: 'Water verder opwarmen: stroom is goedkoop of de zon schijnt.', l_hot_water_eco: 'Zuinig: stroom is nu duur.',
+    l_hot_water_normal: 'Op normale temperatuur.',
+    l_on: 'Draait: een gepland goedkoop moment.', l_surplus: 'Draait op zonne-overschot.', l_off: 'Uit tot het volgende geplande moment.',
+    lr_min_on_time: 'Blijft aan voor de minimale aan-tijd.', lr_min_off_time: 'Blijft uit voor de minimale uit-tijd.',
+    lr_below_min: 'Aan: onder de ondergrens.', lr_above_max: 'Uit: boven de bovengrens.',
+    lr_waiting_interval: 'Wacht even voordat de instelling weer verandert.', lr_no_comfort_temperature: 'Geen comforttemperatuur ingesteld.',
+    l_not_controlled: 'Niet gestuurd door HomeEMS.',
+    tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
+    t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
+    t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
+    t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_phases: '{n}: laadt met {v} van nominaal',
+    t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
+    t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
   },
 };
 
 /* ------------------------------------------------------------------ colors (validated set, see README) */
 const PALETTE = {
   light: { house: '#257de0', devices: '#f47230', battery: '#00b894', solar: '#f2a600',
-           grid: '#e7e7e7', axis: '#c2c2c2', ink: '#191919', ink2: '#666666' },
+           grid: '#e7e7e7', axis: '#c2c2c2', ink: '#191919', ink2: '#666666', past: 'rgba(0,0,0,.035)' },
   dark: { house: '#338ced', devices: '#e76624', battery: '#00a888', solar: '#d28e05',
-          grid: '#303030', axis: '#474747', ink: '#efefef', ink2: '#9c9c9c' },
+          grid: '#303030', axis: '#474747', ink: '#efefef', ink2: '#9c9c9c', past: 'rgba(255,255,255,.04)' },
 };
-const PRICE_RAMP = { // neutral sequential ramp for the price strip: cheap (light) -> expensive (dark)
+const PRICE_RAMP = { // neutral sequential ramp: cheap (light) -> expensive (dark)
   light: ['#f2f2f2', '#d9d9d9', '#bdbdbd', '#969696', '#6e6e6e'],
   dark: ['#2b2b2b', '#404040', '#5c5c5c', '#808080', '#a8a8a8'],
 };
+const BATTERY_MODES = ['auto', 'zero_grid', 'charge', 'hold', 'off'];
+const EV_MODES = ['off', 'solar', 'min_solar', 'smart', 'normal', 'fast'];
 
 /* ------------------------------------------------------------------ shared data store */
 const Store = {
   data: {}, pending: {}, lastCreated: {}, listeners: new Set(),
-  key(entryId) { return entryId || '_' },
-  async fetch(hass, entryId) {
+  key(entryId) { return entryId || '_'; },
+  fetch(hass, entryId) {
     const k = this.key(entryId);
     if (this.pending[k]) return this.pending[k];
     const msg = { type: 'homeems/plan' };
@@ -108,7 +159,7 @@ const Store = {
       .finally(() => { delete this.pending[k]; });
     return this.pending[k];
   },
-  // Refetch when the plan sensor reports a new plan (cheap: compares one attribute).
+  // refetch when the plan sensor reports a new plan
   check(hass, entryId) {
     const k = this.key(entryId);
     const ent = Object.keys(hass.entities || {}).find(i => hass.entities[i].platform === 'homeems' && hass.entities[i].translation_key === 'plan');
@@ -118,12 +169,19 @@ const Store = {
       this.fetch(hass, entryId);
     }
   },
+  // call a service, then refresh soon so the change shows
+  async act(hass, entryId, domain, service, data) {
+    await hass.callService(domain, service, data);
+    setTimeout(() => this.fetch(hass, entryId), 700);
+    setTimeout(() => this.fetch(hass, entryId), 2500);
+  },
   emit() { for (const l of this.listeners) l(); },
 };
 
 /* ------------------------------------------------------------------ helpers */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function niceTicks(min, max, count = 4) {
   if (!(max > min)) { max = min + 1; }
@@ -134,15 +192,29 @@ function niceTicks(min, max, count = 4) {
   return out;
 }
 
+/** Measured quarters (left of now) followed by the plan (right of now); now sits at 1/3. */
+function timeline(d, hours) {
+  const H = hours * 3600000, x0 = d.now - H / 2, x1 = d.now + H;
+  const planStart = d.slots.length ? d.slots[0].s : d.now;
+  const past = (d.history || []).filter(h => h.e > x0 && h.e <= planStart + 1000).map(h => Object.assign({}, h, {
+    m: true, action: h.bat > 50 ? (h.grid > 50 ? 'charge_grid' : 'charge_solar') : h.bat < -50 ? 'discharge' : 'idle',
+  }));
+  const after = past.length ? past[past.length - 1].e : x0;
+  const fut = d.slots.filter(s => s.e > Math.max(x0, after) && s.s < x1);
+  return { x0, x1, slots: past.concat(fut) };
+}
+
 class Fmt {
   constructor(hass, data) {
     const lang = ((hass.locale && hass.locale.language) || hass.language || 'en').toLowerCase();
-    this.t = I18N[lang.startsWith('nl') ? 'nl' : 'en'];
-    this.locale = lang;
+    this.lang = lang.startsWith('nl') ? 'nl' : 'en';
+    this.t = I18N[this.lang];
     this.tz = (hass.config && hass.config.time_zone) || undefined;
     this.cur = (data && data.currency) || (hass.config && hass.config.currency) || 'EUR';
+    this.tu = (data && data.temperature_unit) || '°C';
     this._time = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', timeZone: this.tz });
     this._day = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: this.tz });
+    this._hm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: this.tz });
     this._hour = new Intl.DateTimeFormat(lang, { hour: '2-digit', hourCycle: 'h23', timeZone: this.tz });
     this._money = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 2, maximumFractionDigits: 2 });
     this._price = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 3, maximumFractionDigits: 3 });
@@ -151,6 +223,10 @@ class Fmt {
   }
   s(key, vars) { let s = this.t[key] ?? I18N.en[key] ?? key; for (const k in vars || {}) s = s.replace('{' + k + '}', vars[k]); return s; }
   time(ms) { return ms ? this._time.format(new Date(ms)) : '—'; }
+  hm(ms) { // HH:MM (24 h) for <input type=time>
+    const p = Object.fromEntries(this._hm.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+    return `${p.hour}:${p.minute}`;
+  }
   day(ms) { return this._day.format(new Date(ms)); }
   hour(ms) { return this._hour.format(new Date(ms)); }
   money(v) { return v == null ? '—' : this._money.format(v); }
@@ -159,38 +235,47 @@ class Fmt {
   watt(w) { return w == null ? '—' : Math.abs(w) >= 1000 ? this.kw(w) : this._n0.format(w) + ' W'; }
   pct(v) { return v == null ? '—' : this._n0.format(v) + '%'; }
   n1(v) { return v == null ? '—' : this._n1.format(v); }
-  when(ms, now) { // "14:15" today, "ma 14:15" otherwise
-    if (!ms) return '—';
-    return this.day(ms) === this.day(now) ? this.time(ms) : this.day(ms) + ' ' + this.time(ms);
+  temp(v) { return v == null ? '—' : this._n1.format(v) + ' ' + this.tu; }
+  when(ms, now) { return !ms ? '—' : this.day(ms) === this.day(now) ? this.time(ms) : this.day(ms) + ' ' + this.time(ms); }
+  /** One sentence on what a flexible load does now. */
+  load(l, active) {
+    if (!l.enabled) return this.s('l_not_controlled');
+    if (l.reason && this.t['lr_' + l.reason]) return this.s('lr_' + l.reason);
+    if (l.thermal && !l.daily) return this.s('l_' + l.kind + '_' + (['boost', 'eco'].includes(l.level) ? l.level : 'normal'));
+    return this.s(l.level === 'on' ? 'l_on' : l.level === 'surplus' ? 'l_surplus' : 'l_off');
   }
 }
 
 const BASE_CSS = `
   :host{display:block}
-  ha-card{padding:16px;overflow:hidden}
-  .hdr{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
-  .title{font-size:1.15em;font-weight:500;color:var(--primary-text-color)}
-  .sub{font-size:.85em;color:var(--secondary-text-color)}
-  .chip{display:inline-flex;align-items:center;gap:6px;font-size:.8em;padding:2px 10px;border-radius:12px;
-        background:var(--secondary-background-color,rgba(127,127,127,.1));color:var(--primary-text-color)}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--secondary-text-color)}
+  ha-card{padding:16px;overflow:hidden;height:100%;box-sizing:border-box}
+  .hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .title{font-size:1.1em;font-weight:500;color:var(--primary-text-color);letter-spacing:.01em}
+  .sub{font-size:.82em;color:var(--secondary-text-color)}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:.78em;padding:3px 10px;border-radius:999px;
+        background:var(--secondary-background-color,rgba(127,127,127,.1));color:var(--primary-text-color);white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--secondary-text-color);flex:none}
   .dot.on{background:var(--success-color,#0aac23)} .dot.warn{background:var(--warning-color,#fbb315)}
   .msg{color:var(--secondary-text-color);padding:12px 0}
-  .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8em;color:var(--secondary-text-color);margin:4px 0}
+  .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.78em;color:var(--secondary-text-color);margin:2px 0 6px}
   .legend span{display:inline-flex;align-items:center;gap:6px}
-  .sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+  .sw{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
   .swl{width:14px;height:0;border-top:2px solid;display:inline-block}
   .tip{position:absolute;pointer-events:none;z-index:2;background:var(--card-background-color,#fff);color:var(--primary-text-color);
-       border:1px solid var(--divider-color,rgba(0,0,0,.12));border-radius:8px;padding:8px 10px;font-size:.8em;line-height:1.45;
-       box-shadow:0 4px 12px rgba(0,0,0,.15);white-space:nowrap;display:none}
+       border:1px solid var(--divider-color,rgba(0,0,0,.12));border-radius:10px;padding:8px 10px;font-size:.78em;line-height:1.5;
+       box-shadow:0 6px 18px rgba(0,0,0,.18);white-space:nowrap;display:none}
   .tip b{font-weight:500} .tip .k{color:var(--secondary-text-color)}
-  .tip .row{display:flex;justify-content:space-between;gap:16px}
+  .tip .row{display:flex;justify-content:space-between;gap:16px;align-items:center}
   .tip .sw{margin-right:6px}
+  .tag{font-size:.85em;color:var(--secondary-text-color);margin-left:6px}
   table{border-collapse:collapse;width:100%;font-size:.8em}
-  th,td{padding:3px 6px;text-align:right;border-bottom:1px solid var(--divider-color,rgba(0,0,0,.08))}
+  th,td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--divider-color,rgba(0,0,0,.08))}
   th:first-child,td:first-child{text-align:left}
-  th{color:var(--secondary-text-color);font-weight:500}
-  button.lnk{background:none;border:none;color:var(--primary-color);cursor:pointer;font:inherit;font-size:.85em;padding:0}
+  th{color:var(--secondary-text-color);font-weight:500;position:sticky;top:0;background:var(--card-background-color)}
+  button.lnk{background:none;border:none;color:var(--primary-color);cursor:pointer;font:inherit;font-size:1em;padding:0}
+  .bar{height:6px;border-radius:3px;background:var(--divider-color,rgba(127,127,127,.2));position:relative;margin-top:6px}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+  .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--primary-text-color)}
 `;
 
 class HomeEMSBase extends HTMLElement {
@@ -199,29 +284,33 @@ class HomeEMSBase extends HTMLElement {
     this.attachShadow({ mode: 'open' });
     this._onStore = () => this._render();
   }
-  setConfig(config) { this._config = Object.assign({}, config || {}); this._render(); }
+  setConfig(config) { this._config = Object.assign({}, config || {}); this._key = null; this._render(); }
   set hass(h) {
     this._hass = h;
     Store.check(h, this._config && this._config.entry_id);
-    this._render();
+    this._render(); // re-renders only when data, theme, language or size changed
   }
   get hass() { return this._hass; }
   connectedCallback() {
     Store.listeners.add(this._onStore);
     // live values (price, grid, SOC) change between plans: refresh every 30 s while visible
     this._timer = setInterval(() => { if (this._hass) Store.fetch(this._hass, this._config && this._config.entry_id); }, 30000);
-    if (!this._ro) {
-      this._ro = new ResizeObserver(() => { const w = this.clientWidth; if (w && w !== this._w) { this._w = w; this._render(); } });
-    }
+    if (!this._ro) this._ro = new ResizeObserver(() => this._render());
     this._ro.observe(this);
+    this._key = null;
+    this._render();
   }
   disconnectedCallback() { Store.listeners.delete(this._onStore); clearInterval(this._timer); if (this._ro) this._ro.disconnect(); }
   get data() { return Store.data[Store.key(this._config && this._config.entry_id)]; }
   get dark() { return !!(this._hass && this._hass.themes && this._hass.themes.darkMode); }
   get pal() { return PALETTE[this.dark ? 'dark' : 'light']; }
+  get entryId() { return this._config && this._config.entry_id; }
   _render() {
-    if (!this._hass || !this._config) return;
+    if (!this._hass || !this._config || !this.isConnected) return;
     const d = this.data, f = new Fmt(this._hass, d);
+    const key = [d, this.dark, f.lang, this.clientWidth, this._table].map(x => typeof x === 'object' ? x : String(x));
+    if (this._key && key.every((v, i) => v === this._key[i])) return;
+    this._key = key;
     let body;
     if (!d) body = `<div class="msg">${esc(f.s('no_data'))}</div>`;
     else if (d.error) body = `<div class="msg">${esc(f.s('not_found'))}</div>`;
@@ -229,13 +318,36 @@ class HomeEMSBase extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css || ''}</style><ha-card>${body}</ha-card>`;
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
   }
+  rerender() { this._key = null; this._render(); }
   // true when an hour label at t would overlap the day label of the midnight before it
   _nearDay(t, X, f) {
-    for (let k = 1; k <= 6; k++) {
+    for (let k = 1; k <= 24; k++) {
       const m = t - k * 3600000;
       if (Number(f.hour(m)) === 0) return X(t) - X(m) < 8 + f.day(m).length * 6.2 + 10;
     }
     return false;
+  }
+  _axis(parts, f, X, x0, x1, now, y0, y1, yText, iwLeft, iwRight, p) {
+    const span = (x1 - x0) / 3600000, pxh = (iwRight - iwLeft) / span;
+    const stepH = pxh < 14 ? 6 : pxh < 28 ? 3 : 1;
+    for (let t = Math.ceil(x0 / 3600000) * 3600000; t <= x1; t += 3600000) {
+      const hr = Number(f.hour(t)), x = X(t);
+      if (hr === 0) {
+        parts.push(`<line x1="${x}" x2="${x}" y1="${y0}" y2="${y1}" stroke="${p.axis}" stroke-width="1"/>`);
+        const dx = X(now) - x, w = 8 + f.day(t).length * 6.2;
+        if (!(dx > -20 && dx < w + 14) && x + w < iwRight + 4)
+          parts.push(`<text x="${x + 4}" y="${yText}" font-size="11" fill="${p.ink2}" font-weight="500">${esc(f.day(t))}</text>`);
+      } else if (hr % stepH === 0 && x > iwLeft + 10 && x < iwRight - 10 && !this._nearDay(t, X, f) && Math.abs(x - X(now)) > 24) {
+        parts.push(`<text x="${x}" y="${yText}" font-size="11" text-anchor="middle" fill="${p.ink2}">${esc(f.hour(t))}</text>`);
+      }
+    }
+    parts.push(`<line x1="${X(now)}" x2="${X(now)}" y1="${y0 - 14}" y2="${y1}" stroke="${p.ink}" stroke-width="1.5"/>`);
+    parts.push(`<text x="${X(now)}" y="${yText}" font-size="11" text-anchor="middle" fill="${p.ink}" font-weight="600">${esc(f.s('now'))}</text>`);
+  }
+  _regionLabels(parts, f, X, x0, now, y, hasPast, p) {
+    parts.push(`<text x="${X(now) - 8}" y="${y}" font-size="11" text-anchor="end" fill="${p.ink2}">◂ ${esc(f.s('measured'))}</text>`);
+    parts.push(`<text x="${X(now) + 8}" y="${y}" font-size="11" fill="${p.ink2}">${esc(f.s('expected'))} ▸</text>`);
+    if (!hasPast) parts.push(`<text x="${(X(x0) + X(now)) / 2}" y="${y + 40}" font-size="11" text-anchor="middle" fill="${p.ink2}" font-style="italic">${esc(f.s('no_history'))}</text>`);
   }
   getCardSize() { return 4; }
 }
@@ -245,46 +357,43 @@ class HomeEMSStatusCard extends HomeEMSBase {
   static getStubConfig() { return {}; }
   get css() {
     return `
-    .hero{font-size:1.05em;color:var(--primary-text-color);margin:6px 0 12px;line-height:1.4}
-    .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
-    .tile{background:var(--secondary-background-color,rgba(127,127,127,.08));border-radius:10px;padding:8px 10px}
-    .tile .k{font-size:.75em;color:var(--secondary-text-color)}
-    .tile .v{font-size:1.35em;color:var(--primary-text-color);font-weight:500;line-height:1.3}
-    .tile .x{font-size:.75em;color:var(--secondary-text-color)}
-    .dev{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
-    .dev .n{font-weight:500;color:var(--primary-text-color)} .dev .r{color:var(--primary-text-color);font-size:.9em}
+    .hero{display:flex;gap:12px;align-items:flex-start;margin:2px 0 14px;padding:12px 14px;border-radius:12px;
+          background:var(--secondary-background-color,rgba(127,127,127,.08))}
+    .hero .ic{width:10px;height:10px;border-radius:50%;margin-top:6px;flex:none}
+    .hero .tx{font-size:1.02em;line-height:1.45;color:var(--primary-text-color)}
+    .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:14px}
+    .tile{border:1px solid var(--divider-color,rgba(0,0,0,.08));border-radius:12px;padding:8px 10px}
+    .tile .k{font-size:.72em;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
+    .tile .v{font-size:1.3em;color:var(--primary-text-color);font-weight:500;line-height:1.35}
+    .tile .x{font-size:.74em;color:var(--secondary-text-color)}
+    .dev{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
+    .dev .n{font-weight:500;color:var(--primary-text-color)}
     .dev .m{color:var(--secondary-text-color);font-size:.8em;text-align:right;white-space:nowrap}
-    .dev .d{grid-column:2/4;color:var(--secondary-text-color);font-size:.8em}
-    .bar{height:6px;border-radius:3px;background:var(--divider-color,rgba(127,127,127,.2));position:relative;margin-top:4px}
-    .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
-    .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--primary-text-color)}
-    .next{margin:0;padding:0;list-style:none;font-size:.9em}
-    .next li{display:flex;gap:10px;padding:2px 0;color:var(--primary-text-color)} .next .w{color:var(--secondary-text-color);min-width:84px}
-    h4{margin:10px 0 4px;font-size:.8em;font-weight:500;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}`;
+    .dev .d{grid-column:2/4;color:var(--secondary-text-color);font-size:.85em;line-height:1.4}
+    .next{margin:0;padding:0;list-style:none;font-size:.88em}
+    .next li{display:flex;gap:10px;padding:3px 0;color:var(--primary-text-color)} .next .w{color:var(--secondary-text-color);min-width:88px}
+    h4{margin:14px 0 4px;font-size:.72em;font-weight:500;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.06em}`;
   }
   body(d, f) {
     const p = this.pal;
-    const statusKey = d.status === 'shadow' ? 'shadow' : d.status === 'active' ? 'active' : d.status;
     const dotCls = d.status === 'active' ? 'on' : d.status === 'shadow' ? '' : 'warn';
-    const hero = this._hero(d, f);
     const tiles = [];
-    // price, with its rank among the next 24 h
     const day = d.slots.filter(s => s.e > d.now && s.s < d.now + 86400000).map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
-    let rank = '';
+    let rank = '', heroColor = p.house;
     if (d.import_price != null && day.length > 4) {
       const below = day.filter(v => v < d.import_price - 1e-9).length / day.length;
-      rank = below < 0.25 ? f.s('cheap') : below > 0.75 ? f.s('expensive') : f.s('normal');
-      rank = f.s('rank', { q: rank });
+      rank = f.s('rank', { q: below < 0.25 ? f.s('cheap') : below > 0.75 ? f.s('expensive') : f.s('normal') });
     }
     tiles.push(this._tile(f.s('price_now'), f.price(d.import_price), rank));
     if (d.grid_w != null) tiles.push(this._tile(f.s('grid'), f.watt(Math.abs(d.grid_w)), d.grid_w >= 0 ? f.s('importing') : f.s('exporting')));
-    if (d.free_current_a != null) tiles.push(this._tile(f.s('free'), f.n1(d.free_current_a) + ' A', ''));
     if (d.battery) tiles.push(this._tile(f.s('battery'), f.pct(d.battery.soc), d.battery.setpoint_w ? f.watt(d.battery.setpoint_w) : ''));
+    if (d.free_current_a != null) tiles.push(this._tile(f.s('free'), f.n1(d.free_current_a) + ' A', ''));
     tiles.push(this._tile(f.s('savings'), f.money(d.savings_total), ''));
 
     const devs = [];
     if (d.battery) {
       const b = d.battery;
+      heroColor = p.battery;
       devs.push(`<div class="dev"><span class="sw" style="background:${p.battery}"></span><span class="n">${esc(b.name)}</span>
         <span class="m">${esc(f.s('m_' + b.mode))}</span>
         <span class="d">${esc(f.s('r_' + (b.reason || 'no_plan')))}${this._socBar(b.soc, b.min_soc, null, p.battery)}</span></div>`);
@@ -294,12 +403,16 @@ class HomeEMSStatusCard extends HomeEMSBase {
       if (c.connected && c.needed_kwh > 0.05) extra.push(f.s('ev_need', { v: f.n1(c.needed_kwh) }));
       if (c.next_start && c.next_start > d.now) extra.push(f.s('ev_charge_at', { t: f.when(c.next_start, d.now) }));
       if (c.shortfall_kwh > 0.1) extra.push(f.s('ev_short', { v: f.n1(c.shortfall_kwh) }));
-      const soc = c.soc != null ? f.pct(c.soc) + (c.soc_estimated ? ' (' + f.s('soc_est') + ')' : '') : '';
       devs.push(`<div class="dev"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span>
         <span class="m">${esc(f.s('e_' + c.mode))}${c.current_a ? ' · ' + f.n1(c.current_a) + ' A' : ''}</span>
-        <span class="d">${esc(f.s('c_' + (c.reason || 'mode_off')))} ${esc(extra.join(' · '))}
-        ${c.soc != null ? `<div class="sub">${esc(soc)} · ${esc(f.s('target', { v: f.n1(c.target_soc) }))} · ${esc(f.s('departure'))} ${esc(f.time(c.departure))}</div>
-        ${this._socBar(c.soc, null, c.target_soc, p.devices)}` : ''}</span></div>`);
+        <span class="d">${esc(f.s('c_' + (c.reason || 'mode_off')))}${extra.length ? ' ' + esc(extra.join(' · ')) : ''}
+        ${c.soc != null ? this._socBar(c.soc, null, c.target_soc, p.devices) : ''}</span></div>`);
+    }
+    for (const l of d.loads || []) {
+      const right = l.thermal && l.temperature != null ? f.temp(l.temperature) + (l.target != null ? ' → ' + f.temp(l.target) : '')
+        : l.daily ? f.s('run_today', { a: f.n1(l.run_today_h), b: f.n1(l.daily_hours) }) : '';
+      devs.push(`<div class="dev"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(l.name)}</span>
+        <span class="m">${esc(right)}</span><span class="d">${esc(f.load(l, d.active))}</span></div>`);
     }
     for (const a of d.appliances) {
       const extra = [];
@@ -312,8 +425,8 @@ class HomeEMSStatusCard extends HomeEMSBase {
     }
     const next = this._next(d, f);
     return `<div class="hdr"><span class="title">${esc(this._config.title || d.title || f.s('status_title'))}</span>
-        <span class="chip"><span class="dot ${dotCls}"></span>${esc(f.s(statusKey))}</span></div>
-      <div class="hero">${esc(hero)}</div>
+        <span class="chip" title="${esc(f.s(d.status === 'active' ? 'active_long' : 'shadow_long'))}"><span class="dot ${dotCls}"></span>${esc(f.s(d.status))}</span></div>
+      <div class="hero"><span class="ic" style="background:${heroColor}"></span><span class="tx">${esc(this._hero(d, f))}</span></div>
       <div class="tiles">${tiles.join('')}</div>
       ${devs.join('')}
       <h4>${esc(f.s('next'))}</h4>
@@ -321,26 +434,32 @@ class HomeEMSStatusCard extends HomeEMSBase {
         : `<div class="sub">${esc(f.s('nothing_next'))}</div>`}`;
   }
   _hero(d, f) {
-    if (!d.valid && d.status !== 'no_grid_measurement') return f.s('invalid') + (d.reason ? ' (' + d.reason + ')' : '');
     if (d.status === 'no_grid_measurement') return f.s('no_grid_measurement');
+    if (!d.valid) return f.s('invalid') + (d.reason ? ' (' + d.reason + ')' : '');
     if (d.battery) return f.s('r_' + (d.battery.reason || 'no_plan'));
     const ch = d.chargers.find(c => c.connected);
     if (ch) return f.s('c_' + (ch.reason || 'mode_off'));
-    return f.s(d.status === 'active' ? 'active' : 'shadow');
+    const l = (d.loads || [])[0];
+    if (l) return l.name + ': ' + f.load(l, d.active);
+    return f.s(d.status === 'active' ? 'active_long' : 'shadow_long');
   }
   _tile(k, v, x) { return `<div class="tile"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="x">${esc(x)}</div></div>`; }
   _socBar(soc, min, target, color) {
     if (soc == null) return '';
-    return `<div class="bar"><i style="width:${Math.max(0, Math.min(100, soc))}%;background:${color}"></i>
+    return `<div class="bar"><i style="width:${clamp(soc, 0, 100)}%;background:${color}"></i>
       ${target != null ? `<b style="left:calc(${Math.min(100, target)}% - 1px)"></b>` : ''}
-      ${min != null && min > 0 ? `<b style="left:calc(${min}% - 1px);opacity:.4"></b>` : ''}</div>`;
+      ${min != null && min > 0 ? `<b style="left:calc(${min}% - 1px);opacity:.35"></b>` : ''}</div>`;
   }
   _next(d, f) {
     const out = [];
     if (d.battery) for (const w of d.battery.windows || []) if (w.e > d.now) out.push({ t: Math.max(w.s, d.now), text: `${d.battery.name}: ${f.s('a_charge_grid')} → ${f.time(w.e)} (${f.n1(w.kwh)} kWh)` });
     for (const c of d.chargers) if (c.next_start && c.next_start > d.now) out.push({ t: c.next_start, text: `${c.name}: ${f.s('ev_charge_at', { t: f.time(c.next_start) })}` });
     for (const a of d.appliances) if (a.status === 'waiting' && a.planned_start) out.push({ t: a.planned_start, text: `${a.name}: ${f.s('planned')}` });
-    return out.sort((a, b) => a.t - b.t).slice(0, 5);
+    for (const l of d.loads || []) {
+      const s = d.slots.find(x => x.s > d.now && x.lv && ['on', 'boost'].includes(x.lv[l.id]) && !['on', 'boost'].includes(l.level));
+      if (s) out.push({ t: s.s, text: `${l.name}: ${s.lv[l.id] === 'on' ? f.s('on_lbl') : f.s('extra')}` });
+    }
+    return out.sort((a, b) => a.t - b.t).slice(0, 6);
   }
   getCardSize() { return 6; }
 }
@@ -348,167 +467,158 @@ class HomeEMSStatusCard extends HomeEMSBase {
 /* ======================================================================= plan card (time series) */
 class HomeEMSPlanCard extends HomeEMSBase {
   static getStubConfig() { return { hours: 24 }; }
-  get css() { return `.wrap{position:relative} svg{display:block;width:100%;overflow:visible} .saves{font-size:.85em;color:var(--secondary-text-color);margin-top:6px}`; }
-  _slots(d) {
-    const hours = Number(this._config.hours) || 24;
-    const until = d.now + hours * 3600000;
-    return d.slots.filter(s => s.e > d.now - 900000 && s.s < until);
-  }
+  get css() { return `.wrap{position:relative} svg{display:block;width:100%;overflow:visible} .saves{font-size:.82em;color:var(--secondary-text-color);margin-top:6px}`; }
+  get hours() { return Number(this._config.hours) || 24; }
   body(d, f) {
-    const p = this.pal, slots = this._slots(d);
+    const p = this.pal, { slots } = timeline(d, this.hours);
     const updated = d.created ? f.s('updated', { t: f.time(d.created) }) : f.s('invalid');
     const hasDev = slots.some(s => sum(s.loads) > 0), hasBat = slots.some(s => s.bat != null), hasSolar = slots.some(s => s.solar > 0);
     const legend = [
       `<span><i class="sw" style="background:${p.house}"></i>${esc(f.s('house'))}</span>`,
       hasDev ? `<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('devices'))}</span>` : '',
       hasBat ? `<span><i class="sw" style="background:${p.battery}"></i>${esc(f.s('battery_series'))}</span>` : '',
-      hasSolar ? `<span><i class="swl" style="border-color:${p.solar}"></i>${esc(f.s('solar'))}</span>` : '',
+      hasSolar ? `<span><i class="swl" style="border-color:${p.solar};border-top-style:dashed"></i>${esc(f.s('solar'))}</span>` : '',
     ].join('');
     const saves = d.battery && d.battery.cost != null && d.battery.cost_without != null && d.battery.cost_without - d.battery.cost > 0.005
       ? `<div class="saves">${esc(f.s('plan_saves', { v: f.money(d.battery.cost_without - d.battery.cost), h: Math.round((d.horizon_end - d.now) / 3600000) }))}</div>` : '';
-    const table = this._table ? this._tableHtml(slots, d, f) : '';
     return `<div class="hdr"><span class="title">${esc(this._config.title || f.s('plan_title'))}</span>
         <span class="sub">${esc(updated)} · <button class="lnk" id="tbl">${esc(f.s(this._table ? 'chart' : 'table'))}</button></span></div>
-      ${this._table ? table : `<div class="legend">
+      ${this._table ? this._tableHtml(slots, d, f) : `<div class="legend">
           <span><i class="swl" style="border-color:${p.ink}"></i>${esc(f.s('import_price'))}</span>
           <span><i class="swl" style="border-color:${p.ink2}"></i>${esc(f.s('export_price'))}</span>${legend}</div>
         <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>${saves}`}`;
   }
   afterRender(d, f) {
     const btn = this.shadowRoot.getElementById('tbl');
-    if (btn) btn.onclick = () => { this._table = !this._table; this._render(); };
+    if (btn) btn.onclick = () => { this._table = !this._table; this.rerender(); };
     if (!this._table) this._draw(d, f);
   }
   _tableHtml(slots, d, f) {
-    const rows = slots.map(s => `<tr><td>${esc(f.when(s.s, d.now))}</td><td>${f.price(s.ip)}</td><td>${f.price(s.ep)}</td>
-      <td>${f.watt(s.house)}</td><td>${f.watt(sum(s.loads))}</td><td>${f.watt(s.solar)}</td><td>${f.watt(s.bat)}</td>
-      <td>${s.action ? esc(f.s('a_' + s.action)) : ''}</td><td>${f.pct(s.soc)}</td><td>${f.watt(s.grid)}</td></tr>`).join('');
-    return `<div style="max-height:420px;overflow:auto"><table><thead><tr><th>${esc(f.s('time'))}</th><th>${esc(f.s('import_price'))}</th>
+    const rows = slots.map(s => `<tr><td>${esc(f.when(s.s, d.now))}${s.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}</td>
+      <td>${f.price(s.ip)}</td><td>${f.price(s.ep)}</td><td>${f.watt(s.house)}</td><td>${f.watt(sum(s.loads))}</td><td>${f.watt(s.solar)}</td>
+      <td>${f.watt(s.bat)}</td><td>${s.action ? esc(f.s('a_' + s.action)) : ''}</td><td>${f.pct(s.soc)}</td><td>${f.watt(s.grid)}</td></tr>`).join('');
+    return `<div style="max-height:460px;overflow:auto"><table><thead><tr><th>${esc(f.s('time'))}</th><th>${esc(f.s('import_price'))}</th>
       <th>${esc(f.s('export_price'))}</th><th>${esc(f.s('house'))}</th><th>${esc(f.s('devices'))}</th><th>${esc(f.s('solar'))}</th>
       <th>${esc(f.s('battery'))}</th><th></th><th>${esc(f.s('soc'))}</th><th>${esc(f.s('grid_flow'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   _draw(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const slots = this._slots(d);
-    if (!svg || !slots.length) return;
+    const { x0, x1, slots } = timeline(d, this.hours);
+    if (!svg) return;
     const p = this.pal, W = Math.max(280, this.clientWidth - 32);
-    const hasBat = slots.some(s => s.soc != null);
-    const L = 48, R = 12, gap = 30, hP = 96, hW = 150, hS = hasBat ? 70 : 0, axisH = 20;
-    const top = 18, yP0 = top, yW0 = yP0 + hP + gap, yS0 = yW0 + hW + gap, H = (hasBat ? yS0 + hS : yW0 + hW) + axisH;
-    const x0 = slots[0].s, x1 = slots[slots.length - 1].e, iw = W - L - R;
-    const X = t => L + (t - x0) / (x1 - x0) * iw;
+    const hasBat = !!d.battery;
+    const L = 48, R = 12, gap = 30, hP = 92, hW = 150, hS = hasBat ? 70 : 0, axisH = 20;
+    const top = 42, yP0 = top, yW0 = yP0 + hP + gap, yS0 = yW0 + hW + gap, H = (hasBat ? yS0 + hS : yW0 + hW) + axisH;
+    const iw = W - L - R, X = t => L + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
     const parts = [];
-    const hline = (y, x_a = L, x_b = W - R, c = p.grid) => `<line x1="${x_a}" x2="${x_b}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="1" shape-rendering="crispEdges"/>`;
+    const hline = (y, c = p.grid) => `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="1" shape-rendering="crispEdges"/>`;
     const text = (x, y, s, anchor = 'end', c = p.ink2, extra = '') => `<text x="${x}" y="${y}" fill="${c}" font-size="11" text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
+    const bottom = H - axisH + 2;
+    // measured part: a faint background so past and plan are told apart at a glance
+    parts.push(`<rect x="${L}" y="${top - 8}" width="${X(d.now) - L}" height="${bottom - top + 8}" fill="${p.past}"/>`);
+    this._regionLabels(parts, f, X, x0, d.now, 12, slots.some(s => s.m), p);
 
     // ---- price panel
     const prices = slots.flatMap(s => [s.ip, s.ep]).filter(v => v != null);
-    const pt = niceTicks(Math.min(0, ...prices), Math.max(...prices), 3);
+    const pt = niceTicks(Math.min(0, ...prices), Math.max(0.1, ...prices), 3);
     const YP = v => yP0 + hP - (v - pt[0]) / (pt[pt.length - 1] - pt[0]) * hP;
-    parts.push(text(0, yP0 - 10, f.s('price') + (f.cur === 'EUR' ? ' (ct/kWh)' : ' (/kWh)'), 'start', p.ink2, 'font-weight="500"'));
+    parts.push(text(0, yP0 - 8, f.s('price') + (f.cur === 'EUR' ? ' (ct/kWh)' : ' (/kWh)'), 'start', p.ink2, 'font-weight="500"'));
     for (const v of pt) { parts.push(hline(YP(v))); parts.push(text(L - 6, YP(v) + 4, (f.cur === 'EUR' ? f._n1.format(v * 100) : f.n1(v)))); }
-    const step = key => { let dd = ''; for (const s of slots) if (s[key] != null) dd += `${dd ? 'L' : 'M'}${X(s.s)},${YP(s[key])}L${X(s.e)},${YP(s[key])}`; return dd; };
-    parts.push(`<path d="${step('ep')}" fill="none" stroke="${p.ink2}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
-    parts.push(`<path d="${step('ip')}" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    const step = key => { let dd = ''; for (const s of slots) if (s[key] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(s[key]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(s[key]).toFixed(1)}`; return dd; };
+    parts.push(`<path d="${step('ep')}" fill="none" stroke="${p.ink2}" stroke-width="2" stroke-linejoin="round"/>`);
+    parts.push(`<path d="${step('ip')}" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linejoin="round"/>`);
 
-    // ---- power panel (stacked columns; battery discharge below zero; solar as line)
+    // ---- power panel: stacked areas with a line on each layer; discharge below zero; solar dashed
     const pos = slots.map(s => (s.house || 0) + sum(s.loads) + Math.max(0, s.bat || 0));
     const neg = slots.map(s => Math.min(0, s.bat || 0));
     const wt = niceTicks(Math.min(0, ...neg) / 1000, Math.max(0.5, ...pos.map(v => v / 1000), ...slots.map(s => (s.solar || 0) / 1000)), 4);
     const YW = kw => yW0 + hW - (kw - wt[0]) / (wt[wt.length - 1] - wt[0]) * hW;
     parts.push(text(0, yW0 - 10, f.s('power'), 'start', p.ink2, 'font-weight="500"'));
-    for (const v of wt) { parts.push(hline(YW(v), L, W - R, v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YW(v) + 4, f._n1.format(v) + ' kW')); }
-    const slotW = iw / slots.length, bw = Math.max(1, Math.min(24, slotW - 2)), rad = Math.min(4, bw / 3);
-    const col = (x, yBase, yEnd, color, roundEnd) => { // column from yBase to yEnd; round the data end only
-      const h = Math.abs(yEnd - yBase);
-      if (h < 0.5) return '';
-      const yTop = Math.min(yBase, yEnd), up = yEnd < yBase, r = roundEnd ? Math.min(rad, h) : 0;
-      if (!r) return `<rect x="${x}" y="${yTop}" width="${bw}" height="${h}" fill="${color}"/>`;
-      return up
-        ? `<path d="M${x},${yBase}V${yEnd + r}Q${x},${yEnd} ${x + r},${yEnd}H${x + bw - r}Q${x + bw},${yEnd} ${x + bw},${yEnd + r}V${yBase}Z" fill="${color}"/>`
-        : `<path d="M${x},${yBase}V${yEnd - r}Q${x},${yEnd} ${x + r},${yEnd}H${x + bw - r}Q${x + bw},${yEnd} ${x + bw},${yEnd - r}V${yBase}Z" fill="${color}"/>`;
-    };
-    slots.forEach((s, i) => {
-      const x = X(s.s) + (slotW - bw) / 2;
-      const segs = [[s.house || 0, p.house], [sum(s.loads), p.devices], [Math.max(0, s.bat || 0), p.battery]].filter(g => g[0] > 0.5);
-      let acc = 0;
-      segs.forEach((g, j) => {
-        const y0 = YW(acc / 1000) - (j ? 1 : 0), y1 = YW((acc + g[0]) / 1000) + (j < segs.length - 1 ? 1 : 0); // 2px surface gap
-        parts.push(col(x, y0, Math.min(y0, y1), g[1], j === segs.length - 1));
-        acc += g[0];
-      });
-      if (neg[i] < -0.5) parts.push(col(x, YW(0), YW(neg[i] / 1000), p.battery, true));
-    });
-    if (slots.some(s => s.solar > 0)) {
-      let dd = '', area = '';
-      slots.forEach((s, i) => { const xm = X(s.s) + slotW / 2, y = YW((s.solar || 0) / 1000); dd += `${i ? 'L' : 'M'}${xm},${y}`; });
-      area = dd + `L${X(slots[slots.length - 1].s) + slotW / 2},${YW(0)}L${X(slots[0].s) + slotW / 2},${YW(0)}Z`;
-      parts.push(`<path d="${area}" fill="${p.solar}" fill-opacity=".10" stroke="none"/>`);
-      parts.push(`<path d="${dd}" fill="none" stroke="${p.solar}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
-      let peak = 0; slots.forEach((s, i) => { if ((s.solar || 0) > (slots[peak].solar || 0)) peak = i; });
-      parts.push(text(X(slots[peak].s) + slotW / 2, YW(slots[peak].solar / 1000) - 6, f.s('solar'), 'middle', p.ink2));
+    for (const v of wt) { parts.push(hline(YW(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YW(v) + 4, f._n1.format(v) + ' kW')); }
+    const fillOp = this.dark ? 0.32 : 0.26;
+    const pts = vals => { const out = []; slots.forEach((s, i) => { out.push([X(s.s), YW(vals[i] / 1000)]); out.push([X(s.e), YW(vals[i] / 1000)]); }); return out; };
+    const linePath = pp => pp.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('');
+    const band = (lo, hi) => linePath(pts(hi)) + pts(lo).reverse().map(q => `L${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('') + 'Z';
+    if (slots.length) {
+      const layers = [
+        [slots.map(s => s.house || 0), p.house],
+        [slots.map(s => sum(s.loads)), p.devices],
+        [slots.map(s => Math.max(0, s.bat || 0)), p.battery],
+      ].filter(l => l[0].some(v => v > 0.5));
+      let acc = slots.map(() => 0);
+      const tops = [];
+      for (const [vals, color] of layers) {
+        const next = acc.map((v, i) => v + vals[i]);
+        parts.push(`<path d="${band(acc, next)}" fill="${color}" fill-opacity="${fillOp}" stroke="none"/>`);
+        tops.push([next, color]);
+        acc = next;
+      }
+      for (const [vals, color] of tops) parts.push(`<path d="${linePath(pts(vals))}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`);
+      if (neg.some(v => v < -0.5)) {
+        parts.push(`<path d="${band(slots.map(() => 0), neg)}" fill="${p.battery}" fill-opacity="${fillOp}" stroke="none"/>`);
+        parts.push(`<path d="${linePath(pts(neg))}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round"/>`);
+      }
+      if (slots.some(s => s.solar > 0)) {
+        const sol = slots.map(s => s.solar || 0);
+        parts.push(`<path d="${band(slots.map(() => 0), sol)}" fill="${p.solar}" fill-opacity=".12" stroke="none"/>`);
+        parts.push(`<path d="${linePath(pts(sol))}" fill="none" stroke="${p.solar}" stroke-width="2" stroke-dasharray="6 3" stroke-linejoin="round"/>`);
+      }
     }
 
-    // ---- battery charge panel
+    // ---- battery charge panel (filled line)
     if (hasBat) {
       const YS = v => yS0 + hS - v / 100 * hS;
       parts.push(text(0, yS0 - 10, f.s('soc'), 'start', p.ink2, 'font-weight="500"'));
       for (const v of [0, 50, 100]) { parts.push(hline(YS(v))); parts.push(text(L - 6, YS(v) + 4, v + '%')); }
-      if (d.battery && d.battery.min_soc > 0) { parts.push(hline(YS(d.battery.min_soc), L, W - R, p.axis)); parts.push(text(W - R, YS(d.battery.min_soc) - 3, f.s('min'), 'end')); }
-      let dd = ''; slots.forEach(s => { if (s.soc != null) dd += `${dd ? 'L' : 'M'}${X(s.e)},${YS(s.soc)}`; });
-      if (d.battery && d.battery.soc != null) dd = `M${X(Math.max(d.now, x0))},${YS(d.battery.soc)}` + dd.replace(/^M/, 'L');
-      parts.push(`<path d="${dd}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+      if (d.battery.min_soc > 0) { parts.push(hline(YS(d.battery.min_soc), p.axis)); parts.push(text(W - R, YS(d.battery.min_soc) - 3, f.s('min'), 'end')); }
+      const pp = [];
+      for (const s of slots) {
+        if (s.soc == null) continue;
+        if (!s.m && d.battery.soc != null && !pp.some(q => q.now)) pp.push({ x: X(d.now), y: YS(d.battery.soc), now: true });
+        pp.push({ x: X(s.m ? s.e : s.e), y: YS(s.soc) });
+      }
+      if (pp.length > 1) {
+        const dd = pp.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('');
+        parts.push(`<path d="${dd}L${pp[pp.length - 1].x.toFixed(1)},${YS(0)}L${pp[0].x.toFixed(1)},${YS(0)}Z" fill="${p.battery}" fill-opacity="${this.dark ? 0.22 : 0.16}"/>`);
+        parts.push(`<path d="${dd}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round"/>`);
+      }
     }
 
-    // ---- time axis: hours, day boundaries, now
-    const yAxis = H - axisH + 14;
-    const stepH = iw / ((x1 - x0) / 3600000) < 28 ? (iw / ((x1 - x0) / 3600000) < 14 ? 6 : 3) : 1;
-    for (let t = Math.ceil(x0 / 3600000) * 3600000; t <= x1; t += 3600000) {
-      const hr = Number(f.hour(t));
-      if (hr === 0) {
-        parts.push(`<line x1="${X(t)}" x2="${X(t)}" y1="${top}" y2="${H - axisH + 2}" stroke="${p.axis}" stroke-width="1"/>`);
-        parts.push(text(X(t) + 4, yAxis, f.day(t), 'start', p.ink2, 'font-weight="500"'));
-      } else if (hr % stepH === 0 && X(t) > L + 10 && X(t) < W - R - 10 && !this._nearDay(t, X, f) && Math.abs(X(t) - X(d.now)) > 24) parts.push(text(X(t), yAxis, f.hour(t), 'middle'));
-    }
-    if (d.now >= x0 && d.now <= x1) {
-      parts.push(`<line x1="${X(d.now)}" x2="${X(d.now)}" y1="${top}" y2="${H - axisH + 2}" stroke="${p.ink}" stroke-width="1"/>`);
-      parts.push(text(X(d.now), yAxis, f.s('now'), 'middle', p.ink, 'font-weight="500"'));
-    }
-    parts.push(`<line id="cross" x1="0" x2="0" y1="${top}" y2="${H - axisH + 2}" stroke="${p.ink2}" stroke-width="1" visibility="hidden"/>`);
-    parts.push(`<rect id="hit" x="${L}" y="${top}" width="${iw}" height="${H - axisH - top}" fill="transparent"/>`);
+    this._axis(parts, f, X, x0, x1, d.now, top - 8, bottom, H - axisH + 15, L, W - R, p);
+    parts.push(`<line id="cross" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="${p.ink2}" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>`);
+    parts.push(`<rect id="hit" x="${L}" y="${top}" width="${iw}" height="${bottom - top}" fill="transparent"/>`);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.setAttribute('height', H);
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', f.s('plan_title'));
     svg.innerHTML = parts.join('');
 
-    // ---- hover: crosshair + tooltip for the slot under the pointer
+    // ---- hover: crosshair + tooltip for the quarter under the pointer
     const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), names = this._names(d);
-    const show = ev => {
+    hit.addEventListener('mousemove', ev => {
       const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
-      const i = Math.max(0, Math.min(slots.length - 1, Math.floor((mx - L) / slotW))), s = slots[i];
-      const cx = X(s.s) + slotW / 2;
+      const t = x0 + (mx - L) / iw * (x1 - x0), s = slots.find(q => q.s <= t && t < q.e);
+      if (!s) { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); return; }
+      const cx = (X(s.s) + X(s.e)) / 2;
       cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
       const row = (k, v, c) => `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c}"></i>` : ''}${esc(k)}</span><b>${esc(v)}</b></div>`;
       const loads = Object.entries(s.loads || {}).map(([id, w]) => row(names[id] || id, f.watt(w), p.devices)).join('');
-      tip.innerHTML = `<div><b>${esc(f.when(s.s, d.now))}–${esc(f.time(s.e))}</b></div>
-        ${row(f.s('import_price'), f.price(s.ip))}${row(f.s('export_price'), f.price(s.ep))}
+      tip.innerHTML = `<div><b>${esc(f.when(s.s, d.now))}–${esc(f.time(s.e))}</b>${s.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}</div>
+        ${s.ip != null ? row(f.s('import_price'), f.price(s.ip)) : ''}${s.ep != null ? row(f.s('export_price'), f.price(s.ep)) : ''}
         ${row(f.s('house'), f.watt(s.house), p.house)}${loads}
-        ${s.bat != null ? row(f.s('battery') + (s.action ? ' · ' + f.s('a_' + s.action) : ''), f.watt(s.bat), p.battery) : ''}
+        ${s.bat != null ? row(f.s('battery') + (s.action && s.action !== 'idle' ? ' · ' + f.s('a_' + s.action) : ''), f.watt(s.bat), p.battery) : ''}
         ${s.solar ? row(f.s('solar'), f.watt(s.solar), p.solar) : ''}
         ${s.grid != null ? row(f.s('grid_flow'), f.watt(s.grid)) : ''}${s.soc != null ? row(f.s('soc'), f.pct(s.soc)) : ''}`;
       tip.style.display = 'block';
       const px = cx * r.width / W, tw = tip.offsetWidth;
-      tip.style.left = (px + 12 + tw > r.width ? px - tw - 12 : px + 12) + 'px';
-      tip.style.top = '8px';
-    };
-    hit.addEventListener('mousemove', show);
+      tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px';
+      tip.style.top = '24px';
+    });
     hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); });
   }
   _names(d) {
     const out = {};
-    for (const c of d.chargers) out[c.id] = c.name;
-    for (const a of d.appliances) out[a.id] = a.name;
+    for (const x of [...d.chargers, ...d.appliances, ...(d.loads || [])]) out[x.id] = x.name;
     return out;
   }
   getCardSize() { return 7; }
@@ -520,94 +630,96 @@ class HomeEMSScheduleCard extends HomeEMSBase {
   get css() { return `.wrap{position:relative} svg{display:block;width:100%}`; }
   body(d, f) {
     const p = this.pal, ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
+    const hasLoads = (d.loads || []).some(l => l.thermal && !l.daily);
     return `<div class="hdr"><span class="title">${esc(this._config.title || f.s('schedule_title'))}</span>
       <span class="sub">${d.created ? esc(f.s('updated', { t: f.time(d.created) })) : ''}</span></div>
-      <div class="legend"><span>${esc(f.s('price'))}: ${ramp.map(c => `<i class="sw" style="background:${c}"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>
+      <div class="legend"><span>${esc(f.s('price'))}: ${ramp.map(c => `<i class="sw" style="background:${c};border-radius:1px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>
         ${d.battery ? `<span><i class="sw" style="background:${p.battery}"></i>${esc(f.s('a_charge_grid'))} / ${esc(f.s('a_charge_solar'))}</span>
         <span><i class="sw" style="background:${p.battery};opacity:.35"></i>${esc(f.s('a_discharge'))}</span>` : ''}
-        <span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('devices'))}</span></div>
+        <span><i class="sw" style="background:${p.devices}"></i>${esc(hasLoads ? f.s('on_lbl') + ' / ' + f.s('extra') : f.s('devices'))}</span>
+        ${hasLoads ? `<span><i class="sw" style="background:${p.devices};opacity:.35"></i>${esc(f.s('eco'))}</span>` : ''}</div>
       <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>`;
   }
   afterRender(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const hours = Number(this._config.hours) || 24, until = d.now + hours * 3600000;
-    const slots = d.slots.filter(s => s.e > d.now - 900000 && s.s < until);
-    if (!svg || !slots.length) return;
+    const { x0, x1, slots } = timeline(d, Number(this._config.hours) || 24);
+    if (!svg) return;
     const p = this.pal, ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
     const W = Math.max(280, this.clientWidth - 32), labelW = Math.min(130, W * 0.28), R = 8, iw = W - labelW - R;
-    const x0 = slots[0].s, x1 = slots[slots.length - 1].e, X = t => labelW + (Math.max(x0, Math.min(x1, t)) - x0) / (x1 - x0) * iw;
-    const rows = [], items = [];
-    const rowH = 30, barH = 18;
-    // price strip
-    const sorted = slots.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
-    const q = v => { const k = sorted.filter(x => x < v - 1e-9).length / Math.max(1, sorted.length); return Math.min(4, Math.floor(k * 5)); };
-    rows.push({ label: f.s('price'), draw: y => slots.map(s => {
-      const x = X(s.s), w = Math.max(1, X(s.e) - x - (slots.length > 60 ? 0 : 1));
-      items.push({ x, w, y, h: barH, html: `<b>${esc(f.when(s.s, d.now))}–${esc(f.time(s.e))}</b><br>${esc(f.s('import_price'))}: ${esc(f.price(s.ip))}` });
-      return `<rect x="${x}" y="${y + (rowH - barH) / 2}" width="${w}" height="${barH}" fill="${ramp[q(s.ip)]}"/>`;
-    }).join('') });
-    // battery actions, merged into runs
-    if (d.battery) {
+    const X = t => labelW + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
+    const rows = [], items = [], rowH = 32, barH = 18, top = 18;
+    const bar = (x, w, y, color, op = 1) => `<rect x="${x.toFixed(1)}" y="${y + (rowH - barH) / 2}" width="${Math.max(2, w).toFixed(1)}" height="${barH}" rx="4" fill="${color}" fill-opacity="${op}"/>`;
+    const span = (r, extra = '') => `${esc(f.when(r.s, d.now))}–${esc(f.time(r.e))}${extra}`;
+    const runsOf = (pick) => { // merge consecutive quarters with the same value
       const runs = [];
       for (const s of slots) {
-        const a = s.action && s.action !== 'idle' ? s.action : null;
-        const last = runs[runs.length - 1];
-        if (last && last.a === a && last.e === s.s) { last.e = s.e; last.w.push(s.bat || 0); } else runs.push({ a, s: s.s, e: s.e, w: [s.bat || 0] });
+        const v = pick(s); const last = runs[runs.length - 1];
+        if (v == null) continue;
+        if (last && last.v === v && Math.abs(last.e - s.s) < 1000) { last.e = s.e; last.n += 1; last.w += (s.bat || 0); last.m = last.m && !!s.m; }
+        else runs.push({ v, s: s.s, e: s.e, n: 1, w: s.bat || 0, m: !!s.m });
       }
-      rows.push({ label: d.battery.name, draw: y => runs.filter(r => r.a && r.a !== 'hold').map(r => {
-        const x = X(r.s), w = Math.max(2, X(r.e) - x - 2), op = r.a === 'discharge' ? 0.35 : 1;
-        const avg = r.w.reduce((a, b) => a + b, 0) / r.w.length;
-        const label = r.a === 'charge_grid' ? '↑' : r.a === 'charge_solar' ? '☀' : '↓';
-        items.push({ x, w, y, h: barH, html: `<b>${esc(d.battery.name)}: ${esc(f.s('a_' + r.a))}</b><br>${esc(f.when(r.s, d.now))}–${esc(f.time(r.e))} · ${esc(f.watt(avg))}` });
-        return `<rect x="${x}" y="${y + (rowH - barH) / 2}" width="${w}" height="${barH}" rx="4" fill="${p.battery}" fill-opacity="${op}"/>`
-          + (w > 18 ? `<text x="${x + w / 2}" y="${y + rowH / 2 + 4}" font-size="11" text-anchor="middle" fill="${p.ink}">${label}</text>` : '');
+      return runs;
+    };
+    // price strip (quintiles of the visible prices)
+    const sorted = slots.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
+    const q = v => Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / Math.max(1, sorted.length) * 5));
+    rows.push({ label: f.s('price'), draw: y => slots.filter(s => s.ip != null).map(s => {
+      const x = X(s.s), w = Math.max(1, X(s.e) - x);
+      items.push({ x, w, y, html: `<b>${span(s)}</b><br>${esc(f.s('import_price'))}: ${esc(f.price(s.ip))}` });
+      return `<rect x="${x.toFixed(1)}" y="${y + (rowH - barH) / 2}" width="${(w + 0.3).toFixed(1)}" height="${barH}" fill="${ramp[q(s.ip)]}"/>`;
+    }).join('') });
+    if (d.battery) {
+      const runs = runsOf(s => s.action && !['idle', 'hold'].includes(s.action) ? s.action : null);
+      rows.push({ label: d.battery.name, draw: y => runs.map(r => {
+        const x = X(r.s), w = X(r.e) - x - 2;
+        const icon = r.v === 'charge_grid' ? '↑' : r.v === 'charge_solar' ? '☀' : '↓';
+        items.push({ x, w, y, html: `<b>${esc(d.battery.name)}: ${esc(f.s('a_' + r.v))}</b>${r.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}<br>${span(r, ' · ' + f.watt(r.w / r.n))}` });
+        return bar(x, w, y, p.battery, r.v === 'discharge' ? 0.35 : 1)
+          + (w > 18 ? `<text x="${x + w / 2}" y="${y + rowH / 2 + 4}" font-size="11" text-anchor="middle" fill="${p.ink}">${icon}</text>` : '');
       }).join('') });
     }
-    // chargers: planned charging, departure marker
     for (const c of d.chargers) {
-      const runs = [];
-      for (const s of slots) {
-        const w = (s.loads || {})[c.id] || 0, last = runs[runs.length - 1];
-        if (w <= 0) continue;
-        if (last && last.e === s.s) { last.e = s.e; last.kwh += w * (s.e - s.s) / 3.6e9; } else runs.push({ s: s.s, e: s.e, kwh: w * (s.e - s.s) / 3.6e9 });
-      }
+      const runs = runsOf(s => ((s.loads || {})[c.id] || 0) > 0 ? 'on' : null);
       rows.push({ label: c.name, draw: y => runs.map(r => {
-        const x = X(r.s), w = Math.max(2, X(r.e) - x - 2);
-        items.push({ x, w, y, h: barH, html: `<b>${esc(c.name)}</b><br>${esc(f.when(r.s, d.now))}–${esc(f.time(r.e))} · ${esc(f.n1(r.kwh))} kWh` });
-        return `<rect x="${x}" y="${y + (rowH - barH) / 2}" width="${w}" height="${barH}" rx="4" fill="${p.devices}"/>`;
+        const x = X(r.s), w = X(r.e) - x - 2;
+        items.push({ x, w, y, html: `<b>${esc(c.name)}</b>${r.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}<br>${span(r)}` });
+        return bar(x, w, y, p.devices);
       }).join('') + this._marker(X, x0, x1, c.departure, y, rowH, f.s('departure'), p) });
     }
-    // appliances: planned run, ready-by marker
+    for (const l of d.loads || []) {
+      const runs = runsOf(s => s.m ? (((s.loads || {})[l.id] || 0) > 0 ? 'on' : null)
+        : (s.lv && ['boost', 'eco', 'on', 'surplus'].includes(s.lv[l.id]) ? s.lv[l.id] : null));
+      rows.push({ label: l.name, draw: y => runs.map(r => {
+        const x = X(r.s), w = X(r.e) - x - 2;
+        const lbl = r.v === 'eco' ? f.s('eco') : r.v === 'boost' ? f.s('extra') : r.v === 'surplus' ? f.s('solar') : f.s('on_lbl');
+        items.push({ x, w, y, html: `<b>${esc(l.name)}: ${esc(lbl)}</b>${r.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}<br>${span(r)}` });
+        return bar(x, w, y, p.devices, r.v === 'eco' ? 0.35 : 1);
+      }).join('') + (l.daily ? this._marker(X, x0, x1, l.period_end, y, rowH, f.s('ready_by'), p) : '') });
+    }
     for (const a of d.appliances) {
       const start = a.status === 'running' && a.started ? a.started : a.planned_start;
+      const past = runsOf(s => s.m && ((s.loads || {})[a.id] || 0) > 0 ? 'on' : null);
       rows.push({ label: a.name, draw: y => {
-        let out = '';
+        let out = past.map(r => { const x = X(r.s), w = X(r.e) - x - 2; items.push({ x, w, y, html: `<b>${esc(a.name)}</b><span class="tag">${esc(f.s('measured_tag'))}</span><br>${span(r)}` }); return bar(x, w, y, p.devices); }).join('');
         if (start && ['waiting', 'starting', 'running'].includes(a.status)) {
-          const e = start + a.duration_s * 1000, x = X(start), w = Math.max(2, X(e) - x - 2);
-          items.push({ x, w, y, h: barH, html: `<b>${esc(a.name)}: ${esc(f.s('s_' + a.status))}</b><br>${esc(f.when(start, d.now))}–${esc(f.time(e))} · ${esc(f.n1(a.energy_kwh))} kWh`
+          const e = start + a.duration_s * 1000, x = X(start), w = X(e) - x - 2;
+          items.push({ x, w, y, html: `<b>${esc(a.name)}: ${esc(f.s('s_' + a.status))}</b><br>${esc(f.when(start, d.now))}–${esc(f.time(e))} · ${esc(f.n1(a.energy_kwh))} kWh`
             + (a.planned_cost != null ? `<br>${esc(f.s('cost_planned', { v: f.money(a.planned_cost) }))}${a.cost_if_now != null ? ', ' + esc(f.s('cost_now', { v: f.money(a.cost_if_now) })) : ''}` : '') });
-          out += `<rect x="${x}" y="${y + (rowH - barH) / 2}" width="${w}" height="${barH}" rx="4" fill="${p.devices}"/>`;
+          out += bar(x, w, y, p.devices);
         }
         return out + this._marker(X, x0, x1, a.finish_by, y, rowH, f.s('ready_by'), p);
       } });
     }
-    const axisH = 18, H = rows.length * rowH + axisH;
-    const parts = [];
+    const axisH = 20, bodyH = rows.length * rowH, H = top + bodyH + axisH;
+    const parts = [`<rect x="${labelW}" y="${top - 4}" width="${X(d.now) - labelW}" height="${bodyH + 4}" fill="${p.past}"/>`];
+    this._regionLabels(parts, f, X, x0, d.now, 11, true, p); // no "measurements appear here" note in this compact chart
     rows.forEach((r, i) => {
-      const y = i * rowH;
+      const y = top + i * rowH;
       parts.push(`<text x="0" y="${y + rowH / 2 + 4}" font-size="12" fill="${p.ink}">${esc(r.label.length > 18 ? r.label.slice(0, 17) + '…' : r.label)}</text>`);
       parts.push(`<line x1="${labelW}" x2="${W - R}" y1="${y + rowH - 0.5}" y2="${y + rowH - 0.5}" stroke="${p.grid}" stroke-width="1"/>`);
       parts.push(r.draw(y));
     });
-    const stepH = iw / ((x1 - x0) / 3600000) < 28 ? (iw / ((x1 - x0) / 3600000) < 14 ? 6 : 3) : 1;
-    for (let t = Math.ceil(x0 / 3600000) * 3600000; t <= x1; t += 3600000) {
-      const hr = Number(f.hour(t));
-      if (hr === 0) {
-        parts.push(`<line x1="${X(t)}" x2="${X(t)}" y1="0" y2="${H - axisH}" stroke="${p.axis}" stroke-width="1"/>`);
-        parts.push(`<text x="${X(t) + 4}" y="${H - 4}" font-size="11" fill="${p.ink2}" font-weight="500">${esc(f.day(t))}</text>`);
-      } else if (hr % stepH === 0 && X(t) > labelW + 8 && X(t) < W - R - 8 && !this._nearDay(t, X, f)) parts.push(`<text x="${X(t)}" y="${H - 4}" font-size="11" text-anchor="middle" fill="${p.ink2}">${esc(f.hour(t))}</text>`);
-    }
-    if (d.now >= x0) parts.push(`<line x1="${X(d.now)}" x2="${X(d.now)}" y1="0" y2="${H - axisH}" stroke="${p.ink}" stroke-width="1"/>`);
+    this._axis(parts, f, X, x0, x1, d.now, top, top + bodyH, H - 4, labelW, W - R, p);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.setAttribute('height', H);
     svg.setAttribute('role', 'img');
@@ -619,25 +731,274 @@ class HomeEMSScheduleCard extends HomeEMSBase {
       if (!it) { tip.style.display = 'none'; return; }
       tip.innerHTML = it.html; tip.style.display = 'block';
       const px = mx * r.width / W, tw = tip.offsetWidth;
-      tip.style.left = (px + 12 + tw > r.width ? px - tw - 12 : px + 12) + 'px';
-      tip.style.top = (it.y * r.height / H + rowH) + 'px';
+      tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px';
+      tip.style.top = ((it.y + rowH) * r.height / H) + 'px';
     });
     svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
   }
   _marker(X, x0, x1, t, y, rowH, label, p) {
     if (!t || t < x0 || t > x1) return '';
     const x = X(t);
-    return `<line x1="${x}" x2="${x}" y1="${y + 3}" y2="${y + rowH - 3}" stroke="${p.ink}" stroke-width="2" stroke-linecap="round"/>`
-      + `<text x="${x - 4}" y="${y + 11}" font-size="10" text-anchor="end" fill="${p.ink2}">${label}</text>`;
+    return `<line x1="${x}" x2="${x}" y1="${y + 4}" y2="${y + rowH - 4}" stroke="${p.ink}" stroke-width="2" stroke-linecap="round"/>`
+      + `<text x="${x - 4}" y="${y + 12}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(label)}</text>`;
   }
   getCardSize() { return 4; }
 }
 
+/* ======================================================================= devices card (controls) */
+class HomeEMSDevicesCard extends HomeEMSBase {
+  static getStubConfig() { return {}; }
+  get css() {
+    return `
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+    .dv{border:1px solid var(--divider-color,rgba(0,0,0,.1));border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+    .top{display:flex;align-items:center;gap:10px}
+    .top .n{font-weight:500;font-size:1.02em;color:var(--primary-text-color);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .top .k{font-size:.74em;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.05em}
+    .why{font-size:.88em;line-height:1.45;color:var(--secondary-text-color)}
+    .big{display:flex;align-items:baseline;gap:10px;color:var(--primary-text-color)}
+    .big .v{font-size:1.6em;font-weight:500} .big .s{font-size:.85em;color:var(--secondary-text-color)}
+    .seg{display:flex;flex-wrap:wrap;gap:4px;background:var(--secondary-background-color,rgba(127,127,127,.1));padding:3px;border-radius:10px}
+    .seg button{flex:1 1 auto;border:none;background:none;color:var(--primary-text-color);font:inherit;font-size:.8em;padding:6px 8px;border-radius:8px;cursor:pointer;white-space:nowrap}
+    .seg button.on{background:var(--card-background-color,#fff);box-shadow:0 1px 3px rgba(0,0,0,.18);font-weight:500}
+    .seg button:hover:not(.on){background:rgba(127,127,127,.12)}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.88em;color:var(--primary-text-color)}
+    .row .l{color:var(--secondary-text-color)}
+    .step{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--divider-color,rgba(0,0,0,.12));border-radius:10px;overflow:hidden}
+    .step button{border:none;background:none;color:var(--primary-text-color);width:32px;height:30px;font-size:1.1em;cursor:pointer}
+    .step button:hover{background:rgba(127,127,127,.12)}
+    .step span{min-width:64px;text-align:center;font-weight:500}
+    .tg{position:relative;width:40px;height:22px;border-radius:11px;background:var(--divider-color,rgba(127,127,127,.35));border:none;cursor:pointer;flex:none;transition:background .15s}
+    .tg::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+    .tg.on{background:var(--primary-color)} .tg.on::after{left:21px}
+    .btns{display:flex;gap:8px;flex-wrap:wrap}
+    .btn{border:1px solid var(--divider-color,rgba(0,0,0,.15));background:none;color:var(--primary-text-color);font:inherit;font-size:.85em;padding:7px 14px;border-radius:10px;cursor:pointer}
+    .btn.pri{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+    .btn:hover{filter:brightness(1.05)}
+    input[type=time],input[type=datetime-local]{font:inherit;font-size:.9em;color:var(--primary-text-color);background:var(--secondary-background-color,rgba(127,127,127,.1));
+      border:1px solid var(--divider-color,rgba(0,0,0,.12));border-radius:8px;padding:4px 8px;color-scheme:light dark}
+    .empty{color:var(--secondary-text-color);font-size:.9em;padding:8px 0}`;
+  }
+  body(d, f) {
+    const p = this.pal, tiles = [];
+    const ent = id => (d.entities || {})[id] || {};
+    if (d.battery) {
+      const b = d.battery, e = ent(b.id);
+      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.battery}"></span><span class="n">${esc(b.name)}</span><span class="k">${esc(f.s('battery'))}</span></div>
+        <div class="big"><span class="v">${esc(f.pct(b.soc))}</span><span class="s">${b.power_w ? esc(f.watt(b.power_w)) : ''}</span></div>
+        ${this._bar(b.soc, null, p.battery)}
+        <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
+        ${e.battery_mode ? this._seg(BATTERY_MODES.map(m => [m, f.s('m_' + m)]), b.mode, `select|${e.battery_mode}`) : ''}</div>`);
+    }
+    for (const c of d.chargers) {
+      const e = ent(c.id);
+      const dep = !!c.departure;
+      const depVal = dep ? f.hm(c.departure) : '';
+      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span><span class="k">${esc(c.connected ? '🔌' : '')}</span></div>
+        <div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${c.soc_estimated ? esc(f.s('soc_est')) : ''}${c.power_w ? ' · ' + esc(f.watt(c.power_w)) : ''}</span></div>
+        ${this._bar(c.soc, c.target_soc, p.devices)}
+        <div class="why">${esc(f.s('c_' + (c.reason || 'mode_off')))}</div>
+        ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
+        <div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`) : esc(f.pct(c.target_soc))}</div>
+        <div class="row"><span class="l">${esc(f.s('dep'))}</span>${e.ev_departure ? `<input type="time" value="${esc(depVal)}" data-act="time|${e.ev_departure}">` : esc(depVal)}</div></div>`);
+    }
+    for (const l of d.loads || []) {
+      const e = ent(l.id);
+      const main = l.thermal ? f.temp(l.temperature) : (l.on ? f.s('on_lbl') : f.s('e_off'));
+      const sub = l.thermal && l.target != null ? `${f.s('target_temp')} ${f.temp(l.target)}` : l.power_w ? f.watt(l.power_w) : '';
+      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(l.name)}</span><span class="k">${esc(f.s('k_' + l.kind))}</span></div>
+        <div class="big"><span class="v">${esc(main)}</span><span class="s">${esc(sub)}</span></div>
+        <div class="why">${esc(f.load(l, d.active))}</div>
+        ${l.thermal && e.load_comfort_temperature ? `<div class="row"><span class="l">${esc(f.s('comfort'))}</span>${this._stepper(f.temp(l.comfort), `num|${e.load_comfort_temperature}|${l.comfort}|0.5|-50|100`)}</div>` : ''}
+        ${l.daily ? `<div class="row"><span class="l">${esc(f.s('run_today', { a: f.n1(l.run_today_h), b: f.n1(l.daily_hours) }))}</span><span class="l">${esc(f.s('run_left', { t: f.time(l.period_end) }))}</span></div>
+          ${this._bar(l.daily_hours ? l.run_today_h / l.daily_hours * 100 : 0, null, p.devices)}
+          ${e.load_daily_hours ? `<div class="row"><span class="l">${esc(f.s('hours_day'))}</span>${this._stepper(f.n1(l.daily_hours) + ' h', `num|${e.load_daily_hours}|${l.daily_hours}|0.5|0|24`)}</div>` : ''}` : ''}
+        ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span><button class="tg ${l.enabled ? 'on' : ''}" aria-pressed="${l.enabled}" data-act="toggle|${e.load_control}|${l.enabled}"></button></div>` : ''}</div>`);
+    }
+    for (const a of d.appliances) {
+      const e = ent(a.id), busy = ['waiting', 'starting', 'running'].includes(a.status);
+      const info = a.status === 'waiting' && a.planned_start ? `${f.s('planned')} ${f.when(a.planned_start, d.now)}${a.finish_by ? ' · ' + f.s('ready_by') + ' ' + f.when(a.finish_by, d.now) : ''}` : '';
+      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(a.name)}</span><span class="k">${esc(f.s('s_' + a.status))}</span></div>
+        <div class="why">${esc(info)}${a.status === 'waiting' && a.planned_cost != null && a.cost_if_now != null ? '<br>' + esc(f.s('cost_planned', { v: f.money(a.planned_cost) }) + ' · ' + f.s('cost_now', { v: f.money(a.cost_if_now) })) : ''}</div>
+        <div class="btns">${e.appliance_schedule && !busy ? `<button class="btn pri" data-act="press|${e.appliance_schedule}">${esc(f.s('plan_run'))}</button>` : ''}
+          ${e.appliance_cancel && busy ? `<button class="btn" data-act="press|${e.appliance_cancel}">${esc(f.s('cancel'))}</button>` : ''}</div>
+        ${e.appliance_auto_schedule ? `<div class="row"><span class="l">${esc(f.s('auto_plan'))}</span><button class="tg ${this._isOn(e.appliance_auto_schedule) ? 'on' : ''}" data-act="toggle|${e.appliance_auto_schedule}|${this._isOn(e.appliance_auto_schedule)}"></button></div>` : ''}</div>`);
+    }
+    if (d.tuning) tiles.push(this._tuning(d, f));
+    return `${this._config.title === false ? '' : `<div class="hdr"><span class="title">${esc(this._config.title || f.s('devices_title'))}</span></div>`}
+      ${tiles.length ? `<div class="grid">${tiles.join('')}</div>` : `<div class="empty">${esc(f.s('no_devices'))}</div>`}`;
+  }
+  _tuning(d, f) {
+    const t = d.tuning, hub = (d.entities || {}).hub || {}, rows = [], names = {};
+    for (const x of [...d.chargers, ...(d.loads || [])]) names[x.id] = x.name;
+    const pc = v => Math.round(v * 100) + '%';
+    if (t.battery && t.battery.fits) {
+      const b = t.battery;
+      if (b.dead_time_s != null) rows.push([f.s('t_response'), f.s('t_response_v', { v: f.n1(b.dead_time_s + b.time_constant_s) })]);
+      rows.push([f.s('t_strength'), f.s('t_strength_v', { p: b.kp.toFixed(2), i: b.ki.toFixed(2) })]);
+    }
+    if (t.battery && (t.battery.charge_runs >= 3 || t.battery.discharge_runs >= 3))
+      rows.push([f.s('t_eff'), f.s('t_eff_v', { c: pc(t.battery.charge_efficiency), d: pc(t.battery.discharge_efficiency) })]);
+    const notes = [];
+    for (const [id, c] of Object.entries(t.chargers || {})) if (c.ready && c.ratio != null && c.ratio < 0.9)
+      notes.push(c.ratio < 0.45 ? f.s('t_one_phase', { n: names[id] || id }) : f.s('t_phases', { n: names[id] || id, v: pc(c.ratio) }));
+    for (const [id, l] of Object.entries(t.loads || {})) if (l.ready && l.power_w != null) notes.push(f.s('t_power', { n: names[id] || id, v: f.watt(l.power_w) }));
+    if (t.battery && t.battery.oscillations) notes.push(f.s('t_osc', { v: t.battery.oscillations }));
+    return `<div class="dv"><div class="top"><span class="sw" style="background:var(--primary-color)"></span><span class="n">${esc(f.s('tuning'))}</span>
+        <span class="k">${esc(f.s('t_' + t.state))}</span></div>
+      <div class="why">${esc(f.s('t_intro'))}</div>
+      ${rows.map(([k, v]) => `<div class="row"><span class="l">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}
+      ${notes.length ? `<div class="why">${notes.map(esc).join('<br>')}</div>` : t.state === 'learning' ? `<div class="why">${esc(f.s('t_wait'))}</div>` : ''}
+      ${hub.self_tuning ? `<div class="row"><span class="l">${esc(f.s('tuning'))}</span><button class="tg ${t.enabled ? 'on' : ''}" aria-pressed="${t.enabled}" data-act="toggle|${hub.self_tuning}|${t.enabled}"></button></div>` : ''}
+      ${hub.reset_tuning && t.state !== 'off' ? `<div class="btns"><button class="btn" data-act="press|${hub.reset_tuning}">${esc(f.s('t_reset'))}</button></div>` : ''}</div>`;
+  }
+  _isOn(entityId) { const st = this._hass.states[entityId]; return !!st && st.state === 'on'; }
+  _bar(v, target, color) {
+    if (v == null) return '';
+    return `<div class="bar"><i style="width:${clamp(v, 0, 100)}%;background:${color}"></i>${target != null ? `<b style="left:calc(${clamp(target, 0, 100)}% - 1px)"></b>` : ''}</div>`;
+  }
+  _seg(options, current, act) {
+    return `<div class="seg" role="group">${options.map(([v, label]) => `<button class="${v === current ? 'on' : ''}" aria-pressed="${v === current}" data-act="${act}|${v}">${esc(label)}</button>`).join('')}</div>`;
+  }
+  _stepper(label, act) {
+    return `<span class="step"><button data-act="${act}|-" aria-label="−">−</button><span>${esc(label)}</span><button data-act="${act}|+" aria-label="+">+</button></span>`;
+  }
+  afterRender() {
+    const run = (domain, service, data) => Store.act(this._hass, this.entryId, domain, service, data);
+    this.shadowRoot.querySelectorAll('[data-act]').forEach(el => {
+      const a = el.dataset.act.split('|');
+      if (el.tagName === 'INPUT') {
+        el.addEventListener('change', () => run('time', 'set_value', { entity_id: a[1], time: el.value + ':00' }));
+        return;
+      }
+      el.addEventListener('click', () => {
+        if (a[0] === 'select') run('select', 'select_option', { entity_id: a[1], option: a[2] });
+        else if (a[0] === 'press') run('button', 'press', { entity_id: a[1] });
+        else if (a[0] === 'toggle') run('switch', a[2] === 'true' ? 'turn_off' : 'turn_on', { entity_id: a[1] });
+        else if (a[0] === 'num') {
+          const [, id, cur, st, lo, hi, dir] = a;
+          const v = clamp(Number(cur) + (dir === '+' ? 1 : -1) * Number(st), Number(lo), Number(hi));
+          run('number', 'set_value', { entity_id: id, value: Math.round(v * 100) / 100 });
+        }
+      });
+    });
+  }
+  getCardSize() { return 6; }
+}
+
+/* ======================================================================= dashboard panel (sidebar, with tabs) */
+// Registered by the integration as a sidebar page: no YAML, no resources to add.
+const TABS = ['overview', 'planning', 'devices', 'charging'];
+class HomeEMSPanel extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update(); }
+  set hass(h) { this._hass = h; if (!this._built) this._build(); for (const c of this._cards) c.hass = h; this._update(); }
+  set narrow(n) { this._narrow = n; this._update(); }
+  set panel(p) { this._panel = p; }
+  set route(_r) {}
+  connectedCallback() { Store.listeners.add(this._onStore); }
+  disconnectedCallback() { Store.listeners.delete(this._onStore); }
+  get _entry() { return (this._panel && this._panel.config && this._panel.config.entry_id) || undefined; }
+  get _tab() { const t = (location.hash || '').replace('#', ''); return TABS.includes(t) ? t : (localStorage.getItem('homeems-tab') || 'overview'); }
+  _build() {
+    this._built = true;
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;min-height:100vh;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,inherit)}
+      header{position:sticky;top:0;z-index:3;background:var(--app-header-background-color,var(--primary-background-color));
+             color:var(--app-header-text-color,var(--primary-text-color));border-bottom:1px solid var(--divider-color,rgba(0,0,0,.1))}
+      .bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px 0 4px;box-sizing:border-box;max-width:1500px;margin:0 auto}
+      .ttl{font-size:20px;font-weight:400;flex:1;padding-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .ctl{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(127,127,127,.14);cursor:pointer;border:none;color:inherit;font-family:inherit}
+      .ctl .dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.6}
+      .ctl.on .dot{background:var(--success-color,#0aac23);opacity:1}
+      .ctl .tg{position:relative;width:34px;height:20px;border-radius:10px;background:rgba(127,127,127,.45);flex:none}
+      .ctl .tg::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+      .ctl.on .tg{background:var(--primary-color)} .ctl.on .tg::after{left:17px}
+      nav{display:flex;gap:4px;max-width:1500px;margin:0 auto;padding:0 12px;overflow-x:auto;scrollbar-width:none}
+      nav button{border:none;background:none;color:inherit;opacity:.72;font:inherit;font-size:14px;font-weight:500;padding:12px 14px 10px;cursor:pointer;
+                 border-bottom:2px solid transparent;white-space:nowrap;letter-spacing:.02em}
+      nav button.on{opacity:1;border-bottom-color:var(--primary-color);color:var(--primary-color)}
+      nav button:hover{opacity:1}
+      main{max-width:1500px;margin:0 auto;padding:16px}
+      .pane{display:none;gap:16px} .pane.on{display:grid}
+      .two{grid-template-columns:minmax(300px,400px) minmax(0,1fr);align-items:start}
+      .one{grid-template-columns:minmax(0,1fr)}
+      .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+      @media (max-width:870px){.two{grid-template-columns:minmax(0,1fr)} main{padding:8px} .pane{gap:8px} .ctl .lbl{display:none}}
+    </style>
+    <header><div class="bar"><span id="menu"></span><span class="ttl" id="ttl">HomeEMS</span>
+      <button class="ctl" id="ctl" title=""><span class="dot"></span><span class="lbl" id="ctl-l"></span><span class="tg"></span></button></div>
+      <nav id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</nav></header>
+    <main>
+      <section class="pane two" id="p-overview"><div class="col" id="ov-l"></div><div class="col" id="ov-r"></div></section>
+      <section class="pane one" id="p-planning"></section>
+      <section class="pane one" id="p-devices"></section>
+      <section class="pane one" id="p-charging"></section>
+    </main>`;
+    const cfg = this._entry ? { entry_id: this._entry } : {};
+    const add = (tag, conf, where) => {
+      const el = document.createElement(tag);
+      el.setConfig(Object.assign({}, cfg, conf));
+      this.shadowRoot.getElementById(where).appendChild(el);
+      this._cards.push(el);
+      return el;
+    };
+    add('homeems-status-card', {}, 'ov-l');
+    add('homeems-plan-card', { hours: 24 }, 'ov-r');
+    add('homeems-plan-card', { hours: 36 }, 'p-planning');
+    add('homeems-schedule-card', { hours: 36 }, 'p-planning');
+    add('homeems-devices-card', {}, 'p-devices');
+    this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+      localStorage.setItem('homeems-tab', b.dataset.tab);
+      window.history.replaceState(window.history.state, '', '#' + b.dataset.tab);
+      this._update();
+    }));
+    this.shadowRoot.getElementById('ctl').addEventListener('click', () => {
+      const d = Store.data[Store.key(this._entry)], id = d && d.entities && d.entities.hub && d.entities.hub.control_active;
+      if (id) Store.act(this._hass, this._entry, 'switch', d.active ? 'turn_off' : 'turn_on', { entity_id: id });
+    });
+  }
+  _update() {
+    if (!this._built || !this._hass) return;
+    const f = new Fmt(this._hass, Store.data[Store.key(this._entry)]);
+    const d = Store.data[Store.key(this._entry)], ok = d && !d.error;
+    // menu button for the sidebar on small screens
+    if (customElements.get('ha-menu-button')) {
+      if (!this._menu) { this._menu = document.createElement('ha-menu-button'); this.shadowRoot.getElementById('menu').appendChild(this._menu); }
+      this._menu.hass = this._hass; this._menu.narrow = this._narrow;
+    }
+    this.shadowRoot.getElementById('ttl').textContent = (ok && d.title) || 'HomeEMS';
+    const ctl = this.shadowRoot.getElementById('ctl');
+    ctl.classList.toggle('on', !!(ok && d.active));
+    ctl.style.display = ok && d.entities && d.entities.hub && d.entities.hub.control_active ? '' : 'none';
+    ctl.title = f.s(ok && d.active ? 'active_long' : 'shadow_long');
+    this.shadowRoot.getElementById('ctl-l').textContent = f.s(ok && d.active ? 'active' : 'shadow');
+    // the charging tab only with a charger and the report card loaded
+    const hasEV = ok && d.chargers.length && customElements.get('homeems-ev-report-card');
+    if (hasEV && !this._ev) {
+      this._ev = document.createElement('homeems-ev-report-card');
+      try { this._ev.setConfig({ type: 'custom:homeems-ev-report-card' }); this.shadowRoot.getElementById('p-charging').appendChild(this._ev); this._cards.push(this._ev); this._ev.hass = this._hass; }
+      catch (e) { this._ev = null; }
+    }
+    let tab = this._tab;
+    if (tab === 'charging' && !this._ev) tab = 'overview';
+    for (const t of TABS) {
+      const b = this.shadowRoot.getElementById('t-' + t);
+      b.textContent = f.s('tab_' + t);
+      b.classList.toggle('on', t === tab);
+      b.style.display = t === 'charging' && !this._ev ? 'none' : '';
+      this.shadowRoot.getElementById('p-' + t).classList.toggle('on', t === tab);
+    }
+    if (this._shown !== tab) { this._shown = tab; for (const c of this._cards) if (c.rerender) c.rerender(); }
+  }
+}
+if (!customElements.get('homeems-panel')) customElements.define('homeems-panel', HomeEMSPanel);
+
 /* ------------------------------------------------------------------ register */
 const CARDS = [
   ['homeems-status-card', HomeEMSStatusCard, 'HomeEMS status', 'What HomeEMS does now, and why.'],
-  ['homeems-plan-card', HomeEMSPlanCard, 'HomeEMS plan', 'Price, power and battery over the planning horizon.'],
-  ['homeems-schedule-card', HomeEMSScheduleCard, 'HomeEMS schedule', 'When the battery, chargers and appliances are planned.'],
+  ['homeems-plan-card', HomeEMSPlanCard, 'HomeEMS plan', 'Price, power and battery: measured and planned.'],
+  ['homeems-schedule-card', HomeEMSScheduleCard, 'HomeEMS schedule', 'When the battery, chargers and appliances run.'],
+  ['homeems-devices-card', HomeEMSDevicesCard, 'HomeEMS devices', 'Every device with its controls.'],
 ];
 window.customCards = window.customCards || [];
 for (const [tag, cls, name, description] of CARDS) {

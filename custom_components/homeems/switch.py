@@ -6,9 +6,11 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import LOAD_MODELS
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -30,6 +32,24 @@ class ControlSwitch(HomeEMSEntity, SwitchEntity):
         await self.runtime.async_set_active(False)
 
 
+class SelfTuningSwitch(HomeEMSEntity, SwitchEntity):
+    """On: HomeEMS tunes its control loop and learns efficiencies and device power itself."""
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        super().__init__(rt, "self_tuning")
+        self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        return self.runtime.self_tuning
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.runtime.async_set_self_tuning(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.runtime.async_set_self_tuning(False)
+
+
 class AutoScheduleSwitch(HomeEMSEntity, SwitchEntity):
     """Plan automatically as soon as the appliance reports it is ready."""
 
@@ -48,8 +68,28 @@ class AutoScheduleSwitch(HomeEMSEntity, SwitchEntity):
         self.runtime.update_appliance(self.subentry_id, auto_schedule=False)
 
 
+class LoadControlSwitch(HomeEMSEntity, SwitchEntity):
+    """Off: HomeEMS leaves this device alone (a thermostat goes back to comfort)."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        fl = rt.loads[sid]
+        super().__init__(rt, "load_control", sid, fl.name, LOAD_MODELS.get(fl.kind))
+
+    @property
+    def is_on(self) -> bool:
+        return self.runtime.loads[self.subentry_id].enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.runtime.async_update_load(self.subentry_id, enabled=True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.runtime.async_update_load(self.subentry_id, enabled=False)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
-    async_add_entities([ControlSwitch(rt)])
+    async_add_entities([ControlSwitch(rt), SelfTuningSwitch(rt)])
     for sid in rt.appliances:
         async_add_entities([AutoScheduleSwitch(rt, sid)], config_subentry_id=sid)
+    for sid in rt.loads:
+        async_add_entities([LoadControlSwitch(rt, sid)], config_subentry_id=sid)

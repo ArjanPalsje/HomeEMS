@@ -319,6 +319,7 @@ class HomeEMSRuntime:
         self._tick_lock = asyncio.Lock()
         self.history: list[dict] = []  # measured values per quarter hour (last 48 h)
         self.self_tuning = True  # learn control gains, efficiencies and device power
+        self._plan_without_battery = False
         self._hist: dict | None = None
 
     # ------------------------------------------------------------- construction
@@ -577,6 +578,9 @@ class HomeEMSRuntime:
             if self.active:
                 await bat.adapter.async_set(0.0)
             return measured
+        if self._plan_without_battery and r.capacity_kwh:
+            self._plan_without_battery = False
+            self.request_replan()
         slot = self.plan.battery.slot_at(now) if self.plan and self.plan.battery and self.plan.battery.valid else None
         free_w = min(self.grid.headroom_a(phase_i)) * self._voltage() * self.grid.phases if phase_i else 0.0
         fast_ev_w = sum(
@@ -1177,7 +1181,10 @@ class HomeEMSRuntime:
             cfg = PlannerConfig(
                 slot_s=_f(self.conf, CONF_SLOT_MINUTES) * 60, max_horizon_s=_f(self.conf, CONF_HORIZON_H) * 3600,
             )
-            args = (now, self.tariff, self.consumption, solar, self.grid, self._battery_spec(),
+            spec = self._battery_spec()
+            # the battery has not reported yet (e.g. right after a restart): plan again as soon as it does
+            self._plan_without_battery = self.battery is not None and spec is None
+            args = (now, self.tariff, self.consumption, solar, self.grid, spec,
                     self._ev_inputs(now), self._appliance_inputs(now), cfg)
             result: PlanResult = await self.hass.async_add_executor_job(
                 partial(make_plan, *args, flex=self._flex_inputs(now)))

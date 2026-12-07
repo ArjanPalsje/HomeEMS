@@ -33,10 +33,8 @@ class HomeEMSEntity(Entity):
         else:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, subentry_id)}, name=device_name, manufacturer=NAME,
-                model=model,
+                model=model, via_device=(DOMAIN, entry_id),
             )
-            if runtime.hub_device_id:
-                self._attr_device_info["via_device_id"] = runtime.hub_device_id
         self._last_written: Any = object()
 
     async def async_added_to_hass(self) -> None:

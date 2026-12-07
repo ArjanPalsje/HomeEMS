@@ -265,3 +265,26 @@ async def test_websocket_plan(hass: HomeAssistant, entry: MockConfigEntry, freez
     assert app["status"] == "waiting" and app["planned_start"]
     # the planned run shows up as a load in the slots
     assert any(app["id"] in s["loads"] for s in data["slots"])
+
+
+async def test_replans_when_battery_reports_late(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """Right after a restart the battery may not have reported yet: plan again as soon as it does."""
+    freezer.move_to("2026-12-07 20:00:00+00:00")
+    _set_states(hass)
+    hass.states.async_set("sensor.bat_soc", "unavailable")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    rt = entry.runtime_data
+    for _ in range(3):
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass)
+        hass.states.async_set("sensor.bat_soc", "unavailable")
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert rt.plan is not None and rt.plan.battery is None
+    for _ in range(3):  # the battery reports: a new plan with the battery follows within seconds
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert rt.plan.battery is not None and rt.plan.battery.valid

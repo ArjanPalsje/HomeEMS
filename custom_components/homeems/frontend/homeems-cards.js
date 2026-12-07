@@ -395,7 +395,16 @@ class HomeEMSBase extends HTMLElement {
     // browsers without scroll anchoring (Safari, the iOS app) jump back up on every refresh
     const h = this.offsetHeight;
     if (h) this.style.minHeight = h + 'px';
-    this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css || ''}</style><ha-card>${body}</ha-card>`;
+    // keep the same <ha-card> and only replace what is in it: a new ha-card draws its content a moment later
+    // (Lit renders asynchronously), so the page is briefly too short and the browser scrolls back to the top
+    const css = `${BASE_CSS}${this.css || ''}`;
+    if (!this._card || !this._card.isConnected) {
+      this.shadowRoot.innerHTML = '<style></style><ha-card></ha-card>';
+      this._style = this.shadowRoot.querySelector('style');
+      this._card = this.shadowRoot.querySelector('ha-card');
+    }
+    if (this._style.textContent !== css) this._style.textContent = css;
+    this._card.innerHTML = body;
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
     if (h) this.style.minHeight = '';
   }

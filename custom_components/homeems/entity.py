@@ -33,7 +33,7 @@ class HomeEMSEntity(Entity):
         else:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, subentry_id)}, name=device_name, manufacturer=NAME,
-                model=model, via_device=(DOMAIN, entry_id),
+                model=model, via_device_id=runtime.hub_device_id,
             )
         self._last_written: Any = object()
 

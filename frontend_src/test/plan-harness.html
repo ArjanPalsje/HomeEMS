@@ -80,7 +80,7 @@ const plan = {
     battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
       charge_efficiency: 0.948, discharge_efficiency: 0.931, charge_runs: 4, discharge_runs: 3 },
     chargers: { ev1: { ratio: 0.33, ready: true } }, loads: { hp1: { power_w: 1430, ready: true }, pump1: { power_w: null, ready: false } } },
-  history: hist,
+  history: location.search.includes('short') ? hist.slice(-2) : hist,
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
     bat1: { battery_mode: 'select.home_battery_mode' },
@@ -90,7 +90,7 @@ const plan = {
     hp1: { load_comfort_temperature: 'number.hp_comfort', load_control: 'switch.hp_control' },
     pump1: { load_daily_hours: 'number.pump_hours', load_control: 'switch.pump_control' },
   },
-  slots,
+  slots: location.search.includes('short') ? slots.slice(0, 48) : slots,
 };
 const hass = {
   language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },

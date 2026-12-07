@@ -148,9 +148,9 @@ const PALETTE = {
   dark: { house: '#338ced', devices: '#e76624', battery: '#00a888', solar: '#d28e05', discharge: '#9887ef',
           grid: '#303030', axis: '#474747', ink: '#efefef', ink2: '#9c9c9c', past: 'rgba(255,255,255,.04)' },
 };
-const PRICE_RAMP = { // neutral sequential ramp: cheap (light) -> expensive (dark)
-  light: ['#f2f2f2', '#d9d9d9', '#bdbdbd', '#969696', '#6e6e6e'],
-  dark: ['#2b2b2b', '#404040', '#5c5c5c', '#808080', '#a8a8a8'],
+const PRICE_RAMP = { // cheap (green) -> expensive (red)
+  light: ['#1a9850', '#91cf60', '#f6d860', '#fc8d59', '#d73027'],
+  dark: ['#1f8a4c', '#7db356', '#d9bd4a', '#e07a4c', '#c9393a'],
 };
 const BATTERY_MODES = ['auto', 'zero_grid', 'charge', 'hold', 'off'];
 const EV_MODES = ['off', 'solar', 'min_solar', 'smart', 'normal', 'fast'];
@@ -205,9 +205,14 @@ function niceTicks(min, max, count = 4) {
   return out;
 }
 
-/** Measured quarters (left of now) followed by the plan (right of now); now sits at 1/3. */
+/** Measured quarters (left of now) followed by the plan (right of now).
+ *  The window follows the data: at most ``hours`` ahead and never past the end of the plan,
+ *  half of that back (now at 1/3), but not further back than there are measurements. */
 function timeline(d, hours) {
-  const H = hours * 3600000, x0 = d.now - H / 2, x1 = d.now + H;
+  const HOUR = 3600000, planEnd = d.slots.length ? d.slots[d.slots.length - 1].e : d.now + hours * HOUR;
+  const x1 = Math.max(d.now + 2 * HOUR, Math.min(d.now + hours * HOUR, planEnd));
+  const hist = d.history || [], first = hist.length ? hist[0].s : d.now;
+  const x0 = Math.min(d.now - HOUR, Math.max(d.now - (x1 - d.now) / 2, first));
   const planStart = d.slots.length ? d.slots[0].s : d.now;
   const past = (d.history || []).filter(h => h.e > x0 && h.e <= planStart + 1000).map(h => Object.assign({}, h, {
     m: true, action: h.bat > 50 ? (h.grid > 50 ? 'charge_grid' : 'charge_solar') : h.bat < -50 ? 'discharge' : 'idle',
@@ -366,7 +371,8 @@ class HomeEMSBase extends HTMLElement {
     parts.push(`<text x="${X(now)}" y="${yText}" font-size="11" text-anchor="middle" fill="${p.ink}" font-weight="600">${esc(f.s('now'))}</text>`);
   }
   _regionLabels(parts, f, X, x0, now, y, hasPast, p) {
-    parts.push(`<text x="${X(now) - 8}" y="${y}" font-size="11" text-anchor="end" fill="${p.ink2}">◂ ${esc(f.s('measured'))}</text>`);
+    if (X(now) - X(x0) > 90) // only when the measured part is wide enough for its label
+      parts.push(`<text x="${X(now) - 8}" y="${y}" font-size="11" text-anchor="end" fill="${p.ink2}">◂ ${esc(f.s('measured'))}</text>`);
     parts.push(`<text x="${X(now) + 8}" y="${y}" font-size="11" fill="${p.ink2}">${esc(f.s('expected'))} ▸</text>`);
     if (!hasPast) parts.push(`<text x="${(X(x0) + X(now)) / 2}" y="${y + 40}" font-size="11" text-anchor="middle" fill="${p.ink2}" font-style="italic">${esc(f.s('no_history'))}</text>`);
   }
@@ -487,7 +493,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
 
 /* ======================================================================= plan card (time series) */
 class HomeEMSPlanCard extends HomeEMSBase {
-  static getStubConfig() { return { hours: 24 }; }
+  static getStubConfig() { return { hours: 12 }; }
   get css() {
     return `.wrap{position:relative} svg{display:block;width:100%;overflow:visible}
     .story{display:flex;flex-direction:column;gap:6px;margin:2px 0 12px}
@@ -498,7 +504,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     .kpi{margin-left:auto;font-size:.82em;color:var(--secondary-text-color);white-space:nowrap}
     .kpi b{color:var(--primary-text-color);font-weight:500}`;
   }
-  get hours() { return Number(this._config.hours) || 24; }
+  get hours() { return Number(this._config.hours) || 12; }
   body(d, f) {
     const p = this.pal, { slots } = timeline(d, this.hours);
     const updated = d.created ? f.s('updated', { t: f.time(d.created) }) : f.s('invalid');
@@ -787,7 +793,7 @@ class HomeEMSScheduleCard extends HomeEMSBase {
   }
   afterRender(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const { x0, x1, slots } = timeline(d, Number(this._config.hours) || 24);
+    const { x0, x1, slots } = timeline(d, Number(this._config.hours) || 12);
     if (!svg) return;
     const p = this.pal, ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
     const W = Math.max(280, this.clientWidth - 32), labelW = Math.min(130, W * 0.28), R = 8, iw = W - labelW - R;
@@ -1090,9 +1096,9 @@ class HomeEMSPanel extends HTMLElement {
       return el;
     };
     add('homeems-status-card', {}, 'ov-l');
-    add('homeems-plan-card', { hours: 24 }, 'ov-r');
-    add('homeems-plan-card', { hours: 36 }, 'p-planning');
-    add('homeems-schedule-card', { hours: 36 }, 'p-planning');
+    add('homeems-plan-card', { hours: 12 }, 'ov-r');
+    add('homeems-plan-card', { hours: 24 }, 'p-planning');
+    add('homeems-schedule-card', { hours: 24 }, 'p-planning');
     add('homeems-devices-card', {}, 'p-devices');
     this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
       localStorage.setItem('homeems-tab', b.dataset.tab);

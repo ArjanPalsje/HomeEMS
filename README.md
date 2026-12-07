@@ -130,12 +130,12 @@ The integration adds a **HomeEMS** page to the sidebar (no YAML, no resources):
 
 | Tab | Shows |
 |---|---|
-| Overview | what HomeEMS does now and why, prices, coming up; the energy plan for the next 24 hours |
-| Planning | the energy plan and the schedule per device over 36 hours |
+| Overview | what HomeEMS does now and why, prices, coming up; the energy plan for the next 12 hours |
+| Planning | the energy plan and the schedule per device over the next 24 hours |
 | Devices | every device with its controls: battery mode, charging mode, target and departure, comfort temperature, hours per day, plan / cancel; and what self-tuning has learned |
 | Charging sessions | the EV charging report (only with a charger) |
 
-The switch in the header turns **Control devices** on and off. In the charts *now* sits at one third: on the left what was **measured** (kept for 48 hours), on the right the **plan**.
+The switch in the header turns **Control devices** on and off. In the charts the left part shows what was **measured** (kept for 48 hours) and the right part the **plan**. The time window follows the data: it ends where the plan ends (often midnight, until the prices for tomorrow are known) and looks back half as far, as far as there are measurements.
 
 ## Planning cards
 
@@ -146,11 +146,11 @@ type: custom:homeems-status-card      # what HomeEMS does now, in plain language
 ```
 ```yaml
 type: custom:homeems-plan-card        # price, power (house, car & appliances, battery, solar) and battery charge over the horizon
-hours: 24                             # optional, default 24
+hours: 12                             # optional, at most this many hours ahead (default 12)
 ```
 ```yaml
 type: custom:homeems-schedule-card    # one row per device: when the battery, chargers and appliances are planned, over a price strip
-hours: 24
+hours: 12
 ```
 ```yaml
 type: custom:homeems-devices-card     # every device with its controls

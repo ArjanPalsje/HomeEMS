@@ -40,7 +40,7 @@ from .const import (
     CONF_HOUSE_EXCLUDE_PLANNED, CONF_HOUSE_SOURCE, CONF_LEARN, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY,
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
-    CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_NAME, CONF_NET_METERING,
+    CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING,
     CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
@@ -48,7 +48,7 @@ from .const import (
     CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_RUNNING_STATES, CONF_RUNNING_THRESHOLD_W, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SETTLE_S, CONF_SLOT_MINUTES,
     CONF_SOC_ENTITY, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER,
-    CONF_SOLAR_SCALE, CONF_START_DELAY_S, CONF_START_ENTITY, CONF_STATE_ENTITY, CONF_STOP_DELAY_S,
+    CONF_SOLAR_SCALE, CONF_WEATHER_ENTITY, CONF_HOUSE_STYLE, HOUSE_STYLES, CONF_START_DELAY_S, CONF_START_ENTITY, CONF_STATE_ENTITY, CONF_STOP_DELAY_S,
     CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, CONF_TARIFF_TYPE, CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S,
     CONF_VAT_PCT, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_WEEKDAY_WEIGHT, CONF_WEEKEND_LOW,
     CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, CONTROL_SIGNED, DEFAULTS, DOMAIN,
@@ -303,6 +303,13 @@ def forecast_schema(c: dict[str, Any], solar_entries: dict[str, str]) -> vol.Sch
     })
 
 
+def display_schema(c: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({
+        _req(CONF_HOUSE_STYLE, c): _choice(HOUSE_STYLES, "house_style"),
+        _opt(CONF_WEATHER_ENTITY, c): _ent(["weather"]),
+    })
+
+
 def control_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
         _req(CONF_CONTROL_INTERVAL_S, c): _num(0.5, 30, 0.5, "s"),
@@ -441,7 +448,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
         return self.async_create_entry(data=self._conf)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "control"])
+        return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "control", "display"])
 
     async def _simple(self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         if user_input is not None:
@@ -457,6 +464,9 @@ class HomeEMSOptionsFlow(OptionsFlow):
 
     async def async_step_control(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._simple("control", control_schema(self._conf), user_input)
+
+    async def async_step_display(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("display", display_schema(self._conf), user_input)
 
     async def async_step_tariff_type(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -668,6 +678,8 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_MODE_ENTITY, c): _ent(["select", "input_select"]),
                 _opt(CONF_MODE_OPTION, c): TEXT,
                 _req(CONF_MODE_RESTORE_S, c): _num(10, 3600, 5, "s"),
+                _opt(CONF_STALL_OPTION, c): TEXT,
+                _req(CONF_STALL_S, c): _num(30, 3600, 5, "s"),
             }, True),
             ("advanced", {
                 _req(CONF_CHARGE_EFF, c): _num(0.5, 1, 0.01),

@@ -121,6 +121,14 @@ const s = document.createElement('script');
 s.src = '../../custom_components/homeems/frontend/homeems-cards.js';
 s.onload = () => {
   const q = location.search;
+  const wxm = q.match(/wx=([a-z-]+)/);
+  if (wxm) {
+    plan.weather_entity = 'weather.home';
+    hass.states['weather.home'] = { entity_id: 'weather.home', state: wxm[1], attributes: {} };
+    hass.states['sun.sun'] = { entity_id: 'sun.sun', state: q.includes('night') ? 'below_horizon' : 'above_horizon', attributes: {} };
+  }
+  if (q.includes('semi')) plan.house_style = 'semi_detached';
+  if (q.includes('terraced')) plan.house_style = 'terraced';
   if (q.includes('nosolar')) { plan.live.has_solar = false; plan.live.solar_w = null; }
   if (q.includes('nobat')) plan.battery = null;
   if (q.includes('nocharger')) plan.chargers = [];

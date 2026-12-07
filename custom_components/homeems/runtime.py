@@ -628,6 +628,12 @@ class HomeEMSRuntime:
         bat.setpoint_w = setpoint
         if self.active:
             await bat.adapter.async_set(setpoint)
+            if bat.mode != "off":
+                msg = await bat.adapter.async_check_stall(now, setpoint, r)
+                if msg:
+                    bat.last_message = msg
+                    _LOGGER.info("%s", msg)
+                    self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_stall_kick", "message": msg})
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
 

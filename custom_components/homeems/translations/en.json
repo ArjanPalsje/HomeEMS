@@ -185,7 +185,8 @@
           "meters": "Meters and delays",
           "tariff_type": "Electricity price",
           "forecast": "Consumption and solar forecast",
-          "control": "Control and planning"
+          "control": "Control and planning",
+          "display": "Display"
         }
       },
       "grid": {
@@ -386,6 +387,17 @@
           "economic_gate": "Compare the current price with the cost of the stored energy.",
           "terminal_factor": "Fraction of the average price that energy still in the battery is worth at the end of the horizon."
         }
+      },
+      "display": {
+        "title": "Display",
+        "data": {
+          "house_style": "House",
+          "weather_entity": "Weather"
+        },
+        "data_description": {
+          "house_style": "The house drawn on the overview.",
+          "weather_entity": "Shown in the sky above the house on the overview: rain, fog, clouds, sun, moon, snow."
+        }
       }
     },
     "error": {
@@ -497,11 +509,14 @@
                 "direction_discharge_option": "Option for discharging",
                 "mode_entity": "Operating mode (select)",
                 "mode_option": "Mode for control by HomeEMS",
-                "mode_restore_s": "Check the mode every"
+                "mode_restore_s": "Check the mode every",
+                "stall_kick_option": "Kick option when the battery stands still",
+                "stall_s": "Stand-still time before a kick"
               },
               "data_description": {
                 "direction_entity": "Only for control with a setting plus a direction.",
-                "mode_entity": "Mode the battery must be in to accept settings from HomeEMS."
+                "mode_entity": "Mode the battery must be in to accept settings from HomeEMS.",
+                "stall_kick_option": "When the battery stays at 0 W although HomeEMS asks for power, HomeEMS briefly selects this option and then the control mode again. Anker SOLIX: custom_mode. Leave empty to switch this off."
               }
             },
             "advanced": {
@@ -1126,6 +1141,13 @@
         "cooling": "Air conditioning",
         "hot_water": "Boiler",
         "switched": "Switched load"
+      }
+    },
+    "house_style": {
+      "options": {
+        "detached": "Detached house with garage",
+        "semi_detached": "Semi-detached house with garage",
+        "terraced": "Terraced house (mid-terrace)"
       }
     }
   },

@@ -105,6 +105,12 @@ CONF_SOLAR_ENTRIES = "solar_forecast_entries"
 CONF_SOLAR_ENTITIES = "solar_forecast_entities"
 CONF_SOLAR_COMBINE = "solar_combine"
 CONF_SOLAR_SCALE = "solar_scale"
+CONF_WEATHER_ENTITY = "weather_entity"
+CONF_HOUSE_STYLE = "house_style"
+HOUSE_DETACHED = "detached"
+HOUSE_SEMI = "semi_detached"
+HOUSE_TERRACED = "terraced"
+HOUSE_STYLES = [HOUSE_DETACHED, HOUSE_SEMI, HOUSE_TERRACED]
 
 # ---------------------------------------------------------------- control
 CONF_CONTROL_INTERVAL_S = "control_interval_s"
@@ -165,6 +171,8 @@ CONF_TRADE_MAX_EXPORT_W = "trade_max_export_w"
 CONF_MODE_ENTITY = "mode_entity"
 CONF_MODE_OPTION = "mode_option"
 CONF_MODE_RESTORE_S = "mode_restore_s"
+CONF_STALL_OPTION = "stall_kick_option"
+CONF_STALL_S = "stall_s"
 
 # ---------------------------------------------------------------- charger subentry
 CONF_CURRENT_ENTITY = "current_entity"
@@ -309,6 +317,7 @@ DEFAULTS: dict[str, object] = {
     CONF_FALLBACK_W: 400.0,
     CONF_SOLAR_COMBINE: "mean",
     CONF_SOLAR_SCALE: 1.0,
+    CONF_HOUSE_STYLE: HOUSE_DETACHED,
     CONF_CONTROL_INTERVAL_S: 1.0,
     CONF_PLAN_INTERVAL_S: 300.0,
     CONF_PI_KP: 0.7,
@@ -343,6 +352,7 @@ DEFAULTS: dict[str, object] = {
     CONF_TRADE_RESERVE_SOC: 30.0,
     CONF_TRADE_MAX_EXPORT_W: 0.0,
     CONF_MODE_RESTORE_S: 60.0,
+    CONF_STALL_S: 90.0,
     # charger
     CONF_CHARGER_PHASES: 1,
     CONF_CHARGER_PHASE: 1,

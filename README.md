@@ -76,13 +76,15 @@ The forms are split into sections; the advanced settings are folded away and hav
 
 | Preset | Integration | Notes |
 |---|---|---|
-| Anker SOLIX | `anker_solix_official` | Setpoint + direction select; keeps the battery in third-party-control mode. |
+| Anker SOLIX | `anker_solix_official` | Setpoint + direction select; keeps the battery in third-party-control mode, and selects that mode again when the battery stands still. |
 | go-e Charger | `goecharger_api2` | Mapped by entity suffix (`_amp`, `_frc`, `_car_value`, `_nrg_11`, `_eto`). **Not yet verified on a real charger**: check the suggested entities before saving. |
 | Miele | `miele_lan` | Remote start button, "ready" and "running" states; heating-first power profile. |
 
 Everything can be changed later under **Configure** (grid & meters, tariff, forecasts, control tuning) or **Reconfigure** on each device.
 
 ### Shadow mode (start here)
+
+**Battery that stands still.** Some batteries accept a new setpoint but keep standing at 0 W until their control mode is selected again. Under **Reconfigure** on the battery, section *Control details*, set *Kick option when the battery stands still* (Anker SOLIX: `custom_mode`, filled in by the preset). When HomeEMS asks for at least 200 W and the battery stays near 0 W for the *stand-still time* (default 90 s), while it is not full or empty, HomeEMS selects that option for 2 seconds, then the control mode again, and repeats the setpoint. If that does not help, it waits longer before each next try (5 minutes, doubling up to 30 minutes). Each kick is logged and fires a `homeems_event` of type `battery_stall_kick`. Leave the option empty to switch this off.
 
 After setup the switch **Control devices** is **off**. HomeEMS then calculates everything and shows its decisions in the sensors, but writes nothing to any device. Compare its plan with your current setup. When you are happy with it, turn the switch on. When the grid measurement goes stale, the battery goes to 0 W and chargers go to their minimum current.
 
@@ -201,6 +203,14 @@ type: custom:homeems-flow-card           # right now as a picture: a house at du
                                          #   (each only when configured); the cables light up where power flows (solar yellow). Below it: what
                                          #   powers the house now and the battery's next step (for example "Discharging at 17:45")
 status: false                            #   optional: only the picture
+weather: weather.home                    #   optional: the weather in the sky (sun, moon and stars, clouds, rain, snow, fog,
+                                         #   lightning); default: the weather entity under Configure → Display
+house: semi_detached                     #   optional: detached (default), semi_detached (a pair under one roof, yours on the
+                                         #   right with an open carport; the meter cupboard on the front wall, the charger
+                                         #   right of the big window with the car beside it, the battery in the carport,
+                                         #   the grid from the street) or terraced (yours in
+                                         #   the middle of a row; the battery and charger by the front door, the car on the
+                                         #   paved front garden); default: the house under Configure → Display
 ```
 ```yaml
 type: custom:homeems-stats-card          # one tile per part (solar, battery, house, grid, charger): power now and today's energy;

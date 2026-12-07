@@ -15,7 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, DOMAIN
+from .const import CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
 
 
@@ -127,6 +127,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
 
     return {
         "entities": entities,
+        "weather_entity": rt.conf.get(CONF_WEATHER_ENTITY),
+        "house_style": rt.conf.get(CONF_HOUSE_STYLE),
         "entry_id": rt.entry.entry_id, "temperature_unit": rt.hass.config.units.temperature_unit, "title": rt.entry.title, "now": _ms(now),
         "currency": rt.hass.config.currency, "status": rt.status, "active": rt.active,
         "valid": bool(plan and plan.valid), "reason": (plan.reason if plan else None) or rt.plan_error,

@@ -1,3 +1,5 @@
+<img src="custom_components/homeems/brand/icon.png" alt="HomeEMS" width="96" align="right">
+
 # HomeEMS
 
 Home energy management for Home Assistant. HomeEMS plans a **home battery**, **EV chargers** and **deferrable appliances** (washing machine, dishwasher, …) against the electricity price, the solar forecast and the expected house consumption. It also keeps the grid connection within its fuse limit.
@@ -97,7 +99,7 @@ Only one system should write to a device at a time.
 | Device | Entities |
 |---|---|
 | HomeEMS | status, plan, import/export price, savings, expected consumption today, next charge window, *control devices*, *plan now*, *self-tuning* (switch, status, *reset what was learned*); disabled by default: grid power, free current |
-| Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), *trading*, setpoint, reason, cost of stored energy |
+| Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), *trading*, trading: minimum profit and reserve, setpoint, reason, cost of stored energy |
 | EV charger | mode, target SOC, minimum SOC, departure, energy to charge, car SOC (estimated), charging current setpoint, energy needed / planned, next charge, car connected |
 | Appliance | status, ready by, planned start, expected energy, *plan run*, *cancel*, *plan automatically* |
 | Heating / cooling / hot water / switched load | status (*extra*, *normal*, *saving*, *on*, *off*), target temperature, running time, comfort temperature, hours per day, *controlled by HomeEMS* |
@@ -116,7 +118,16 @@ Events are fired as `homeems_event` (for example appliance status changes), so y
 
 ## Trading and negative export prices
 
-The switch **Trading (sell to the grid)** on the battery device, also on the *Devices* tab, is off by default. You can also set it under **Reconfigure** on the battery.
+The switch **Trading (sell to the grid)** on the battery device, also on the *Devices* tab, is off by default. The settings are under **Reconfigure** on the battery, section *Trading*:
+
+| Setting | What it does |
+|---|---|
+| Trading | on/off (also a switch on the dashboard) |
+| Minimum profit per kWh sold | selling must earn at least this much per kWh on top of what the energy cost (charging, losses, wear); higher = only at real peaks (default 2 ct) |
+| Keep for the house | never sells below this state of charge; the rest stays for your own use (default 30 %) |
+| Maximum power to the grid | most power delivered to the grid while selling; 0 = the battery's maximum |
+
+The minimum profit and the reserve are also number entities on the battery, and can be changed on the *Devices* tab while trading is on. A change made there stays until you change the same setting in the form.
 
 * **Off:** the battery discharges only to cover the house.
 * **On:** the optimiser may also discharge to the grid when the house needs little and the export price is high enough to pay for charging, conversion losses and battery wear. The plan shows those hours as *sell* (€).
@@ -125,7 +136,7 @@ When the export price is **zero or negative**, HomeEMS never sells, even with tr
 
 HomeEMS cannot curtail the solar inverter. When the battery is full and the export price is negative, surplus solar is still exported.
 
-The price chart's scale runs from the lowest to the highest visible price, not from zero, so cheap and expensive hours stand out. The import price line is coloured from green (cheap) to red (expensive), the same scale as the schedule.
+The price chart's scale follows the import price (not from zero), so cheap and expensive hours stand out. The import price line is coloured from green (cheap) to red (expensive), the same scale as the schedule. An export price far below the import price (e.g. a fixed 0) is not drawn but named in the legend, so it does not flatten the chart. In the power and battery charts, measured values are solid lines and expected values dashed.
 
 ## Self-tuning
 

@@ -288,3 +288,19 @@ async def test_replans_when_battery_reports_late(hass: HomeAssistant, entry: Moc
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
     assert rt.plan.battery is not None and rt.plan.battery.valid
+
+
+async def test_trading_settings_from_entities(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Trading can be switched and tuned with entities; the planner gets the values."""
+    _set_states(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    rt = entry.runtime_data
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "battery_trading")}, blocking=True)
+    await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, "battery_trade_margin"), "value": 0.05}, blocking=True)
+    await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, "battery_trade_reserve"), "value": 45}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(_entity(hass, "battery_trading")).state == "on"
+    assert float(hass.states.get(_entity(hass, "battery_trade_reserve")).state) == 45
+    spec = rt._battery_spec()
+    assert spec.allow_export and spec.trade_min_margin == pytest.approx(0.05) and spec.trade_reserve_soc == 45

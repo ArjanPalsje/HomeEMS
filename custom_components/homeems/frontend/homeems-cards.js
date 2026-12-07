@@ -10,6 +10,8 @@
 (() => {
 'use strict';
 const VERSION = '0.2.0';
+// the logo is served next to this file (/homeems_frontend/ in Home Assistant)
+const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
 /* ------------------------------------------------------------------ texts */
 const I18N = {
@@ -46,6 +48,7 @@ const I18N = {
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
     r_plan_export: 'Selling to the grid: the house needs little and the export price is high now.',
+    r_trade_reserve: 'Stopped selling: the part kept for the house is reached.',
     r_export_price_negative: 'The export price is negative: only supplying the house, nothing to the grid.',
     r_zero_grid: 'Keeping the grid at zero: charging with surplus, supplying the house when needed.',
     r_no_plan: 'No plan yet: keeping the grid at zero.', r_full: 'Battery is full.', r_manual_charge: 'Charging (manual mode).',
@@ -60,7 +63,7 @@ const I18N = {
     s_expired: 'Expired', s_failed: 'Failed', s_cancelled: 'Cancelled',
     m_auto: 'Automatic', m_zero_grid: 'Zero on the meter', m_charge: 'Charge', m_hold: 'Hold', m_off: 'Off',
     e_off: 'Off', e_solar: 'Solar', e_min_solar: 'Min + solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart',
-    cheap_exp: 'cheap → expensive',
+    cheap_exp: 'cheap → expensive', measured_line: 'measured', expected_line: 'expected', off_scale: 'below the scale', trade_margin: 'Min. profit per kWh', trade_reserve: 'Keep for the house',
     // flexible loads
     k_heating: 'Heating', k_cooling: 'Cooling', k_hot_water: 'Hot water', k_switched: 'Switched load',
     l_heating_boost: 'Pre-heating: power is cheap or the sun shines.', l_heating_eco: 'A bit cooler: power is expensive now.',
@@ -113,6 +116,7 @@ const I18N = {
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
     r_plan_export: 'Verkoopt aan het net: het huis heeft weinig nodig en de terugleverprijs is nu hoog.',
+    r_trade_reserve: 'Stopt met verkopen: het deel dat voor het huis bewaard blijft is bereikt.',
     r_export_price_negative: 'De terugleverprijs is negatief: levert alleen aan het huis, niets aan het net.',
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
     r_no_plan: 'Nog geen planning: houdt het net op nul.', r_full: 'Accu is vol.', r_manual_charge: 'Laadt (handmatige modus).',
@@ -125,7 +129,7 @@ const I18N = {
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
     m_auto: 'Automatisch', m_zero_grid: 'Nul op de meter', m_charge: 'Laden', m_hold: 'Vasthouden', m_off: 'Uit',
     e_off: 'Uit', e_solar: 'Zon', e_min_solar: 'Min + zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim',
-    cheap_exp: 'goedkoop → duur',
+    cheap_exp: 'goedkoop → duur', measured_line: 'gemeten', expected_line: 'verwacht', off_scale: 'onder de schaal', trade_margin: 'Min. winst per kWh', trade_reserve: 'Bewaren voor het huis',
     k_heating: 'Verwarming', k_cooling: 'Koeling', k_hot_water: 'Warm water', k_switched: 'Schakelbare verbruiker',
     l_heating_boost: 'Voorverwarmen: stroom is goedkoop of de zon schijnt.', l_heating_eco: 'Iets koeler: stroom is nu duur.',
     l_heating_normal: 'Op comforttemperatuur.',
@@ -282,7 +286,7 @@ const BASE_CSS = `
   .dot.on{background:var(--success-color,#0aac23)} .dot.warn{background:var(--warning-color,#fbb315)}
   .msg{color:var(--secondary-text-color);padding:12px 0}
   .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85em;color:var(--secondary-text-color);margin:2px 0 6px}
-  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .legend span{display:inline-flex;align-items:center;gap:6px} .legend .sep{width:1px;height:12px;background:var(--divider-color,rgba(0,0,0,.15))}
   .sw{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
   .swl{width:14px;height:0;border-top:2px solid;display:inline-block}
   .tip{position:absolute;pointer-events:none;z-index:2;background:var(--card-background-color,#fff);color:var(--primary-text-color);
@@ -518,8 +522,9 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const line = (c, label, dash) => `<span><i class="swl" style="border-color:${c};${dash ? 'border-top-style:dashed' : ''}"></i>${esc(label)}</span>`;
     const legend = [
       line(p.house, f.s('house')), hasDev ? line(p.devices, f.s('devices')) : '',
-      hasSolar ? line(p.solar, f.s('solar'), true) : '', hasBat ? line(p.battery, f.s('bat_charge')) + line(p.discharge, f.s('bat_discharge')) : '',
+      hasSolar ? line(p.solar, f.s('solar')) : '', hasBat ? line(p.battery, f.s('bat_charge')) + line(p.discharge, f.s('bat_discharge')) : '',
       line(p.ink, f.s('grid_series')),
+      `<span class="sep"></span>`, line(p.ink2, f.s('measured_line')), line(p.ink2, f.s('expected_line'), true),
     ].join('');
     const saving = d.battery && d.battery.cost != null && d.battery.cost_without != null ? d.battery.cost_without - d.battery.cost : null;
     const kpi = saving != null && saving > 0.005
@@ -592,7 +597,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     if (!svg) return;
     const p = this.pal, W = Math.max(280, this.clientWidth - 32), narrow = W < 520;
     const hasBat = !!d.battery;
-    const L = 46, R = 12, gap = 34, hP = narrow ? 70 : 92, hW = Math.round(clamp(W * 0.4, 200, 420)), hS = hasBat ? (narrow ? 52 : 60) : 0, axisH = 20;
+    const L = 46, R = 12, gap = 34, hP = narrow ? 100 : Math.round(clamp(W * 0.09, 130, 180)), hW = Math.round(clamp(W * 0.4, 200, 420)), hS = hasBat ? (narrow ? 52 : 60) : 0, axisH = 20;
     const top = 56, yP0 = top, yW0 = yP0 + hP + gap, yS0 = yW0 + hW + gap, H = (hasBat ? yS0 + hS : yW0 + hW) + axisH;
     const iw = W - L - R, X = t => L + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
     const bottom = H - axisH + 2, parts = [];
@@ -624,8 +629,17 @@ class HomeEMSPlanCard extends HomeEMSBase {
     }
 
     // ---- price panel (block prices: stepped)
-    const prices = slots.flatMap(s => [s.ip, s.ep]).filter(v => v != null);
+    // a slot without a price (e.g. a gap in the history) keeps the previous price, so the line does not break
+    const held = key => { let last = null, lastE = 0; return slots.map(s => {
+      if (s[key] != null) { last = s[key]; lastE = s.e; return last; }
+      return last != null && s.s - lastE < 2 * 3600000 ? last : null; }); };
+    const ipv = held('ip'), epv = held('ep');
+    const ips = ipv.filter(v => v != null), eps = epv.filter(v => v != null);
     const eur = f.cur === 'EUR';
+    // the scale follows the import price; the export price only joins when it is close (a fixed 0 would flatten everything)
+    const iMin = Math.min(...ips), iMax = Math.max(...ips), eMin = Math.min(...eps), eMax = Math.max(...eps);
+    const epIn = eps.length > 0 && eMin >= iMin - Math.max(0.03, (iMax - iMin) * 0.5);
+    const prices = epIn ? ips.concat(eps) : ips.length ? ips : eps;
     const pMin = Math.min(...prices), pMax = Math.max(...prices), pad = Math.max(0.01, (pMax - pMin) * 0.12);
     // the axis follows the prices (not from 0), so the difference between cheap and expensive is visible
     const pLo = pMin >= 0 ? Math.max(0, pMin - pad) : pMin - pad, pHi = pMax + pad;
@@ -637,7 +651,9 @@ class HomeEMSPlanCard extends HomeEMSBase {
       let lx = L + pTitle.length * 6.6 + 18;
       const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
       parts.push(`<defs><linearGradient id="pg"><stop offset="0" stop-color="${ramp[0]}"/><stop offset=".5" stop-color="${ramp[2]}"/><stop offset="1" stop-color="${ramp[4]}"/></linearGradient></defs>`);
-      for (const [lbl, c, dash] of [[f.s('import_price'), 'url(#pg)', ''], [f.s('export_price'), p.ink2, '5 3']]) {
+      const ctxt = v => eur ? f._n0.format(v * 100) : f.n1(v);
+      const epLbl = f.s('export_price') + (epIn || !eps.length ? '' : `: ${ctxt(eMin)}${eMax - eMin > 0.005 ? '–' + ctxt(eMax) : ''}${eur ? ' ct' : ''} (${f.s('off_scale')})`);
+      for (const [lbl, c, dash] of [[f.s('import_price'), 'url(#pg)', ''], [epLbl, p.ink2, '5 3']]) {
         parts.push(dash ? `<line x1="${lx}" x2="${lx + 16}" y1="${ty - 4}" y2="${ty - 4}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/>`
           : `<rect x="${lx}" y="${ty - 5.5}" width="16" height="3" rx="1.5" fill="${c}"/>`);
         parts.push(text(lx + 21, ty, lbl, 'start'));
@@ -645,19 +661,24 @@ class HomeEMSPlanCard extends HomeEMSBase {
       }
     }
     for (const v of pt) { parts.push(hline(YP(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YP(v) + 4, eur ? f._n0.format(v * 100) : f.n1(v))); }
-    const step = key => { let dd = ''; for (const s of slots) if (s[key] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(s[key]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(s[key]).toFixed(1)}`; return dd; };
-    parts.push(`<path d="${step('ep')}" fill="none" stroke="${p.ink2}" stroke-width="1.5" stroke-dasharray="5 3"/>`);
+    if (epIn) {
+      let dd = '';
+      slots.forEach((s, i) => { if (epv[i] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(epv[i]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(epv[i]).toFixed(1)}`; });
+      parts.push(`<path d="${dd}" fill="none" stroke="${p.ink2}" stroke-width="1.5" stroke-dasharray="5 3"/>`);
+    }
     { // import price: stepped line coloured by price level (same green -> red scale as the schedule)
       const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], sorted = slots.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
       const lvl = v => Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / Math.max(1, sorted.length) * 5));
       let prev = null;
-      for (const s of slots) {
-        if (s.ip == null) { prev = null; continue; }
-        const y = YP(s.ip), xs = X(s.s).toFixed(1);
-        const start = prev != null ? `M${xs},${prev.toFixed(1)}L${xs},${y.toFixed(1)}` : `M${xs},${y.toFixed(1)}`;
-        parts.push(`<path d="${start}L${X(s.e).toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${ramp[lvl(s.ip)]}" stroke-width="3" stroke-linecap="round"/>`);
-        prev = y;
-      }
+      slots.forEach((s, i) => {
+        const v = ipv[i];
+        if (v == null) { prev = null; return; }
+        const y = YP(v), xs = X(s.s).toFixed(1);
+        // join from where the previous block ended, so small gaps between slots do not show as holes
+        const start = prev != null ? `M${prev.x.toFixed(1)},${prev.y.toFixed(1)}L${xs},${prev.y.toFixed(1)}L${xs},${y.toFixed(1)}` : `M${xs},${y.toFixed(1)}`;
+        parts.push(`<path d="${start}L${X(s.e).toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${ramp[lvl(v)]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`);
+        prev = { x: X(s.e), y };
+      });
     }
     // lowest and highest upcoming price, labelled
     const fut = slots.filter(s => !s.m && s.e > d.now && s.ip != null);
@@ -692,7 +713,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const series = [
       { key: 'house', color: p.house, w: 2.5, vals: smooth(slots.map(s => s.house), 2) },
       { key: 'devices', color: p.devices, w: 2, vals: smooth(slots.map(s => sum(s.loads) || 0)), show: slots.some(s => sum(s.loads) > 0) },
-      { key: 'solar', color: p.solar, w: 2, dash: '6 3', fill: 0.12, vals: smooth(slots.map(s => s.solar)), show: slots.some(s => s.solar > 0) },
+      { key: 'solar', color: p.solar, w: 2, fill: 0.12, vals: smooth(slots.map(s => s.solar)), show: slots.some(s => s.solar > 0) },
       { key: 'charge', color: p.battery, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.max(0, v)))), show: hasBat },
       { key: 'discharge', color: p.discharge, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.min(0, v)))), show: hasBat },
       { key: 'grid', color: p.ink, w: 2.5, vals: smooth(slots.map(s => s.grid)) },
@@ -702,14 +723,18 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const YW = kw => yW0 + hW - (kw - wt[0]) / (wt[wt.length - 1] - wt[0]) * hW;
     parts.push(title(yW0 - 12, f.s('power') + ' (kW)'));
     for (const v of wt) { parts.push(hline(YW(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YW(v) + 4, f._n1.format(v))); }
+    const DASH = '7 4';
     const segs = vals => { // polyline through the middle of each quarter; a gap breaks the line
-      const out = []; let cur = [];
+      // measured and expected become separate pieces (sharing the joining point), so the expected part can be dashed
+      const out = []; let cur = [], m = null;
       slots.forEach((s, i) => {
         const v = vals[i];
-        if (v == null) { if (cur.length) out.push(cur); cur = []; return; }
-        cur.push([(X(s.s) + X(s.e)) / 2, YW(v / 1000)]);
+        if (v == null) { if (cur.length) out.push({ pts: cur, m }); cur = []; return; }
+        const pt = [(X(s.s) + X(s.e)) / 2, YW(v / 1000)];
+        if (cur.length && m !== !!s.m) { out.push({ pts: cur, m }); cur = [cur[cur.length - 1]]; }
+        m = !!s.m; cur.push(pt);
       });
-      if (cur.length) out.push(cur);
+      if (cur.length) out.push({ pts: cur, m });
       return out;
     };
     const pathOf = pts => { // monotone cubic (Fritsch-Carlson): smooth, without overshoot
@@ -729,9 +754,9 @@ class HomeEMSPlanCard extends HomeEMSBase {
       return out;
     };
     for (const sr of series) {
-      for (const pts of segs(sr.vals)) {
-        if (sr.fill) parts.push(`<path d="${pathOf(pts)}L${pts[pts.length - 1][0].toFixed(1)},${YW(0)}L${pts[0][0].toFixed(1)},${YW(0)}Z" fill="${sr.color}" fill-opacity="${sr.fill}"/>`);
-        parts.push(`<path d="${pathOf(pts)}" fill="none" stroke="${sr.color}" stroke-width="${sr.w}" ${sr.dash ? `stroke-dasharray="${sr.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`);
+      for (const { pts, m } of segs(sr.vals)) {
+        if (sr.fill) parts.push(`<path d="${pathOf(pts)}L${pts[pts.length - 1][0].toFixed(1)},${YW(0)}L${pts[0][0].toFixed(1)},${YW(0)}Z" fill="${sr.color}" fill-opacity="${m ? sr.fill : sr.fill * 0.7}"/>`);
+        parts.push(`<path d="${pathOf(pts)}" fill="none" stroke="${sr.color}" stroke-width="${sr.w}" ${m ? '' : `stroke-dasharray="${DASH}"`} stroke-linejoin="round" stroke-linecap="${m ? 'round' : 'butt'}"/>`);
       }
     }
 
@@ -750,7 +775,10 @@ class HomeEMSPlanCard extends HomeEMSBase {
       if (pp.length > 1) {
         const dd = pp.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('');
         parts.push(`<path d="${dd}L${pp[pp.length - 1].x.toFixed(1)},${YS(0)}L${pp[0].x.toFixed(1)},${YS(0)}Z" fill="${p.battery}" fill-opacity="${this.dark ? 0.22 : 0.16}"/>`);
-        parts.push(`<path d="${dd}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round"/>`);
+        const k = pp.findIndex(q => q.now);
+        const line = (qs, dash) => qs.length > 1 ? parts.push(`<path d="${qs.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('')}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round" ${dash ? `stroke-dasharray="${DASH}"` : ''}/>`) : 0;
+        if (k < 0) line(pp, !slots.some(s => s.m));
+        else { line(pp.slice(0, k + 1), false); line(pp.slice(k), true); }
       }
       if (d.battery.soc != null) {
         parts.push(`<circle cx="${X(d.now)}" cy="${YS(d.battery.soc)}" r="4" fill="${p.battery}" stroke="var(--card-background-color,#fff)" stroke-width="2"/>`);
@@ -968,7 +996,9 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         ${this._bar(b.soc, null, p.battery)}
         <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
         ${e.battery_mode ? this._seg(BATTERY_MODES.map(m => [m, f.s('m_' + m)]), b.mode, `select|${e.battery_mode}`) : ''}
-        ${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}</div>`);
+        ${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}
+        ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`)}</div>` : ''}
+        ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`)}</div>` : ''}</div>`);
     }
     for (const c of d.chargers) {
       const e = ent(c.id);
@@ -1087,7 +1117,8 @@ class HomeEMSPanel extends HTMLElement {
       header{position:sticky;top:0;z-index:3;background:var(--app-header-background-color,var(--primary-background-color));
              color:var(--app-header-text-color,var(--primary-text-color));border-bottom:1px solid var(--divider-color,rgba(0,0,0,.1))}
       .bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px 0 4px;box-sizing:border-box;max-width:1800px;margin:0 auto}
-      .ttl{font-size:20px;font-weight:400;flex:1;padding-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .logo{width:30px;height:30px;border-radius:7px;flex:none;margin-left:4px}
+      .ttl{font-size:20px;font-weight:400;flex:1;padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .ctl{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(127,127,127,.14);cursor:pointer;border:none;color:inherit;font-family:inherit}
       .ctl .dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.6}
       .ctl.on .dot{background:var(--success-color,#0aac23);opacity:1}
@@ -1106,7 +1137,7 @@ class HomeEMSPanel extends HTMLElement {
       .col{display:flex;flex-direction:column;gap:16px;min-width:0}
       @media (max-width:870px){.two{grid-template-columns:minmax(0,1fr)} main{padding:8px} .pane{gap:8px} .ctl .lbl{display:none}}
     </style>
-    <header><div class="bar"><span id="menu"></span><span class="ttl" id="ttl">HomeEMS</span>
+    <header><div class="bar"><span id="menu"></span><img class="logo" src="${ASSET_BASE}homeems-logo.png" alt=""><span class="ttl" id="ttl">HomeEMS</span>
       <button class="ctl" id="ctl" title=""><span class="dot"></span><span class="lbl" id="ctl-l"></span><span class="tg"></span></button></div>
       <nav id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</nav></header>
     <main>

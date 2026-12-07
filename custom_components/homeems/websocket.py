@@ -55,7 +55,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         b = rt.battery
         r = b.adapter.reading()
         battery = {
-            "id": b.subentry_id, "name": b.name, "mode": b.mode, "trading": b.trading, "soc": _r(r.soc, 1),
+            "id": b.subentry_id, "name": b.name, "mode": b.mode, "trading": b.trading, "trade_margin": b.trade_margin, "trade_reserve": b.trade_reserve, "soc": _r(r.soc, 1),
             "capacity_kwh": _r(r.capacity_kwh, 2), "min_soc": r.min_soc, "max_soc": r.max_soc,
             "power_w": _r(r.power_w), "setpoint_w": _r(b.setpoint_w),
             "reason": b.decision.reason if b.decision else None,

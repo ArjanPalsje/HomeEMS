@@ -61,7 +61,7 @@ const plan = {
   created: now - 4 * 60000, horizon_end: slots[slots.length - 1].e, import_price: slots[0].ip, export_price: slots[0].ep,
   grid_w: 412, free_current_a: 14.6, max_import_w: 17250, savings_total: 12.34,
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
-    reason: 'plan_hold', trading: true, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
+    reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
     windows: [{ s: nextAt(s => s.action === 'charge_grid'), e: nextAt(s => s.action === 'charge_grid') + 2.5 * 3600000, kwh: 6.2 }] },
   chargers: [{ id: 'ev1', name: 'Car', mode: 'smart', connected: true, soc: 38, soc_estimated: true, target_soc: 80, min_soc: 20,
     departure: nextAt(s => hourOf(s.s) === 7.5), capacity_kwh: 60, current_a: 0, wanted_a: 0, reason: 'waiting_for_cheap_slot', power_w: 0,
@@ -84,7 +84,7 @@ const plan = {
   history: location.search.includes('short') ? hist.slice(-2) : hist,
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
-    bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading' },
+    bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve' },
     ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_departure: 'time.car_departure' },
     app1: { appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
     app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },

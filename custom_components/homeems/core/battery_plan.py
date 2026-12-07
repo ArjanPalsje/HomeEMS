@@ -11,7 +11,9 @@ Per slot the decision is the battery AC power ``b`` (W, + = charge):
 * ``grid = load + fixed_load - solar + b`` (W, + = import);
 * discharging only covers ``load`` (never ``fixed_load``, never causes export,
   unless ``allow_export``: trading, and then only while the export price is
-  positive); charging from the grid only if ``allow_grid_charge``;
+  positive, above ``trade_reserve_soc`` and at most ``trade_max_export_w`` to
+  the grid; every kWh sold must earn ``trade_min_margin``); charging from the
+  grid only if ``allow_grid_charge``;
 * import above the connection limit is penalised, not forbidden, so the
   planner always returns a schedule (the real-time controller enforces limits);
 * cost = import x import price - export x export price + wear x throughput
@@ -43,6 +45,9 @@ class BatterySpec:
     discharge_efficiency: Sequence[tuple[float, float]] = ((0.0, 0.95),)
     allow_grid_charge: bool = True
     allow_export: bool = False
+    trade_min_margin: float = 0.0  # extra earnings per kWh sold before selling is worth it
+    trade_reserve_soc: float = 0.0  # never sell below this state of charge (%)
+    trade_max_export_w: float = 0.0  # most power to the grid while selling (0 = no own limit)
     wear_cost: float = 0.0
     terminal_factor: float = 0.9
     energy_step_kwh: float = 0.0  # 0 = automatic
@@ -166,6 +171,7 @@ def optimise(
             return values[min(i, n)]
         return values[i] * (1 - f) + values[i + 1] * f
 
+    reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
     stages = []
     for s in slots:
         h = s.hours
@@ -173,16 +179,19 @@ def optimise(
         supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
         # selling stored energy only when allowed and the grid pays for it (never at a negative export price)
         sell = b.allow_export and s.export_price > 0
-        max_dis_w = b.max_discharge_w if sell else min(b.max_discharge_w, supp)
+        max_dis_w = min(b.max_discharge_w, supp)
+        if sell:
+            limit = b.max_discharge_w if b.trade_max_export_w <= 0 else max(supp, net + b.trade_max_export_w)
+            max_dis_w = min(b.max_discharge_w, max(max_dis_w, limit))
         if b.allow_grid_charge:
             max_ch_w = b.max_charge_w
         else:
             max_ch_w = min(b.max_charge_w, max(0.0, -net))
-        stages.append((s, h, net, max_ch_w, max_dis_w))
+        stages.append((s, h, net, max_ch_w, max_dis_w, supp))
 
     def decisions(e: float, stage) -> list[tuple[float, float]]:
         """Candidate (end_energy, battery_w) pairs from energy ``e``."""
-        s, h, net, max_ch_w, max_dis_w = stage
+        s, h, net, max_ch_w, max_dis_w, supp = stage
         if h <= 0:
             return [(e, 0.0)]
         gain = min(max_ch_w * h / 1000 * eta_c, capacity - e)
@@ -196,6 +205,8 @@ def optimise(
             ends.add(max(lo, e - dc))
         if net < 0 and max_ch_w > 0:
             ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c))
+        if max_dis_w > supp and lo < reserve < e:
+            ends.add(reserve)  # sell down to the trading reserve
         j0 = max(0, math.ceil((lo - 1e-9) / q)) if n else 0
         j1 = min(n, math.floor((hi + 1e-9) / q)) if n else 0
         for j in range(j0, j1 + 1):
@@ -208,15 +219,20 @@ def optimise(
             else:
                 dc_w = -delta / (h / 1000)
                 bw = -dc_w * eta_d(dc_w)
+                if -bw > supp + 1 and end < reserve - 1e-9:
+                    continue  # selling below the trading reserve
             out.append((end, bw))
         return out
 
     def stage_cost(e: float, stage, nxt: list[float]) -> tuple[float, float, float]:
-        s, h, net, _, _ = stage
+        s, h, net, _, _, _ = stage
         best = (INF, e, 0.0)
         for end, bw in decisions(e, stage):
             grid = net + bw
             cost = _grid_cost(grid, h, s, max_import_w, max_export_w)
+            sold_w = max(0.0, -bw - max(0.0, net))  # battery power that goes to the grid
+            if sold_w > 0:
+                cost += b.trade_min_margin * sold_w * h / 1000
             cost += b.wear_cost * abs(end - e) + interp(nxt, end) + abs(end - e) * 1e-7
             if cost < best[0] - 1e-12:
                 best = (cost, end, bw)
@@ -233,7 +249,7 @@ def optimise(
     dispatch: list[DispatchSlot] = []
     total = 0.0
     for k, stage in enumerate(stages):
-        s, h, net, _, _ = stage
+        s, h, net, _, _, _ = stage
         _, end, bw = stage_cost(energy, stage, values[k + 1])
         grid = net + bw
         total += _grid_cost(grid, h, s, max_import_w, max_export_w)

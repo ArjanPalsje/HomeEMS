@@ -23,6 +23,7 @@ from homeassistant.helpers.translation import async_get_translations
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
+    CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
     CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BATTERY_POWER,
     CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_EFF, CONF_CHARGE_POWER,
     CONF_CHARGER_ENERGY, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S,
@@ -646,8 +647,13 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_MAX_SOC, c): _num(0, 100, 1, "%"),
                 _opt(CONF_MAX_SOC_ENTITY, c): _ent(SENSOR),
                 _req(CONF_ALLOW_GRID_CHARGE, c): BOOL,
-                _req(CONF_ALLOW_EXPORT, c): BOOL,
             }, False),
+            ("trading", {
+                _req(CONF_ALLOW_EXPORT, c): BOOL,
+                _req(CONF_TRADE_MIN_MARGIN, c): _num(0, 1, 0.005),
+                _req(CONF_TRADE_RESERVE_SOC, c): _num(0, 100, 1, "%"),
+                _req(CONF_TRADE_MAX_EXPORT_W, c): _num(0, 100000, 10, "W"),
+            }, True),
             ("measurement", {
                 _opt(CONF_BATTERY_POWER, c): POWER,
                 _req(CONF_BATTERY_POWER_INVERT, c): BOOL,

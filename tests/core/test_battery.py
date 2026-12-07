@@ -164,3 +164,35 @@ def test_decide_export():
     d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="export", plan_battery_w=-3000,
                              current_export_price=0.25, **dict(base, soc=10)))
     assert d.kind == "pi"  # empty: nothing to sell
+
+
+def test_trading_keeps_the_reserve():
+    prices = [0.40, 0.20, 0.20]
+    export = [0.30, 0.05, 0.05]
+    plan = optimise(slots_from(prices, load=200, export=export),
+                    spec(soc=100, allow_export=True, trade_reserve_soc=60), 10000, 10000)
+    assert plan.dispatch[0].action == "export"
+    assert plan.dispatch[0].soc >= 60 - 0.5  # selling stops at the reserve
+    # below the reserve the battery only covers the house, nothing goes to the grid
+    assert all(d.grid_w >= -1 for d in plan.dispatch if d.soc < 60 - 0.5)
+
+
+def test_trading_minimum_margin_and_export_limit():
+    prices = [0.40, 0.20, 0.20]
+    export = [0.30, 0.05, 0.05]
+    greedy = optimise(slots_from(prices, load=200, export=export),
+                      spec(soc=100, allow_export=True, trade_min_margin=1.0), 10000, 10000)
+    assert all(d.action != "export" for d in greedy.dispatch)  # a margin this high is never earned
+    capped = optimise(slots_from(prices, load=200, export=export),
+                      spec(soc=100, allow_export=True, trade_max_export_w=800), 10000, 10000)
+    assert capped.dispatch[0].action == "export"
+    assert all(d.grid_w >= -800 - 1 for d in capped.dispatch)
+
+
+def test_decide_export_stops_at_the_reserve():
+    base = dict(min_soc=10, max_soc=100, max_charge_w=3000, max_discharge_w=2500, grid_headroom_w=2000,
+                plan_valid=True, plan_action="export", plan_battery_w=-2000, current_export_price=0.25,
+                trade_reserve_soc=40)
+    assert decide(BatteryInputs(MODE_AUTO, soc=60, **base)).reason == "plan_export"
+    d = decide(BatteryInputs(MODE_AUTO, soc=40, **base))
+    assert d.kind == "pi" and d.reason == "trade_reserve"

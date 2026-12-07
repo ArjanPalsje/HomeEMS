@@ -1,4 +1,4 @@
-"""EV charging targets."""
+"""EV charging targets, flexible-load settings and battery trading limits."""
 
 from __future__ import annotations
 
@@ -69,8 +69,38 @@ class LoadNumber(HomeEMSEntity, NumberEntity):
         await self.runtime.async_update_load(self.subentry_id, **{self._attr_name_attr: value})
 
 
+class BatteryTradeNumber(HomeEMSEntity, NumberEntity):
+    """Trading limits of the home battery: earnings per kWh before selling, and the reserve."""
+
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, rt: HomeEMSRuntime, key: str, attr: str) -> None:
+        b = rt.battery
+        super().__init__(rt, key, b.subentry_id, b.name, "Battery")
+        self._attr_name_attr = attr
+        if attr == "trade_reserve":
+            self._attr_device_class = NumberDeviceClass.BATTERY
+            self._attr_native_unit_of_measurement = PERCENTAGE
+            self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = 0, 100, 1
+        else:
+            self._attr_native_unit_of_measurement = f"{rt.hass.config.currency}/{UnitOfEnergy.KILO_WATT_HOUR}"
+            self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = 0, 1, 0.005
+
+    @property
+    def native_value(self) -> float | None:
+        return getattr(self.runtime.battery, self._attr_name_attr) if self.runtime.battery else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        key = "margin" if self._attr_name_attr == "trade_margin" else "reserve"
+        self.runtime.set_battery_trading(**{key: value})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
+    if rt.battery is not None:
+        async_add_entities([BatteryTradeNumber(rt, "battery_trade_margin", "trade_margin"),
+                            BatteryTradeNumber(rt, "battery_trade_reserve", "trade_reserve")],
+                           config_subentry_id=rt.battery.subentry_id)
     for sid, c in rt.chargers.items():
         entities = [
             ChargerNumber(rt, sid, "ev_target_soc", "target_soc", PERCENTAGE, 100),

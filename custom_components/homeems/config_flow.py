@@ -16,7 +16,9 @@ from homeassistant.config_entries import (
     ConfigEntry, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow, OptionsFlow, SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector as sel
+from homeassistant.helpers.translation import async_get_translations
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
@@ -54,6 +56,11 @@ from .const import (
     TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_HISTORY_DAYS,
     CONF_PRICE_TOMORROW_ATTRIBUTE, CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_FLAT,
     PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT, TARIFF_DAY_NIGHT, TARIFF_TYPES,
+    APPLIANCE_KINDS, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_ENTITY, CONF_COMFORT_TEMP, CONF_CONTROL_ENTITY,
+    CONF_DAILY_HOURS, CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_FLEX_CONTROL, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP,
+    CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN,
+    CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
+    KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
 )
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
@@ -499,48 +506,111 @@ class HomeEMSOptionsFlow(OptionsFlow):
 
 
 # ------------------------------------------------------------------ subentries
+#
+# Device forms show the essentials at the top; everything else sits in
+# sections (collapsed when the defaults are usually right).
+
+SECTIONS = ("limits", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
+_NAME_CACHE = "homeems_default_names"
+
+
+def _layout(main: dict[Any, Any], *sections: tuple[str, dict[Any, Any], bool]) -> vol.Schema:
+    schema = dict(main)
+    for key, fields, collapsed in sections:
+        if fields:
+            schema[vol.Required(key)] = section(vol.Schema(fields), {"collapsed": collapsed})
+    return vol.Schema(schema)
+
+
+def _flatten(user_input: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in user_input.items():
+        if key in SECTIONS and isinstance(value, dict):
+            out.update(value)
+        else:
+            out[key] = value
+    return out
+
+
+def _nest(schema: vol.Schema, data: dict[str, Any]) -> dict[str, Any]:
+    """Suggested values in the shape of a sectioned schema."""
+    out: dict[str, Any] = {}
+    for key, val in schema.schema.items():
+        name = str(key)
+        if isinstance(val, section):
+            out[name] = {str(k): data[str(k)] for k in val.schema.schema if str(k) in data}
+        elif name in data:
+            out[name] = data[name]
+    return out
+
+
+def _main_keys(schema: vol.Schema) -> set[str]:
+    return {str(k) for k, v in schema.schema.items() if not isinstance(v, section)}
+
+
+async def _default_name(hass: HomeAssistant, key: str, fallback: str) -> str:
+    """Device name in the user's language (from the translations)."""
+    lang = hass.config.language
+    cache = hass.data.setdefault(_NAME_CACHE, {})
+    if lang not in cache:
+        cache[lang] = await async_get_translations(hass, lang, "selector", {DOMAIN})
+    return cache[lang].get(f"component.{DOMAIN}.selector.default_name.options.{key}", fallback)
 
 
 class _DeviceSubentryFlow(ConfigSubentryFlow):
     """Common steps: choose a preset (+ device), then fill in the details."""
 
     presets: list[str] = [PRESET_GENERIC]
-    integration_filter: dict[str, str] = {}
+    name_key = "device"
+    name_fallback = "Device"
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
 
-    def _schema(self) -> vol.Schema:
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         raise NotImplementedError
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         return {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        if user_input is not None:
-            preset = user_input.get(CONF_PRESET, PRESET_GENERIC)
-            self._data = suggestions(self.hass, preset, user_input.get(CONF_DEVICE))
+        return await self._preset_step("user", user_input)
+
+    async def _preset_step(self, step_id: str, user_input: dict[str, Any] | None) -> SubentryFlowResult:
+        if user_input is not None or len(self.presets) == 1:
+            preset = (user_input or {}).get(CONF_PRESET, PRESET_GENERIC)
+            self._data = {**self._data, **suggestions(self.hass, preset, (user_input or {}).get(CONF_DEVICE))}
             self._data[CONF_PRESET] = preset
             return await self.async_step_details()
         fields: dict[Any, Any] = {vol.Required(CONF_PRESET, default=PRESET_GENERIC): _choice(self.presets, "preset")}
-        if len(self.presets) > 1:
-            fields[vol.Optional(CONF_DEVICE)] = sel.DeviceSelector(sel.DeviceSelectorConfig(
-                filter=[sel.DeviceFilterSelectorConfig(integration=i) for i in self.presets if i != PRESET_GENERIC]))
-        return self.async_show_form(step_id="user", data_schema=vol.Schema(fields))
+        fields[vol.Optional(CONF_DEVICE)] = sel.DeviceSelector(sel.DeviceSelectorConfig(
+            filter=[sel.DeviceFilterSelectorConfig(integration=i) for i in self.presets if i != PRESET_GENERIC]))
+        return self.async_show_form(step_id=step_id, data_schema=vol.Schema(fields))
 
-    async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+    async def _form(self, step_id: str, user_input: dict[str, Any] | None, base: dict[str, Any]) -> SubentryFlowResult:
+        """Show / handle a sectioned device form."""
         errors: dict[str, str] = {}
-        schema = self._schema()
+        c = {**base, **self._data}
+        name = self._data.get(CONF_NAME) or await _default_name(self.hass, self.name_key, self.name_fallback)
+        schema = self._schema(c, name)
         if user_input is not None:
-            data = {CONF_PRESET: self._data.get(CONF_PRESET, PRESET_GENERIC), **_clean(_normalise(user_input))}
-            errors = self._validate(data)
+            data = {**{k: v for k, v in self._data.items() if k in (CONF_PRESET, CONF_KIND)},
+                    **_clean(_normalise(_flatten(user_input)))}
+            found = self._validate(data)
+            main = _main_keys(schema)
+            errors = {(k if k in main else "base"): v for k, v in found.items()}
             if not errors:
                 if self.source == "reconfigure":
                     return self.async_update_and_abort(
                         self._get_entry(), self._get_reconfigure_subentry(), data=data, title=data[CONF_NAME])
                 return self.async_create_entry(title=data[CONF_NAME], data=data)
+            self._data = {**self._data, **data}
         return self.async_show_form(
-            step_id="details", data_schema=self.add_suggested_values_to_schema(schema, _for_form(self._data)), errors=errors)
+            step_id=step_id, data_schema=self.add_suggested_values_to_schema(schema, _nest(schema, _for_form(self._data))),
+            errors=errors)
+
+    async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._form("details", user_input, {})
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         self._data = dict(self._get_reconfigure_subentry().data)
@@ -549,6 +619,8 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
 
 class BatterySubentryFlow(_DeviceSubentryFlow):
     presets = [PRESET_GENERIC, PRESET_ANKER]
+    name_key = "battery"
+    name_fallback = "Home battery"
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         entry = self._get_entry()
@@ -556,43 +628,52 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             return self.async_abort(reason="battery_exists")
         return await super().async_step_user(user_input)
 
-    def _schema(self) -> vol.Schema:
-        c: dict[str, Any] = {}
-        return vol.Schema({
-            vol.Required(CONF_NAME, default="Home battery"): TEXT,
-            vol.Required(CONF_SOC_ENTITY): _ent(SENSOR),
-            _opt(CONF_CAPACITY_KWH, c): _num(0, 1000, 0.1, "kWh"),
-            _opt(CONF_CAPACITY_ENTITY, c): _ent(SENSOR),
-            _req(CONF_MIN_SOC, c): _num(0, 100, 1, "%"),
-            _opt(CONF_MIN_SOC_ENTITY, c): _ent(SENSOR),
-            _req(CONF_MAX_SOC, c): _num(0, 100, 1, "%"),
-            _opt(CONF_MAX_SOC_ENTITY, c): _ent(SENSOR),
-            _opt(CONF_BATTERY_POWER, c): POWER,
-            _req(CONF_BATTERY_POWER_INVERT, c): BOOL,
-            _opt(CONF_CHARGE_POWER, c): POWER,
-            _opt(CONF_DISCHARGE_POWER, c): POWER,
-            _req(CONF_CONTROL_TYPE, c): _choice([CONTROL_SIGNED, CONTROL_DIRECTION], "control_type"),
-            vol.Required(CONF_SETPOINT_ENTITY): _ent(["number", "input_number"]),
-            _req(CONF_SETPOINT_INVERT, c): BOOL,
-            _opt(CONF_DIRECTION_ENTITY, c): _ent(["select", "input_select"]),
-            _opt(CONF_DIRECTION_CHARGE, c): TEXT,
-            _opt(CONF_DIRECTION_DISCHARGE, c): TEXT,
-            _req(CONF_MAX_CHARGE_W, c): _num(0, 100000, 10, "W"),
-            _req(CONF_MAX_DISCHARGE_W, c): _num(0, 100000, 10, "W"),
-            _req(CONF_CHARGE_EFF, c): _num(0.5, 1, 0.01),
-            _req(CONF_DISCHARGE_EFF_LOW, c): _num(0.5, 1, 0.01),
-            _req(CONF_DISCHARGE_EFF_HIGH, c): _num(0.5, 1, 0.01),
-            _req(CONF_ALLOW_GRID_CHARGE, c): BOOL,
-            _req(CONF_ALLOW_EXPORT, c): BOOL,
-            _req(CONF_WEAR_COST, c): _num(0, 1, 0.001),
-            _req(CONF_WRITE_MIN_DELTA_W, c): _num(0, 1000, 1, "W"),
-            _req(CONF_WRITE_MIN_INTERVAL_S, c): _num(0, 60, 0.5, "s"),
-            _req(CONF_RESPONSE_S, c): _num(0, 60, 0.5, "s"),
-            _req(CONF_MEASURE_DELAY_S, c): _num(0, 30, 0.1, "s"),
-            _opt(CONF_MODE_ENTITY, c): _ent(["select", "input_select"]),
-            _opt(CONF_MODE_OPTION, c): TEXT,
-            _req(CONF_MODE_RESTORE_S, c): _num(10, 3600, 5, "s"),
-        })
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                vol.Required(CONF_SOC_ENTITY): _ent(SENSOR),
+                _opt(CONF_CAPACITY_KWH, c): _num(0, 1000, 0.1, "kWh"),
+                _opt(CONF_CAPACITY_ENTITY, c): _ent(SENSOR),
+                _req(CONF_CONTROL_TYPE, c): _choice([CONTROL_SIGNED, CONTROL_DIRECTION], "control_type"),
+                vol.Required(CONF_SETPOINT_ENTITY): _ent(["number", "input_number"]),
+                _req(CONF_MAX_CHARGE_W, c): _num(0, 100000, 10, "W"),
+                _req(CONF_MAX_DISCHARGE_W, c): _num(0, 100000, 10, "W"),
+            },
+            ("limits", {
+                _req(CONF_MIN_SOC, c): _num(0, 100, 1, "%"),
+                _opt(CONF_MIN_SOC_ENTITY, c): _ent(SENSOR),
+                _req(CONF_MAX_SOC, c): _num(0, 100, 1, "%"),
+                _opt(CONF_MAX_SOC_ENTITY, c): _ent(SENSOR),
+                _req(CONF_ALLOW_GRID_CHARGE, c): BOOL,
+                _req(CONF_ALLOW_EXPORT, c): BOOL,
+            }, False),
+            ("measurement", {
+                _opt(CONF_BATTERY_POWER, c): POWER,
+                _req(CONF_BATTERY_POWER_INVERT, c): BOOL,
+                _opt(CONF_CHARGE_POWER, c): POWER,
+                _opt(CONF_DISCHARGE_POWER, c): POWER,
+            }, True),
+            ("control", {
+                _req(CONF_SETPOINT_INVERT, c): BOOL,
+                _opt(CONF_DIRECTION_ENTITY, c): _ent(["select", "input_select"]),
+                _opt(CONF_DIRECTION_CHARGE, c): TEXT,
+                _opt(CONF_DIRECTION_DISCHARGE, c): TEXT,
+                _opt(CONF_MODE_ENTITY, c): _ent(["select", "input_select"]),
+                _opt(CONF_MODE_OPTION, c): TEXT,
+                _req(CONF_MODE_RESTORE_S, c): _num(10, 3600, 5, "s"),
+            }, True),
+            ("advanced", {
+                _req(CONF_CHARGE_EFF, c): _num(0.5, 1, 0.01),
+                _req(CONF_DISCHARGE_EFF_LOW, c): _num(0.5, 1, 0.01),
+                _req(CONF_DISCHARGE_EFF_HIGH, c): _num(0.5, 1, 0.01),
+                _req(CONF_WEAR_COST, c): _num(0, 1, 0.001),
+                _req(CONF_WRITE_MIN_DELTA_W, c): _num(0, 1000, 1, "W"),
+                _req(CONF_WRITE_MIN_INTERVAL_S, c): _num(0, 60, 0.5, "s"),
+                _req(CONF_RESPONSE_S, c): _num(0, 60, 0.5, "s"),
+                _req(CONF_MEASURE_DELAY_S, c): _num(0, 30, 0.1, "s"),
+            }, True),
+        )
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         errors = {}
@@ -602,44 +683,55 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             data.get(CONF_DIRECTION_ENTITY) and data.get(CONF_DIRECTION_CHARGE) and data.get(CONF_DIRECTION_DISCHARGE)
         ):
             errors[CONF_DIRECTION_ENTITY] = "direction_required"
+        if float(data.get(CONF_MIN_SOC, 0)) >= float(data.get(CONF_MAX_SOC, 100)):
+            errors[CONF_MIN_SOC] = "min_above_max"
         return errors
 
 
 class ChargerSubentryFlow(_DeviceSubentryFlow):
     presets = [PRESET_GENERIC, PRESET_GOE]
+    name_key = "ev_charger"
+    name_fallback = "EV charger"
 
-    def _schema(self) -> vol.Schema:
-        c: dict[str, Any] = {}
-        return vol.Schema({
-            vol.Required(CONF_NAME, default="EV charger"): TEXT,
-            vol.Required(CONF_CURRENT_ENTITY): _ent(["number", "input_number"]),
-            _opt(CONF_ENABLE_ENTITY, c): _ent(["switch", "input_boolean", "select", "input_select"]),
-            _opt(CONF_ENABLE_ON, c): TEXT,
-            _opt(CONF_ENABLE_OFF, c): TEXT,
-            _opt(CONF_CHARGER_POWER, c): POWER,
-            _opt(CONF_CHARGER_ENERGY, c): _ent(["sensor"], device_class="energy"),
-            _opt(CONF_CONNECTED_ENTITY, c): _ent(["sensor", "binary_sensor"]),
-            _opt(CONF_CONNECTED_STATES, c): _text_list(),
-            _req(CONF_CHARGER_PHASES, c): _choice(["1", "3"], "phases"),
-            _req(CONF_CHARGER_PHASE, c): _choice(["1", "2", "3"], "charger_phase"),
-            _req(CONF_MIN_A, c): _num(1, 32, 1, "A"),
-            _req(CONF_MAX_A, c): _num(1, 80, 1, "A"),
-            _req(CONF_SAFETY_BAND_A, c): _num(0, 16, 0.5, "A"),
-            _req(CONF_UPSCALE_DELAY_S, c): _num(0, 3600, 5, "s"),
-            _req(CONF_MAX_UP_STEP_A, c): _num(1, 32, 1, "A"),
-            _req(CONF_RESPONSE_S, c): _num(0, 120, 1, "s"),
-            _req(CONF_MEASURE_DELAY_S, c): _num(0, 30, 0.1, "s"),
-            _req(CONF_START_DELAY_S, c): _num(0, 1800, 5, "s"),
-            _req(CONF_STOP_DELAY_S, c): _num(0, 3600, 5, "s"),
-            _req(CONF_CURRENT_WRITE_INTERVAL_S, c): _num(0, 300, 1, "s"),
-            vol.Required(CONF_EV_CAPACITY_KWH, default=60): _num(1, 300, 0.5, "kWh"),
-            _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
-            _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
-            _req(CONF_DEFAULT_TARGET_SOC, c): _num(10, 100, 1, "%"),
-            _req(CONF_DEFAULT_DEPARTURE, c): TIME,
-            _req(CONF_BATTERY_MAY_SUPPLY, c): BOOL,
-            _req(CONF_EV_SOLAR_PRIORITY, c): BOOL,
-        })
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                vol.Required(CONF_CURRENT_ENTITY): _ent(["number", "input_number"]),
+                _req(CONF_CHARGER_PHASES, c): _choice(["1", "3"], "phases"),
+                _req(CONF_CHARGER_PHASE, c): _choice(["1", "2", "3"], "charger_phase"),
+                _req(CONF_MIN_A, c): _num(1, 32, 1, "A"),
+                _req(CONF_MAX_A, c): _num(1, 80, 1, "A"),
+                _opt(CONF_CHARGER_POWER, c): POWER,
+                _opt(CONF_CHARGER_ENERGY, c): _ent(["sensor"], device_class="energy"),
+                _opt(CONF_CONNECTED_ENTITY, c): _ent(["sensor", "binary_sensor"]),
+            },
+            ("car", {
+                vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
+                _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
+                _req(CONF_DEFAULT_TARGET_SOC, c): _num(10, 100, 1, "%"),
+                _req(CONF_DEFAULT_DEPARTURE, c): TIME,
+                _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
+                _req(CONF_EV_SOLAR_PRIORITY, c): BOOL,
+                _req(CONF_BATTERY_MAY_SUPPLY, c): BOOL,
+            }, False),
+            ("switching", {
+                _opt(CONF_ENABLE_ENTITY, c): _ent(["switch", "input_boolean", "select", "input_select"]),
+                _opt(CONF_ENABLE_ON, c): TEXT,
+                _opt(CONF_ENABLE_OFF, c): TEXT,
+                _opt(CONF_CONNECTED_STATES, c): _text_list(),
+            }, True),
+            ("control", {
+                _req(CONF_SAFETY_BAND_A, c): _num(0, 16, 0.5, "A"),
+                _req(CONF_UPSCALE_DELAY_S, c): _num(0, 3600, 5, "s"),
+                _req(CONF_MAX_UP_STEP_A, c): _num(1, 32, 1, "A"),
+                _req(CONF_START_DELAY_S, c): _num(0, 1800, 5, "s"),
+                _req(CONF_STOP_DELAY_S, c): _num(0, 3600, 5, "s"),
+                _req(CONF_RESPONSE_S, c): _num(0, 120, 1, "s"),
+                _req(CONF_MEASURE_DELAY_S, c): _num(0, 30, 0.1, "s"),
+                _req(CONF_CURRENT_WRITE_INTERVAL_S, c): _num(0, 300, 1, "s"),
+            }, True),
+        )
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         errors = {}
@@ -652,36 +744,186 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
 
 
 class ApplianceSubentryFlow(_DeviceSubentryFlow):
+    """First the kind of device, then a form that fits it."""
+
     presets = [PRESET_GENERIC, PRESET_MIELE]
 
-    def _schema(self) -> vol.Schema:
-        c: dict[str, Any] = {}
-        return vol.Schema({
-            vol.Required(CONF_NAME): TEXT,
-            _req(CONF_ACTUATOR, c): _choice([ACTUATOR_BUTTON, ACTUATOR_SWITCH, ACTUATOR_SCRIPT, ACTUATOR_NONE], "actuator"),
-            _opt(CONF_START_ENTITY, c): _ent(["button", "switch", "input_boolean", "script"]),
-            _opt(CONF_STOP_ENTITY, c): _ent(["button", "switch", "input_boolean", "script"]),
-            _req(CONF_SWITCH_OFF_AFTER, c): BOOL,
-            _opt(CONF_READY_ENTITY, c): _ent(),
-            _opt(CONF_READY_STATES, c): _text_list(),
-            _opt(CONF_POWER_ENTITY, c): POWER,
-            _req(CONF_RUNNING_THRESHOLD_W, c): _num(0, 5000, 1, "W"),
-            _opt(CONF_STATE_ENTITY, c): _ent(),
-            _opt(CONF_RUNNING_STATES, c): _text_list(),
-            _req(CONF_DURATION_MIN, c): _num(1, 1440, 1, "min"),
-            _req(CONF_ENERGY_KWH, c): _num(0.01, 100, 0.01, "kWh"),
-            _req(CONF_PROFILE_SHAPE, c): _choice(["uniform", "heat_first"], "profile_shape"),
-            _req(CONF_LEARN, c): BOOL,
-            _req(CONF_DEFAULT_FINISH, c): TIME,
-            _req(CONF_MAX_AHEAD_H, c): _num(1, 96, 1, "h"),
-            _req(CONF_CONFIRM_TIMEOUT_S, c): _num(5, 600, 5, "s"),
-            _req(CONF_END_DEBOUNCE_S, c): _num(0, 3600, 10, "s"),
-            _req(CONF_PROTECTED, c): BOOL,
-            _req(CONF_AUTO_SCHEDULE, c): BOOL,
-        })
+    @property
+    def _kind(self) -> str:
+        return self._data.get(CONF_KIND, KIND_PROGRAM)
+
+    @property
+    def name_key(self) -> str:  # type: ignore[override]
+        return self._kind
+
+    @property
+    def name_fallback(self) -> str:  # type: ignore[override]
+        return {KIND_PROGRAM: "Appliance", KIND_HEATING: "Heating", KIND_COOLING: "Air conditioning",
+                KIND_HOT_WATER: "Boiler", KIND_SWITCHED: "Switched load"}[self._kind]
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            self._data = {CONF_KIND: user_input[CONF_KIND]}
+            if self._kind == KIND_PROGRAM:
+                return await self.async_step_program()
+            return await self.async_step_details()
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({
+            vol.Required(CONF_KIND, default=KIND_PROGRAM): sel.SelectSelector(sel.SelectSelectorConfig(
+                options=APPLIANCE_KINDS, translation_key="appliance_kind", mode=sel.SelectSelectorMode.LIST)),
+        }))
+
+    async def async_step_program(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._preset_step("program", user_input)
+
+    async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        step_id = "details" if self._kind == KIND_PROGRAM else self._kind
+        return await self._form(step_id, user_input, dict(KIND_DEFAULTS.get(self._kind, {})))
+
+    # one step per kind, so each gets its own title and texts
+    async def async_step_heating(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self.async_step_details(user_input)
+
+    async def async_step_cooling(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self.async_step_details(user_input)
+
+    async def async_step_hot_water(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self.async_step_details(user_input)
+
+    async def async_step_switched(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self.async_step_details(user_input)
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        self._data = {CONF_KIND: KIND_PROGRAM, **self._get_reconfigure_subentry().data}
+        return await self.async_step_details()
+
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        if self._kind == KIND_PROGRAM:
+            return self._program_schema(c, name)
+        if self._kind == KIND_SWITCHED:
+            return self._switched_schema(c, name)
+        return self._thermal_schema(c, name)
+
+    def _program_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                _req(CONF_ACTUATOR, c): _choice([ACTUATOR_BUTTON, ACTUATOR_SWITCH, ACTUATOR_SCRIPT, ACTUATOR_NONE], "actuator"),
+                _opt(CONF_START_ENTITY, c): _ent(["button", "switch", "input_boolean", "script"]),
+                _opt(CONF_POWER_ENTITY, c): POWER,
+                _req(CONF_DURATION_MIN, c): _num(1, 1440, 1, "min"),
+                _req(CONF_ENERGY_KWH, c): _num(0.01, 100, 0.01, "kWh"),
+                _req(CONF_DEFAULT_FINISH, c): TIME,
+                _req(CONF_AUTO_SCHEDULE, c): BOOL,
+            },
+            ("detection", {
+                _opt(CONF_READY_ENTITY, c): _ent(),
+                _opt(CONF_READY_STATES, c): _text_list(),
+                _opt(CONF_STATE_ENTITY, c): _ent(),
+                _opt(CONF_RUNNING_STATES, c): _text_list(),
+                _req(CONF_RUNNING_THRESHOLD_W, c): _num(0, 5000, 1, "W"),
+                _opt(CONF_STOP_ENTITY, c): _ent(["button", "switch", "input_boolean", "script"]),
+                _req(CONF_SWITCH_OFF_AFTER, c): BOOL,
+            }, True),
+            ("advanced", {
+                _req(CONF_PROFILE_SHAPE, c): _choice(["uniform", "heat_first"], "profile_shape"),
+                _req(CONF_LEARN, c): BOOL,
+                _req(CONF_MAX_AHEAD_H, c): _num(1, 96, 1, "h"),
+                _req(CONF_CONFIRM_TIMEOUT_S, c): _num(5, 600, 5, "s"),
+                _req(CONF_END_DEBOUNCE_S, c): _num(0, 3600, 10, "s"),
+                _req(CONF_PROTECTED, c): BOOL,
+            }, True),
+        )
+
+    def _temp_unit(self) -> str:
+        return self.hass.config.units.temperature_unit
+
+    def _thermal_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        u = self._temp_unit()
+        hot = self._kind == KIND_HOT_WATER
+        top = 90 if hot else 40
+        price: dict[Any, Any] = {
+            _req(CONF_CHEAP_PCT, c): _num(0, 100, 5, "%"),
+            _req(CONF_BOOST_OFFSET, c): _num(0, 30 if hot else 5, 0.5, u),
+            _req(CONF_EXPENSIVE_PCT, c): _num(0, 100, 5, "%"),
+            _req(CONF_ECO_OFFSET, c): _num(0, 30 if hot else 5, 0.5, u),
+            _req(CONF_USE_SURPLUS, c): BOOL,
+            _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
+        }
+        if hot:
+            price[_req(CONF_DAILY_HOURS, c)] = _num(0, 24, 0.25, "h")
+            price[_req(CONF_READY_BY, c)] = TIME
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                _req(CONF_FLEX_CONTROL, c): _choice([FLEX_THERMOSTAT, FLEX_SWITCH], "flex_control"),
+                _opt(CONF_CONTROL_ENTITY, c): _ent(["climate", "water_heater", "switch", "input_boolean"]),
+                _opt(CONF_TEMP_ENTITY, c): _ent(["sensor"], device_class="temperature"),
+                _req(CONF_COMFORT_TEMP, c): _num(0, top, 0.5, u),
+                _req(CONF_RATED_POWER_W, c): _num(0, 50000, 50, "W"),
+                _opt(CONF_POWER_ENTITY, c): POWER,
+            },
+            ("comfort", {
+                _req(CONF_MIN_TEMP, c): _num(0, top, 0.5, u),
+                _req(CONF_MAX_TEMP, c): _num(0, top, 0.5, u),
+                _opt(CONF_COMFORT_ENTITY, c): _ent(["input_number", "number", "sensor"]),
+            }, False),
+            ("price", price, False),
+            ("advanced", {
+                _req(CONF_HYSTERESIS, c): _num(0, 10, 0.1, u),
+                _req(CONF_MIN_ON_MIN, c): _num(0, 240, 1, "min"),
+                _req(CONF_MIN_OFF_MIN, c): _num(0, 240, 1, "min"),
+                _req(CONF_SETPOINT_INTERVAL_MIN, c): _num(1, 240, 1, "min"),
+                _req(CONF_SURPLUS_DELAY_S, c): _num(0, 3600, 10, "s"),
+                _req(CONF_RUNNING_THRESHOLD_W, c): _num(0, 5000, 1, "W"),
+                _req(CONF_PROTECTED, c): BOOL,
+            }, True),
+        )
+
+    def _switched_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                _opt(CONF_CONTROL_ENTITY, c): _ent(["switch", "input_boolean", "light", "fan"]),
+                _req(CONF_RATED_POWER_W, c): _num(0, 50000, 10, "W"),
+                _opt(CONF_POWER_ENTITY, c): POWER,
+                _req(CONF_DAILY_HOURS, c): _num(0, 24, 0.25, "h"),
+                _req(CONF_READY_BY, c): TIME,
+            },
+            ("price", {
+                _req(CONF_USE_SURPLUS, c): BOOL,
+                _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
+            }, False),
+            ("advanced", {
+                _req(CONF_MIN_ON_MIN, c): _num(0, 240, 1, "min"),
+                _req(CONF_MIN_OFF_MIN, c): _num(0, 240, 1, "min"),
+                _req(CONF_SURPLUS_DELAY_S, c): _num(0, 3600, 10, "s"),
+                _req(CONF_RUNNING_THRESHOLD_W, c): _num(0, 5000, 1, "W"),
+                _req(CONF_PROTECTED, c): BOOL,
+            }, True),
+        )
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
-        if data.get(CONF_ACTUATOR) != ACTUATOR_NONE and not data.get(CONF_START_ENTITY):
-            return {CONF_START_ENTITY: "start_entity_required"}
-        return {}
-
+        kind = data.get(CONF_KIND, KIND_PROGRAM)
+        if kind == KIND_PROGRAM:
+            if data.get(CONF_ACTUATOR) != ACTUATOR_NONE and not data.get(CONF_START_ENTITY):
+                return {CONF_START_ENTITY: "start_entity_required"}
+            return {}
+        errors: dict[str, str] = {}
+        entity = data.get(CONF_CONTROL_ENTITY) or ""
+        domain = entity.split(".")[0]
+        switch = kind == KIND_SWITCHED or data.get(CONF_FLEX_CONTROL) == FLEX_SWITCH
+        if not entity:
+            errors[CONF_CONTROL_ENTITY] = "control_entity_required"
+        elif switch and domain in ("climate", "water_heater"):
+            errors[CONF_CONTROL_ENTITY] = "control_needs_switch"
+        elif not switch and domain not in ("climate", "water_heater"):
+            errors[CONF_CONTROL_ENTITY] = "control_needs_thermostat"
+        if kind != KIND_SWITCHED:
+            if switch and not data.get(CONF_TEMP_ENTITY) and not (kind == KIND_HOT_WATER and float(data.get(CONF_DAILY_HOURS) or 0) > 0):
+                errors[CONF_TEMP_ENTITY] = "temperature_required"
+            lo, hi = data.get(CONF_MIN_TEMP), data.get(CONF_MAX_TEMP)
+            if lo is not None and hi is not None and float(lo) >= float(hi):
+                errors["base"] = "min_above_max"
+            elif lo is not None and hi is not None and not float(lo) <= float(data.get(CONF_COMFORT_TEMP, lo)) <= float(hi):
+                errors[CONF_COMFORT_TEMP] = "comfort_outside_limits"
+        return errors

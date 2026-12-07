@@ -1,7 +1,7 @@
 """Serve the bundled Lovelace cards and load them in the frontend.
 
-The card is available as ``type: custom:homeems-ev-report-card`` without
-adding a dashboard resource by hand.
+The cards are available as ``type: custom:homeems-…-card`` without adding a
+dashboard resource by hand, and a "HomeEMS" dashboard is added to the sidebar.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from ..const import DOMAIN
 URL_BASE = f"/{DOMAIN}_frontend"
 CARDS = ["homeems-ev-report-card.js", "homeems-cards.js"]
 _REGISTERED = f"{DOMAIN}_frontend_registered"
+PANEL_URL = DOMAIN
 
 
 def _digest(path: Path) -> str:
@@ -32,6 +33,22 @@ async def async_register_card(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"{URL_BASE}/{name}", str(folder / name), cache_headers=True) for name in CARDS]
     )
+    urls = {}
     for name in CARDS:
         version = await hass.async_add_executor_job(_digest, folder / name)
-        add_extra_js_url(hass, f"{URL_BASE}/{name}?v={version}")
+        urls[name] = f"{URL_BASE}/{name}?v={version}"
+        add_extra_js_url(hass, urls[name])
+    await _async_register_panel(hass, urls["homeems-cards.js"])
+
+
+async def _async_register_panel(hass: HomeAssistant, js_url: str) -> None:
+    """The HomeEMS dashboard in the sidebar (all cards on one page)."""
+    from homeassistant.components import panel_custom  # noqa: PLC0415
+
+    if PANEL_URL in hass.data.get("frontend_panels", {}):
+        return
+    await panel_custom.async_register_panel(
+        hass, frontend_url_path=PANEL_URL, webcomponent_name="homeems-panel", sidebar_title="HomeEMS",
+        sidebar_icon="mdi:home-lightning-bolt-outline", js_url=js_url,
+        embed_iframe=False, require_admin=False, config={},
+    )

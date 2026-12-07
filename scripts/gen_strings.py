@@ -85,46 +85,46 @@ F = {
     "terminal_factor": ("Value of energy left at the end", "Waarde resterende energie", "Fraction of the average price that energy still in the battery is worth at the end of the horizon.", "Deel van de gemiddelde prijs dat de energie aan het eind van de horizon nog waard is."),
     "preset": ("Device type", "Soort apparaat", "Known integrations fill in the entities for you.", "Bij bekende integraties worden de entiteiten automatisch ingevuld."),
     "device_id": ("Device", "Apparaat", None, None),
-    "soc_entity": ("State of charge", "Laadtoestand", None, None),
-    "capacity_kwh": ("Usable capacity", "Bruikbare capaciteit", None, None),
-    "capacity_entity": ("Capacity sensor", "Sensor capaciteit", "Overrides the fixed capacity.", "Gaat voor de vaste capaciteit."),
-    "min_soc": ("Minimum state of charge", "Minimale laadtoestand", None, None),
-    "min_soc_entity": ("Minimum state of charge (entity)", "Minimale laadtoestand (entiteit)", None, None),
-    "max_soc": ("Maximum state of charge", "Maximale laadtoestand", None, None),
-    "max_soc_entity": ("Maximum state of charge (entity)", "Maximale laadtoestand (entiteit)", None, None),
-    "battery_power_entity": ("Battery power", "Accuvermogen", "Positive = charging.", "Positief = laden."),
-    "battery_power_invert": ("Invert battery power sign", "Teken accuvermogen omdraaien", None, None),
-    "charge_power_entity": ("Charging power", "Laadvermogen", "Use when there is no signed battery power sensor.", "Gebruiken als er geen accuvermogen met teken is."),
-    "discharge_power_entity": ("Discharging power", "Ontlaadvermogen", None, None),
-    "control_type": ("Control method", "Aansturing", None, None),
-    "setpoint_entity": ("Power setpoint", "Vermogensinstelling", None, None),
-    "setpoint_invert": ("Invert setpoint sign", "Teken instelling omdraaien", None, None),
-    "direction_entity": ("Direction select", "Keuzelijst richting", None, None),
-    "direction_charge_option": ("Option for charging", "Optie voor laden", None, None),
-    "direction_discharge_option": ("Option for discharging", "Optie voor ontladen", None, None),
+    "soc_entity": ("State of charge", "Laadtoestand (SOC)", "Sensor with the battery's state of charge in %.", "Sensor met de laadtoestand van de accu in %."),
+    "capacity_kwh": ("Usable capacity", "Bruikbare capaciteit", "Energy between empty and full. Not needed when you choose a capacity sensor.", "Energie tussen leeg en vol. Niet nodig als je een capaciteitssensor kiest."),
+    "capacity_entity": ("Capacity from a sensor", "Capaciteit uit sensor", "When set, this sensor is used instead of the fixed capacity.", "Als je deze kiest, wordt deze sensor gebruikt in plaats van de vaste capaciteit."),
+    "min_soc": ("Lowest state of charge", "Laagste laadtoestand", "HomeEMS never discharges below this.", "HomeEMS ontlaadt de accu nooit verder dan dit."),
+    "min_soc_entity": ("Lowest state of charge from the battery", "Laagste laadtoestand uit de accu", "Optional: follow the discharge limit set in the battery itself. Overrides the value above.", "Optioneel: volg de ontlaadgrens die in de accu zelf staat. Gaat boven de waarde hierboven."),
+    "max_soc": ("Highest state of charge", "Hoogste laadtoestand", "HomeEMS never charges above this.", "HomeEMS laadt de accu nooit verder dan dit."),
+    "max_soc_entity": ("Highest state of charge from the battery", "Hoogste laadtoestand uit de accu", "Optional: follow the charge limit set in the battery itself. Overrides the value above.", "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven."),
+    "battery_power_entity": ("Battery power", "Accuvermogen", "One sensor with a sign: positive = charging, negative = discharging.", "Eén sensor met plus en min: positief = laden, negatief = ontladen."),
+    "battery_power_invert": ("Sensor shows discharging as positive", "Sensor toont ontladen als positief", None, None),
+    "charge_power_entity": ("Charging power (separate sensor)", "Laadvermogen (aparte sensor)", "Only when there is no battery power sensor with a sign.", "Alleen als er geen accuvermogen met plus en min is."),
+    "discharge_power_entity": ("Discharging power (separate sensor)", "Ontlaadvermogen (aparte sensor)", "Only when there is no battery power sensor with a sign.", "Alleen als er geen accuvermogen met plus en min is."),
+    "control_type": ("Control", "Aansturing", "How HomeEMS tells the battery what to do.", "Hoe HomeEMS de accu vertelt wat hij moet doen."),
+    "setpoint_entity": ("Power setting", "Vermogensinstelling", "Number entity HomeEMS writes the desired power to.", "Getal-entiteit waarin HomeEMS het gewenste vermogen zet."),
+    "setpoint_invert": ("Setting: discharging is positive", "Instelling: ontladen is positief", None, None),
+    "direction_entity": ("Direction (select)", "Richting (keuzelijst)", "Only for control with a setting plus a direction.", "Alleen bij aansturing met een instelling plus een richting."),
+    "direction_charge_option": ("Option for charging", "Keuze voor laden", None, None),
+    "direction_discharge_option": ("Option for discharging", "Keuze voor ontladen", None, None),
     "max_charge_w": ("Maximum charging power", "Maximaal laadvermogen", None, None),
     "max_discharge_w": ("Maximum discharging power", "Maximaal ontlaadvermogen", None, None),
     "charge_efficiency": ("Charging efficiency", "Rendement laden", None, None),
     "discharge_efficiency_low": ("Discharging efficiency (low power)", "Rendement ontladen (laag vermogen)", None, None),
     "discharge_efficiency_high": ("Discharging efficiency (high power)", "Rendement ontladen (hoog vermogen)", None, None),
-    "allow_grid_charge": ("Allow charging from the grid", "Laden van het net toestaan", None, None),
-    "allow_export": ("Allow discharging to the grid", "Ontladen naar het net toestaan", None, None),
-    "wear_cost": ("Wear cost per kWh", "Slijtagekosten per kWh", None, None),
+    "allow_grid_charge": ("Charge from the grid when cheap", "Laden van het net als het goedkoop is", None, None),
+    "allow_export": ("Discharge to the grid when expensive", "Ontladen naar het net als het duur is", "Only useful when exported energy is paid well.", "Alleen zinvol als teruglevering goed betaald wordt."),
+    "wear_cost": ("Wear cost per kWh", "Slijtagekosten per kWh", "Cost of cycling the battery; a cycle must save more than this.", "Kosten van het gebruik van de accu; een laadcyclus moet meer opleveren dan dit."),
     "write_min_delta_w": ("Minimum change before writing", "Minimale wijziging voor schrijven", None, None),
     "write_min_interval_s": ("Minimum time between writes", "Minimale tijd tussen schrijfacties", None, None),
     "response_s": ("Response time", "Reactietijd", "Time the device needs to reach a new setpoint.", "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken."),
     "measure_delay_s": ("Measurement delay", "Meetvertraging", "Time before the device's own power sensor shows a change.", "Tijd voordat de eigen vermogenssensor een wijziging laat zien."),
-    "mode_entity": ("Operating mode select", "Keuzelijst bedrijfsmodus", "Mode the battery must be in to accept setpoints.", "Modus waarin de accu instellingen accepteert."),
-    "mode_option": ("Required mode", "Vereiste modus", None, None),
-    "mode_restore_s": ("Restore mode after", "Modus herstellen na", None, None),
-    "current_entity": ("Charging current", "Laadstroom", None, None),
-    "enable_entity": ("Enable charging", "Laden inschakelen", "Switch or select that allows / stops charging.", "Schakelaar of keuzelijst die laden toestaat of stopt."),
-    "enable_on_option": ("Option to charge", "Optie voor laden", None, None),
-    "enable_off_option": ("Option to stop", "Optie voor stoppen", None, None),
+    "mode_entity": ("Operating mode (select)", "Bedrijfsmodus (keuzelijst)", "Mode the battery must be in to accept settings from HomeEMS.", "Modus waarin de accu instellingen van HomeEMS accepteert."),
+    "mode_option": ("Mode for control by HomeEMS", "Modus voor sturing door HomeEMS", None, None),
+    "mode_restore_s": ("Check the mode every", "Modus controleren elke", None, None),
+    "current_entity": ("Charging current setting", "Instelling laadstroom", "Number entity for the charging current in A.", "Getal-entiteit voor de laadstroom in A."),
+    "enable_entity": ("Charging on / off", "Laden aan / uit", "Switch or select that allows or stops charging. Optional.", "Schakelaar of keuzelijst die laden toestaat of stopt. Optioneel."),
+    "enable_on_option": ("Option for charging", "Keuze voor laden", None, None),
+    "enable_off_option": ("Option for stopping", "Keuze voor stoppen", None, None),
     "charger_power_entity": ("Charging power", "Laadvermogen", None, None),
     "charger_energy_entity": ("Energy meter", "Energiemeter", "Cumulative kWh; used for the SOC estimate and charging reports.", "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten."),
-    "connected_entity": ("Car connected", "Auto aangesloten", None, None),
-    "connected_states": ("States that mean connected", "Toestanden voor aangesloten", None, None),
+    "connected_entity": ("Car connected", "Auto aangesloten", "Sensor that shows whether a car is plugged in.", "Sensor die laat zien of er een auto is aangesloten."),
+    "connected_states": ("States that mean 'connected'", "Toestanden voor 'aangesloten'", "Leave empty for on / true.", "Leeg laten voor on / true."),
     "charger_phases": ("Charger phases", "Fasen laadpaal", None, None),
     "charger_phase": ("Phase (1-phase charger)", "Fase (1-fase laadpaal)", None, None),
     "min_current_a": ("Minimum current", "Minimale stroom", None, None),
@@ -142,26 +142,48 @@ F = {
     "default_departure": ("Default departure", "Standaard vertrektijd", None, None),
     "battery_may_supply": ("Home battery may charge the car", "Thuisaccu mag de auto laden", None, None),
     "ev_solar_priority": ("Solar surplus to the car first", "Zonne-overschot eerst naar de auto", None, None),
-    "actuator": ("Start method", "Startmethode", None, None),
-    "start_entity": ("Start entity", "Start-entiteit", None, None),
-    "stop_entity": ("Stop entity", "Stop-entiteit", None, None),
+    "actuator": ("How to start", "Hoe starten", None, None),
+    "start_entity": ("Start button or switch", "Startknop of schakelaar", None, None),
+    "stop_entity": ("Stop button or switch", "Stopknop of schakelaar", "Optional, to stop a running program.", "Optioneel, om een lopend programma te stoppen."),
     "switch_off_after_run": ("Switch off after the run", "Uitschakelen na afloop", None, None),
-    "ready_entity": ("Ready entity", "Gereed-entiteit", "Shows that the appliance is ready for a remote start.", "Geeft aan dat het apparaat klaar is voor starten op afstand."),
-    "ready_states": ("Ready states", "Gereed-toestanden", None, None),
-    "power_entity": ("Power", "Vermogen", None, None),
-    "running_threshold_w": ("Running above", "Draait boven", None, None),
-    "state_entity": ("Status entity", "Status-entiteit", None, None),
-    "running_states": ("Running states", "Draai-toestanden", None, None),
-    "duration_min": ("Run duration", "Looptijd", None, None),
+    "ready_entity": ("Ready for remote start", "Klaar voor starten op afstand", "Entity that shows the device is ready to be started remotely.", "Entiteit die laat zien dat het apparaat op afstand gestart kan worden."),
+    "ready_states": ("States that mean 'ready'", "Toestanden voor 'klaar'", None, None),
+    "power_entity": ("Power", "Vermogen", "Measured power of this device. Optional, improves detection and learning.", "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."),
+    "running_threshold_w": ("Running above", "Draait boven", "Power above which the device counts as running.", "Vermogen waarboven het apparaat als 'bezig' geldt."),
+    "state_entity": ("Program status", "Programmastatus", None, None),
+    "running_states": ("States that mean 'running'", "Toestanden voor 'bezig'", None, None),
+    "duration_min": ("Usual run time", "Gebruikelijke looptijd", None, None),
     "energy_kwh": ("Energy per run", "Energie per keer", None, None),
     "profile_shape": ("Power profile", "Vermogensprofiel", None, None),
     "learn_profile": ("Learn from previous runs", "Leren van eerdere keren", None, None),
-    "default_finish_time": ("Default ready by", "Standaard klaar om", None, None),
+    "default_finish_time": ("Ready by (default)", "Standaard klaar om", None, None),
     "max_ahead_h": ("Plan at most ahead", "Maximaal vooruit plannen", None, None),
     "confirm_timeout_s": ("Start confirmation timeout", "Wachttijd startbevestiging", None, None),
     "end_debounce_s": ("End detection delay", "Vertraging einde-detectie", None, None),
-    "protected": ("Protected", "Beschermd", "Never stop this appliance once it runs.", "Dit apparaat nooit stoppen als het eenmaal draait."),
-    "auto_schedule_when_ready": ("Plan automatically when ready", "Automatisch plannen als gereed", None, None),
+    "protected": ("Not from the home battery", "Niet uit de thuisaccu", "This device uses grid or solar power only; the home battery does not supply it.", "Dit apparaat gebruikt alleen net- of zonnestroom; de thuisaccu levert er niet aan."),
+    "auto_schedule_when_ready": ("Plan automatically when ready", "Automatisch plannen zodra klaar", "As soon as the device reports it is ready for a remote start.", "Zodra het apparaat meldt dat het klaar is om op afstand te starten."),
+    "kind": ("Type of device", "Soort apparaat", None, None),
+    "flex_control": ("Control via", "Aansturen via", None, None),
+    "control_entity": ("Thermostat or switch", "Thermostaat of schakelaar", "A climate or water heater entity for thermostat control, or a switch.", "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar."),
+    "temperature_entity": ("Temperature sensor", "Temperatuursensor", "Optional with a thermostat (its own reading is used); needed with a switch.", "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar."),
+    "comfort_temperature": ("Comfort temperature", "Comforttemperatuur", "The normal setting. You can also change it later on the device page.", "De normale instelling. Later ook aan te passen op de apparaatpagina."),
+    "rated_power_w": ("Power when running", "Vermogen tijdens draaien", "Estimate used for the plan.", "Schatting voor de planning."),
+    "min_temperature": ("Never below", "Nooit lager dan", None, None),
+    "max_temperature": ("Never above", "Nooit hoger dan", None, None),
+    "comfort_entity": ("Comfort temperature from an entity", "Comforttemperatuur uit entiteit", "Optional, for example a helper you change by schedule. Overrides the comfort temperature.", "Optioneel, bijvoorbeeld een helper die je via een schema aanpast. Gaat boven de comforttemperatuur."),
+    "cheap_share_pct": ("Extra in the cheapest", "Extra in de goedkoopste", "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).", "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water)."),
+    "boost_offset": ("Extra by", "Extra met", None, None),
+    "expensive_share_pct": ("Save in the most expensive", "Zuinig in de duurste", "Share of the coming 24 hours in which the device may use less.", "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken."),
+    "eco_offset": ("Save by", "Zuinig met", None, None),
+    "use_solar_surplus": ("Use solar surplus", "Zonne-overschot gebruiken", "Run or go further while more solar power is exported than this device uses.", "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt."),
+    "surplus_threshold_w": ("Surplus needed", "Benodigd overschot", "Leave empty to use the power when running.", "Leeg laten om het vermogen tijdens draaien te gebruiken."),
+    "daily_hours": ("Running time per day", "Draaitijd per dag", "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.", "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon."),
+    "ready_by_time": ("Ready by", "Klaar om", None, None),
+    "hysteresis": ("Switching band", "Schakelband", "With a switch: on below the target minus this, off above the target plus this.", "Bij een schakelaar: aan onder het doel min dit, uit boven het doel plus dit."),
+    "min_on_min": ("Minimum on time", "Minimale aan-tijd", "Protects compressors and pumps.", "Beschermt compressoren en pompen."),
+    "min_off_min": ("Minimum off time", "Minimale uit-tijd", None, None),
+    "setpoint_interval_min": ("Change the setting at most every", "Instelling hooguit wijzigen elke", None, None),
+    "surplus_delay_s": ("Surplus delay", "Vertraging overschot", "The surplus must last this long before starting or stopping.", "Het overschot moet zo lang duren voordat er gestart of gestopt wordt."),
 }
 L = {"en": 0, "nl": 1}
 
@@ -181,21 +203,54 @@ FC = ["house_source", "house_entity", "house_exclude_planned", "history_days", "
       "fallback_w", "solar_power_entity", "solar_forecast_entries", "solar_forecast_entities", "solar_combine", "solar_scale"]
 CTRL = ["control_interval_s", "plan_interval_s", "slot_minutes", "horizon_h", "pi_kp", "pi_ki", "pi_max_step_w_per_s",
         "pi_target_w", "pi_deadband_w", "settle_s", "economic_gate", "terminal_factor"]
-BAT = ["name", "soc_entity", "capacity_kwh", "capacity_entity", "min_soc", "min_soc_entity", "max_soc", "max_soc_entity",
-       "battery_power_entity", "battery_power_invert", "charge_power_entity", "discharge_power_entity", "control_type",
-       "setpoint_entity", "setpoint_invert", "direction_entity", "direction_charge_option", "direction_discharge_option",
-       "max_charge_w", "max_discharge_w", "charge_efficiency", "discharge_efficiency_low", "discharge_efficiency_high",
-       "allow_grid_charge", "allow_export", "wear_cost", "write_min_delta_w", "write_min_interval_s", "response_s",
-       "measure_delay_s", "mode_entity", "mode_option", "mode_restore_s"]
-CHG = ["name", "current_entity", "enable_entity", "enable_on_option", "enable_off_option", "charger_power_entity",
-       "charger_energy_entity", "connected_entity", "connected_states", "charger_phases", "charger_phase", "min_current_a",
-       "max_current_a", "safety_band_a", "upscale_delay_s", "max_up_step_a", "response_s", "measure_delay_s",
-       "start_delay_s", "stop_delay_s", "current_write_interval_s", "ev_capacity_kwh", "ev_soc_entity",
-       "ev_charge_efficiency", "default_target_soc", "default_departure", "battery_may_supply", "ev_solar_priority"]
-APP = ["name", "actuator", "start_entity", "stop_entity", "switch_off_after_run", "ready_entity", "ready_states",
-       "power_entity", "running_threshold_w", "state_entity", "running_states", "duration_min", "energy_kwh",
-       "profile_shape", "learn_profile", "default_finish_time", "max_ahead_h", "confirm_timeout_s", "end_debounce_s",
-       "protected", "auto_schedule_when_ready"]
+# (main fields, {section: ((en title, nl title), [fields])})
+BAT = (["name", "soc_entity", "capacity_kwh", "capacity_entity", "control_type", "setpoint_entity", "max_charge_w",
+        "max_discharge_w"], {
+    "limits": (("Charge limits", "Laadgrenzen"), ["min_soc", "min_soc_entity", "max_soc", "max_soc_entity",
+                                                  "allow_grid_charge", "allow_export"]),
+    "measurement": (("Measurement", "Metingen"), ["battery_power_entity", "battery_power_invert", "charge_power_entity",
+                                                  "discharge_power_entity"]),
+    "control": (("Control details", "Details aansturing"), ["setpoint_invert", "direction_entity", "direction_charge_option",
+                                                           "direction_discharge_option", "mode_entity", "mode_option",
+                                                           "mode_restore_s"]),
+    "advanced": (("Advanced", "Geavanceerd"), ["charge_efficiency", "discharge_efficiency_low", "discharge_efficiency_high",
+                                              "wear_cost", "write_min_delta_w", "write_min_interval_s", "response_s",
+                                              "measure_delay_s"]),
+})
+CHG = (["name", "current_entity", "charger_phases", "charger_phase", "min_current_a", "max_current_a",
+        "charger_power_entity", "charger_energy_entity", "connected_entity"], {
+    "car": (("Car", "Auto"), ["ev_capacity_kwh", "ev_soc_entity", "default_target_soc", "default_departure",
+                              "ev_charge_efficiency", "ev_solar_priority", "battery_may_supply"]),
+    "switching": (("Switching and connection", "Schakelen en aansluiting"), ["enable_entity", "enable_on_option",
+                                                                           "enable_off_option", "connected_states"]),
+    "control": (("Current control", "Stroomregeling"), ["safety_band_a", "upscale_delay_s", "max_up_step_a", "start_delay_s",
+                                                       "stop_delay_s", "response_s", "measure_delay_s",
+                                                       "current_write_interval_s"]),
+})
+APP = (["name", "actuator", "start_entity", "power_entity", "duration_min", "energy_kwh", "default_finish_time",
+        "auto_schedule_when_ready"], {
+    "detection": (("Detection", "Herkenning"), ["ready_entity", "ready_states", "state_entity", "running_states",
+                                               "running_threshold_w", "stop_entity", "switch_off_after_run"]),
+    "advanced": (("Advanced", "Geavanceerd"), ["profile_shape", "learn_profile", "max_ahead_h", "confirm_timeout_s",
+                                              "end_debounce_s", "protected"]),
+})
+_FLEX_ADV = ["hysteresis", "min_on_min", "min_off_min", "setpoint_interval_min", "surplus_delay_s", "running_threshold_w",
+             "protected"]
+_THERMAL_MAIN = ["name", "flex_control", "control_entity", "temperature_entity", "comfort_temperature", "rated_power_w",
+                 "power_entity"]
+_PRICE = ["cheap_share_pct", "boost_offset", "expensive_share_pct", "eco_offset", "use_solar_surplus", "surplus_threshold_w"]
+THERMAL = (_THERMAL_MAIN, {
+    "comfort": (("Comfort limits", "Comfortgrenzen"), ["min_temperature", "max_temperature", "comfort_entity"]),
+    "price": (("Price and solar", "Prijs en zon"), _PRICE),
+    "advanced": (("Advanced", "Geavanceerd"), _FLEX_ADV),
+})
+HOT_WATER = (_THERMAL_MAIN, {**THERMAL[1], "price": (("Price, solar and running time", "Prijs, zon en draaitijd"),
+                                                   _PRICE + ["daily_hours", "ready_by_time"])})
+SWITCHED = (["name", "control_entity", "rated_power_w", "power_entity", "daily_hours", "ready_by_time"], {
+    "price": (("Solar", "Zon"), ["use_solar_surplus", "surplus_threshold_w"]),
+    "advanced": (("Advanced", "Geavanceerd"), ["min_on_min", "min_off_min", "surplus_delay_s", "running_threshold_w",
+                                              "protected"]),
+})
 
 
 def T(en, nl):
@@ -221,8 +276,8 @@ SEL = {
                      "sensor": T("From a sensor", "Uit een sensor")},
     "solar_combine": {"mean": T("Average", "Gemiddelde"), "median": T("Median", "Mediaan"), "min": T("Lowest (cautious)", "Laagste (voorzichtig)"),
                       "max": T("Highest", "Hoogste"), "first": T("First available", "Eerste beschikbare")},
-    "control_type": {"signed_number": T("One setpoint (+ charge / − discharge)", "Eén instelling (+ laden / − ontladen)"),
-                     "number_direction": T("Setpoint plus direction select", "Instelling plus keuzelijst richting")},
+    "control_type": {"signed_number": T("One setting (+ charge / − discharge)", "Eén instelling (+ laden / − ontladen)"),
+                     "number_direction": T("Setting plus a direction", "Instelling plus richting")},
     "preset": {"generic": T("Other / manual", "Overig / handmatig"), "anker_solix_official": T("Anker SOLIX", "Anker SOLIX"),
                "goecharger_api2": T("go-e Charger", "go-e Charger"), "miele_lan": T("Miele", "Miele")},
     "actuator": {"button": T("Button", "Knop"), "switch": T("Switch", "Schakelaar"), "script": T("Script", "Script"),
@@ -230,6 +285,17 @@ SEL = {
     "ev_mode": {"off": T("Off", "Uit"), "solar": T("Solar only", "Alleen zon"), "min_solar": T("Minimum + solar", "Minimum + zon"),
                 "normal": T("Normal", "Normaal"), "fast": T("Fast", "Snel"), "smart": T("Smart (cheapest)", "Slim (goedkoopst)")},
     "profile_shape": {"uniform": T("Even", "Gelijkmatig"), "heat_first": T("Heating first (washers, dishwashers)", "Eerst verwarmen (wasmachine, vaatwasser)")},
+    "appliance_kind": {"program": T("Program device: dishwasher, washing machine, dryer", "Programma-apparaat: vaatwasser, wasmachine, droger"),
+                       "heating": T("Heating or heat pump", "Verwarming of warmtepomp"),
+                       "cooling": T("Air conditioning or cooling", "Airco of koeling"),
+                       "hot_water": T("Boiler or hot water", "Boiler of warm water"),
+                       "switched": T("Switchable load: pump, smart plug, dehumidifier", "Schakelbare verbruiker: pomp, slimme stekker, ontvochtiger")},
+    "flex_control": {"thermostat": T("Thermostat (HomeEMS changes the setting)", "Thermostaat (HomeEMS past de instelling aan)"),
+                     "switch": T("Switch (HomeEMS switches on and off)", "Schakelaar (HomeEMS zet aan en uit)")},
+    "default_name": {"battery": T("Home battery", "Thuisaccu"), "ev_charger": T("EV charger", "Laadpaal"),
+                     "program": T("Appliance", "Apparaat"), "heating": T("Heating", "Verwarming"),
+                     "cooling": T("Air conditioning", "Airco"), "hot_water": T("Boiler", "Boiler"),
+                     "switched": T("Switched load", "Schakelbare verbruiker")},
 }
 ENT = {
     "sensor": {
@@ -258,6 +324,14 @@ ENT = {
             "expired": T("Expired", "Verlopen"), "failed": T("Failed", "Mislukt"), "cancelled": T("Cancelled", "Geannuleerd")}),
         "appliance_planned_start": (T("Planned start", "Geplande start"), None),
         "appliance_expected_energy": (T("Expected energy", "Verwachte energie"), None),
+        "load_status": (T("Status", "Status"), {
+            "boost": T("Extra (cheap or sunny)", "Extra (goedkoop of zon)"), "normal": T("Normal", "Normaal"),
+            "eco": T("Saving (expensive)", "Zuinig (duur)"), "on": T("On (planned)", "Aan (gepland)"),
+            "off": T("Off", "Uit"), "surplus": T("On (solar surplus)", "Aan (zonne-overschot)")}),
+        "load_target_temperature": (T("Target temperature", "Doeltemperatuur"), None),
+        "load_run_today": (T("Running time this period", "Draaitijd deze periode"), None),
+        "self_tuning_status": (T("Self-tuning", "Zelflerend"), {
+            "learning": T("Learning", "Aan het leren"), "tuned": T("Tuned", "Afgesteld"), "off": T("Off", "Uit")}),
     },
     "select": {
         "battery_mode": (T("Battery mode", "Accumodus"), {
@@ -272,13 +346,18 @@ ENT = {
         "ev_min_soc": (T("Minimum state of charge", "Minimale laadtoestand"), None),
         "ev_energy_target": (T("Energy to charge", "Te laden energie"), None),
         "ev_manual_soc": (T("Current state of charge", "Huidige laadtoestand"), None),
+        "load_comfort_temperature": (T("Comfort temperature", "Comforttemperatuur"), None),
+        "load_daily_hours": (T("Running time per day", "Draaitijd per dag"), None),
     },
     "time": {"ev_departure": (T("Departure", "Vertrek"), None)},
     "datetime": {"appliance_finish_by": (T("Ready by", "Klaar om"), None)},
     "switch": {"control_active": (T("Control devices", "Apparaten aansturen"), None),
-               "appliance_auto_schedule": (T("Plan automatically", "Automatisch plannen"), None)},
+               "self_tuning": (T("Self-tuning", "Zelflerend afstellen"), None),
+               "appliance_auto_schedule": (T("Plan automatically", "Automatisch plannen"), None),
+               "load_control": (T("Controlled by HomeEMS", "Gestuurd door HomeEMS"), None)},
     "button": {"replan": (T("Plan now", "Nu plannen"), None), "appliance_schedule": (T("Plan run", "Inplannen"), None),
-               "appliance_cancel": (T("Cancel", "Annuleren"), None)},
+               "appliance_cancel": (T("Cancel", "Annuleren"), None),
+               "reset_tuning": (T("Reset what was learned", "Geleerde waarden wissen"), None)},
     "binary_sensor": {"plan_valid": (T("Plan valid", "Planning geldig"), None),
                       "grid_measurement_ok": (T("Grid measurement OK", "Netmeting in orde"), None),
                       "charge_window_active": (T("Charge window active", "Laadvenster actief"), None),
@@ -306,15 +385,31 @@ ERR = {
     "min_above_max": T("Minimum is above maximum.", "Minimum ligt boven maximum."),
     "enable_options_required": T("Enter the options for charging and stopping.", "Vul de opties voor laden en stoppen in."),
     "start_entity_required": T("Choose an entity to start the appliance.", "Kies een entiteit om het apparaat te starten."),
+    "control_entity_required": T("Choose the thermostat or switch to control.", "Kies de thermostaat of schakelaar om aan te sturen."),
+    "control_needs_switch": T("With switch control, choose a switch (not a thermostat).", "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat)."),
+    "control_needs_thermostat": T("With thermostat control, choose a climate or water heater entity.", "Kies bij thermostaatsturing een klimaat- of boilerentiteit."),
+    "temperature_required": T("With a switch, HomeEMS needs a temperature sensor.", "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig."),
+    "comfort_outside_limits": T("The comfort temperature must lie between the lower and upper limit.", "De comforttemperatuur moet tussen de onder- en bovengrens liggen."),
 }
 
 
-def step(keys, lang, title, desc=None):
-    i = L[lang]
-    out = {"title": title[i], "data": {k: F[k][i] for k in keys}}
+def _fields(keys, i):
+    out = {"data": {k: F[k][i] for k in keys}}
     d = {k: F[k][i + 2] for k in keys if F[k][i + 2]}
     if d:
         out["data_description"] = d
+    return out
+
+
+def step(keys, lang, title, desc=None):
+    """``keys`` is a list of fields, or (main fields, {section: (title, fields)})."""
+    i = L[lang]
+    sections = {}
+    if isinstance(keys, tuple):
+        keys, sections = keys
+    out = {"title": title[i], **_fields(keys, i)}
+    if sections:
+        out["sections"] = {k: {"name": t[i], **_fields(f, i)} for k, (t, f) in sections.items()}
     if desc:
         out["description"] = desc[i]
     return out
@@ -358,15 +453,16 @@ def build(lang):
     }
     errors = {k: t(v) for k, v in ERR.items()}
 
-    def sub(name, fields, extra_abort=None):
-        user = step(["preset", "device_id"], lang, name,
-                    ("Choose a known device to fill in the entities automatically, or 'Other / manual'.",
-                     "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."))
+    preset_desc = ("Choose a known device to fill in the entities automatically, or 'Other / manual'.",
+                   "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'.")
+
+    def sub(name, fields, extra_abort=None, steps=None):
+        user = step(["preset", "device_id"], lang, name, preset_desc)
         d = {
             "initiate_flow": {"user": t(("Add " + name[0].lower(), name[1] + " toevoegen")),
                               "reconfigure": t(("Edit " + name[0].lower(), name[1] + " wijzigen"))},
             "entry_type": t(name),
-            "step": {"user": user, "details": step(fields, lang, name)},
+            "step": steps or {"user": user, "details": step(fields, lang, name)},
             "error": errors,
             "abort": {"reconfigure_successful": t(("Saved.", "Opgeslagen."))},
         }
@@ -381,7 +477,27 @@ def build(lang):
             "battery": sub(("Home battery", "Thuisaccu"), BAT,
                            {"battery_exists": ("A home battery is already configured.", "Er is al een thuisaccu ingesteld.")}),
             "ev_charger": sub(("EV charger", "Laadpaal"), CHG),
-            "appliance": sub(("Appliance", "Apparaat"), APP),
+            "appliance": sub(("Appliance", "Apparaat"), APP, steps={
+                "user": step(["kind"], lang, ("Add an appliance", "Apparaat toevoegen"),
+                             ("What kind of device do you want HomeEMS to plan?",
+                              "Wat voor apparaat wil je door HomeEMS laten plannen?")),
+                "program": step(["preset", "device_id"], lang, ("Program device", "Programma-apparaat"), preset_desc),
+                "details": step(APP, lang, ("Program device", "Programma-apparaat"),
+                                ("HomeEMS starts the program at the cheapest moment before 'ready by'. Only the top fields are usually needed.",
+                                 "HomeEMS start het programma op het goedkoopste moment voor 'klaar om'. Meestal zijn alleen de bovenste velden nodig.")),
+                "heating": step(THERMAL, lang, ("Heating or heat pump", "Verwarming of warmtepomp"),
+                                ("In cheap or sunny hours HomeEMS raises the setting a little (pre-heating), in expensive hours it lowers it a little. Always between the limits you set.",
+                                 "In goedkope of zonnige uren zet HomeEMS de instelling iets hoger (voorverwarmen), in dure uren iets lager. Altijd binnen de grenzen die je instelt.")),
+                "cooling": step(THERMAL, lang, ("Air conditioning or cooling", "Airco of koeling"),
+                                ("In cheap or sunny hours HomeEMS cools a little further (pre-cooling), in expensive hours a little less. Always between the limits you set.",
+                                 "In goedkope of zonnige uren koelt HomeEMS iets verder (voorkoelen), in dure uren iets minder. Altijd binnen de grenzen die je instelt.")),
+                "hot_water": step(HOT_WATER, lang, ("Boiler or hot water", "Boiler of warm water"),
+                                  ("Heat the water further when power is cheap or the sun shines, a bit less when it is expensive. With a switch you can also plan a running time per day.",
+                                   "Water verder opwarmen als stroom goedkoop is of de zon schijnt, iets minder als het duur is. Met een schakelaar kun je ook een draaitijd per dag plannen.")),
+                "switched": step(SWITCHED, lang, ("Switchable load", "Schakelbare verbruiker"),
+                                 ("For a pump, a boiler on a smart plug, a dehumidifier, … HomeEMS plans the running time per day in the cheapest hours and can run it extra on solar surplus.",
+                                  "Voor een pomp, een boiler op een slimme stekker, een ontvochtiger, … HomeEMS plant de draaitijd per dag in de goedkoopste uren en kan extra draaien op zonne-overschot.")),
+            }),
         },
         "selector": {k: {"options": {o: t(v) for o, v in opts.items()}} for k, opts in SEL.items()},
         "entity": {plat: {k: ({"name": t(n)} | ({"state": {s: t(v) for s, v in st.items()}} if st else {}))

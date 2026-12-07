@@ -216,6 +216,55 @@ CONF_END_DEBOUNCE_S = "end_debounce_s"
 CONF_PROTECTED = "protected"
 CONF_AUTO_SCHEDULE = "auto_schedule_when_ready"
 
+# ---------------------------------------------------------------- flexible loads (appliance kinds)
+CONF_KIND = "kind"
+KIND_PROGRAM = "program"
+KIND_HEATING = "heating"
+KIND_COOLING = "cooling"
+KIND_HOT_WATER = "hot_water"
+KIND_SWITCHED = "switched"
+APPLIANCE_KINDS = [KIND_PROGRAM, KIND_HEATING, KIND_COOLING, KIND_HOT_WATER, KIND_SWITCHED]
+CONF_FLEX_CONTROL = "flex_control"
+FLEX_THERMOSTAT = "thermostat"
+FLEX_SWITCH = "switch"
+CONF_CONTROL_ENTITY = "control_entity"
+CONF_TEMP_ENTITY = "temperature_entity"
+CONF_RATED_POWER_W = "rated_power_w"
+CONF_COMFORT_TEMP = "comfort_temperature"
+CONF_COMFORT_ENTITY = "comfort_entity"
+CONF_MIN_TEMP = "min_temperature"
+CONF_MAX_TEMP = "max_temperature"
+CONF_BOOST_OFFSET = "boost_offset"
+CONF_ECO_OFFSET = "eco_offset"
+CONF_CHEAP_PCT = "cheap_share_pct"
+CONF_EXPENSIVE_PCT = "expensive_share_pct"
+CONF_USE_SURPLUS = "use_solar_surplus"
+CONF_SURPLUS_W = "surplus_threshold_w"
+CONF_SURPLUS_DELAY_S = "surplus_delay_s"
+CONF_DAILY_HOURS = "daily_hours"
+CONF_READY_BY = "ready_by_time"
+CONF_HYSTERESIS = "hysteresis"
+CONF_MIN_ON_MIN = "min_on_min"
+CONF_MIN_OFF_MIN = "min_off_min"
+CONF_SETPOINT_INTERVAL_MIN = "setpoint_interval_min"
+
+LOAD_MODELS = {KIND_HEATING: "Heating", KIND_COOLING: "Cooling", KIND_HOT_WATER: "Hot water", KIND_SWITCHED: "Switched load"}
+
+# per-kind starting values (the user sees and can change them in the form)
+KIND_DEFAULTS: dict[str, dict[str, object]] = {
+    KIND_HEATING: {CONF_FLEX_CONTROL: FLEX_THERMOSTAT, CONF_RATED_POWER_W: 2000.0, CONF_COMFORT_TEMP: 20.0,
+                   CONF_MIN_TEMP: 18.0, CONF_MAX_TEMP: 22.0, CONF_BOOST_OFFSET: 1.0, CONF_ECO_OFFSET: 1.0,
+                   CONF_HYSTERESIS: 0.3, CONF_MIN_ON_MIN: 10.0, CONF_MIN_OFF_MIN: 10.0},
+    KIND_COOLING: {CONF_FLEX_CONTROL: FLEX_THERMOSTAT, CONF_RATED_POWER_W: 1200.0, CONF_COMFORT_TEMP: 24.0,
+                   CONF_MIN_TEMP: 21.0, CONF_MAX_TEMP: 27.0, CONF_BOOST_OFFSET: 1.0, CONF_ECO_OFFSET: 2.0,
+                   CONF_HYSTERESIS: 0.5, CONF_MIN_ON_MIN: 10.0, CONF_MIN_OFF_MIN: 10.0},
+    KIND_HOT_WATER: {CONF_FLEX_CONTROL: FLEX_THERMOSTAT, CONF_RATED_POWER_W: 2000.0, CONF_COMFORT_TEMP: 50.0,
+                     CONF_MIN_TEMP: 45.0, CONF_MAX_TEMP: 65.0, CONF_BOOST_OFFSET: 10.0, CONF_ECO_OFFSET: 5.0,
+                     CONF_HYSTERESIS: 3.0, CONF_MIN_ON_MIN: 15.0, CONF_MIN_OFF_MIN: 5.0, CONF_DAILY_HOURS: 0.0},
+    KIND_SWITCHED: {CONF_FLEX_CONTROL: FLEX_SWITCH, CONF_RATED_POWER_W: 500.0, CONF_DAILY_HOURS: 4.0,
+                    CONF_MIN_ON_MIN: 30.0, CONF_MIN_OFF_MIN: 5.0},
+}
+
 # ---------------------------------------------------------------- defaults
 DEFAULTS: dict[str, object] = {
     CONF_PHASES: 1,
@@ -318,6 +367,14 @@ DEFAULTS: dict[str, object] = {
     CONF_END_DEBOUNCE_S: 180.0,
     CONF_PROTECTED: False,
     CONF_AUTO_SCHEDULE: False,
+    # flexible loads
+    CONF_KIND: KIND_PROGRAM,
+    CONF_CHEAP_PCT: 25.0,
+    CONF_EXPENSIVE_PCT: 25.0,
+    CONF_USE_SURPLUS: True,
+    CONF_SURPLUS_DELAY_S: 120.0,
+    CONF_READY_BY: "07:00:00",
+    CONF_SETPOINT_INTERVAL_MIN: 15.0,
 }
 
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"

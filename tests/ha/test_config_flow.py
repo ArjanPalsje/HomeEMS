@@ -145,6 +145,20 @@ async def test_options_menu_grid(recorder_mock, hass: HomeAssistant) -> None:
     assert "export_limit_w" not in entry.options
 
 
+def _nested(result, flat: dict) -> dict:
+    """Put flat form values into the sections of the shown form."""
+    from homeassistant.data_entry_flow import section  # noqa: PLC0415
+
+    out: dict = {}
+    for key, val in result["data_schema"].schema.items():
+        name = str(key)
+        if isinstance(val, section):
+            out[name] = {str(k): flat[str(k)] for k in val.schema.schema if str(k) in flat}
+        elif name in flat:
+            out[name] = flat[name]
+    return out
+
+
 async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power"})
     entry.add_to_hass(hass)
@@ -161,10 +175,10 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
         "default_target_soc": 80, "default_departure": "07:30:00", "battery_may_supply": False,
         "ev_solar_priority": True,
     }
-    bad = await hass.config_entries.subentries.async_configure(result["flow_id"], {**charger, "min_current_a": 20})
+    bad = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, {**charger, "min_current_a": 20}))
     assert bad["errors"] == {"min_current_a": "min_above_max"}
     with _no_setup():
-        result = await hass.config_entries.subentries.async_configure(bad["flow_id"], charger)
+        result = await hass.config_entries.subentries.async_configure(bad["flow_id"], _nested(bad, charger))
     assert result["type"] is FlowResultType.CREATE_ENTRY
     sub = next(s for s in entry.subentries.values() if s.subentry_type == "ev_charger")
     assert sub.title == "Driveway" and sub.data["charger_phase"] == 2 and sub.data["preset"] == "generic"
@@ -182,7 +196,7 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
         "measure_delay_s": 1, "mode_restore_s": 60,
     }
     with _no_setup():
-        result = await hass.config_entries.subentries.async_configure(result["flow_id"], battery)
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, battery))
     assert result["type"] is FlowResultType.CREATE_ENTRY
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "battery"), context={"source": "user"})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "battery_exists"
@@ -192,16 +206,61 @@ async def test_subentry_appliance_requires_start_entity(recorder_mock, hass: Hom
     entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power"})
     entry.add_to_hass(hass)
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "appliance"), context={"source": "user"})
+    assert result["step_id"] == "user"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"kind": "program"})
+    assert result["step_id"] == "program"
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
+    assert result["step_id"] == "details"
     data = {
         "name": "Dishwasher", "actuator": "button", "switch_off_after_run": False, "running_threshold_w": 10,
         "duration_min": 150, "energy_kwh": 1.1, "profile_shape": "heat_first", "learn_profile": True,
         "default_finish_time": "07:00:00", "max_ahead_h": 36, "confirm_timeout_s": 60, "end_debounce_s": 180,
         "protected": False, "auto_schedule_when_ready": False,
     }
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], data)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, data))
     assert result["errors"] == {"start_entity": "start_entity_required"}
     with _no_setup():
         result = await hass.config_entries.subentries.async_configure(
-            result["flow_id"], {**data, "start_entity": "button.dishwasher_start"})
+            result["flow_id"], _nested(result, {**data, "start_entity": "button.dishwasher_start"}))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "appliance")
+    assert sub.data["kind"] == "program"
+
+
+async def test_subentry_heating_and_switched_load(recorder_mock, hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "appliance"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"kind": "heating"})
+    assert result["step_id"] == "heating"
+    # starting values for heating are filled in
+    defaults = {str(k): k.default() for k in result["data_schema"].schema if hasattr(k, "default") and callable(k.default)}
+    assert defaults["name"] == "Heating" and defaults["comfort_temperature"] == 20.0
+    flat = {
+        "name": "Living room", "flex_control": "switch", "control_entity": "switch.heater", "comfort_temperature": 20,
+        "rated_power_w": 1500, "min_temperature": 18, "max_temperature": 22, "cheap_share_pct": 25, "boost_offset": 1,
+        "expensive_share_pct": 25, "eco_offset": 1, "use_solar_surplus": True, "hysteresis": 0.3, "min_on_min": 10,
+        "min_off_min": 10, "setpoint_interval_min": 15, "surplus_delay_s": 120, "running_threshold_w": 10,
+        "protected": False,
+    }
+    bad = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, flat))
+    assert bad["errors"] == {"temperature_entity": "temperature_required"}
+    bad2 = await hass.config_entries.subentries.async_configure(
+        bad["flow_id"], _nested(bad, {**flat, "flex_control": "thermostat"}))
+    assert bad2["errors"] == {"control_entity": "control_needs_thermostat"}
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(
+            bad2["flow_id"], _nested(bad2, {**flat, "temperature_entity": "sensor.living_temp"}))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "appliance")
+    assert sub.data["kind"] == "heating" and sub.data["control_entity"] == "switch.heater"
+
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "appliance"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"kind": "switched"})
+    assert result["step_id"] == "switched"
+    flat = {"name": "Pool pump", "control_entity": "switch.pool", "rated_power_w": 600, "daily_hours": 6,
+            "ready_by_time": "20:00:00", "use_solar_surplus": True, "min_on_min": 60, "min_off_min": 5,
+            "surplus_delay_s": 120, "running_threshold_w": 10, "protected": False}
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, flat))
     assert result["type"] is FlowResultType.CREATE_ENTRY

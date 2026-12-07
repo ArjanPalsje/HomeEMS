@@ -13,6 +13,7 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 
 from .const import CONF_EV_CAPACITY_KWH, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
@@ -33,9 +34,11 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
     plan = rt.plan
     bat_plan = plan.battery if plan and plan.battery and plan.battery.valid else None
     disp = {d.start: d for d in (bat_plan.dispatch if bat_plan else [])}
+    levels = {sid: {s0: lv for s0, _s1, lv in fl.levels} for sid, fl in rt.loads.items()}
     slots = []
     for s in plan.slots if plan else []:
         d = disp.get(s.start)
+        lv = {sid: by_start[s.start] for sid, by_start in levels.items() if s.start in by_start}
         slots.append({
             "s": _ms(s.start), "e": _ms(s.end),
             "ip": _r(s.import_price, 5), "ep": _r(s.export_price, 5),
@@ -43,7 +46,9 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5},
             "bat": _r(d.battery_w) if d else None, "grid": _r(d.grid_w) if d else None,
             "soc": _r(d.soc, 1) if d else None, "action": d.action if d else None,
+            **({"lv": lv} if lv else {}),
         })
+    history = [{**h, "s": _ms(h["s"]), "e": _ms(h["e"])} for h in rt.history]
 
     battery = None
     if rt.battery is not None:
@@ -91,15 +96,36 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "message": job.message if job else None,
         })
 
+    loads = []
+    for fl in rt.loads.values():
+        loads.append({
+            "id": fl.subentry_id, "name": fl.name, "kind": fl.kind, "level": fl.level, "reason": fl.reason,
+            "thermal": fl.thermal, "daily": fl.daily, "switch": fl.adapter.is_switch,
+            "target": _r(fl.target, 1), "temperature": _r(fl.adapter.temperature(), 1), "comfort": _r(fl.comfort_now(), 1),
+            "enabled": fl.enabled, "on": fl.adapter.is_on(), "power_w": _r(fl.adapter.power_w()),
+            "run_today_h": _r(fl.run_today_s / 3600, 2), "daily_hours": fl.daily_hours,
+            "planned_h": _r(fl.planned_s / 3600, 2), "shortfall_h": _r(fl.shortfall_s / 3600, 2),
+            "period_end": _ms(fl.period_end),
+        })
+
+    # entity ids per device (subentry id, or "hub"), keyed by translation key: the cards use them for controls
+    entities: dict[str, dict[str, str]] = {}
+    for ent in er.async_entries_for_config_entry(er.async_get(rt.hass), rt.entry.entry_id):
+        if ent.translation_key:
+            owner = ent.config_subentry_id or "hub"
+            entities.setdefault(owner, {})[ent.translation_key] = ent.entity_id
+
     return {
-        "entry_id": rt.entry.entry_id, "title": rt.entry.title, "now": _ms(now),
+        "entities": entities,
+        "entry_id": rt.entry.entry_id, "temperature_unit": rt.hass.config.units.temperature_unit, "title": rt.entry.title, "now": _ms(now),
         "currency": rt.hass.config.currency, "status": rt.status, "active": rt.active,
         "valid": bool(plan and plan.valid), "reason": (plan.reason if plan else None) or rt.plan_error,
         "created": _ms(plan.created) if plan else None, "horizon_end": _ms(plan.horizon_end) if plan else None,
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
         "grid_w": _r(rt.grid_w), "free_current_a": _r(rt.free_current_a, 1),
         "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2),
-        "battery": battery, "chargers": chargers, "appliances": appliances, "slots": slots,
+        "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads,
+        "slots": slots, "history": history, "tuning": rt.tuning_info(),
     }
 
 

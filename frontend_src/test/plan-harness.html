@@ -35,7 +35,24 @@ for (let t = t0; t < t0 + 40 * 3600000; t += Q) {
   else if (h >= 22 || h < 2.5) action = 'hold';
   soc = Math.max(10, Math.min(100, soc + bat * 0.25 / 10000 * 100 * (bat > 0 ? 0.95 : 1.05)));
   const grid = Math.round(house + Object.values(loads).reduce((a, b) => a + b, 0) + bat - solar);
-  slots.push({ s: t, e: t + Q, ip: +ip.toFixed(4), ep: +(ip - 0.03).toFixed(4), house: Math.round(house), solar: Math.round(solar), loads, bat: Math.round(bat), grid, soc: +soc.toFixed(1), action });
+  const lv = { hp1: ip < 0.17 || solar > 2000 ? 'boost' : ip > 0.25 ? 'eco' : 'normal', pump1: h >= 2 && h < 6 ? 'on' : 'off' };
+  if (lv.pump1 === 'on') loads.pump1 = 600;
+  if (lv.hp1 === 'boost') loads.hp1 = 1500;
+  slots.push({ s: t, e: t + Q, ip: +ip.toFixed(4), ep: +(ip - 0.03).toFixed(4), house: Math.round(house), solar: Math.round(solar), loads, bat: Math.round(bat), grid, soc: +soc.toFixed(1), action, lv });
+}
+// measured history: the last 14 hours (noisy copy of the same shapes)
+const hist = [];
+let hsoc = 60;
+for (let t = t0 - 14 * 3600000; t < t0; t += Q) {
+  const h = hourOf(t), n = () => (Math.random() - 0.5) * 250;
+  const ip = 0.20 + 0.09 * Math.exp(-((h - 18.5) ** 2) / 4) - 0.08 * Math.exp(-((h - 13.5) ** 2) / 5);
+  const solar = Math.max(0, 3600 * Math.sin(Math.PI * (h - 7.5) / 10)) * (h > 7.5 && h < 17.5 ? 1 : 0);
+  const house = Math.max(150, 380 + 900 * Math.exp(-((h - 18.5) ** 2) / 2) + n());
+  const bat = solar > house + 300 ? Math.min(2400, solar - house) : (h >= 17 && h < 22) ? -Math.min(2400, house) : 0;
+  hsoc = Math.max(10, Math.min(100, hsoc + bat * 0.25 / 100));
+  const loads = h >= 11 && h < 12.5 ? { app2: 2000 } : {};
+  hist.push({ s: t, e: t + Q, ip: +ip.toFixed(4), ep: +(ip - 0.03).toFixed(4), house: Math.round(house), solar: Math.round(solar), loads,
+    bat: Math.round(bat), grid: Math.round(house + bat - solar + (loads.app2 || 0)), soc: +hsoc.toFixed(1) });
 }
 const nextAt = (pred) => (slots.find(s => s.s >= now && pred(s)) || {}).s || null;
 const plan = {
@@ -51,18 +68,51 @@ const plan = {
   appliances: [{ id: 'app1', name: 'Dishwasher', status: 'waiting', planned_start: nextAt(s => s.loads.app1), finish_by: nextAt(s => hourOf(s.s) === 17),
     duration_s: 5400, energy_kwh: 1.2, planned_cost: 0.16, cost_if_now: 0.27, started: null, message: null },
     { id: 'app2', name: 'Washing machine', status: 'idle', planned_start: null, finish_by: null, duration_s: 7200, energy_kwh: 0.9, planned_cost: null, cost_if_now: null, started: null, message: null }],
+  loads: [
+    { id: 'hp1', name: 'Heat pump', kind: 'heating', level: slots[0].lv.hp1, reason: null, thermal: true, daily: false, switch: false,
+      target: 21, temperature: 20.4, comfort: 20, enabled: true, on: true, power_w: 900, run_today_h: 0, daily_hours: 0, planned_h: 0, shortfall_h: 0, period_end: null },
+    { id: 'pump1', name: 'Pool pump', kind: 'switched', level: 'off', reason: null, thermal: false, daily: true, switch: true,
+      target: null, temperature: null, comfort: null, enabled: true, on: false, power_w: 0, run_today_h: 1.5, daily_hours: 4, planned_h: 2.5, shortfall_h: 0,
+      period_end: nextAt(s => hourOf(s.s) === 7) },
+  ],
+  temperature_unit: '°C',
+  tuning: { enabled: true, state: 'tuned',
+    battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
+      charge_efficiency: 0.948, discharge_efficiency: 0.931, charge_runs: 4, discharge_runs: 3 },
+    chargers: { ev1: { ratio: 0.33, ready: true } }, loads: { hp1: { power_w: 1430, ready: true }, pump1: { power_w: null, ready: false } } },
+  history: hist,
+  entities: {
+    hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
+    bat1: { battery_mode: 'select.home_battery_mode' },
+    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_departure: 'time.car_departure' },
+    app1: { appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
+    app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },
+    hp1: { load_comfort_temperature: 'number.hp_comfort', load_control: 'switch.hp_control' },
+    pump1: { load_daily_hours: 'number.pump_hours', load_control: 'switch.pump_control' },
+  },
   slots,
 };
 const hass = {
   language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },
   themes: { darkMode: false }, states: {}, entities: {},
-  callWS: async msg => { if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; return plan; },
+  callWS: async msg => { if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; return Object.assign({}, plan); },
+  callService: async (domain, service, data) => {
+    window.calls = (window.calls || []).concat([[domain, service, data]]);
+    if (domain === 'switch' && data.entity_id === 'switch.homeems_control') { plan.active = service === 'turn_on'; plan.status = plan.active ? 'active' : 'shadow'; }
+    if (domain === 'select' && data.entity_id === 'select.home_battery_mode') plan.battery.mode = data.option;
+    if (domain === 'number' && data.entity_id === 'number.hp_comfort') plan.loads[0].comfort = data.value;
+  },
 };
 const cards = [];
 const add = (tag, cfg, where) => { const el = document.createElement(tag); el.setConfig(cfg); document.getElementById(where).appendChild(el); el.hass = hass; cards.push(el); };
 const s = document.createElement('script');
 s.src = '../../custom_components/homeems/frontend/homeems-cards.js';
 s.onload = () => {
+  if (location.search.includes('panel')) {
+    document.body.style.padding = '0'; document.querySelector('.grid').remove(); document.querySelector('.bar').style.margin = '0';
+    const el = document.createElement('homeems-panel'); el.panel = { config: {} }; el.narrow = false; document.body.appendChild(el); el.hass = hass; cards.push(el);
+    return;
+  }
   add('homeems-status-card', {}, 'left');
   add('homeems-plan-card', { hours: 36 }, 'right');
   add('homeems-schedule-card', { hours: 36 }, 'right');

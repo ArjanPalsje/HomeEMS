@@ -16,6 +16,7 @@ but nothing is written to devices.
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timedelta
@@ -35,6 +36,7 @@ from .adapters import read, reported_at
 from .adapters.appliance import ApplianceAdapter
 from .adapters.battery import BatteryAdapter
 from .adapters.charger import ChargerAdapter
+from .adapters.flexload import FlexLoadAdapter
 from .adapters.sources import (
     build_solar, build_tariff, hourly_means, price_entity_ids, price_profile, price_signature, tariff_type,
 )
@@ -54,7 +56,10 @@ from .const import (
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST,
     CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY,
-    SUBENTRY_CHARGER,
+    SUBENTRY_CHARGER, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
+    CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
+    CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
+    CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
 )
 from .core.appliance import (
     ACTIVE_STATES, JOB_CANCELLED, JOB_DONE, JOB_IDLE, JOB_RUNNING, JOB_STARTING, JOB_WAITING, Job, JobTracker,
@@ -63,15 +68,20 @@ from .core.appliance import (
 from .core.battery_control import (
     MODE_AUTO, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
+from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner
 from .core.battery_plan import BatterySpec
 from .core.consumption import ConsumptionForecast
+from .core.flexload import (
+    LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
+    SwitchState, ThermalSettings, switch_decision, target_temperature,
+)
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
     CurrentControlConfig, CurrentController, EVPlanRequest, SocEstimator,
 )
 from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
-from .core.planner import ApplianceInput, EVInput, PlannerConfig, PlanResult, make_plan
+from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.tariff import Tariff
 
 _LOGGER = logging.getLogger(__name__)
@@ -113,6 +123,9 @@ class BatteryRuntime:
     setpoint_w: float = 0.0
     last_watchdog: float = 0.0
     last_message: str | None = None
+    tuner: LoopTuner | None = None
+    energy: BatteryEnergyLearner = field(default_factory=BatteryEnergyLearner)
+    last_t: float = 0.0
 
 
 @dataclass
@@ -137,6 +150,9 @@ class ChargerRuntime:
     shortfall_kwh: float = 0.0
     next_start: float | None = None
     plan_power: list[tuple[float, float, float]] = field(default_factory=list)  # (start, end, W)
+    # measured power / power the commanded current should give (0.33: the car charges on 1 of 3 phases)
+    power_ratio: PowerLearner = field(default_factory=lambda: PowerLearner(0.2, 1.15, min_s=900))
+    last_t: float = 0.0
 
     @property
     def phases(self) -> int:
@@ -175,6 +191,65 @@ class ApplianceRuntime:
     @property
     def status(self) -> str:
         return self.job.status if self.job else JOB_IDLE
+
+
+@dataclass
+class FlexRuntime:
+    """Heating, cooling, hot water or a daily switched load."""
+
+    subentry_id: str
+    name: str
+    conf: dict
+    adapter: FlexLoadAdapter
+    kind: str
+    comfort: float | None = None  # comfort setpoint (thermal), adjustable from the dashboard
+    daily_hours: float = 0.0
+    enabled: bool = True  # HomeEMS may control this device
+    power: PowerLearner = field(default_factory=lambda: PowerLearner(30.0, 100_000.0, min_s=1800))  # W while running
+    level: str = LEVEL_NORMAL
+    reason: str | None = None
+    target: float | None = None
+    sw: SwitchState = field(default_factory=SwitchState)
+    run_today_s: float = 0.0
+    period_end: float | None = None  # end of the current "ready by" period
+    last_write_t: float = 0.0
+    written_target: float | None = None
+    surplus_since: float | None = None
+    surplus_low_since: float | None = None
+    surplus_active: bool = False
+    levels: list[tuple[float, float, str]] = field(default_factory=list)  # from the plan
+    planned_s: float = 0.0
+    shortfall_s: float = 0.0
+    restored: bool = True  # thermostat is back at comfort (after control was switched off)
+
+    @property
+    def thermal(self) -> bool:
+        return self.kind in THERMAL_KINDS
+
+    @property
+    def daily(self) -> bool:
+        return self.daily_hours > 0 and not (self.thermal and not self.adapter.is_switch)
+
+    def comfort_now(self) -> float | None:
+        return self.adapter.comfort_from_entity() or self.comfort
+
+    def settings(self) -> ThermalSettings | None:
+        comfort = self.comfort_now()
+        if not self.thermal or comfort is None:
+            return None
+        c = self.conf
+        return ThermalSettings(
+            self.kind, comfort, boost_offset=_f(c, CONF_BOOST_OFFSET), eco_offset=_f(c, CONF_ECO_OFFSET),
+            min_temp=float(c[CONF_MIN_TEMP]) if c.get(CONF_MIN_TEMP) is not None else None,
+            max_temp=float(c[CONF_MAX_TEMP]) if c.get(CONF_MAX_TEMP) is not None else None,
+            hysteresis=_f(c, CONF_HYSTERESIS),
+        )
+
+    def planned_level(self, now: float) -> str:
+        for s0, s1, lv in self.levels:
+            if s0 <= now < s1:
+                return lv
+        return LEVEL_OFF if self.daily or self.kind not in THERMAL_KINDS else LEVEL_NORMAL
 
 
 # ======================================================================= runtime
@@ -217,6 +292,7 @@ class HomeEMSRuntime:
         self.battery: BatteryRuntime | None = None
         self.chargers: dict[str, ChargerRuntime] = {}
         self.appliances: dict[str, ApplianceRuntime] = {}
+        self.loads: dict[str, FlexRuntime] = {}
         self._build_devices()
 
         self.hub_device_id: str | None = None  # set by async_setup_entry
@@ -241,6 +317,9 @@ class HomeEMSRuntime:
         self._price_ids = set(price_entity_ids(self.conf))
         self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
         self._tick_lock = asyncio.Lock()
+        self.history: list[dict] = []  # measured values per quarter hour (last 48 h)
+        self.self_tuning = True  # learn control gains, efficiencies and device power
+        self._hist: dict | None = None
 
     # ------------------------------------------------------------- construction
     def _build_devices(self) -> None:
@@ -250,7 +329,10 @@ class HomeEMSRuntime:
             elif sub.subentry_type == SUBENTRY_CHARGER:
                 self.chargers[sub.subentry_id] = self._charger_runtime(sub)
             elif sub.subentry_type == SUBENTRY_APPLIANCE:
-                self.appliances[sub.subentry_id] = self._appliance_runtime(sub)
+                if sub.data.get(CONF_KIND, KIND_PROGRAM) == KIND_PROGRAM:
+                    self.appliances[sub.subentry_id] = self._appliance_runtime(sub)
+                else:
+                    self.loads[sub.subentry_id] = self._flex_runtime(sub)
 
     def _battery_runtime(self, sub: ConfigSubentry) -> BatteryRuntime:
         conf = {**DEFAULTS, **sub.data}
@@ -260,7 +342,10 @@ class HomeEMSRuntime:
             deadband_w=_f(self.conf, CONF_PI_DEADBAND),
             settle_s=max(_f(self.conf, CONF_SETTLE_S), _f(conf, CONF_RESPONSE_S) + _f(conf, CONF_MEASURE_DELAY_S)),
         ))
-        return BatteryRuntime(sub.subentry_id, sub.title, conf, BatteryAdapter(self.hass, conf), pi)
+        rt = BatteryRuntime(sub.subentry_id, sub.title, conf, BatteryAdapter(self.hass, conf), pi)
+        rt.tuner = LoopTuner(Gains(pi.config.kp, pi.config.ki, pi.config.settle_s),
+                             sample_s=max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S)))
+        return rt
 
     def _charger_runtime(self, sub: ConfigSubentry) -> ChargerRuntime:
         conf = {**DEFAULTS, **sub.data}
@@ -290,6 +375,15 @@ class HomeEMSRuntime:
         ))
         rt = ApplianceRuntime(sub.subentry_id, sub.title, conf, ApplianceAdapter(self.hass, conf), tracker)
         rt.auto_schedule = bool(conf.get(CONF_AUTO_SCHEDULE))
+        return rt
+
+    def _flex_runtime(self, sub: ConfigSubentry) -> FlexRuntime:
+        kind = sub.data.get(CONF_KIND)
+        conf = {**DEFAULTS, **KIND_DEFAULTS.get(kind, {}), **sub.data}
+        rt = FlexRuntime(sub.subentry_id, sub.title, conf, FlexLoadAdapter(self.hass, conf), kind)
+        rt.comfort = float(conf[CONF_COMFORT_TEMP]) if conf.get(CONF_COMFORT_TEMP) is not None else None
+        rt.daily_hours = float(conf.get(CONF_DAILY_HOURS) or 0)
+        rt.level = LEVEL_NORMAL if rt.thermal and not rt.daily else LEVEL_OFF
         return rt
 
     # ------------------------------------------------------------- lifecycle
@@ -428,7 +522,13 @@ class HomeEMSRuntime:
             await self._control_charger(now, ch, grid_w, phase_i, battery_w)
         for app in self.appliances.values():
             await self._control_appliance(now, app)
+        for load in self.loads.values():
+            try:
+                await self._control_load(now, dt, load, grid_w)
+            except Exception:  # noqa: BLE001 - one device must not stop the others
+                _LOGGER.exception("Control of %s failed", load.name)
         self._bookkeeping(now, dt, grid_w, battery_w)
+        self._record(now, dt, grid_w, battery_w)
 
     async def _safe_state(self) -> None:
         """Stale grid data: battery to 0 W, chargers to their minimum current."""
@@ -453,6 +553,9 @@ class HomeEMSRuntime:
         for app in self.appliances.values():
             if app.conf.get(CONF_PROTECTED) and app.status == JOB_RUNNING:
                 load += app.adapter.power_w() or 0.0
+        for fl in self.loads.values():
+            if fl.conf.get(CONF_PROTECTED) and fl.adapter.is_on():
+                load += fl.adapter.power_w() or 0.0
         return load
 
     async def _control_battery(self, now: float, grid_w: float, phase_i: list[float]) -> float:
@@ -487,7 +590,7 @@ class HomeEMSRuntime:
             plan_action=slot.action if slot else None, plan_battery_w=slot.battery_w if slot else None,
             plan_valid=slot is not None, grid_headroom_w=headroom,
             current_import_price=self.import_price, avg_charge_cost=bat.ledger.average,
-            roundtrip_efficiency=_f(bat.conf, CONF_CHARGE_EFF) * _f(bat.conf, CONF_DISCHARGE_EFF_HIGH),
+            roundtrip_efficiency=self.battery_efficiencies()[0] * self.battery_efficiencies()[2],
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)), protected_load_w=self._protected_load_w(),
         )
         decision = decide(inputs)
@@ -509,7 +612,45 @@ class HomeEMSRuntime:
         bat.setpoint_w = setpoint
         if self.active:
             await bat.adapter.async_set(setpoint)
+        self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
+
+    def _learn_battery(self, now: float, bat: BatteryRuntime, r, setpoint: float, grid_w: float, decision) -> None:
+        """Self-tuning: identify the battery -> grid loop and the real efficiencies."""
+        dt = now - bat.last_t if bat.last_t else 0.0
+        bat.last_t = now
+        if r.power_w is not None and dt < 10:
+            bat.energy.observe(r.soc, r.power_w, dt)
+        tuner = bat.tuner
+        if tuner is None:
+            return
+        if not self.active or decision.kind == "off":
+            tuner.reset_signal()  # the setpoint is not ours: nothing to learn from
+            return
+        changed = tuner.observe(now, setpoint, grid_w, in_control=decision.kind == "pi", saturated=bat.pi.saturated)
+        if changed and self.self_tuning:
+            self._apply_gains()
+
+    def _apply_gains(self) -> None:
+        bat = self.battery
+        if bat is None or bat.tuner is None:
+            return
+        g = bat.tuner.current if self.self_tuning else bat.tuner.base
+        bat.pi.config.kp, bat.pi.config.ki, bat.pi.config.settle_s = g.kp, g.ki, g.settle_s
+
+    def battery_efficiencies(self) -> tuple[float, float, float]:
+        """(charge, discharge at low power, discharge at high power), learned when available."""
+        bat = self.battery
+        assert bat is not None
+        ch, lo, hi = _f(bat.conf, CONF_CHARGE_EFF), _f(bat.conf, CONF_DISCHARGE_EFF_LOW), _f(bat.conf, CONF_DISCHARGE_EFF_HIGH)
+        if self.self_tuning:
+            cap = bat.adapter.reading().capacity_kwh or 0.0
+            lch, ldis = bat.energy.efficiencies(cap)
+            if lch is not None:
+                ch = lch
+            if ldis is not None and hi > 0:
+                lo, hi = min(1.0, lo * ldis / hi), ldis
+        return ch, lo, hi
 
     # ------------------------------------------------------------- chargers
     async def _control_charger(
@@ -527,7 +668,11 @@ class HomeEMSRuntime:
             await self._apply_charger(ch, new)
             return
         v = self._voltage()
-        per_amp_w = v * ch.phases
+        dt = now - ch.last_t if ch.last_t else 0.0
+        ch.last_t = now
+        if self.active and ch.current_a > 0 and dt < 10:
+            ch.power_ratio.observe(power, ch.current_a * v * ch.phases, dt, settle_s=60)
+        per_amp_w = v * ch.phases * self.charger_ratio(ch)
         charger_w = power or 0.0
         # solar surplus available to the car (+ what the battery is absorbing, if the car has priority)
         grid_without_car = grid_w - charger_w
@@ -560,6 +705,11 @@ class HomeEMSRuntime:
         free = self._free_for_charger(now, ch, phase_i)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
+
+    def charger_ratio(self, ch: ChargerRuntime) -> float:
+        """Learned share of the nominal charging power the car really takes (1.0 while learning)."""
+        r = ch.power_ratio.get() if self.self_tuning else None
+        return r if r is not None else 1.0
 
     def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """Free current on the charger's phases, excluding what the charger draws itself.
@@ -618,6 +768,101 @@ class HomeEMSRuntime:
             })
             self.request_replan()
             self._schedule_save()
+
+    # ------------------------------------------------------------- flexible loads
+    def _surplus_state(self, now: float, load: FlexRuntime, grid_w: float) -> bool:
+        """Live solar surplus (export plus what this load already uses), with a start/stop delay."""
+        if not load.conf.get(CONF_USE_SURPLUS):
+            load.surplus_active = False
+            return False
+        threshold = float(load.conf.get(CONF_SURPLUS_W) or load.conf.get(CONF_RATED_POWER_W) or 0)
+        own = (load.adapter.power_w() or (float(load.conf.get(CONF_RATED_POWER_W) or 0) if load.adapter.is_on() else 0.0))
+        available = -grid_w + own
+        delay = _f(load.conf, CONF_SURPLUS_DELAY_S)
+        if available >= threshold > 0:
+            load.surplus_low_since = None
+            load.surplus_since = load.surplus_since or now
+            if now - load.surplus_since >= delay:
+                load.surplus_active = True
+        else:
+            load.surplus_since = None
+            if available < threshold * 0.5:
+                load.surplus_low_since = load.surplus_low_since or now
+                if now - load.surplus_low_since >= delay:
+                    load.surplus_active = False
+        return load.surplus_active
+
+    @staticmethod
+    def _load_period(now: float, load: FlexRuntime) -> None:
+        """Start a new daily period at the "ready by" time (the running time counts again from zero)."""
+        if load.period_end is None or now >= load.period_end:
+            if load.period_end is not None:
+                load.run_today_s = 0.0
+            load.period_end = next_occurrence(
+                _parse_time(load.conf.get(CONF_READY_BY), "07:00:00"), dt_util.as_local(dt_util.utc_from_timestamp(now))
+            ).timestamp()
+
+    async def _control_load(self, now: float, dt: float, load: FlexRuntime, grid_w: float) -> None:
+        self._load_period(now, load)
+        on = load.adapter.is_on()
+        if on and dt > 0:
+            load.run_today_s += dt
+        pw = load.adapter.power_w()
+        load.power.observe(pw if on and pw and pw > 30 else None, 1.0, dt, settle_s=120)
+        level = load.planned_level(now)
+        if self._surplus_state(now, load, grid_w) and level not in RUN_LEVELS:
+            level = LEVEL_BOOST if load.thermal and not load.daily else LEVEL_SURPLUS
+        if load.daily and load.run_today_s >= load.daily_hours * 3600 and level == LEVEL_ON:
+            level = LEVEL_OFF  # done for today
+        load.level = level
+        settings = load.settings()
+        if not load.adapter.is_switch:
+            await self._control_thermostat(now, load, settings)
+            return
+        if on is not None and on != load.sw.on:
+            load.sw.on, load.sw.changed_t = on, now  # follow manual / device changes
+        target = target_temperature(level, settings) if settings and not load.daily else None
+        load.target = target
+        want, reason = switch_decision(
+            load.kind, load.sw, SwitchInputs(now, level, load.adapter.temperature(), target),
+            _f(load.conf, CONF_MIN_ON_MIN) * 60, _f(load.conf, CONF_MIN_OFF_MIN) * 60, settings)
+        load.reason = reason
+        if not (self.active and load.enabled) or on is None or want == on:
+            return
+        await load.adapter.async_switch(want)
+        load.sw.on, load.sw.changed_t = want, now
+
+    async def _control_thermostat(self, now: float, load: FlexRuntime, settings: ThermalSettings | None) -> None:
+        if settings is None:
+            load.reason, load.target = "no_comfort_temperature", None
+            return
+        target = target_temperature(load.level, settings)
+        load.target, load.reason = target, load.level
+        if not (self.active and load.enabled) or not load.adapter.available():
+            return
+        current = load.adapter.device_setpoint()
+        if current is not None and abs(current - target) < 0.05:
+            load.written_target, load.restored = target, False
+            return
+        interval = _f(load.conf, CONF_SETPOINT_INTERVAL_MIN) * 60
+        if load.last_write_t and now - load.last_write_t < interval and load.written_target is not None:
+            load.reason = "waiting_interval"
+            return
+        await load.adapter.async_set_temperature(target)
+        load.last_write_t, load.written_target, load.restored = now, target, False
+
+    async def _restore_thermostats(self) -> None:
+        """Back to the comfort setpoint when HomeEMS stops controlling."""
+        for load in self.loads.values():
+            if load.adapter.is_switch or load.restored:
+                continue
+            settings = load.settings()
+            if settings is not None and load.adapter.available():
+                try:
+                    await load.adapter.async_set_temperature(target_temperature(LEVEL_NORMAL, settings))
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("Could not restore the setpoint of %s", load.name)
+            load.restored, load.written_target = True, None
 
     async def async_schedule(
         self, subentry_id: str, finish_by: datetime | None = None, earliest: datetime | None = None,
@@ -681,6 +926,47 @@ class HomeEMSRuntime:
         elif battery_w < 0:
             bat.ledger.discharge(kwh)
 
+    # ------------------------------------------------------------- measured history (for the cards)
+    def _record(self, now: float, dt: float, grid_w: float, battery_w: float) -> None:
+        """Time-weighted averages per quarter hour of what really happened."""
+        q0 = math.floor(now / 900) * 900
+        h = self._hist
+        if h is not None and h["s"] != q0:
+            self._finish_quarter(h)
+            h = None
+        if h is None:
+            h = self._hist = {"s": q0, "t": 0.0, "grid": 0.0, "bat": 0.0, "solar": 0.0, "loads": {},
+                              "ip": self.import_price, "ep": self.export_price}
+        if dt <= 0:
+            return
+        h["t"] += dt
+        h["grid"] += grid_w * dt
+        h["bat"] += battery_w * dt
+        h["solar"] += (read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") or 0.0) * dt
+        devices = [(c.subentry_id, c.adapter.power_w()) for c in self.chargers.values()]
+        devices += [(a.subentry_id, a.adapter.power_w()) for a in self.appliances.values()]
+        devices += [(f.subentry_id, f.adapter.power_w()) for f in self.loads.values()]
+        for sid, w in devices:
+            if w:
+                h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
+
+    def _finish_quarter(self, h: dict) -> None:
+        t = h["t"]
+        if t < 60:
+            return
+        loads = {k: round(v / t) for k, v in h["loads"].items() if v / t >= 1}
+        grid, bat, solar = h["grid"] / t, h["bat"] / t, h["solar"] / t
+        soc = None
+        if self.battery is not None:
+            soc = self.battery.adapter.reading().soc
+        self.history.append({
+            "s": h["s"], "e": h["s"] + 900, "ip": h["ip"], "ep": h["ep"], "grid": round(grid), "bat": round(bat),
+            "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat - sum(loads.values()))),
+            "soc": round(soc, 1) if soc is not None else None,
+        })
+        cutoff = h["s"] - 48 * 3600
+        self.history = [x for x in self.history if x["s"] >= cutoff]
+
     # ------------------------------------------------------------- history
     async def async_refresh_history(self) -> None:
         """Daily: learned price pattern (current-price tariff) and the consumption profile."""
@@ -714,6 +1000,8 @@ class HomeEMSRuntime:
         if self.conf.get(CONF_HOUSE_EXCLUDE_PLANNED, True):
             sub += [c.conf[CONF_CHARGER_POWER] for c in self.chargers.values() if c.conf.get(CONF_CHARGER_POWER)]
             sub += [a.conf[CONF_POWER_ENTITY] for a in self.appliances.values() if a.conf.get(CONF_POWER_ENTITY)]
+            # daily switched loads are planned on their own; thermal loads stay in the house profile
+            sub += [fl.conf[CONF_POWER_ENTITY] for fl in self.loads.values() if fl.daily and fl.conf.get(CONF_POWER_ENTITY)]
         if not add:
             return
         stats = await hourly_means(self.hass, list({*add, *sub}), start, end)
@@ -745,11 +1033,11 @@ class HomeEMSRuntime:
         r = bat.adapter.reading()
         if r.soc is None or not r.capacity_kwh:
             return None
-        lo, hi = _f(bat.conf, CONF_DISCHARGE_EFF_LOW), _f(bat.conf, CONF_DISCHARGE_EFF_HIGH)
+        ch_eff, lo, hi = self.battery_efficiencies()
         return BatterySpec(
             capacity_kwh=r.capacity_kwh, soc=r.soc, min_soc=r.min_soc, max_soc=r.max_soc,
             max_charge_w=r.max_charge_w, max_discharge_w=r.max_discharge_w,
-            charge_efficiency=_f(bat.conf, CONF_CHARGE_EFF),
+            charge_efficiency=ch_eff,
             discharge_efficiency=((r.max_discharge_w * 0.2, lo), (r.max_discharge_w, hi)),
             allow_grid_charge=bool(bat.conf.get(CONF_ALLOW_GRID_CHARGE, True)),
             allow_export=bool(bat.conf.get(CONF_ALLOW_EXPORT)),
@@ -764,7 +1052,7 @@ class HomeEMSRuntime:
             if not ch.connected or ch.mode == EV_MODE_OFF:
                 continue
             lim = ch.controller.limits
-            v = self._voltage()
+            v = self._voltage() * self.charger_ratio(ch)
             min_w, max_w = lim.min_current_a * v * ch.phases, lim.max_current_a * v * ch.phases
             needed = ch.energy_needed_kwh()
             solar_only = ch.mode in (EV_MODE_SOLAR,)
@@ -798,6 +1086,78 @@ class HomeEMSRuntime:
             out.append(ApplianceInput(app.subentry_id, job, prof, bool(app.conf.get(CONF_PROTECTED)), locked))
         return out
 
+    def load_power(self, load: FlexRuntime) -> float:
+        """Power while running: learned from the measurement, else the rated power."""
+        learned = load.power.get() if self.self_tuning else None
+        return learned if learned is not None else _f(load.conf, CONF_RATED_POWER_W)
+
+    def tuning_info(self) -> dict:
+        """What self-tuning has learned so far (for the sensor and the dashboard)."""
+        out: dict = {"enabled": self.self_tuning}
+        bat = self.battery
+        if bat is not None and bat.tuner is not None:
+            g, m = bat.pi.config, bat.tuner.model
+            ch, _lo, hi = self.battery_efficiencies()
+            out["battery"] = {
+                "kp": round(g.kp, 3), "ki": round(g.ki, 3), "settle_s": round(g.settle_s, 1),
+                "fits": bat.tuner.fits, "oscillations": bat.tuner.oscillations,
+                "gain": round(m.gain, 2) if m else None, "dead_time_s": round(m.dead_time_s, 1) if m else None,
+                "time_constant_s": round(m.time_constant_s, 1) if m else None,
+                "charge_efficiency": round(ch, 3), "discharge_efficiency": round(hi, 3),
+                "charge_runs": bat.energy.charge_runs, "discharge_runs": bat.energy.discharge_runs,
+            }
+        out["chargers"] = {
+            sid: {"ratio": round(ch.power_ratio.value, 3) if ch.power_ratio.value is not None else None,
+                  "ready": ch.power_ratio.ready}
+            for sid, ch in self.chargers.items()
+        }
+        out["loads"] = {
+            sid: {"power_w": round(fl.power.value) if fl.power.value is not None else None, "ready": fl.power.ready}
+            for sid, fl in self.loads.items()
+        }
+        learned = (bool(bat and bat.tuner and bat.tuner.fits)
+                   or any(c.power_ratio.ready for c in self.chargers.values())
+                   or any(fl.power.ready for fl in self.loads.values()))
+        out["state"] = "off" if not self.self_tuning else ("tuned" if learned else "learning")
+        return out
+
+    async def async_set_self_tuning(self, on: bool) -> None:
+        self.self_tuning = on
+        self._apply_gains()
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    async def async_reset_tuning(self) -> None:
+        """Forget everything learned and go back to the configured values."""
+        if self.battery is not None and self.battery.tuner is not None:
+            self.battery.tuner = LoopTuner(self.battery.tuner.base, sample_s=self.battery.tuner.sample_s)
+            self.battery.energy = BatteryEnergyLearner()
+            self._apply_gains()
+        for ch in self.chargers.values():
+            ch.power_ratio = PowerLearner(0.2, 1.15, min_s=900)
+        for fl in self.loads.values():
+            fl.power = PowerLearner(30.0, 100_000.0, min_s=1800)
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    def _flex_inputs(self, now: float) -> list[FlexInput]:
+        out = []
+        for load in self.loads.values():
+            if not load.enabled:
+                continue
+            self._load_period(now, load)
+            c = load.conf
+            surplus = float(c.get(CONF_SURPLUS_W) or c.get(CONF_RATED_POWER_W) or 0) if c.get(CONF_USE_SURPLUS) else None
+            out.append(FlexInput(load.subentry_id, FlexSpec(
+                kind=load.kind, power_w=self.load_power(load), cheap_pct=_f(c, CONF_CHEAP_PCT),
+                expensive_pct=_f(c, CONF_EXPENSIVE_PCT), surplus_w=surplus,
+                daily_s=load.daily_hours * 3600 if load.daily else 0.0, ready_by=load.period_end,
+                done_today_s=load.run_today_s, min_block_s=_f(c, CONF_MIN_ON_MIN) * 60,
+            ), protected=bool(c.get(CONF_PROTECTED))))
+        return out
+
     async def async_plan(self) -> None:
         if self._planning:
             self._replan_requested = True
@@ -819,7 +1179,8 @@ class HomeEMSRuntime:
             )
             args = (now, self.tariff, self.consumption, solar, self.grid, self._battery_spec(),
                     self._ev_inputs(now), self._appliance_inputs(now), cfg)
-            result: PlanResult = await self.hass.async_add_executor_job(make_plan, *args)
+            result: PlanResult = await self.hass.async_add_executor_job(
+                partial(make_plan, *args, flex=self._flex_inputs(now)))
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("Planning failed")
             self.plan_error = str(err)
@@ -833,6 +1194,13 @@ class HomeEMSRuntime:
         self._notify()
 
     def _apply_plan(self, plan: PlanResult) -> None:
+        for load in self.loads.values():
+            fp = plan.flex.get(load.subentry_id)
+            if fp is None:
+                load.levels, load.planned_s, load.shortfall_s = [], 0.0, 0.0
+                continue
+            load.levels = [(s.start, s.end, lv) for s, lv in zip(plan.slots, fp.levels)]
+            load.planned_s, load.shortfall_s = fp.planned_s, fp.shortfall_s
         for ch in self.chargers.values():
             evp = plan.ev.get(ch.subentry_id)
             if evp is None:
@@ -861,6 +1229,17 @@ class HomeEMSRuntime:
         data = await self.store.async_load() or {}
         self.active = bool(data.get("active", False))
         self.savings_total = float(data.get("savings_total", 0.0))
+        self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
+        tune = data.get("tuning") or {}
+        self.self_tuning = bool(tune.get("enabled", True))
+        if self.battery is not None and self.battery.tuner is not None:
+            self.battery.tuner.restore(tune.get("loop") or {})
+            self.battery.energy.restore(tune.get("battery_energy") or {})
+            self._apply_gains()
+        for sid, ch in self.chargers.items():
+            ch.power_ratio.restore((tune.get("chargers") or {}).get(sid) or {})
+        for sid, fl in self.loads.items():
+            fl.power.restore((tune.get("loads") or {}).get(sid) or {})
         if self.battery is not None:
             b = data.get("battery", {})
             self.battery.mode = b.get("mode", MODE_AUTO)
@@ -883,11 +1262,29 @@ class HomeEMSRuntime:
             app.auto_schedule = a.get("auto_schedule", app.auto_schedule)
             if a.get("finish_by"):
                 app.finish_by = dt_util.parse_datetime(a["finish_by"])
+        for sid, load in self.loads.items():
+            fl = (data.get("loads") or {}).get(sid, {})
+            if fl.get("comfort") is not None:
+                load.comfort = float(fl["comfort"])
+            if fl.get("daily_hours") is not None:
+                load.daily_hours = float(fl["daily_hours"])
+            load.enabled = bool(fl.get("enabled", True))
+            if fl.get("period_end") and fl["period_end"] > time.time():
+                load.period_end, load.run_today_s = fl["period_end"], float(fl.get("run_today_s", 0.0))
+            load.restored = bool(fl.get("restored", True))
 
     def _data(self) -> dict:
         return {
             "active": self.active,
             "savings_total": self.savings_total,
+            "history": self.history,
+            "tuning": {
+                "enabled": self.self_tuning,
+                "loop": self.battery.tuner.to_dict() if self.battery and self.battery.tuner else {},
+                "battery_energy": self.battery.energy.to_dict() if self.battery else {},
+                "chargers": {sid: ch.power_ratio.to_dict() for sid, ch in self.chargers.items()},
+                "loads": {sid: fl.power.to_dict() for sid, fl in self.loads.items()},
+            },
             "battery": {"mode": self.battery.mode, "ledger": self.battery.ledger.as_dict()} if self.battery else {},
             "chargers": {
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
@@ -900,6 +1297,11 @@ class HomeEMSRuntime:
                       "auto_schedule": app.auto_schedule,
                       "finish_by": app.finish_by.isoformat() if app.finish_by else None}
                 for sid, app in self.appliances.items()
+            },
+            "loads": {
+                sid: {"comfort": fl.comfort, "daily_hours": fl.daily_hours, "enabled": fl.enabled,
+                      "period_end": fl.period_end, "run_today_s": round(fl.run_today_s), "restored": fl.restored}
+                for sid, fl in self.loads.items()
             },
         }
 
@@ -920,6 +1322,7 @@ class HomeEMSRuntime:
             # leave devices in a neutral state
             if self.battery is not None:
                 await self.battery.adapter.async_stop()
+            await self._restore_thermostats()
         self._schedule_save()
         self._notify()
 
@@ -938,6 +1341,20 @@ class HomeEMSRuntime:
                 ch.soc.manual(time.time(), float(value))
             else:
                 setattr(ch, key, value)
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    async def async_update_load(self, subentry_id: str, **values: Any) -> None:
+        load = self.loads[subentry_id]
+        for key, value in values.items():
+            setattr(load, key, value)
+        if values.get("enabled") is False and not load.adapter.is_switch and self.active:
+            settings = load.settings()
+            if settings is not None and load.adapter.available():
+                await load.adapter.async_set_temperature(target_temperature(LEVEL_NORMAL, settings))
+            load.restored = True
+        load.last_write_t = 0.0  # apply a new comfort value right away
         self.request_replan()
         self._schedule_save()
         self._notify()

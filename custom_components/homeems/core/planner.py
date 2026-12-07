@@ -6,7 +6,8 @@ Order (each step sees the loads of the previous steps):
 2. loads that are already fixed (running appliances, locked starts);
 3. EV charging (cheapest slots before the departure time);
 4. waiting appliance jobs (cheapest start before their deadline);
-5. the home battery schedule (dynamic programming) on top of all of that.
+5. flexible loads (heating, cooling, hot water, daily switched loads);
+6. the home battery schedule (dynamic programming) on top of all of that.
 
 Loads marked ``protected`` (not to be supplied by the home battery) are put
 in ``fixed_load_w``; the others in ``load_w``.
@@ -21,6 +22,7 @@ from .appliance import Job, RunProfile, StartOption, best_start
 from .battery_plan import BatteryPlan, BatterySpec, optimise
 from .consumption import ConsumptionForecast
 from .ev import EVPlan, EVPlanRequest, plan_ev
+from .flexload import FlexPlan, FlexSpec, plan_flex
 from .grid import GridConnection
 from .solar import SolarForecast
 from .tariff import Tariff
@@ -43,6 +45,13 @@ class ApplianceInput:
     locked: bool = False  # keep ``job.planned_start`` (start is imminent or running)
 
 
+@dataclass(slots=True)
+class FlexInput:
+    key: str
+    spec: FlexSpec
+    protected: bool = False
+
+
 @dataclass
 class PlanResult:
     valid: bool
@@ -52,6 +61,7 @@ class PlanResult:
     battery: BatteryPlan | None = None
     ev: dict[str, EVPlan] = field(default_factory=dict)
     appliances: dict[str, tuple[StartOption | None, StartOption | None]] = field(default_factory=dict)
+    flex: dict[str, FlexPlan] = field(default_factory=dict)
     horizon_end: float = 0.0
 
     def slot_at(self, ts: float) -> Slot | None:
@@ -98,6 +108,7 @@ def make_plan(
     evs: Sequence[EVInput] = (),
     appliances: Sequence[ApplianceInput] = (),
     config: PlannerConfig | None = None,
+    flex: Sequence[FlexInput] = (),
 ) -> PlanResult:
     cfg = config or PlannerConfig()
     horizon = min(tariff.horizon_end(now), now + cfg.max_horizon_s)
@@ -144,7 +155,19 @@ def make_plan(
         result.appliances[a.key] = (best, first)
         if best is not None:
             _add_run(slots, a.key, a.profile, best.start, a.protected)
-    # 5. battery
+    # 5. flexible loads
+    for f in flex:
+        fp = plan_flex(slots, f.spec, now, max_import)
+        result.flex[f.key] = fp
+        for s, w in zip(slots, fp.power_w):
+            if w <= 0:
+                continue
+            if f.protected:
+                s.fixed_load_w += w
+            else:
+                s.load_w += w
+            s.loads[f.key] = s.loads.get(f.key, 0.0) + w
+    # 6. battery
     if battery is not None:
         result.battery = optimise(slots, battery, max_import, grid.max_export_w)
     return result

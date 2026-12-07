@@ -85,8 +85,8 @@ const plan = {
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
     bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve' },
-    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_departure: 'time.car_departure' },
-    app1: { appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
+    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure' },
+    app1: { appliance_finish_by: 'datetime.dw_ready', appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
     app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },
     hp1: { load_comfort_temperature: 'number.hp_comfort', load_control: 'switch.hp_control' },
     pump1: { load_daily_hours: 'number.pump_hours', load_control: 'switch.pump_control' },
@@ -113,6 +113,11 @@ s.onload = () => {
   if (location.search.includes('panel')) {
     document.body.style.padding = '0'; document.querySelector('.grid').remove(); document.querySelector('.bar').style.margin = '0';
     const el = document.createElement('homeems-panel'); el.panel = { config: {} }; el.narrow = false; document.body.appendChild(el); el.hass = hass; cards.push(el);
+    return;
+  }
+  if (location.search.includes('cards')) {
+    add('homeems-charger-card', {}, 'left'); add('homeems-battery-card', {}, 'left');
+    add('homeems-price-card', {}, 'right'); add('homeems-appliance-card', { device: 'Dishwasher' }, 'right'); add('homeems-appliance-card', { device: 'app2' }, 'right');
     return;
   }
   add('homeems-status-card', {}, 'left');

@@ -52,7 +52,8 @@ const I18N = {
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
     r_plan_export: 'Selling to the grid: the house needs little and the export price is high now.',
-    r_trade_reserve: 'Stopped selling: the part kept for the house is reached.',
+    r_trade_reserve: 'Stopped selling: the buffer on top of the house use is reached.',
+    r_trade_buffer: 'Keeps the buffer: energy was sold, the rest stays until the battery is charged again.',
     r_export_price_negative: 'The export price is negative: only supplying the house, nothing to the grid.',
     r_zero_grid: 'Keeping the grid at zero: charging with surplus, supplying the house when needed.',
     r_no_plan: 'No plan yet: keeping the grid at zero.', r_full: 'Battery is full.', r_manual_charge: 'Charging (manual mode).',
@@ -67,7 +68,11 @@ const I18N = {
     s_expired: 'Expired', s_failed: 'Failed', s_cancelled: 'Cancelled',
     m_auto: 'Automatic', m_zero_grid: 'Zero on the meter', m_charge: 'Charge', m_hold: 'Hold', m_off: 'Off',
     e_off: 'Off', e_solar: 'Solar', e_min_solar: 'Min + solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart',
-    cheap_exp: 'cheap → expensive', measured_line: 'measured', expected_line: 'expected', off_scale: 'below the scale', trade_margin: 'Min. profit per kWh', trade_reserve: 'Keep for the house',
+    cheap_exp: 'cheap → expensive', measured_line: 'measured', expected_line: 'expected', off_scale: 'below the scale', trade_margin: 'Min. profit per kWh', trade_reserve: 'Buffer on top of house use',
+    bb_title: 'Battery budget', bb_limit: 'Discharge limit', bb_house: 'House until the next charge', bb_house_open: 'House, coming hours',
+    bb_buffer: 'Buffer', bb_trade: 'Tradable', bb_top: 'Above the charge limit', bb_until: 'until {t}',
+    bb_extra: '+{v} kWh extra: use is {p} above the forecast', bb_trade_now: 'can be sold right now: {v} kWh', bb_trade_off: 'trading is off',
+    bb_hatched: 'hatched = not used', bb_held: 'held after a sale', bb_stored: 'charged now: {p} ({v} kWh)',
     // flexible loads
     k_heating: 'Heating', k_cooling: 'Cooling', k_hot_water: 'Hot water', k_switched: 'Switched load',
     l_heating_boost: 'Pre-heating: power is cheap or the sun shines.', l_heating_eco: 'A bit cooler: power is expensive now.',
@@ -128,7 +133,8 @@ const I18N = {
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
     r_plan_export: 'Verkoopt aan het net: het huis heeft weinig nodig en de terugleverprijs is nu hoog.',
-    r_trade_reserve: 'Stopt met verkopen: het deel dat voor het huis bewaard blijft is bereikt.',
+    r_trade_reserve: 'Stopt met verkopen: de buffer bovenop het huisverbruik is bereikt.',
+    r_trade_buffer: 'Houdt de buffer vast: er is verkocht, de rest blijft tot de accu weer geladen is.',
     r_export_price_negative: 'De terugleverprijs is negatief: levert alleen aan het huis, niets aan het net.',
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
     r_no_plan: 'Nog geen planning: houdt het net op nul.', r_full: 'Accu is vol.', r_manual_charge: 'Laadt (handmatige modus).',
@@ -141,7 +147,11 @@ const I18N = {
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
     m_auto: 'Automatisch', m_zero_grid: 'Nul op de meter', m_charge: 'Laden', m_hold: 'Vasthouden', m_off: 'Uit',
     e_off: 'Uit', e_solar: 'Zon', e_min_solar: 'Min + zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim',
-    cheap_exp: 'goedkoop → duur', measured_line: 'gemeten', expected_line: 'verwacht', off_scale: 'onder de schaal', trade_margin: 'Min. winst per kWh', trade_reserve: 'Bewaren voor het huis',
+    cheap_exp: 'goedkoop → duur', measured_line: 'gemeten', expected_line: 'verwacht', off_scale: 'onder de schaal', trade_margin: 'Min. winst per kWh', trade_reserve: 'Buffer bovenop huisverbruik',
+    bb_title: 'Accuverdeling', bb_limit: 'Ontlaadlimiet', bb_house: 'Huis tot het volgende laden', bb_house_open: 'Huis, komende uren',
+    bb_buffer: 'Buffer', bb_trade: 'Te handelen', bb_top: 'Boven de laadlimiet', bb_until: 'tot {t}',
+    bb_extra: '+{v} kWh extra: verbruik ligt {p} boven de verwachting', bb_trade_now: 'nu direct te verkopen: {v} kWh', bb_trade_off: 'handelen staat uit',
+    bb_hatched: 'gestreept = niet in gebruik', bb_held: 'vastgehouden na verkoop', bb_stored: 'nu geladen: {p} ({v} kWh)',
     k_heating: 'Verwarming', k_cooling: 'Koeling', k_hot_water: 'Warm water', k_switched: 'Schakelbare verbruiker',
     l_heating_boost: 'Voorverwarmen: stroom is goedkoop of de zon schijnt.', l_heating_eco: 'Iets koeler: stroom is nu duur.',
     l_heating_normal: 'Op comforttemperatuur.',
@@ -181,6 +191,11 @@ const PALETTE = {
 const PRICE_RAMP = { // cheap (green) -> expensive (red)
   light: ['#1a9850', '#91cf60', '#f6d860', '#fc8d59', '#d73027'],
   dark: ['#1f8a4c', '#7db356', '#d9bd4a', '#e07a4c', '#c9393a'],
+};
+// battery budget: discharge limit, house, buffer, tradable
+const BUDGET_COLORS = {
+  light: { limit: '#e5484d', house: '#3e63dd', buffer: '#f5b301', trade: '#8e4ec6' },
+  dark: { limit: '#ec5d5e', house: '#5b7ff0', buffer: '#e0a800', trade: '#a970e0' },
 };
 const BATTERY_MODES = ['auto', 'zero_grid', 'charge', 'hold', 'off'];
 const EV_MODES = ['off', 'solar', 'min_solar', 'smart', 'normal', 'fast'];
@@ -1157,12 +1172,15 @@ const localInput = ms => { // value for <input type=datetime-local>
 };
 const SINGLE_CSS = `
   .strip{margin-top:2px}
-  .strip .cells{display:flex;align-items:stretch;gap:1px;height:58px}
+  .strip .cells{display:flex;align-items:stretch;gap:1px;height:58px;position:relative}
+  .strip .gl{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--divider-color,rgba(127,127,127,.3));pointer-events:none}
   .strip .c{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;position:relative}
   .strip .c b{display:block;border-radius:2px 2px 0 0;min-height:0}
   .strip .c u{display:block;height:6px;margin-top:2px;border-radius:1px}
   .strip .c.mk::before{content:'';position:absolute;left:-1px;top:0;bottom:0;border-left:2px solid var(--primary-text-color)}
-  .strip .ticks{display:flex;justify-content:space-between;gap:8px;font-size:.72em;color:var(--secondary-text-color);margin-top:4px}
+  .strip .ticks{position:relative;height:1.4em;font-size:.72em;color:var(--secondary-text-color);margin-top:4px}
+  .strip .ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+  .strip .ticks span.first{transform:none} .strip .ticks span.day{font-weight:600;color:var(--primary-text-color)}
   .strip .key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.75em;color:var(--secondary-text-color);margin-top:6px}
   .strip .key span{display:inline-flex;align-items:center;gap:5px}
   .chip{font-size:.72em;font-weight:500;padding:2px 8px;border-radius:999px;color:#fff;letter-spacing:.02em}
@@ -1189,14 +1207,111 @@ class HomeEMSSingleCard extends HomeEMSDevicesCard {
       const tip = `${f.when(s.s, d.now)}–${f.time(s.e)} · ${f.price(s.ip)}`;
       return `<span class="c${mark && s.s <= mark && mark < s.e ? ' mk' : ''}" title="${esc(tip)}"><b style="height:${h}%;background:${c || 'transparent'}"></b>${stripe ? `<u style="background:${l == null ? 'transparent' : ramp[l]}"></u>` : ''}</span>`;
     }).join('');
-    const mid = slots[Math.floor(slots.length / 2)];
+    // hour labels at whole hours, as many as fit (every 1, 2, 3 or 6 hours), the weekday at midnight
+    const t0 = slots[0].s, t1 = slots[slots.length - 1].e, span = (t1 - t0) / 3600000;
+    const wpx = Math.max(120, this.clientWidth - 32), pxh = wpx / span, step = [1, 2, 3, 6].find(h => h * pxh >= 36) || 12;
+    const lang = (this._hass.locale && this._hass.locale.language) || this._hass.language || 'en';
+    const wd = new Intl.DateTimeFormat(lang, { weekday: 'short', timeZone: f.tz });
+    const pos = t => (t - t0) / (t1 - t0) * 100;
+    const ticks = [`<span class="first" style="left:0">${esc(f.s('now'))}</span>`], lines = [];
+    for (const sl of slots) {
+      const t = sl.s, hh = Number(f.hour(t)), x = pos(t);
+      // keep clear of the "now" label on the left and of the right edge
+      if (t <= t0 || new Date(t).getMinutes() !== 0 || hh % step || x / 100 * wpx < 40 || (100 - x) / 100 * wpx < 18) continue;
+      lines.push(`<i class="gl" style="left:${x.toFixed(2)}%"></i>`);
+      ticks.push(hh === 0 ? `<span class="day" style="left:${x.toFixed(2)}%">${esc(wd.format(new Date(t)))}</span>`
+        : `<span style="left:${x.toFixed(2)}%">${esc(f.hour(t))}:00</span>`);
+    }
     const keys = [...key, stripe ? `<span>${ramp.map(c => `<i class="sw" style="background:${c};width:8px;height:8px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>` : ''];
-    return `<div class="strip"><div class="cells">${cells}</div>
-      <div class="ticks"><span>${esc(f.s('now'))}</span><span>${esc(f.time(mid.s))}</span><span>${esc(f.time(slots[slots.length - 1].e))}</span></div>
+    return `<div class="strip"><div class="cells">${lines.join('')}${cells}</div>
+      <div class="ticks">${ticks.join('')}</div>
       <div class="key">${keys.join('')}</div></div>`;
   }
   _row(label, value) { return `<div class="row"><span class="l">${esc(label)}</span><span>${value}</span></div>`; }
   getCardSize() { return 5; }
+}
+
+// The battery as a picture: from left to right the discharge limit, the house until the next charge, the buffer
+// and the tradable part, up to the charge limit: how the battery is divided, not how full it is now.
+// Solid = in use, hatched = not used (trading off, above the charge limit).
+function batteryFigure(b, f, dark, p) {
+  const u = b && b.budget;
+  if (!u || !u.capacity_kwh) return '';
+  const c = BUDGET_COLORS[dark ? 'dark' : 'light'], cap = u.capacity_kwh, pc = v => v / cap * 100;
+  const segs = [
+    { k: 'limit', w: u.min_soc, kwh: cap * u.min_soc / 100 },
+    { k: 'house', w: pc(u.house_kwh), kwh: u.house_kwh },
+    { k: 'buffer', w: pc(u.buffer_kwh), kwh: u.buffer_kwh },
+    { k: 'trade', w: pc(u.trade_room_kwh), kwh: u.trade_room_kwh, off: !b.trading },
+    { k: 'top', w: Math.max(0, 100 - u.max_soc), kwh: cap * Math.max(0, 100 - u.max_soc) / 100, off: true },
+  ];
+  let acc = 0;
+  for (const s of segs) { s.a = acc; acc += s.w; s.b = acc; }
+  const W = 320, x0 = 8, iw = 288, y0 = 8, ih = 56, X = v => x0 + iw * clamp(v, 0, 100) / 100;
+  const col = k => k === 'top' ? p.axis : c[k], surface = 'var(--ha-card-background,var(--card-background-color,#fff))';
+  const pat = Object.keys(c).concat('top').map(k => `<pattern id="bb-${k}" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="${col(k)}" opacity="${k === 'top' ? .12 : .16}"/><rect width="2.6" height="7" fill="${col(k)}" opacity="${k === 'top' ? .55 : .7}"/></pattern>`).join('');
+  const parts = [], labels = [];
+  for (const s of segs) {
+    if (s.w <= 0.05) continue;
+    const xa = X(s.a), xb = X(s.b);
+    parts.push(`<rect x="${xa}" y="${y0}" width="${xb - xa}" height="${ih}" fill="${s.off ? `url(#bb-${s.k})` : col(s.k)}"/>`);
+    if (s.a > 0) parts.push(`<rect x="${xa - 1}" y="${y0}" width="2" height="${ih}" style="fill:${surface}"/>`);
+    // the share of the battery (%) inside the segment, the amount (kWh) below it when there is room
+    const pctTxt = f.pct(s.w), kwhTxt = s.k === 'top' ? '' : `${f.n1(s.kwh)} kWh`, room = xb - xa, cx = (xa + xb) / 2;
+    const txt = (y, t, size, weight) => `<text x="${cx}" y="${y}" text-anchor="middle" font-size="${size}" font-weight="${weight}" fill="${p.ink}" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round" style="stroke:${surface}">${esc(t)}</text>`;
+    const two = kwhTxt && room >= kwhTxt.length * 5.6 + 8;
+    if (room >= pctTxt.length * 7 + 6) labels.push(txt(y0 + ih / 2 + (two ? -2 : 4), pctTxt, 12.5, 700));
+    if (two) labels.push(txt(y0 + ih / 2 + 13, kwhTxt, 10, 500));
+  }
+  const svg = `<svg class="bb" viewBox="0 0 ${W} 84" role="img" aria-label="${esc(f.s('bb_title'))}">
+    <defs>${pat}<clipPath id="bb-clip"><rect x="${x0}" y="${y0}" width="${iw}" height="${ih}" rx="6"/></clipPath></defs>
+    <g clip-path="url(#bb-clip)">${parts.join('')}</g>${labels.join('')}
+    <rect x="${x0 - 5}" y="${y0 - 5}" width="${iw + 10}" height="${ih + 10}" rx="10" fill="none" stroke="${p.ink2}" stroke-width="2.5"/>
+    <rect x="${x0 + iw + 7}" y="${y0 + ih / 2 - 12}" width="9" height="24" rx="3" fill="${p.ink2}"/>
+    ${u.max_soc < 100 ? `<text x="${X(u.max_soc)}" y="${y0 + ih + 18}" text-anchor="middle" font-size="10" fill="${p.ink2}">${esc(f.pct(u.max_soc))}</text>` : ''}
+    ${u.min_soc > 0 ? `<text x="${X(u.min_soc)}" y="${y0 + ih + 18}" text-anchor="middle" font-size="10" fill="${p.ink2}">${esc(f.pct(u.min_soc))}</text>` : ''}
+  </svg>`;
+  const sw = (k, h) => h ? `<i class="bsw" style="background:repeating-linear-gradient(45deg,${col(k)} 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px ${col(k)}"></i>`
+    : `<i class="bsw" style="background:${col(k)}"></i>`;
+  const kwh = v => `${f.n1(v)} kWh`;
+  const row = (k, h, label, value, note) => `<div class="brow">${sw(k, h)}<span class="bl">${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="bv">${esc(value)}</span></div>`;
+  const extra = u.extra_kwh > 0.05 ? f.s('bb_extra', { v: f.n1(u.extra_kwh), p: Math.round((u.trend - 1) * 100) + '%' }) : '';
+  const rows = [
+    row('limit', false, f.s('bb_limit'), `${f.pct(u.min_soc)} · ${kwh(cap * u.min_soc / 100)}`),
+    row('house', false, f.s(u.recharge ? 'bb_house' : 'bb_house_open'), kwh(u.house_kwh), u.recharge ? f.s('bb_until', { t: f.when(u.recharge, Date.now()) }) : ''),
+    row('buffer', false, f.s('bb_buffer'), kwh(u.buffer_kwh), [extra, u.sold ? f.s('bb_held') : ''].filter(Boolean).join(' · ')),
+    row('trade', !b.trading, f.s('bb_trade'), b.trading ? kwh(u.trade_room_kwh) : '—', b.trading ? f.s('bb_trade_now', { v: f.n1(u.trade_kwh), r: f.n1(u.trade_room_kwh) }) : f.s('bb_trade_off')),
+    u.max_soc < 100 ? row('top', true, f.s('bb_top'), f.pct(u.max_soc)) : '',
+  ].join('');
+  return `<div class="bfig">${svg}<div class="blist">${rows}</div>
+    <div class="bnote">${esc(f.s('bb_stored', { p: f.pct(u.soc), v: f.n1(cap * u.soc / 100) }))} · ${esc(f.s('bb_hatched'))}</div></div>`;
+}
+const BUDGET_CSS = `
+  .bfig{display:flex;flex-direction:column;gap:8px;margin:4px 0 2px;color:var(--primary-text-color)}
+  .bfig svg.bb{width:100%;height:auto;max-height:160px;display:block}
+  .blist{display:flex;flex-direction:column;gap:6px}
+  .brow{display:flex;align-items:flex-start;gap:8px;font-size:.92em}
+  .brow .bl{flex:1;display:flex;flex-direction:column;min-width:0}
+  .brow .bl small{color:var(--secondary-text-color);font-size:.85em;line-height:1.3}
+  .brow .bv{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap}
+  .bsw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none;margin-top:3px;box-sizing:border-box}
+  .bnote{font-size:.8em;color:var(--secondary-text-color)}
+`;
+
+class HomeEMSBatteryBudgetCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }] }; }
+  get css() { return super.css + BUDGET_CSS; }
+  body(d, f) {
+    const b = d.battery;
+    if (!b) { if (this._config.hide_missing) { this.style.display = 'none'; return ''; } return this._head(f.s('bb_title')) + this._missing(f); }
+    this.style.display = '';
+    const fig = batteryFigure(b, f, this.dark, this.pal);
+    return `${this._head(f.s('bb_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(b.name)}</span>`)}<div class="one">
+      ${fig || `<div class="empty">${esc(f.s('no_data'))}</div>`}
+      ${b.reason === 'trade_buffer' || b.reason === 'trade_reserve' ? `<div class="why">${esc(f.s('r_' + b.reason))}</div>` : ''}
+    </div>`;
+  }
+  getCardSize() { return 4; }
 }
 
 class HomeEMSChargerCard extends HomeEMSSingleCard {
@@ -1232,6 +1347,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
 }
 
 class HomeEMSBatteryCard extends HomeEMSSingleCard {
+  get css() { return super.css + BUDGET_CSS; }
   static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }] }; }
   body(d, f) {
     const b = d.battery, p = this.pal;
@@ -1250,7 +1366,7 @@ class HomeEMSBatteryCard extends HomeEMSSingleCard {
     const saving = b.cost != null && b.cost_without != null ? b.cost_without - b.cost : null;
     return `${this._head(b.name, `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s('m_' + b.mode))}</span>`)}<div class="one">
       <div class="big"><span class="v">${esc(f.pct(b.soc))}</span><span class="s">${esc(flow)}</span></div>
-      ${this._bar(b.soc, null, p.battery)}
+      ${batteryFigure(b, f, this.dark, p) || this._bar(b.soc, null, p.battery)}
       <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
       ${next ? this._row(f.s('next_up'), esc(`${f.s('a_' + next.a)} ${f.when(Math.max(next.s, d.now), d.now)}–${f.time(next.e)}`)) : ''}
       ${saving != null && saving > 0.005 ? this._row(f.s('saves_plan'), `<b>${esc(f.money(saving))}</b>`) : ''}
@@ -1388,6 +1504,7 @@ class HomeEMSPanel extends HTMLElement {
       return el;
     };
     add('homeems-status-card', {}, 'ov-l');
+    add('homeems-battery-budget-card', { hide_missing: true }, 'ov-l');
     add('homeems-price-card', { hours: 24 }, 'ov-l');
     add('homeems-plan-card', { hours: 12 }, 'ov-r');
     add('homeems-plan-card', { hours: 24 }, 'p-planning');
@@ -1447,6 +1564,7 @@ const CARDS = [
   ['homeems-devices-card', HomeEMSDevicesCard, 'HomeEMS devices', 'Every device with its controls.'],
   ['homeems-charger-card', HomeEMSChargerCard, 'HomeEMS EV charger', 'One charger: car charge, plan for the coming hours and its controls.'],
   ['homeems-battery-card', HomeEMSBatteryCard, 'HomeEMS home battery', 'The home battery: charge, what it does next, savings and its controls.'],
+  ['homeems-battery-budget-card', HomeEMSBatteryBudgetCard, 'HomeEMS battery budget', 'The battery as a picture: discharge limit, house use until the next charge, buffer and tradable energy.'],
   ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
   ['homeems-appliance-card', HomeEMSApplianceCard, 'HomeEMS appliance', 'One appliance: planned start, cost and plan / cancel.'],
 ];

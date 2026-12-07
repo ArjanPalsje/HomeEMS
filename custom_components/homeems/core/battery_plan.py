@@ -11,9 +11,12 @@ Per slot the decision is the battery AC power ``b`` (W, + = charge):
 * ``grid = load + fixed_load - solar + b`` (W, + = import);
 * discharging only covers ``load`` (never ``fixed_load``, never causes export,
   unless ``allow_export``: trading, and then only while the export price is
-  positive, above ``trade_reserve_soc`` and at most ``trade_max_export_w`` to
-  the grid; every kWh sold must earn ``trade_min_margin``); charging from the
-  grid only if ``allow_grid_charge``;
+  positive, at most ``trade_max_export_w`` to the grid, and every kWh sold must
+  earn ``trade_min_margin``); charging from the grid only if ``allow_grid_charge``;
+* ``trade_reserve_soc`` is a buffer on top of the house's expected use: once
+  energy has been sold, the battery stays above the reserve (also for the
+  house) until it has been charged again to at least halfway between the
+  reserve and full. The state therefore also holds a "sold since charged" flag;
 * import above the connection limit is penalised, not forbidden, so the
   planner always returns a schedule (the real-time controller enforces limits);
 * cost = import x import price - export x export price + wear x throughput
@@ -30,6 +33,9 @@ from .timeline import Slot, interp_curve
 
 INF = math.inf
 OVERLOAD_PENALTY = 10.0  # currency per kWh above the connection limit
+# after selling, house use that the battery does not cover (it buys from the grid) costs this much extra per kWh:
+# selling may only use what the house will not need until the battery is charged again
+UNCOVERED_AFTER_SALE = 1.0
 
 
 @dataclass(slots=True)
@@ -48,6 +54,7 @@ class BatterySpec:
     trade_min_margin: float = 0.0  # extra earnings per kWh sold before selling is worth it
     trade_reserve_soc: float = 0.0  # never sell below this state of charge (%)
     trade_max_export_w: float = 0.0  # most power to the grid while selling (0 = no own limit)
+    sold_since_charge: bool = False  # sold earlier and not recharged since: the reserve already holds now
     wear_cost: float = 0.0
     terminal_factor: float = 0.9
     energy_step_kwh: float = 0.0  # 0 = automatic
@@ -172,6 +179,7 @@ def optimise(
         return values[i] * (1 - f) + values[i + 1] * f
 
     reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
+    refilled = reserve + 0.5 * (capacity - reserve)  # charged this far again: the buffer is free for the house
     stages = []
     for s in slots:
         h = s.hours
@@ -189,7 +197,7 @@ def optimise(
             max_ch_w = min(b.max_charge_w, max(0.0, -net))
         stages.append((s, h, net, max_ch_w, max_dis_w, supp))
 
-    def decisions(e: float, stage) -> list[tuple[float, float]]:
+    def decisions(e: float, stage, sold: bool) -> list[tuple[float, float]]:
         """Candidate (end_energy, battery_w) pairs from energy ``e``."""
         s, h, net, max_ch_w, max_dis_w, supp = stage
         if h <= 0:
@@ -205,8 +213,11 @@ def optimise(
             ends.add(max(lo, e - dc))
         if net < 0 and max_ch_w > 0:
             ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c))
-        if max_dis_w > supp and lo < reserve < e:
-            ends.add(reserve)  # sell down to the trading reserve
+        if lo < reserve < e:
+            ends.add(reserve)  # sell, or after selling supply the house, down to the reserve
+        house = e - min(supp, max_dis_w) * h / 1000 / eta_d(min(supp, max_dis_w)) if supp > 0 and max_dis_w > 0 else e
+        ends.add(max(lo, house))
+        ends.add(max(lo, house, reserve))
         j0 = max(0, math.ceil((lo - 1e-9) / q)) if n else 0
         j1 = min(n, math.floor((hi + 1e-9) / q)) if n else 0
         for j in range(j0, j1 + 1):
@@ -219,38 +230,55 @@ def optimise(
             else:
                 dc_w = -delta / (h / 1000)
                 bw = -dc_w * eta_d(dc_w)
-                if -bw > supp + 1 and end < reserve - 1e-9:
-                    continue  # selling below the trading reserve
+                selling = -bw > max(0.0, net) + 1
+                if (selling or sold) and end < reserve - 1e-9:
+                    continue  # the reserve is a buffer once energy is sold: not for selling, not for the house
             out.append((end, bw))
         return out
 
-    def stage_cost(e: float, stage, nxt: list[float]) -> tuple[float, float, float]:
-        s, h, net, _, _, _ = stage
-        best = (INF, e, 0.0)
-        for end, bw in decisions(e, stage):
+    def next_sold(sold: bool, bw: float, net: float, end: float) -> bool:
+        if max(0.0, -bw - max(0.0, net)) > 1:
+            return True
+        if bw > 25 and end >= refilled - 1e-9:
+            return False
+        return sold
+
+    def stage_cost(e: float, stage, nxt: tuple[list[float], list[float]], sold: bool) -> tuple[float, float, float, bool]:
+        s, h, net, _, _, supp = stage
+        best = (INF, e, 0.0, sold)
+        for end, bw in decisions(e, stage, sold):
             grid = net + bw
             cost = _grid_cost(grid, h, s, max_import_w, max_export_w)
             sold_w = max(0.0, -bw - max(0.0, net))  # battery power that goes to the grid
             if sold_w > 0:
                 cost += b.trade_min_margin * sold_w * h / 1000
-            cost += b.wear_cost * abs(end - e) + interp(nxt, end) + abs(end - e) * 1e-7
+            if sold and supp > 0 and bw < 0.5 * b.max_charge_w:
+                cost += UNCOVERED_AFTER_SALE * max(0.0, supp + min(0.0, bw)) * h / 1000
+            flag = next_sold(sold, bw, net, end)
+            cost += b.wear_cost * abs(end - e) + interp(nxt[flag], end) + abs(end - e) * 1e-7
             if cost < best[0] - 1e-12:
-                best = (cost, end, bw)
+                best = (cost, end, bw, flag)
         return best
 
-    values: list[list[float]] = [[]] * (len(stages) + 1)
-    values[-1] = [-(i * q) * terminal_price for i in range(n + 1)]
+    # values[k][sold][i]: cheapest cost-to-go from stage k with energy i*q, with or without the buffer holding
+    trading = b.allow_export
+    terminal = [-(i * q) * terminal_price for i in range(n + 1)]
+    values: list[tuple[list[float], list[float]]] = [([], [])] * (len(stages) + 1)
+    values[-1] = (terminal, terminal)
     for k in range(len(stages) - 1, -1, -1):
         nxt = values[k + 1]
         stage = stages[k]
-        values[k] = [stage_cost(i * q, stage, nxt)[0] for i in range(n + 1)]
+        free = [stage_cost(i * q, stage, nxt, False)[0] for i in range(n + 1)]
+        held = [stage_cost(i * q, stage, nxt, True)[0] for i in range(n + 1)] if trading else free
+        values[k] = (free, held)
 
     energy = min(capacity, max(0.0, b.capacity_kwh * b.soc / 100 - low))
+    sold = bool(trading and b.sold_since_charge)
     dispatch: list[DispatchSlot] = []
     total = 0.0
     for k, stage in enumerate(stages):
         s, h, net, _, _, _ = stage
-        _, end, bw = stage_cost(energy, stage, values[k + 1])
+        _, end, bw, sold = stage_cost(energy, stage, values[k + 1], sold)
         grid = net + bw
         total += _grid_cost(grid, h, s, max_import_w, max_export_w)
         surplus = max(0.0, -net)

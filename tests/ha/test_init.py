@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import timedelta
 
 from freezegun.api import FrozenDateTimeFactory
+import time
+
 import pytest
 
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
@@ -304,3 +306,26 @@ async def test_trading_settings_from_entities(hass: HomeAssistant, entry: MockCo
     assert float(hass.states.get(_entity(hass, "battery_trade_reserve")).state) == 45
     spec = rt._battery_spec()
     assert spec.allow_export and spec.trade_min_margin == pytest.approx(0.05) and spec.trade_reserve_soc == 45
+
+
+async def test_trade_buffer_grows_when_the_house_uses_more(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """A usage trend above the forecast adds an extra buffer on top of the reserve."""
+    _set_states(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    rt = entry.runtime_data
+    rt.set_battery_trading(on=True, reserve=20)
+    now = time.time()
+    start = now - now % 900
+    rt.consumption.load_history([(start - d * 86400 + h * 3600, 500.0) for d in range(1, 8) for h in range(-12, 24)])
+    reserve, extra, trend = rt.trade_buffer(now)
+    assert extra == 0 and reserve == 20  # no measurements yet: as expected
+    rt.history = [{"s": start - (k + 1) * 900, "e": start - k * 900, "house": 1100} for k in range(12)]
+    rt.battery.buffer = None
+    reserve, extra, trend = rt.trade_buffer(now)
+    assert trend == pytest.approx(2.0, rel=0.05)  # 1100 W against 500 W + 10 % margin
+    assert extra > 0 and reserve > 20
+    budget = rt.battery_budget(now)
+    assert budget["buffer_kwh"] >= extra - 0.01
+    assert budget["house_kwh"] + budget["buffer_kwh"] + budget["trade_room_kwh"] == pytest.approx(
+        budget["capacity_kwh"] * (budget["max_soc"] - budget["min_soc"]) / 100)

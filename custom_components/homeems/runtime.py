@@ -129,6 +129,8 @@ class BatteryRuntime:
     trade_reserve: float = 0.0  # never sell below this state of charge (%)
     energy: BatteryEnergyLearner = field(default_factory=BatteryEnergyLearner)
     last_t: float = 0.0
+    sold: bool = False  # energy was sold since the last recharge: keep the buffer for the house
+    buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
 
 
 @dataclass
@@ -603,10 +605,12 @@ class HomeEMSRuntime:
             avg_charge_cost=bat.ledger.average,
             roundtrip_efficiency=self.battery_efficiencies()[0] * self.battery_efficiencies()[2],
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)), protected_load_w=self._protected_load_w(),
-            trade_reserve_soc=max(bat.trade_reserve, r.min_soc),
+            trade_reserve_soc=self.trade_buffer(now)[0],
+            keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
         )
         decision = decide(inputs)
         bat.decision = decision
+        self._track_sale(bat, r, decision)
         if decision.kind == "off":
             setpoint = 0.0
             bat.pi.state = None
@@ -626,6 +630,86 @@ class HomeEMSRuntime:
             await bat.adapter.async_set(setpoint)
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
+
+    def _track_sale(self, bat: BatteryRuntime, r, decision: BatteryDecision) -> None:
+        """Remember a sale until the battery is clearly recharged above the buffer."""
+        reserve = self.trade_buffer(time.time())[0]
+        if decision.reason == "plan_export" and decision.setpoint_w < -100:
+            bat.sold = True
+        elif bat.sold and r.soc is not None and r.soc >= reserve + 0.5 * (r.max_soc - reserve):
+            bat.sold = False
+
+    def house_until_recharge(self, now: float) -> tuple[float, float | None]:
+        """(kWh the battery is planned to give the house, start of the next recharge) from now on."""
+        plan = self.plan.battery if self.plan and self.plan.battery and self.plan.battery.valid else None
+        if plan is None:
+            return self.consumption.energy_kwh(now, now + 12 * 3600), None
+        total = 0.0
+        for d in plan.dispatch:
+            if d.end <= now:
+                continue
+            if d.battery_w > 25 and d.action in ("charge_grid", "charge_solar"):
+                return total, d.start
+            if d.battery_w < 0:
+                part = (d.end - max(now, d.start)) / 3600
+                house_w = -d.battery_w - max(0.0, -d.grid_w)  # the part that is not sold
+                total += max(0.0, house_w) * part / 1000
+        return total, None
+
+    def usage_trend(self, now: float) -> float:
+        """Measured house use of the last 3 h divided by the forecast for the same time (1.0 = as expected)."""
+        if self.consumption.days == 0:
+            return 1.0
+        recent = [h for h in self.history if h.get("house") is not None and h["s"] >= now - 3 * 3600]
+        if len(recent) < 6:
+            return 1.0
+        actual = sum(h["house"] for h in recent)
+        expected = sum(self.consumption.mean_power(h["s"], h["e"]) for h in recent)
+        return actual / expected if expected > 50 * len(recent) else 1.0
+
+    def trade_buffer(self, now: float) -> tuple[float, float, float]:
+        """(buffer state of charge %, extra kWh from the usage trend, trend factor), cached for a minute."""
+        bat = self.battery
+        if bat is None:
+            return 0.0, 0.0, 1.0
+        if bat.buffer is not None and now - bat.buffer[0] < 60:
+            return bat.buffer[1:]
+        r = bat.adapter.reading()
+        base = max(bat.trade_reserve, r.min_soc)
+        trend = self.usage_trend(now)
+        extra = 0.0
+        cap = r.capacity_kwh or 0.0
+        if trend > 1.05 and cap > 0:
+            _, until = self.house_until_recharge(now)
+            end = until if until and until > now + 3600 else now + 12 * 3600
+            extra = (min(trend, 1.6) - 1) * self.consumption.energy_kwh(now, end)
+            extra = min(extra, 0.5 * cap)
+        reserve = min(r.max_soc, base + (extra / cap * 100 if cap else 0.0))
+        bat.buffer = (now, reserve, extra, trend)
+        return reserve, extra, trend
+
+    def battery_budget(self, now: float) -> dict | None:
+        """How the stored energy is divided: house until the next recharge, buffer, tradable."""
+        bat = self.battery
+        if bat is None:
+            return None
+        r = bat.adapter.reading()
+        cap = r.capacity_kwh or 0.0
+        if not cap or r.soc is None:
+            return None
+        reserve_soc, extra, trend = self.trade_buffer(now)
+        house, recharge = self.house_until_recharge(now)
+        usable = cap * max(0.0, r.max_soc - r.min_soc) / 100
+        buffer = min(cap * max(0.0, reserve_soc - r.min_soc) / 100, usable)
+        house = min(house, usable - buffer)
+        stored = cap * max(0.0, r.soc - r.min_soc) / 100
+        return {
+            "capacity_kwh": cap, "soc": r.soc, "min_soc": r.min_soc, "max_soc": r.max_soc,
+            "house_kwh": house, "buffer_kwh": buffer, "extra_kwh": extra, "trend": trend,
+            "trade_room_kwh": max(0.0, usable - house - buffer),
+            "trade_kwh": max(0.0, stored - house - buffer),
+            "stored_kwh": stored, "recharge": recharge, "sold": bat.sold, "reserve_soc": reserve_soc,
+        }
 
     def _learn_battery(self, now: float, bat: BatteryRuntime, r, setpoint: float, grid_w: float, decision) -> None:
         """Self-tuning: identify the battery -> grid loop and the real efficiencies."""
@@ -1054,7 +1138,8 @@ class HomeEMSRuntime:
             allow_grid_charge=bool(bat.conf.get(CONF_ALLOW_GRID_CHARGE, True)),
             allow_export=bat.trading,
             trade_min_margin=bat.trade_margin,
-            trade_reserve_soc=bat.trade_reserve,
+            trade_reserve_soc=self.trade_buffer(time.time())[0],
+            sold_since_charge=bat.sold,
             trade_max_export_w=_f(bat.conf, CONF_TRADE_MAX_EXPORT_W),
             wear_cost=_f(bat.conf, CONF_WEAR_COST),
             terminal_factor=_f(self.conf, CONF_TERMINAL_FACTOR),
@@ -1266,6 +1351,8 @@ class HomeEMSRuntime:
                 self.battery.trading = bool(b.get("trading", self.battery.trading))
                 self.battery.trade_margin = float(b.get("trade_margin", self.battery.trade_margin))
                 self.battery.trade_reserve = float(b.get("trade_reserve", self.battery.trade_reserve))
+            self.battery.sold = bool(b.get("sold", False))
+            self.battery.buffer = None
             led = b.get("ledger") or {}
             self.battery.ledger = ChargeCostLedger(led.get("energy_kwh", 0.0), led.get("cost", 0.0))
         for sid, ch in self.chargers.items():
@@ -1310,7 +1397,7 @@ class HomeEMSRuntime:
             },
             "battery": {"mode": self.battery.mode, "trading": self.battery.trading,
                         "trade_margin": self.battery.trade_margin, "trade_reserve": self.battery.trade_reserve,
-                        "trade_conf": self._trade_conf(),
+                        "trade_conf": self._trade_conf(), "sold": self.battery.sold,
                         "ledger": self.battery.ledger.as_dict()} if self.battery else {},
             "chargers": {
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
@@ -1370,6 +1457,7 @@ class HomeEMSRuntime:
                 self.battery.trade_margin = max(0.0, float(margin))
             if reserve is not None:
                 self.battery.trade_reserve = min(100.0, max(0.0, float(reserve)))
+            self.battery.buffer = None
             self.request_replan()
             self._schedule_save()
             self._notify()

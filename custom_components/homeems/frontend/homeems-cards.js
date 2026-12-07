@@ -1777,25 +1777,27 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     parts.push(box(jx0, jx1, -0.16, 0, 1.45, 2.15, { top: '#5d636c', side: '#3a3e45', front: '#4a4f57' }));
     // labels with leader lines, like a product shot
     const kw = w => f.watt(Math.abs(w || 0));
+    const cw = Math.max(280, this.clientWidth || 600), u = VB[2] / cw; // scene units per screen pixel
+    const fV = clamp(cw * 0.025, 14, 20) * u, fC = clamp(cw * 0.016, 10.5, 13) * u, ic = fV * 1.25, pad = fV * 0.62;
     const chip = (anchor, cx, cy, iconName, cap, valueHtml, valueLen) => {
-      const w = Math.max(cap.length * 4.9, valueLen * 7.4) + 44, hgt = 34, x0 = clamp(cx - w / 2, VB[0] + 3, VB[0] + VB[2] - 3 - w), y0 = cy - hgt / 2;
+      const w = Math.max(cap.length * fC * 0.56, valueLen * fV * 0.6) + ic + pad * 3, hgt = fV * 2.55, x0 = clamp(cx - w / 2, VB[0] + 3, VB[0] + VB[2] - 3 - w), y0 = cy - hgt / 2;
       const inside = anchor[0] >= x0 + 8 && anchor[0] <= x0 + w - 8;
       const ly = anchor[1] < y0 ? y0 : y0 + hgt;
       const line = inside ? `M${anchor[0].toFixed(1)} ${anchor[1].toFixed(1)} V${ly}`
         : rpath([anchor, [anchor[0], cy], [anchor[0] < x0 ? x0 : x0 + w, cy]], 6);
-      return `<path d="${line}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1"/>
-        <circle cx="${anchor[0].toFixed(1)}" cy="${anchor[1].toFixed(1)}" r="2.3" fill="#fff"/>
-        <rect x="${x0}" y="${y0}" width="${w}" height="${hgt}" rx="8" fill="rgba(22,25,31,.88)" stroke="rgba(255,255,255,.2)"/>
-        <svg x="${x0 + 9}" y="${y0 + 8}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e7eaf0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${LINE_ICONS[iconName]}</svg>
-        <text x="${x0 + 34}" y="${y0 + 14}" font-size="8.5" fill="#c3c8d0">${esc(cap)}</text>
-        <text x="${x0 + 34}" y="${y0 + 27.5}" font-size="12.5" font-weight="500" fill="#f4f5f7">${valueHtml}</text>`;
+      return `<path d="${line}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="${(1.2 * u).toFixed(2)}"/>
+        <circle cx="${anchor[0].toFixed(1)}" cy="${anchor[1].toFixed(1)}" r="${(3 * u).toFixed(2)}" fill="#fff"/>
+        <rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${hgt.toFixed(1)}" rx="${(10 * u).toFixed(1)}" fill="rgba(22,25,31,.88)" stroke="rgba(255,255,255,.2)" stroke-width="${u.toFixed(2)}"/>
+        <svg x="${(x0 + pad).toFixed(1)}" y="${(y0 + (hgt - ic) / 2).toFixed(1)}" width="${ic.toFixed(1)}" height="${ic.toFixed(1)}" viewBox="0 0 24 24" fill="none" stroke="#e7eaf0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${LINE_ICONS[iconName]}</svg>
+        <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * 0.42).toFixed(1)}" font-size="${fC.toFixed(2)}" fill="#c3c8d0">${esc(cap)}</text>
+        <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * 0.8).toFixed(1)}" font-size="${fV.toFixed(2)}" font-weight="500" fill="#f4f5f7">${valueHtml}</text>`;
     };
     const labels = [];
     if (solarAnchor) labels.push(chip(solarAnchor, solarAnchor[0] - 20, -156, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length));
     labels.push(chip(P((wx0 + wx1) / 2 + 0.3, 0, wz1 - 0.6), 248, -98, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length));
     if (evAnchor) {
       const v = charging ? kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
-      labels.push(chip(evAnchor, -30, -112, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="11" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7));
+      labels.push(chip(evAnchor, -30, -112, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7));
     }
     if (batAnchor) {
       const v = Math.abs(bat) < 15 ? f.pct(b.soc) : `${f.pct(b.soc)} · ${kw(bat)}`;
@@ -1853,13 +1855,11 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
   // each cable keeps its dash position and speed; the speed eases to the new value, so a change of
   // direction slows down, stops and turns instead of jumping
   _flowStep(dt) {
-    const st = this._flow || (this._flow = {}), still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const st = this._flow || (this._flow = {}), calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.5 : 1;
     for (const el of this.shadowRoot.querySelectorAll('path.fl')) {
       const c = st[el.dataset.k] || (st[el.dataset.k] = { off: 0, v: 0 });
-      if (!still) {
-        c.v += (Number(el.dataset.v) - c.v) * Math.min(1, dt * 2.5);
-        c.off = (c.off - c.v * dt) % 1400;
-      }
+      c.v += (Number(el.dataset.v) * calm - c.v) * Math.min(1, dt * 2.5);
+      c.off = (c.off - c.v * dt) % 1400;
       el.style.strokeDashoffset = c.off.toFixed(2);
     }
   }
@@ -1877,9 +1877,9 @@ const STATS_CSS = `
   .tl:hover{border-color:rgba(255,255,255,.18)}
   .tl .ic{color:var(--secondary-text-color);display:flex;justify-content:center}
   .tl .ln{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-  .tl .lb{font-size:1.05em;font-weight:600}
-  .tl .vl{font-size:1.35em;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .tl .rt{font-size:.88em;color:var(--secondary-text-color);margin-top:2px}
+  .tl .lb{font-size:17px;font-weight:600}
+  .tl .vl{font-size:22px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tl .rt{font-size:14px;color:var(--secondary-text-color);margin-top:3px}
   .tl .pb{height:7px;border-radius:4px;background:rgba(127,127,127,.25);margin-top:9px;overflow:hidden}
   .tl .pb i{display:block;height:100%;border-radius:4px}
 `;

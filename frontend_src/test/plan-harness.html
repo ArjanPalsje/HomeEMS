@@ -95,7 +95,7 @@ const plan = {
 const hass = {
   language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },
   themes: { darkMode: false }, states: {}, entities: {},
-  callWS: async msg => { if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; return Object.assign({}, plan); },
+  callWS: async msg => { if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1; return Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }); },
   callService: async (domain, service, data) => {
     window.calls = (window.calls || []).concat([[domain, service, data]]);
     if (domain === 'switch' && data.entity_id === 'switch.homeems_control') { plan.active = service === 'turn_on'; plan.status = plan.active ? 'active' : 'shadow'; }

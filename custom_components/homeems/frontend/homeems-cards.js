@@ -34,6 +34,11 @@ const I18N = {
     run_today: '{a} of {b} h done', run_left: 'ready by {t}', hours_day: 'Hours per day', controlled: 'Controlled by HomeEMS',
     plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', mode: 'Mode', target_soc: 'Target', dep: 'Departure',
     extra: 'extra', eco: 'saving', on_lbl: 'on',
+    grid_series: 'Grid (+ import / − export)', saves_short: 'Saves over the next {h} h:', why_solar: 'with solar surplus',
+    why_price: 'power is {l} then ({p})', st_charge_grid: '{n} charges from the grid', st_charge_solar: '{n} stores solar power',
+    st_discharge: '{n} supplies the house', st_ev: '{n} charges', st_none: 'Nothing special planned: the battery keeps the grid at zero.',
+    st_none_nobat: 'Nothing planned.', band_charge: 'charge', band_discharge: 'discharge', lowest: 'lowest {p} · {t}',
+    highest: 'highest {p} · {t}', import_hint: 'from grid', export_hint: 'to grid',
     // battery reasons
     r_plan_grid_charge: 'Charging from the grid: one of the cheapest moments in the plan.',
     r_plan_discharge: 'Supplying the house: the price is high now, so the stored energy is worth most now.',
@@ -94,6 +99,11 @@ const I18N = {
     run_today: '{a} van {b} uur gedraaid', run_left: 'klaar om {t}', hours_day: 'Uren per dag', controlled: 'Gestuurd door HomeEMS',
     plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', mode: 'Modus', target_soc: 'Doel', dep: 'Vertrek',
     extra: 'extra', eco: 'zuinig', on_lbl: 'aan',
+    grid_series: 'Net (+ afname / − teruglevering)', saves_short: 'Bespaart de komende {h} uur:', why_solar: 'met zonne-overschot',
+    why_price: 'stroom is dan {l} ({p})', st_charge_grid: '{n} laadt van het net', st_charge_solar: '{n} slaat zonnestroom op',
+    st_discharge: '{n} levert aan het huis', st_ev: '{n} laadt', st_none: 'Niets bijzonders gepland: de accu houdt het net op nul.',
+    st_none_nobat: 'Niets gepland.', band_charge: 'laden', band_discharge: 'ontladen', lowest: 'laagst {p} · {t}',
+    highest: 'hoogst {p} · {t}', import_hint: 'van het net', export_hint: 'naar het net',
     r_plan_grid_charge: 'Laden van het net: een van de goedkoopste momenten in de planning.',
     r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu het meest waard.',
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
@@ -147,11 +157,13 @@ const EV_MODES = ['off', 'solar', 'min_solar', 'smart', 'normal', 'fast'];
 
 /* ------------------------------------------------------------------ shared data store */
 const Store = {
-  data: {}, pending: {}, lastCreated: {}, listeners: new Set(),
+  data: {}, pending: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
+  LIVE_MS: 5000,
   key(entryId) { return entryId || '_'; },
   fetch(hass, entryId) {
     const k = this.key(entryId);
     if (this.pending[k]) return this.pending[k];
+    this.lastFetch[k] = Date.now();
     const msg = { type: 'homeems/plan' };
     if (entryId) msg.entry_id = entryId;
     this.pending[k] = hass.callWS(msg).then(d => { this.data[k] = d; this.emit(); return d; })
@@ -164,7 +176,8 @@ const Store = {
     const k = this.key(entryId);
     const ent = Object.keys(hass.entities || {}).find(i => hass.entities[i].platform === 'homeems' && hass.entities[i].translation_key === 'plan');
     const created = ent && hass.states[ent] ? hass.states[ent].attributes.created + '|' + hass.states[ent].state : null;
-    if (!this.data[k] || created !== this.lastCreated[k]) {
+    const stale = Date.now() - (this.lastFetch[k] || 0) > this.LIVE_MS && document.visibilityState !== 'hidden';
+    if (!this.data[k] || created !== this.lastCreated[k] || stale) {
       this.lastCreated[k] = created;
       this.fetch(hass, entryId);
     }
@@ -293,14 +306,19 @@ class HomeEMSBase extends HTMLElement {
   get hass() { return this._hass; }
   connectedCallback() {
     Store.listeners.add(this._onStore);
-    // live values (price, grid, SOC) change between plans: refresh every 30 s while visible
-    this._timer = setInterval(() => { if (this._hass) Store.fetch(this._hass, this._config && this._config.entry_id); }, 30000);
+    // live values (price, grid, SOC) change between plans: refresh while the page is visible
+    this._timer = setInterval(() => { if (this._hass && document.visibilityState !== 'hidden') Store.check(this._hass, this._config && this._config.entry_id); }, 10000);
+    this._onVisible = () => { if (document.visibilityState === 'visible' && this._hass) Store.check(this._hass, this.entryId); };
+    document.addEventListener('visibilitychange', this._onVisible);
     if (!this._ro) this._ro = new ResizeObserver(() => this._render());
     this._ro.observe(this);
     this._key = null;
     this._render();
   }
-  disconnectedCallback() { Store.listeners.delete(this._onStore); clearInterval(this._timer); if (this._ro) this._ro.disconnect(); }
+  disconnectedCallback() {
+    Store.listeners.delete(this._onStore); clearInterval(this._timer); if (this._ro) this._ro.disconnect();
+    document.removeEventListener('visibilitychange', this._onVisible);
+  }
   get data() { return Store.data[Store.key(this._config && this._config.entry_id)]; }
   get dark() { return !!(this._hass && this._hass.themes && this._hass.themes.darkMode); }
   get pal() { return PALETTE[this.dark ? 'dark' : 'light']; }
@@ -310,6 +328,8 @@ class HomeEMSBase extends HTMLElement {
     const d = this.data, f = new Fmt(this._hass, d);
     const key = [d, this.dark, f.lang, this.clientWidth, this._table].map(x => typeof x === 'object' ? x : String(x));
     if (this._key && key.every((v, i) => v === this._key[i])) return;
+    const editing = this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === 'INPUT';
+    if (this._hovering || editing) { this._pendingRender = true; return; }
     this._key = key;
     let body;
     if (!d) body = `<div class="msg">${esc(f.s('no_data'))}</div>`;
@@ -319,6 +339,7 @@ class HomeEMSBase extends HTMLElement {
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
   }
   rerender() { this._key = null; this._render(); }
+  hover(on) { this._hovering = on; if (!on && this._pendingRender) { this._pendingRender = false; this._render(); } }
   // true when an hour label at t would overlap the day label of the midnight before it
   _nearDay(t, X, f) {
     for (let k = 1; k <= 24; k++) {
@@ -467,26 +488,74 @@ class HomeEMSStatusCard extends HomeEMSBase {
 /* ======================================================================= plan card (time series) */
 class HomeEMSPlanCard extends HomeEMSBase {
   static getStubConfig() { return { hours: 24 }; }
-  get css() { return `.wrap{position:relative} svg{display:block;width:100%;overflow:visible} .saves{font-size:.82em;color:var(--secondary-text-color);margin-top:6px}`; }
+  get css() {
+    return `.wrap{position:relative} svg{display:block;width:100%;overflow:visible}
+    .story{display:flex;flex-direction:column;gap:6px;margin:2px 0 12px}
+    .st{display:flex;align-items:center;gap:10px;font-size:.92em;line-height:1.35;color:var(--primary-text-color)}
+    .st .ic{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:14px;font-weight:600}
+    .st .w{color:var(--secondary-text-color);white-space:nowrap}
+    .st .why{color:var(--secondary-text-color)}
+    .kpi{margin-left:auto;font-size:.82em;color:var(--secondary-text-color);white-space:nowrap}
+    .kpi b{color:var(--primary-text-color);font-weight:500}`;
+  }
   get hours() { return Number(this._config.hours) || 24; }
   body(d, f) {
     const p = this.pal, { slots } = timeline(d, this.hours);
     const updated = d.created ? f.s('updated', { t: f.time(d.created) }) : f.s('invalid');
-    const hasDev = slots.some(s => sum(s.loads) > 0), hasBat = slots.some(s => s.bat != null), hasSolar = slots.some(s => s.solar > 0);
+    const hasDev = slots.some(s => sum(s.loads) > 0), hasBat = !!d.battery, hasSolar = slots.some(s => s.solar > 0);
+    const line = (c, label, dash) => `<span><i class="swl" style="border-color:${c};${dash ? 'border-top-style:dashed' : ''}"></i>${esc(label)}</span>`;
     const legend = [
-      `<span><i class="sw" style="background:${p.house}"></i>${esc(f.s('house'))}</span>`,
-      hasDev ? `<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('devices'))}</span>` : '',
-      hasBat ? `<span><i class="sw" style="background:${p.battery}"></i>${esc(f.s('battery_series'))}</span>` : '',
-      hasSolar ? `<span><i class="swl" style="border-color:${p.solar};border-top-style:dashed"></i>${esc(f.s('solar'))}</span>` : '',
+      line(p.house, f.s('house')), hasDev ? line(p.devices, f.s('devices')) : '',
+      hasSolar ? line(p.solar, f.s('solar'), true) : '', hasBat ? line(p.battery, f.s('battery_series')) : '',
+      line(p.ink, f.s('grid_series')),
     ].join('');
-    const saves = d.battery && d.battery.cost != null && d.battery.cost_without != null && d.battery.cost_without - d.battery.cost > 0.005
-      ? `<div class="saves">${esc(f.s('plan_saves', { v: f.money(d.battery.cost_without - d.battery.cost), h: Math.round((d.horizon_end - d.now) / 3600000) }))}</div>` : '';
+    const saving = d.battery && d.battery.cost != null && d.battery.cost_without != null ? d.battery.cost_without - d.battery.cost : null;
+    const kpi = saving != null && saving > 0.005
+      ? `<span class="kpi">${esc(f.s('saves_short', { h: Math.round((d.horizon_end - d.now) / 3600000) }))} <b>${esc(f.money(saving))}</b></span>` : '';
     return `<div class="hdr"><span class="title">${esc(this._config.title || f.s('plan_title'))}</span>
         <span class="sub">${esc(updated)} · <button class="lnk" id="tbl">${esc(f.s(this._table ? 'chart' : 'table'))}</button></span></div>
-      ${this._table ? this._tableHtml(slots, d, f) : `<div class="legend">
-          <span><i class="swl" style="border-color:${p.ink}"></i>${esc(f.s('import_price'))}</span>
-          <span><i class="swl" style="border-color:${p.ink2}"></i>${esc(f.s('export_price'))}</span>${legend}</div>
-        <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>${saves}`}`;
+      ${this._story(d, f, kpi)}
+      ${this._table ? this._tableHtml(slots, d, f) : `<div class="legend">${legend}</div>
+        <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>`}`;
+  }
+  /** The plan in plain words: what happens when, and why. */
+  _story(d, f, kpi) {
+    const p = this.pal, fut = d.slots.filter(s => s.e > d.now), rows = [];
+    const avg = run => { const v = run.ps.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const runs = (pick) => {
+      const out = [];
+      for (const s of fut) {
+        const v = pick(s), last = out[out.length - 1];
+        if (!v) continue;
+        if (last && last.v === v && Math.abs(last.e - s.s) < 1000) { last.e = s.e; last.ps.push(s.ip); }
+        else out.push({ v, s: s.s, e: s.e, ps: [s.ip] });
+      }
+      return out.filter(r => r.e - r.s >= 30 * 60000);
+    };
+    const all = fut.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
+    const level = v => { if (v == null || all.length < 4) return ''; const q = all.filter(x => x < v - 1e-9).length / all.length; return q < 0.33 ? f.s('cheap') : q > 0.67 ? f.s('expensive') : f.s('normal'); };
+    const ct = v => v == null ? '' : f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v);
+    if (d.battery) {
+      for (const r of runs(s => ['charge_grid', 'charge_solar', 'discharge'].includes(s.action) ? s.action : null)) {
+        const a = avg(r);
+        const why = r.v === 'charge_solar' ? f.s('why_solar') : f.s('why_price', { l: level(a), p: ct(a) });
+        rows.push({ t: r.s, icon: r.v === 'discharge' ? '↓' : r.v === 'charge_solar' ? '☀' : '↑', color: p.battery,
+          text: f.s('st_' + r.v, { n: d.battery.name }), when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why });
+      }
+    }
+    for (const c of d.chargers) {
+      for (const r of runs(s => ((s.loads || {})[c.id] || 0) > 0 ? 'on' : null)) {
+        const a = avg(r);
+        rows.push({ t: r.s, icon: '⚡', color: p.devices, text: f.s('st_ev', { n: c.name }),
+          when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why: f.s('why_price', { l: level(a), p: ct(a) }) });
+      }
+    }
+    rows.sort((a, b) => a.t - b.t);
+    const shown = rows.slice(0, 4);
+    const html = shown.length ? shown.map(r => `<div class="st"><span class="ic" style="background:${r.color}26;color:${r.color}">${r.icon}</span>
+        <span>${esc(r.text)} <span class="w">${esc(r.when)}</span> <span class="why">· ${esc(r.why)}</span></span></div>`).join('')
+      : `<div class="st"><span class="ic" style="background:${p.battery}26;color:${p.battery}">=</span><span>${esc(f.s(d.battery ? 'st_none' : 'st_none_nobat'))}</span></div>`;
+    return `<div class="story">${html}${kpi ? `<div class="st">${kpi}</div>` : ''}</div>`;
   }
   afterRender(d, f) {
     const btn = this.shadowRoot.getElementById('tbl');
@@ -505,87 +574,127 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
     const { x0, x1, slots } = timeline(d, this.hours);
     if (!svg) return;
-    const p = this.pal, W = Math.max(280, this.clientWidth - 32);
+    const p = this.pal, W = Math.max(280, this.clientWidth - 32), narrow = W < 520;
     const hasBat = !!d.battery;
-    const L = 48, R = 12, gap = 30, hP = 92, hW = 150, hS = hasBat ? 70 : 0, axisH = 20;
-    const top = 42, yP0 = top, yW0 = yP0 + hP + gap, yS0 = yW0 + hW + gap, H = (hasBat ? yS0 + hS : yW0 + hW) + axisH;
+    const L = 46, R = 12, gap = 34, hP = narrow ? 80 : 96, hW = narrow ? 150 : 170, hS = hasBat ? 64 : 0, axisH = 20;
+    const top = 56, yP0 = top, yW0 = yP0 + hP + gap, yS0 = yW0 + hW + gap, H = (hasBat ? yS0 + hS : yW0 + hW) + axisH;
     const iw = W - L - R, X = t => L + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
-    const parts = [];
+    const bottom = H - axisH + 2, parts = [];
     const hline = (y, c = p.grid) => `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="1" shape-rendering="crispEdges"/>`;
     const text = (x, y, s, anchor = 'end', c = p.ink2, extra = '') => `<text x="${x}" y="${y}" fill="${c}" font-size="11" text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
-    const bottom = H - axisH + 2;
-    // measured part: a faint background so past and plan are told apart at a glance
-    parts.push(`<rect x="${L}" y="${top - 8}" width="${X(d.now) - L}" height="${bottom - top + 8}" fill="${p.past}"/>`);
+    const title = (y, s) => text(L, y, s, 'start', p.ink2, 'font-weight="600" letter-spacing=".02em"');
+
+    // measured part: faint background so measurement and plan are told apart at a glance
+    parts.push(`<rect x="${L}" y="${top - 18}" width="${X(d.now) - L}" height="${bottom - top + 18}" fill="${p.past}"/>`);
     this._regionLabels(parts, f, X, x0, d.now, 12, slots.some(s => s.m), p);
 
-    // ---- price panel
-    const prices = slots.flatMap(s => [s.ip, s.ep]).filter(v => v != null);
-    const pt = niceTicks(Math.min(0, ...prices), Math.max(0.1, ...prices), 3);
-    const YP = v => yP0 + hP - (v - pt[0]) / (pt[pt.length - 1] - pt[0]) * hP;
-    parts.push(text(0, yP0 - 8, f.s('price') + (f.cur === 'EUR' ? ' (ct/kWh)' : ' (/kWh)'), 'start', p.ink2, 'font-weight="500"'));
-    for (const v of pt) { parts.push(hline(YP(v))); parts.push(text(L - 6, YP(v) + 4, (f.cur === 'EUR' ? f._n1.format(v * 100) : f.n1(v)))); }
-    const step = key => { let dd = ''; for (const s of slots) if (s[key] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(s[key]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(s[key]).toFixed(1)}`; return dd; };
-    parts.push(`<path d="${step('ep')}" fill="none" stroke="${p.ink2}" stroke-width="2" stroke-linejoin="round"/>`);
-    parts.push(`<path d="${step('ip')}" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linejoin="round"/>`);
-
-    // ---- power panel: stacked areas with a line on each layer; discharge below zero; solar dashed
-    const pos = slots.map(s => (s.house || 0) + sum(s.loads) + Math.max(0, s.bat || 0));
-    const neg = slots.map(s => Math.min(0, s.bat || 0));
-    const wt = niceTicks(Math.min(0, ...neg) / 1000, Math.max(0.5, ...pos.map(v => v / 1000), ...slots.map(s => (s.solar || 0) / 1000)), 4);
-    const YW = kw => yW0 + hW - (kw - wt[0]) / (wt[wt.length - 1] - wt[0]) * hW;
-    parts.push(text(0, yW0 - 10, f.s('power'), 'start', p.ink2, 'font-weight="500"'));
-    for (const v of wt) { parts.push(hline(YW(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YW(v) + 4, f._n1.format(v) + ' kW')); }
-    const fillOp = this.dark ? 0.32 : 0.26;
-    const pts = vals => { const out = []; slots.forEach((s, i) => { out.push([X(s.s), YW(vals[i] / 1000)]); out.push([X(s.e), YW(vals[i] / 1000)]); }); return out; };
-    const linePath = pp => pp.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('');
-    const band = (lo, hi) => linePath(pts(hi)) + pts(lo).reverse().map(q => `L${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('') + 'Z';
-    if (slots.length) {
-      const layers = [
-        [slots.map(s => s.house || 0), p.house],
-        [slots.map(s => sum(s.loads)), p.devices],
-        [slots.map(s => Math.max(0, s.bat || 0)), p.battery],
-      ].filter(l => l[0].some(v => v > 0.5));
-      let acc = slots.map(() => 0);
-      const tops = [];
-      for (const [vals, color] of layers) {
-        const next = acc.map((v, i) => v + vals[i]);
-        parts.push(`<path d="${band(acc, next)}" fill="${color}" fill-opacity="${fillOp}" stroke="none"/>`);
-        tops.push([next, color]);
-        acc = next;
+    // battery action bands across all panels: you see at once *when* the battery charges or discharges
+    if (hasBat) {
+      const bands = [];
+      for (const s of slots) {
+        const a = ['charge_grid', 'charge_solar'].includes(s.action) ? 'charge' : s.action === 'discharge' ? 'discharge' : null;
+        const last = bands[bands.length - 1];
+        if (!a) continue;
+        if (last && last.a === a && Math.abs(last.e - s.s) < 1000) last.e = s.e;
+        else bands.push({ a, s: s.s, e: s.e });
       }
-      for (const [vals, color] of tops) parts.push(`<path d="${linePath(pts(vals))}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`);
-      if (neg.some(v => v < -0.5)) {
-        parts.push(`<path d="${band(slots.map(() => 0), neg)}" fill="${p.battery}" fill-opacity="${fillOp}" stroke="none"/>`);
-        parts.push(`<path d="${linePath(pts(neg))}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round"/>`);
-      }
-      if (slots.some(s => s.solar > 0)) {
-        const sol = slots.map(s => s.solar || 0);
-        parts.push(`<path d="${band(slots.map(() => 0), sol)}" fill="${p.solar}" fill-opacity=".12" stroke="none"/>`);
-        parts.push(`<path d="${linePath(pts(sol))}" fill="none" stroke="${p.solar}" stroke-width="2" stroke-dasharray="6 3" stroke-linejoin="round"/>`);
+      for (const b of bands) {
+        const bx = X(b.s), bw = X(b.e) - bx;
+        if (bw < 2) continue;
+        parts.push(`<rect x="${bx}" y="${top - 18}" width="${bw}" height="${bottom - top + 18}" fill="${p.battery}" fill-opacity="${b.a === 'charge' ? (this.dark ? 0.13 : 0.10) : (this.dark ? 0.07 : 0.05)}"/>`);
+        if (bw > 46) parts.push(text(bx + 4, top - 6, (b.a === 'charge' ? '↑ ' : '↓ ') + f.s(b.a === 'charge' ? 'band_charge' : 'band_discharge'), 'start', p.battery, 'font-weight="600"'));
       }
     }
 
-    // ---- battery charge panel (filled line)
+    // ---- price panel (block prices: stepped)
+    const prices = slots.flatMap(s => [s.ip, s.ep]).filter(v => v != null);
+    const eur = f.cur === 'EUR';
+    const pt = niceTicks(Math.min(0, ...prices), Math.max(0.1, ...prices), 3);
+    const YP = v => yP0 + hP - (v - pt[0]) / (pt[pt.length - 1] - pt[0]) * hP;
+    const pTitle = f.s('price') + (eur ? ' (ct/kWh)' : ' (/kWh)'), ty = yP0 - 28;
+    parts.push(title(ty, pTitle));
+    { // the price legend sits next to the panel title, away from the power lines
+      let lx = L + pTitle.length * 6.6 + 18;
+      for (const [lbl, c, dash] of [[f.s('import_price'), p.ink, ''], [f.s('export_price'), p.ink2, '5 3']]) {
+        parts.push(`<line x1="${lx}" x2="${lx + 16}" y1="${ty - 4}" y2="${ty - 4}" stroke="${c}" stroke-width="2" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`);
+        parts.push(text(lx + 21, ty, lbl, 'start'));
+        lx += 21 + lbl.length * 6.2 + 16;
+      }
+    }
+    for (const v of pt) { parts.push(hline(YP(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YP(v) + 4, eur ? f._n0.format(v * 100) : f.n1(v))); }
+    const step = key => { let dd = ''; for (const s of slots) if (s[key] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(s[key]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(s[key]).toFixed(1)}`; return dd; };
+    parts.push(`<path d="${step('ep')}" fill="none" stroke="${p.ink2}" stroke-width="1.5" stroke-dasharray="5 3"/>`);
+    parts.push(`<path d="${step('ip')}" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linejoin="round"/>`);
+    // lowest and highest upcoming price, labelled
+    const fut = slots.filter(s => !s.m && s.e > d.now && s.ip != null);
+    if (fut.length > 3) {
+      const lo = fut.reduce((a, b) => (b.ip < a.ip ? b : a)), hi = fut.reduce((a, b) => (b.ip > a.ip ? b : a));
+      for (const [s, key, dy] of [[lo, 'lowest', 14], [hi, 'highest', -7]]) {
+        const cx = (X(s.s) + X(s.e)) / 2, cy = YP(s.ip);
+        const lbl = f.s(key, { p: eur ? f._n0.format(s.ip * 100) + ' ct' : f.price(s.ip), t: f.time(s.s) });
+        const anchor = cx > W - R - 90 ? 'end' : cx < L + 90 ? 'start' : 'middle';
+        parts.push(`<circle cx="${cx}" cy="${cy}" r="3.5" fill="${p.ink}" stroke="var(--card-background-color,#fff)" stroke-width="2"/>`);
+        parts.push(text(cx, clamp(cy + dy, yP0 + 10, yP0 + hP + 12), lbl, anchor, p.ink, 'font-weight="500" paint-order="stroke" stroke="var(--card-background-color,#fff)" stroke-width="3"'));
+      }
+    }
+
+    // ---- power panel: one line per flow
+    const series = [
+      { key: 'house', color: p.house, w: 2, vals: slots.map(s => s.house) },
+      { key: 'devices', color: p.devices, w: 2, vals: slots.map(s => sum(s.loads) || 0), show: slots.some(s => sum(s.loads) > 0) },
+      { key: 'solar', color: p.solar, w: 2, dash: '6 3', fill: 0.12, vals: slots.map(s => s.solar), show: slots.some(s => s.solar > 0) },
+      { key: 'battery', color: p.battery, w: 2, fill: this.dark ? 0.28 : 0.22, vals: slots.map(s => s.bat), show: hasBat },
+      { key: 'grid', color: p.ink, w: 2.5, vals: slots.map(s => s.grid) },
+    ].filter(sr => sr.show !== false);
+    const allW = series.flatMap(sr => sr.vals).filter(v => v != null).map(v => v / 1000);
+    const wt = niceTicks(Math.min(0, ...allW), Math.max(0.5, ...allW), 4);
+    const YW = kw => yW0 + hW - (kw - wt[0]) / (wt[wt.length - 1] - wt[0]) * hW;
+    parts.push(title(yW0 - 12, f.s('power') + ' (kW)'));
+    for (const v of wt) { parts.push(hline(YW(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YW(v) + 4, f._n1.format(v))); }
+    const segs = vals => { // polyline through the middle of each quarter; a gap breaks the line
+      const out = []; let cur = [];
+      slots.forEach((s, i) => {
+        const v = vals[i];
+        if (v == null) { if (cur.length) out.push(cur); cur = []; return; }
+        cur.push([(X(s.s) + X(s.e)) / 2, YW(v / 1000)]);
+      });
+      if (cur.length) out.push(cur);
+      return out;
+    };
+    const pathOf = pts => pts.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('');
+    for (const sr of series) {
+      for (const pts of segs(sr.vals)) {
+        if (sr.fill) parts.push(`<path d="${pathOf(pts)}L${pts[pts.length - 1][0].toFixed(1)},${YW(0)}L${pts[0][0].toFixed(1)},${YW(0)}Z" fill="${sr.color}" fill-opacity="${sr.fill}"/>`);
+        parts.push(`<path d="${pathOf(pts)}" fill="none" stroke="${sr.color}" stroke-width="${sr.w}" ${sr.dash ? `stroke-dasharray="${sr.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`);
+      }
+    }
+
+    // ---- battery charge panel
     if (hasBat) {
       const YS = v => yS0 + hS - v / 100 * hS;
-      parts.push(text(0, yS0 - 10, f.s('soc'), 'start', p.ink2, 'font-weight="500"'));
-      for (const v of [0, 50, 100]) { parts.push(hline(YS(v))); parts.push(text(L - 6, YS(v) + 4, v + '%')); }
-      if (d.battery.min_soc > 0) { parts.push(hline(YS(d.battery.min_soc), p.axis)); parts.push(text(W - R, YS(d.battery.min_soc) - 3, f.s('min'), 'end')); }
+      parts.push(title(yS0 - 12, f.s('soc') + ' (%)'));
+      for (const v of [0, 50, 100]) { parts.push(hline(YS(v))); parts.push(text(L - 6, YS(v) + 4, String(v))); }
+      if (d.battery.min_soc > 0) { parts.push(`<line x1="${L}" x2="${W - R}" y1="${YS(d.battery.min_soc)}" y2="${YS(d.battery.min_soc)}" stroke="${p.axis}" stroke-dasharray="3 3"/>`); parts.push(text(W - R, YS(d.battery.min_soc) - 3, f.s('min'), 'end')); }
       const pp = [];
       for (const s of slots) {
         if (s.soc == null) continue;
         if (!s.m && d.battery.soc != null && !pp.some(q => q.now)) pp.push({ x: X(d.now), y: YS(d.battery.soc), now: true });
-        pp.push({ x: X(s.m ? s.e : s.e), y: YS(s.soc) });
+        pp.push({ x: X(s.e), y: YS(s.soc) });
       }
       if (pp.length > 1) {
         const dd = pp.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('');
         parts.push(`<path d="${dd}L${pp[pp.length - 1].x.toFixed(1)},${YS(0)}L${pp[0].x.toFixed(1)},${YS(0)}Z" fill="${p.battery}" fill-opacity="${this.dark ? 0.22 : 0.16}"/>`);
         parts.push(`<path d="${dd}" fill="none" stroke="${p.battery}" stroke-width="2" stroke-linejoin="round"/>`);
       }
+      if (d.battery.soc != null) {
+        parts.push(`<circle cx="${X(d.now)}" cy="${YS(d.battery.soc)}" r="4" fill="${p.battery}" stroke="var(--card-background-color,#fff)" stroke-width="2"/>`);
+        parts.push(text(X(d.now) + 7, YS(d.battery.soc) - 6, f.pct(d.battery.soc), 'start', p.ink, 'font-weight="600" paint-order="stroke" stroke="var(--card-background-color,#fff)" stroke-width="3"'));
+      }
     }
 
-    this._axis(parts, f, X, x0, x1, d.now, top - 8, bottom, H - axisH + 15, L, W - R, p);
+    this._axis(parts, f, X, x0, x1, d.now, top - 18, bottom, H - axisH + 15, L, W - R, p);
     parts.push(`<line id="cross" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="${p.ink2}" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>`);
+    parts.push(`<g id="dots"></g>`);
     parts.push(`<rect id="hit" x="${L}" y="${top}" width="${iw}" height="${bottom - top}" fill="transparent"/>`);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.setAttribute('height', H);
@@ -593,35 +702,38 @@ class HomeEMSPlanCard extends HomeEMSBase {
     svg.setAttribute('aria-label', f.s('plan_title'));
     svg.innerHTML = parts.join('');
 
-    // ---- hover: crosshair + tooltip for the quarter under the pointer
-    const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), names = this._names(d);
+    // ---- hover: crosshair, a dot on each line and a tooltip for the quarter under the pointer
+    const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), dots = svg.querySelector('#dots'), names = this._names(d);
     hit.addEventListener('mousemove', ev => {
       const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
-      const t = x0 + (mx - L) / iw * (x1 - x0), s = slots.find(q => q.s <= t && t < q.e);
-      if (!s) { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); return; }
+      const t = x0 + (mx - L) / iw * (x1 - x0), i = slots.findIndex(q => q.s <= t && t < q.e), s = slots[i];
+      if (!s) { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dots.innerHTML = ''; return; }
       const cx = (X(s.s) + X(s.e)) / 2;
       cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+      dots.innerHTML = series.filter(sr => sr.vals[i] != null).map(sr => `<circle cx="${cx}" cy="${YW(sr.vals[i] / 1000)}" r="3.5" fill="${sr.color}" stroke="var(--card-background-color,#fff)" stroke-width="1.5"/>`).join('');
       const row = (k, v, c) => `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c}"></i>` : ''}${esc(k)}</span><b>${esc(v)}</b></div>`;
       const loads = Object.entries(s.loads || {}).map(([id, w]) => row(names[id] || id, f.watt(w), p.devices)).join('');
-      tip.innerHTML = `<div><b>${esc(f.when(s.s, d.now))}–${esc(f.time(s.e))}</b>${s.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}</div>
+      const g = s.grid == null ? '' : row(f.s('grid_flow') + ' · ' + f.s(s.grid >= 0 ? 'importing' : 'exporting'), f.watt(Math.abs(s.grid)), p.ink);
+      tip.innerHTML = `<div><b>${esc(f.when(s.s, d.now))}–${esc(f.time(s.e))}</b><span class="tag">${esc(f.s(s.m ? 'measured_tag' : 'planned'))}</span></div>
         ${s.ip != null ? row(f.s('import_price'), f.price(s.ip)) : ''}${s.ep != null ? row(f.s('export_price'), f.price(s.ep)) : ''}
         ${row(f.s('house'), f.watt(s.house), p.house)}${loads}
-        ${s.bat != null ? row(f.s('battery') + (s.action && s.action !== 'idle' ? ' · ' + f.s('a_' + s.action) : ''), f.watt(s.bat), p.battery) : ''}
         ${s.solar ? row(f.s('solar'), f.watt(s.solar), p.solar) : ''}
-        ${s.grid != null ? row(f.s('grid_flow'), f.watt(s.grid)) : ''}${s.soc != null ? row(f.s('soc'), f.pct(s.soc)) : ''}`;
+        ${s.bat != null ? row(f.s('battery') + (s.action && !['idle', 'hold'].includes(s.action) ? ' · ' + f.s('a_' + s.action) : ''), f.watt(s.bat), p.battery) : ''}
+        ${g}${s.soc != null ? row(f.s('soc'), f.pct(s.soc)) : ''}`;
       tip.style.display = 'block';
       const px = cx * r.width / W, tw = tip.offsetWidth;
       tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px';
       tip.style.top = '24px';
     });
-    hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); });
+    hit.addEventListener('mouseenter', () => this.hover(true));
+    hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dots.innerHTML = ''; this.hover(false); });
   }
   _names(d) {
     const out = {};
     for (const x of [...d.chargers, ...d.appliances, ...(d.loads || [])]) out[x.id] = x.name;
     return out;
   }
-  getCardSize() { return 7; }
+  getCardSize() { return 8; }
 }
 
 /* ======================================================================= schedule card (rows per device) */
@@ -734,7 +846,8 @@ class HomeEMSScheduleCard extends HomeEMSBase {
       tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px';
       tip.style.top = ((it.y + rowH) * r.height / H) + 'px';
     });
-    svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    svg.addEventListener('mouseenter', () => this.hover(true));
+    svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; this.hover(false); });
   }
   _marker(X, x0, x1, t, y, rowH, label, p) {
     if (!t || t < x0 || t > x1) return '';
@@ -869,6 +982,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       const a = el.dataset.act.split('|');
       if (el.tagName === 'INPUT') {
         el.addEventListener('change', () => run('time', 'set_value', { entity_id: a[1], time: el.value + ':00' }));
+        el.addEventListener('blur', () => setTimeout(() => this.hover(false), 0));
         return;
       }
       el.addEventListener('click', () => {

@@ -124,6 +124,7 @@ class BatteryInputs:
     roundtrip_efficiency: float = 0.9
     economic_gate: bool = True
     protected_load_w: float = 0.0  # load the battery may not supply (EV, protected appliances)
+    trade_reserve_soc: float = 0.0  # never sell to the grid below this state of charge
 
 
 @dataclass(slots=True)
@@ -177,6 +178,9 @@ def decide(i: BatteryInputs) -> BatteryDecision:
         if i.current_export_price is not None and i.current_export_price <= 0:
             # the export price turned negative: never pay to deliver, just cover the house
             return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target, reason="export_price_negative")
+        if i.soc <= i.trade_reserve_soc:
+            # reached the trading reserve: keep the rest for the house
+            return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target, reason="trade_reserve")
         sp = -min(i.max_discharge_w, abs(i.plan_battery_w or 0.0))
         return BatteryDecision("fixed", sp, reason="plan_export")
     if action == "discharge":

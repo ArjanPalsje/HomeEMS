@@ -17,6 +17,7 @@ from ..const import DOMAIN
 
 URL_BASE = f"/{DOMAIN}_frontend"
 CARDS = ["homeems-ev-report-card.js", "homeems-cards.js"]
+LOGO = "homeems-logo.png"  # shown in the dashboard header
 _REGISTERED = f"{DOMAIN}_frontend_registered"
 PANEL_URL = DOMAIN
 
@@ -31,7 +32,7 @@ async def async_register_card(hass: HomeAssistant) -> None:
     hass.data[_REGISTERED] = True
     folder = Path(__file__).parent
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(f"{URL_BASE}/{name}", str(folder / name), cache_headers=True) for name in CARDS]
+        [StaticPathConfig(f"{URL_BASE}/{name}", str(folder / name), cache_headers=True) for name in [*CARDS, LOGO]]
     )
     urls = {}
     for name in CARDS:

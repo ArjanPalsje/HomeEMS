@@ -159,6 +159,9 @@ CONF_MEASURE_DELAY_S = "measure_delay_s"
 CONF_WEAR_COST = "wear_cost"
 CONF_ALLOW_GRID_CHARGE = "allow_grid_charge"
 CONF_ALLOW_EXPORT = "allow_export"
+CONF_TRADE_MIN_MARGIN = "trade_min_margin"
+CONF_TRADE_RESERVE_SOC = "trade_reserve_soc"
+CONF_TRADE_MAX_EXPORT_W = "trade_max_export_w"
 CONF_MODE_ENTITY = "mode_entity"
 CONF_MODE_OPTION = "mode_option"
 CONF_MODE_RESTORE_S = "mode_restore_s"
@@ -336,6 +339,9 @@ DEFAULTS: dict[str, object] = {
     CONF_WEAR_COST: 0.0,
     CONF_ALLOW_GRID_CHARGE: True,
     CONF_ALLOW_EXPORT: False,
+    CONF_TRADE_MIN_MARGIN: 0.02,
+    CONF_TRADE_RESERVE_SOC: 30.0,
+    CONF_TRADE_MAX_EXPORT_W: 0.0,
     CONF_MODE_RESTORE_S: 60.0,
     # charger
     CONF_CHARGER_PHASES: 1,

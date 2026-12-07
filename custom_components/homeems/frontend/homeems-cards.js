@@ -1736,8 +1736,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
 
     // ---- a low, almost frontal view of the long side: x to the right, y away from us, z up. The detached house
     // is seen a little from the left (its left end shows), the semi-detached pair a little from the right.
-    const K = terraced ? 13 : semi ? 12.5 : 16, SX = row ? 1 : -1, uid = this._uid || (this._uid = Math.random().toString(36).slice(2, 8)), id = n => `hs-${n}-${uid}`;
-    const OX = semi ? 0.36 : 0.34, DX = semi ? -2 : 0;
+    const K = terraced ? 13 : semi ? 17.5 : 16, SX = row ? 1 : -1, uid = this._uid || (this._uid = Math.random().toString(36).slice(2, 8)), id = n => `hs-${n}-${uid}`;
+    const OX = semi ? 0.36 : 0.34, DX = semi ? -62 : 0;
     const P = (x, y, z) => [x * K + SX * y * K * OX + DX, -y * K * 0.42 - z * K];
     const pts = a => a.map(q => P(...q).map(v => v.toFixed(1)).join(',')).join(' ');
     const poly = (a, fill, extra = '') => `<polygon points="${pts(a)}" fill="${fill}"${extra}/>`;
@@ -1794,10 +1794,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     if (wx) parts.push(weatherBack(wx, id));
     parts.push(`<rect x="${VB[0]}" y="${hz}" width="${VB[2]}" height="${VB[1] + VB[3] - hz}" fill="url(#${id('gnd')})"/>`);
     const TREES = terraced ? [[-58, -136, 14], [-34, -130, 10], [266, -136, 15], [246, -128, 9]]
-      : semi ? [[-72, -66, 16], [-58, -52, 11], [262, -74, 16], [280, -60, 12], [246, -62, 9],
-        [28, -110, 17], [64, -116, 14], [150, -112, 16], [188, -100, 15], [224, -88, 13]]
+      : semi ? [[-72, -66, 16], [-58, -52, 11], [262, -74, 16], [280, -60, 12], [258, -62, 9],
+        [-20, -128, 18], [30, -138, 16], [128, -136, 18], [176, -124, 17], [222, -108, 15]]
       : [[-52, -66, 17], [-70, -52, 13], [-38, -50, 10], [250, -58, 15], [268, -46, 12], [236, -46, 9]];
-    const BUSHES = terraced ? [] : semi ? [[-8, 6, 16, 9], [22, 9, 13, 8], [62, 8, 12, 8]] : [[-20, -2, 16, 6], [226, -1, 14, 5]];
+    const BUSHES = terraced ? [] : semi ? [[...P(-0.07, -1.14, 0), 18, 10], [...P(2.54, -1.71, 0), 15, 9], [...P(5.67, -1.52, 0), 14, 9]] : [[-20, -2, 16, 6], [226, -1, 14, 5]];
     const cap = (x, y, rx, ry) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${SN}" opacity=".7" filter="blur(1px)"/>`;
     const bushes = () => BUSHES.map(([x, y, rx, ry]) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#192019"/>`
       + (snowy ? cap(x, y - ry * 0.72, rx * 0.7, ry * 0.3) : '')).join('');
@@ -1952,13 +1952,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       const chx0 = 8.3, chx1 = 8.65;
       if (hasSolar) parts.push(cable([[mxc, yw, h - 0.05], [mxc, yw, mz1]], solar, false, '#f5c542'));
       parts.push(cable([[mx0, yw, 2.2], [bw1, yw, 2.2]], (house || 0) + dev, false));
-      // the grid line comes from the street up the drive on the right of the car, along the foot of the wall
-      // and up into the bottom of the meter cupboard
-      const gx = mx0 + 0.2, gyS = -9.5, gdx = 14.0, xR = VB[0] + VB[2] - 4;
-      let lo = gx, hi = 26;
-      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (P(m, gyS, 0)[0] < xR) lo = m; else hi = m; }
-      const gEnd = P(lo, gyS, 0);
-      parts.push(cable([[gx, yw, mz0], [gx, yw, 0.02], [gx, -0.35, 0], [gdx, -0.35, 0], [gdx, gyS, 0], gEnd], grid || 0, (grid || 0) > 0));
+      // the grid line comes from the bottom edge up the drive, parallel to its side and about halfway between the
+      // car and the drive's edge, then along the foot of the wall and up into the bottom of the meter cupboard
+      const gx = mx0 + 0.2, gdx = 14.6, gyB = -(VB[1] + VB[3] + 4) / (K * 0.42), gyL = -(VB[1] + VB[3] - 14) / (K * 0.42);
+      parts.push(cable([[gx, yw, mz0], [gx, yw, 0.02], [gx, -0.35, 0], [gdx, -0.35, 0], [gdx, gyB, 0]], grid || 0, (grid || 0) > 0));
       if (charger) parts.push(cable([[mx0, yw, 1.05], [chx1, yw, 1.05]], charging ? evW : 0, false));
       const bx0 = 14.2, bx1 = 15.05, by = cb - 0.45;
       if (b) {
@@ -1990,14 +1987,14 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       if (snowy) parts.push(snowRim([Xr, -0.1, ga], [Xa + 0.2, -0.1, ga], 4));
       // the front garden: shrubs and a garden light
       parts.push(bushes());
-      const lamp = [40, 24];
+      const lamp = P(5.0, -4.6, 0);
       parts.push(`<ellipse cx="${lamp[0]}" cy="${lamp[1] + 1}" rx="12" ry="4" fill="url(#${id('spill')})"/>`
         + `<rect x="${lamp[0] - 1.1}" y="${lamp[1] - 10}" width="2.2" height="10" fill="#3a3f47"/>`
         + `<rect x="${lamp[0] - 1.4}" y="${lamp[1] - 11.5}" width="2.8" height="2.4" fill="#ffe2a8" style="filter:drop-shadow(0 0 3px #ffe2a8)"/>`);
       parts.push(carSvg);
       if (solarAnchor) lay.solar = [solarAnchor, solarAnchor[0], -165];
-      lay.house = [P(6.3, 0, 1.9), -30, -66];
-      lay.grid = [gEnd, 252, 58];
+      lay.house = [P(6.0, 0, 1.9), -30, -66];
+      lay.grid = [P(gdx, gyL, 0), 190, P(gdx, gyL, 0)[1]];
     } else if (terraced) {
       // a row of terraced houses as seen from the street: ours in the middle, the neighbours on both sides
       // (mirrored, plain and a little darker) and the row running on out of the picture

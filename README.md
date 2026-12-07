@@ -154,7 +154,7 @@ The integration adds a **HomeEMS** page to the sidebar (no YAML, no resources):
 
 | Tab | Shows |
 |---|---|
-| Overview | what HomeEMS does now and why, prices, coming up; the energy plan for the next 12 hours |
+| Overview | what HomeEMS does now and why, the electricity price for the next 24 hours, coming up; the energy plan for the next 12 hours |
 | Planning | the energy plan and the schedule per device over the next 24 hours |
 | Devices | every device with its controls: battery mode and trading, charging mode, target and departure, comfort temperature, hours per day, plan / cancel; and what self-tuning has learned |
 | Charging sessions | the EV charging report (only with a charger) |
@@ -179,6 +179,29 @@ hours: 12
 ```yaml
 type: custom:homeems-devices-card     # every device with its controls
 ```
+
+### Cards for one device
+
+```yaml
+type: custom:homeems-charger-card     # one EV charger: car charge and target, why it charges or waits, energy still needed,
+device: Driveway                      #   planned energy and expected cost, the coming hours over a price strip, mode, target,
+hours: 12                             #   minimum and departure. device = the charger's name or id (default: the first charger)
+```
+```yaml
+type: custom:homeems-battery-card     # the home battery: charge, power, why, what it does next, savings, cost of the stored
+hours: 12                             #   energy, the coming hours (height = charge, colour = charging / discharging), mode, trading
+```
+```yaml
+type: custom:homeems-price-card       # the price now (cheap / average / expensive), the coming hours from green to red,
+hours: 24                             #   cheapest, most expensive, average and the cheapest block of `window` hours in a row
+window: 3
+```
+```yaml
+type: custom:homeems-appliance-card   # one appliance: planned start, ready-by time (editable), duration, energy, cost now vs
+device: Dishwasher                    #   planned, the planned run over a price strip, plan / cancel, plan automatically
+```
+
+In the dashboard editor these cards have their own settings form. Without `device` they show the first device of that kind.
 
 All take an optional `title` and, with more than one HomeEMS entry, `entry_id`. Hover a chart for the details of a time slot; the plan card also has a table view. They follow the Home Assistant language (English/Dutch), currency, time zone and dark mode. The data comes from the websocket command `homeems/plan` (optional `entry_id`), which you can also use in your own cards.
 

@@ -4,6 +4,10 @@
  *   custom:homeems-plan-card      price, power and battery: measured (left) and planned (right)
  *   custom:homeems-schedule-card  when each device runs
  *   custom:homeems-devices-card   every device with its controls
+ *   custom:homeems-charger-card   one EV charger (option device: name or id)
+ *   custom:homeems-battery-card   the home battery
+ *   custom:homeems-price-card     the price now and in the coming hours
+ *   custom:homeems-appliance-card one appliance (option device: name or id)
  *   homeems-panel                 the "HomeEMS" sidebar dashboard (tabs), registered by the integration
  * Data: websocket command "homeems/plan" (one call for everything).
  */
@@ -83,6 +87,14 @@ const I18N = {
     t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_phases: '{n}: charges at {v} of nominal',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
+    no_device: 'Device not found. Check "device" in the card settings.', k_charger: 'EV charger', k_appliance: 'Appliance',
+    connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', planned_e: 'Planned', from_t: 'from {t}',
+    exp_cost: 'Expected cost', next_hours: 'Next {h} hours', charging: 'charging', discharging: 'discharging', min_soc: 'Minimum',
+    next_up: 'Next', saves_plan: 'Saves in this plan', stored_cost: 'Cost of stored energy', bar_is_soc: 'height = charge',
+    price_title: 'Electricity price', no_prices: 'No prices yet.', per_kwh_now: 'per kWh now', export_short: 'export',
+    cheapest: 'Cheapest', dearest: 'Most expensive', average: 'Average', best_block: 'Cheapest {h} h in a row',
+    starts_at: 'Starts {t}', ready_by_l: 'Ready by', duration: 'Duration', energy: 'Energy', cost_l: 'Cost',
+    saves_v: 'Saves {v} compared to starting now.', planned_run: 'planned run',
   },
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
@@ -148,6 +160,14 @@ const I18N = {
     t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
+    no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
+    connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', planned_e: 'Gepland', from_t: 'vanaf {t}',
+    exp_cost: 'Verwachte kosten', next_hours: 'Komende {h} uur', charging: 'laadt', discharging: 'ontlaadt', min_soc: 'Minimaal',
+    next_up: 'Hierna', saves_plan: 'Bespaart in deze planning', stored_cost: 'Kosten opgeslagen energie', bar_is_soc: 'hoogte = lading',
+    price_title: 'Stroomprijs', no_prices: 'Nog geen prijzen.', per_kwh_now: 'per kWh nu', export_short: 'teruglevering',
+    cheapest: 'Goedkoopst', dearest: 'Duurst', average: 'Gemiddeld', best_block: 'Goedkoopste {h} uur achter elkaar',
+    starts_at: 'Start {t}', ready_by_l: 'Klaar om', duration: 'Duur', energy: 'Energie', cost_l: 'Kosten',
+    saves_v: 'Bespaart {v} ten opzichte van nu starten.', planned_run: 'geplande run',
   },
 };
 
@@ -350,8 +370,13 @@ class HomeEMSBase extends HTMLElement {
     if (!d) body = `<div class="msg">${esc(f.s('no_data'))}</div>`;
     else if (d.error) body = `<div class="msg">${esc(f.s('not_found'))}</div>`;
     else body = this.body(d, f);
+    // keep the card's height while it is rebuilt: otherwise the page is briefly shorter (empty chart) and
+    // browsers without scroll anchoring (Safari, the iOS app) jump back up on every refresh
+    const h = this.offsetHeight;
+    if (h) this.style.minHeight = h + 'px';
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css || ''}</style><ha-card>${body}</ha-card>`;
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
+    if (h) this.style.minHeight = '';
   }
   rerender() { this._key = null; this._render(); }
   hover(on) { this._hovering = on; if (!on && this._pendingRender) { this._pendingRender = false; this._render(); } }
@@ -996,9 +1021,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         ${this._bar(b.soc, null, p.battery)}
         <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
         ${e.battery_mode ? this._seg(BATTERY_MODES.map(m => [m, f.s('m_' + m)]), b.mode, `select|${e.battery_mode}`) : ''}
-        ${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}
-        ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`)}</div>` : ''}
-        ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`)}</div>` : ''}</div>`);
+        ${this._tradeRows(b, e, f)}</div>`);
     }
     for (const c of d.chargers) {
       const e = ent(c.id);
@@ -1062,6 +1085,11 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       ${hub.self_tuning ? `<div class="row"><span class="l">${esc(f.s('tuning'))}</span><button class="tg ${t.enabled ? 'on' : ''}" aria-pressed="${t.enabled}" data-act="toggle|${hub.self_tuning}|${t.enabled}"></button></div>` : ''}
       ${hub.reset_tuning && t.state !== 'off' ? `<div class="btns"><button class="btn" data-act="press|${hub.reset_tuning}">${esc(f.s('t_reset'))}</button></div>` : ''}</div>`;
   }
+  _tradeRows(b, e, f) {
+    return `${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}
+      ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`)}</div>` : ''}
+      ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`)}</div>` : ''}`;
+  }
   _isOn(entityId) { const st = this._hass.states[entityId]; return !!st && st.state === 'on'; }
   _bar(v, target, color) {
     if (v == null) return '';
@@ -1078,7 +1106,10 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     this.shadowRoot.querySelectorAll('[data-act]').forEach(el => {
       const a = el.dataset.act.split('|');
       if (el.tagName === 'INPUT') {
-        el.addEventListener('change', () => run('time', 'set_value', { entity_id: a[1], time: el.value + ':00' }));
+        el.addEventListener('change', () => {
+          if (a[0] === 'datetime') { if (el.value) run('datetime', 'set_value', { entity_id: a[1], datetime: el.value.replace('T', ' ') + ':00' }); }
+          else run('time', 'set_value', { entity_id: a[1], time: el.value + ':00' });
+        });
         el.addEventListener('blur', () => setTimeout(() => this.hover(false), 0));
         return;
       }
@@ -1095,6 +1126,198 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     });
   }
   getCardSize() { return 6; }
+}
+
+/* ======================================================================= single-device cards */
+// homeems-charger-card, homeems-battery-card, homeems-price-card, homeems-appliance-card.
+// They build on the devices card (same controls and actions) and add a strip of the coming hours.
+const pickDevice = (list, cfg) => {
+  const want = String((cfg && cfg.device) || '').trim().toLowerCase();
+  return (want && list.find(x => x.id.toLowerCase() === want || String(x.name).toLowerCase() === want)) || list[0] || null;
+};
+// quintile level (0 = cheapest .. 4 = most expensive) of a price among the given prices
+const priceLevel = prices => {
+  const sorted = prices.filter(v => v != null).sort((a, b) => a - b);
+  return v => v == null || !sorted.length ? null : Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / sorted.length * 5));
+};
+const localInput = ms => { // value for <input type=datetime-local>
+  if (!ms) return '';
+  const d = new Date(ms), z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+};
+const SINGLE_CSS = `
+  .strip{margin-top:2px}
+  .strip .cells{display:flex;align-items:stretch;gap:1px;height:58px}
+  .strip .c{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;position:relative}
+  .strip .c b{display:block;border-radius:2px 2px 0 0;min-height:0}
+  .strip .c u{display:block;height:6px;margin-top:2px;border-radius:1px}
+  .strip .c.mk::before{content:'';position:absolute;left:-1px;top:0;bottom:0;border-left:2px solid var(--primary-text-color)}
+  .strip .ticks{display:flex;justify-content:space-between;gap:8px;font-size:.72em;color:var(--secondary-text-color);margin-top:4px}
+  .strip .key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.75em;color:var(--secondary-text-color);margin-top:6px}
+  .strip .key span{display:inline-flex;align-items:center;gap:5px}
+  .chip{font-size:.72em;font-weight:500;padding:2px 8px;border-radius:999px;color:#fff;letter-spacing:.02em}
+  .warn{font-size:.85em;color:var(--warning-color,#b26a00)}
+  .sect{font-size:.74em;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+  .one{display:flex;flex-direction:column;gap:10px}`;
+
+class HomeEMSSingleCard extends HomeEMSDevicesCard {
+  static getStubConfig() { return {}; }
+  get css() { return super.css + SINGLE_CSS; }
+  get hours() { return clamp(Number(this._config.hours) || 12, 3, 48); }
+  _future(d) { const end = d.now + this.hours * 3600000; return (d.slots || []).filter(s => s.e > d.now && s.s < end); }
+  _head(title, right) {
+    return this._config.title === false ? '' : `<div class="hdr"><span class="title">${esc(this._config.title || title)}</span>${right || ''}</div>`;
+  }
+  _missing(f) { return `<div class="empty">${esc(f.s('no_device'))}</div>`; }
+  // the coming hours as small columns: a bar per quarter (value 0..1) on top of a price stripe (green -> red)
+  _strip(d, f, slots, { val, color, stripe = true, mark = null, key = [] }) {
+    if (!slots.length) return '';
+    const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(slots.map(s => s.ip));
+    const cells = slots.map(s => {
+      const v = val ? val(s) : null, c = color ? color(s) : null, l = lvl(s.ip);
+      const h = v == null ? 0 : clamp(v, 0, 1) * 100;
+      const tip = `${f.when(s.s, d.now)}–${f.time(s.e)} · ${f.price(s.ip)}`;
+      return `<span class="c${mark && s.s <= mark && mark < s.e ? ' mk' : ''}" title="${esc(tip)}"><b style="height:${h}%;background:${c || 'transparent'}"></b>${stripe ? `<u style="background:${l == null ? 'transparent' : ramp[l]}"></u>` : ''}</span>`;
+    }).join('');
+    const mid = slots[Math.floor(slots.length / 2)];
+    const keys = [...key, stripe ? `<span>${ramp.map(c => `<i class="sw" style="background:${c};width:8px;height:8px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>` : ''];
+    return `<div class="strip"><div class="cells">${cells}</div>
+      <div class="ticks"><span>${esc(f.s('now'))}</span><span>${esc(f.time(mid.s))}</span><span>${esc(f.time(slots[slots.length - 1].e))}</span></div>
+      <div class="key">${keys.join('')}</div></div>`;
+  }
+  _row(label, value) { return `<div class="row"><span class="l">${esc(label)}</span><span>${value}</span></div>`; }
+  getCardSize() { return 5; }
+}
+
+class HomeEMSChargerCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }] }; }
+  body(d, f) {
+    const c = pickDevice(d.chargers || [], this._config), p = this.pal;
+    if (!c) return this._head(f.s('k_charger')) + this._missing(f);
+    const e = (d.entities || {})[c.id] || {}, slots = this._future(d);
+    const kw = s => ((s.loads || {})[c.id] || 0);
+    const peak = Math.max(1, ...slots.map(kw));
+    const cost = slots.reduce((a, s) => a + kw(s) / 1000 * (s.e - s.s) / 3600000 * (s.ip || 0), 0);
+    const amps = c.current_a ? `${f.n1(c.current_a)} A` : '';
+    const right = `<span class="chip" style="background:${c.connected ? p.battery : 'var(--disabled-text-color,#9e9e9e)'}">${esc(f.s(c.connected ? 'connected' : 'not_connected'))}</span>`;
+    const plan = c.connected ? [
+      c.needed_kwh != null ? this._row(f.s('still_needed'), esc(f.n1(c.needed_kwh) + ' kWh')) : '',
+      c.planned_kwh ? this._row(f.s('planned_e'), esc(f.n1(c.planned_kwh) + ' kWh' + (c.next_start ? ' · ' + f.s('from_t', { t: f.when(c.next_start, d.now) }) : ''))) : '',
+      cost > 0.005 ? this._row(f.s('exp_cost'), esc(f.money(cost))) : '',
+      c.shortfall_kwh > 0.05 ? `<div class="warn">⚠ ${esc(f.s('ev_short', { v: f.n1(c.shortfall_kwh) }))}</div>` : '',
+    ].join('') : '';
+    return `${this._head(c.name, right)}<div class="one">
+      <div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${esc([c.soc_estimated ? f.s('soc_est') : '', c.power_w ? f.watt(c.power_w) : '', amps].filter(Boolean).join(' · '))}</span></div>
+      ${this._bar(c.soc, c.target_soc, p.devices)}
+      <div class="why">${esc(f.s('c_' + (c.reason || 'mode_off')))}</div>
+      ${plan}
+      ${c.connected ? `<div class="sect">${esc(f.s('next_hours', { h: this.hours }))}</div>${this._strip(d, f, slots, { val: s => kw(s) / peak, color: () => p.devices, mark: c.departure,
+        key: [`<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('charging'))}</span>`, c.departure ? `<span>▏${esc(f.s('dep'))} ${esc(f.time(c.departure))}</span>` : ''] })}` : ''}
+      ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
+      ${this._row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`) : esc(f.pct(c.target_soc)))}
+      ${e.ev_min_soc ? this._row(f.s('min_soc'), this._stepper(f.pct(c.min_soc), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`)) : ''}
+      ${this._row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure ? f.hm(c.departure) : '')}" data-act="time|${e.ev_departure}">` : esc(f.time(c.departure)))}
+    </div>`;
+  }
+}
+
+class HomeEMSBatteryCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }] }; }
+  body(d, f) {
+    const b = d.battery, p = this.pal;
+    if (!b) return this._head(f.s('battery')) + this._missing(f);
+    const e = (d.entities || {})[b.id] || {}, slots = this._future(d);
+    const kind = a => ['charge_grid', 'charge_solar'].includes(a) ? 'charge' : ['discharge', 'export'].includes(a) ? 'out' : null;
+    // the next run of charging, discharging or selling
+    let next = null;
+    for (const s of slots) {
+      if (!next) { if (kind(s.action)) next = { a: s.action, s: s.s, e: s.e }; }
+      else if (s.action === next.a && Math.abs(s.s - next.e) < 1000) next.e = s.e;
+      else break;
+    }
+    const pw = b.power_w || 0;
+    const flow = Math.abs(pw) < 25 ? '' : `${f.s(pw > 0 ? 'charging' : 'discharging')} ${f.watt(Math.abs(pw))}`;
+    const saving = b.cost != null && b.cost_without != null ? b.cost_without - b.cost : null;
+    return `${this._head(b.name, `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s('m_' + b.mode))}</span>`)}<div class="one">
+      <div class="big"><span class="v">${esc(f.pct(b.soc))}</span><span class="s">${esc(flow)}</span></div>
+      ${this._bar(b.soc, null, p.battery)}
+      <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
+      ${next ? this._row(f.s('next_up'), esc(`${f.s('a_' + next.a)} ${f.when(Math.max(next.s, d.now), d.now)}–${f.time(next.e)}`)) : ''}
+      ${saving != null && saving > 0.005 ? this._row(f.s('saves_plan'), `<b>${esc(f.money(saving))}</b>`) : ''}
+      ${d.savings_total ? this._row(f.s('savings'), esc(f.money(d.savings_total))) : ''}
+      ${b.charge_cost != null ? this._row(f.s('stored_cost'), esc(f.price(b.charge_cost) + '/kWh')) : ''}
+      <div class="sect">${esc(f.s('next_hours', { h: this.hours }))}</div>
+      ${this._strip(d, f, slots, { val: s => s.soc == null ? null : s.soc / 100,
+        color: s => kind(s.action) === 'charge' ? p.battery : kind(s.action) === 'out' ? p.discharge : p.axis,
+        key: [`<span><i class="sw" style="background:${p.battery}"></i>${esc(f.s('band_charge'))}</span>`, `<span><i class="sw" style="background:${p.discharge}"></i>${esc(f.s('band_discharge'))}</span>`,
+          `<span>${esc(f.s('bar_is_soc'))}</span>`] })}
+      ${e.battery_mode ? this._seg(BATTERY_MODES.map(m => [m, f.s('m_' + m)]), b.mode, `select|${e.battery_mode}`) : ''}
+      ${this._tradeRows(b, e, f)}
+    </div>`;
+  }
+}
+
+class HomeEMSPriceCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }, { name: 'window', selector: { number: { min: 0.5, max: 12, step: 0.5, mode: 'box' } } }] }; }
+  get hours() { return clamp(Number(this._config.hours) || 24, 3, 48); }
+  body(d, f) {
+    const slots = this._future(d).filter(s => s.ip != null), ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
+    if (!slots.length) return this._head(f.s('price_title')) + `<div class="empty">${esc(f.s('no_prices'))}</div>`;
+    const ct = v => v == null ? '—' : f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v);
+    const lvl = priceLevel(slots.map(s => s.ip)), now = d.import_price != null ? d.import_price : slots[0].ip;
+    const ln = lvl(now), word = ln == null ? '' : ln <= 1 ? f.s('cheap') : ln >= 3 ? f.s('expensive') : f.s('normal');
+    const lo = slots.reduce((a, s) => s.ip < a.ip ? s : a), hi = slots.reduce((a, s) => s.ip > a.ip ? s : a);
+    const avg = slots.reduce((a, s) => a + s.ip, 0) / slots.length;
+    const mn = Math.min(...slots.map(s => s.ip)), mx = Math.max(...slots.map(s => s.ip));
+    // cheapest block of `window` hours in a row (handy for a washing machine)
+    const winH = clamp(Number(this._config.window) || 3, 0.5, 12), n = Math.max(1, Math.round(winH * 3600000 / (slots[0].e - slots[0].s)));
+    let best = null;
+    for (let i = 0; i + n <= slots.length; i++) {
+      const part = slots.slice(i, i + n);
+      if (part.some((s, k) => k && Math.abs(s.s - part[k - 1].e) > 1000)) continue;
+      const a = part.reduce((x, s) => x + s.ip, 0) / n;
+      if (!best || a < best.a) best = { a, s: part[0].s, e: part[n - 1].e };
+    }
+    const chip = ln == null ? '' : `<span class="chip" style="background:${ramp[ln]}">${esc(word)}</span>`;
+    return `${this._head(f.s('price_title'), chip)}<div class="one">
+      <div class="big"><span class="v">${esc(ct(now))}</span><span class="s">${esc(f.s('per_kwh_now'))}${d.export_price != null ? ' · ' + esc(f.s('export_short')) + ' ' + esc(ct(d.export_price)) : ''}</span></div>
+      ${this._strip(d, f, slots, { stripe: false, val: s => 0.12 + 0.88 * (mx > mn ? (s.ip - mn) / (mx - mn) : 0.5), color: s => ramp[lvl(s.ip)],
+        key: [`<span>${ramp.map(c => `<i class="sw" style="background:${c};width:8px;height:8px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>`] })}
+      ${this._row(f.s('cheapest'), esc(`${ct(lo.ip)} · ${f.when(lo.s, d.now)}`))}
+      ${this._row(f.s('dearest'), esc(`${ct(hi.ip)} · ${f.when(hi.s, d.now)}`))}
+      ${this._row(f.s('average'), esc(ct(avg)))}
+      ${best ? this._row(f.s('best_block', { h: f.n1(winH) }), esc(`${f.when(best.s, d.now)}–${f.time(best.e)} · ${ct(best.a)}`)) : ''}
+    </div>`;
+  }
+}
+
+class HomeEMSApplianceCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }] }; }
+  get hours() { return clamp(Number(this._config.hours) || 24, 3, 48); }
+  body(d, f) {
+    const a = pickDevice(d.appliances || [], this._config), p = this.pal;
+    if (!a) return this._head(f.s('k_appliance')) + this._missing(f);
+    const e = (d.entities || {})[a.id] || {}, slots = this._future(d), busy = ['waiting', 'starting', 'running'].includes(a.status);
+    const dur = a.duration_s ? `${Math.floor(a.duration_s / 3600)}:${String(Math.round(a.duration_s % 3600 / 60)).padStart(2, '0')} h` : '—';
+    const main = a.status === 'waiting' && a.planned_start ? f.s('starts_at', { t: f.when(a.planned_start, d.now) })
+      : a.status === 'running' ? f.s('s_running') : f.s('s_' + a.status);
+    const save = a.status === 'waiting' && a.planned_cost != null && a.cost_if_now != null ? a.cost_if_now - a.planned_cost : null;
+    const ready = e.appliance_finish_by ? `<input type="datetime-local" value="${esc(localInput(a.finish_by))}" data-act="datetime|${e.appliance_finish_by}">` : esc(f.when(a.finish_by, d.now));
+    return `${this._head(a.name, `<span class="chip" style="background:${busy ? p.devices : 'var(--disabled-text-color,#9e9e9e)'}">${esc(f.s('s_' + a.status))}</span>`)}<div class="one">
+      <div class="big"><span class="v" style="font-size:1.3em">${esc(main)}</span><span class="s">${a.message ? esc(a.message) : ''}</span></div>
+      ${this._row(f.s('ready_by_l'), ready)}
+      ${this._row(f.s('duration'), esc(dur))}
+      ${a.energy_kwh ? this._row(f.s('energy'), esc(f.n1(a.energy_kwh) + ' kWh')) : ''}
+      ${a.status === 'waiting' && a.planned_cost != null ? this._row(f.s('cost_l'), esc(`${f.money(a.planned_cost)}${a.cost_if_now != null ? ' · ' + f.s('cost_now', { v: f.money(a.cost_if_now) }) : ''}`)) : ''}
+      ${save != null && save > 0.005 ? `<div class="why">${esc(f.s('saves_v', { v: f.money(save) }))}</div>` : ''}
+      <div class="sect">${esc(f.s('next_hours', { h: this.hours }))}</div>
+      ${this._strip(d, f, slots, { val: s => ((s.loads || {})[a.id] || 0) > 0 ? 1 : null, color: () => p.devices, mark: a.finish_by,
+        key: [`<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('planned_run'))}</span>`, a.finish_by ? `<span>▏${esc(f.s('ready_by'))} ${esc(f.time(a.finish_by))}</span>` : ''] })}
+      <div class="btns">${e.appliance_schedule && !busy ? `<button class="btn pri" data-act="press|${e.appliance_schedule}">${esc(f.s('plan_run'))}</button>` : ''}
+        ${e.appliance_cancel && busy ? `<button class="btn" data-act="press|${e.appliance_cancel}">${esc(f.s('cancel'))}</button>` : ''}</div>
+      ${e.appliance_auto_schedule ? this._row(f.s('auto_plan'), `<button class="tg ${this._isOn(e.appliance_auto_schedule) ? 'on' : ''}" data-act="toggle|${e.appliance_auto_schedule}|${this._isOn(e.appliance_auto_schedule)}"></button>`) : ''}
+    </div>`;
+  }
 }
 
 /* ======================================================================= dashboard panel (sidebar, with tabs) */
@@ -1155,6 +1378,7 @@ class HomeEMSPanel extends HTMLElement {
       return el;
     };
     add('homeems-status-card', {}, 'ov-l');
+    add('homeems-price-card', { hours: 24 }, 'ov-l');
     add('homeems-plan-card', { hours: 12 }, 'ov-r');
     add('homeems-plan-card', { hours: 24 }, 'p-planning');
     add('homeems-schedule-card', { hours: 24 }, 'p-planning');
@@ -1211,6 +1435,10 @@ const CARDS = [
   ['homeems-plan-card', HomeEMSPlanCard, 'HomeEMS plan', 'Price, power and battery: measured and planned.'],
   ['homeems-schedule-card', HomeEMSScheduleCard, 'HomeEMS schedule', 'When the battery, chargers and appliances run.'],
   ['homeems-devices-card', HomeEMSDevicesCard, 'HomeEMS devices', 'Every device with its controls.'],
+  ['homeems-charger-card', HomeEMSChargerCard, 'HomeEMS EV charger', 'One charger: car charge, plan for the coming hours and its controls.'],
+  ['homeems-battery-card', HomeEMSBatteryCard, 'HomeEMS home battery', 'The home battery: charge, what it does next, savings and its controls.'],
+  ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
+  ['homeems-appliance-card', HomeEMSApplianceCard, 'HomeEMS appliance', 'One appliance: planned start, cost and plan / cancel.'],
 ];
 window.customCards = window.customCards || [];
 for (const [tag, cls, name, description] of CARDS) {

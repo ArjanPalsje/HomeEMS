@@ -10,7 +10,8 @@ Per slot the decision is the battery AC power ``b`` (W, + = charge):
 
 * ``grid = load + fixed_load - solar + b`` (W, + = import);
 * discharging only covers ``load`` (never ``fixed_load``, never causes export,
-  unless ``allow_export``); charging from the grid only if ``allow_grid_charge``;
+  unless ``allow_export``: trading, and then only while the export price is
+  positive); charging from the grid only if ``allow_grid_charge``;
 * import above the connection limit is penalised, not forbidden, so the
   planner always returns a schedule (the real-time controller enforces limits);
 * cost = import x import price - export x export price + wear x throughput
@@ -170,7 +171,9 @@ def optimise(
         h = s.hours
         net = s.load_w + s.fixed_load_w - s.solar_w
         supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
-        max_dis_w = b.max_discharge_w if b.allow_export else min(b.max_discharge_w, supp)
+        # selling stored energy only when allowed and the grid pays for it (never at a negative export price)
+        sell = b.allow_export and s.export_price > 0
+        max_dis_w = b.max_discharge_w if sell else min(b.max_discharge_w, supp)
         if b.allow_grid_charge:
             max_ch_w = b.max_charge_w
         else:
@@ -241,6 +244,8 @@ def optimise(
             action = "charge_grid"
         elif solar_charge > 25:
             action = "charge_solar"
+        elif bw < -25 and grid < -25 and -bw > max(0.0, net) + 25:
+            action = "export"  # selling: discharging more than the house uses
         elif bw < -25:
             action = "discharge"
         elif net > 25 and b.max_discharge_w > 0 and energy > 1e-6:

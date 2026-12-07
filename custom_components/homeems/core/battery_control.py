@@ -119,6 +119,7 @@ class BatteryInputs:
     plan_valid: bool = False
     grid_headroom_w: float = 0.0  # import still allowed before the connection limit (excl. battery)
     current_import_price: float | None = None
+    current_export_price: float | None = None
     avg_charge_cost: float | None = None  # cost of the energy in the battery per kWh (incl. losses)
     roundtrip_efficiency: float = 0.9
     economic_gate: bool = True
@@ -172,6 +173,12 @@ def decide(i: BatteryInputs) -> BatteryDecision:
         planned = max(0.0, i.plan_battery_w or 0.0)
         sp = max(0.0, min(i.max_charge_w, planned, i.grid_headroom_w))
         return BatteryDecision("fixed", sp, reason="plan_grid_charge")
+    if action == "export" and can_discharge:
+        if i.current_export_price is not None and i.current_export_price <= 0:
+            # the export price turned negative: never pay to deliver, just cover the house
+            return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target, reason="export_price_negative")
+        sp = -min(i.max_discharge_w, abs(i.plan_battery_w or 0.0))
+        return BatteryDecision("fixed", sp, reason="plan_export")
     if action == "discharge":
         return BatteryDecision(
             "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,

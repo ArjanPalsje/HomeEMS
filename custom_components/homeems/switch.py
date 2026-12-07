@@ -50,6 +50,24 @@ class SelfTuningSwitch(HomeEMSEntity, SwitchEntity):
         await self.runtime.async_set_self_tuning(False)
 
 
+class BatteryTradingSwitch(HomeEMSEntity, SwitchEntity):
+    """On: the battery may also sell stored energy to the grid when the plan finds that it pays."""
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        b = rt.battery
+        super().__init__(rt, "battery_trading", b.subentry_id, b.name, "Battery")
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.runtime.battery and self.runtime.battery.trading)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.runtime.set_battery_trading(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.set_battery_trading(False)
+
+
 class AutoScheduleSwitch(HomeEMSEntity, SwitchEntity):
     """Plan automatically as soon as the appliance reports it is ready."""
 
@@ -89,6 +107,8 @@ class LoadControlSwitch(HomeEMSEntity, SwitchEntity):
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ControlSwitch(rt), SelfTuningSwitch(rt)])
+    if rt.battery is not None:
+        async_add_entities([BatteryTradingSwitch(rt)], config_subentry_id=rt.battery.subentry_id)
     for sid in rt.appliances:
         async_add_entities([AutoScheduleSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.loads:

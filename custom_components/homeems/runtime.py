@@ -124,6 +124,7 @@ class BatteryRuntime:
     last_watchdog: float = 0.0
     last_message: str | None = None
     tuner: LoopTuner | None = None
+    trading: bool = False  # may sell stored energy to the grid when that pays
     energy: BatteryEnergyLearner = field(default_factory=BatteryEnergyLearner)
     last_t: float = 0.0
 
@@ -344,6 +345,7 @@ class HomeEMSRuntime:
             settle_s=max(_f(self.conf, CONF_SETTLE_S), _f(conf, CONF_RESPONSE_S) + _f(conf, CONF_MEASURE_DELAY_S)),
         ))
         rt = BatteryRuntime(sub.subentry_id, sub.title, conf, BatteryAdapter(self.hass, conf), pi)
+        rt.trading = bool(conf.get(CONF_ALLOW_EXPORT))
         rt.tuner = LoopTuner(Gains(pi.config.kp, pi.config.ki, pi.config.settle_s),
                              sample_s=max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S)))
         return rt
@@ -593,7 +595,8 @@ class HomeEMSRuntime:
             max_charge_w=r.max_charge_w, max_discharge_w=r.max_discharge_w,
             plan_action=slot.action if slot else None, plan_battery_w=slot.battery_w if slot else None,
             plan_valid=slot is not None, grid_headroom_w=headroom,
-            current_import_price=self.import_price, avg_charge_cost=bat.ledger.average,
+            current_import_price=self.import_price, current_export_price=self.export_price,
+            avg_charge_cost=bat.ledger.average,
             roundtrip_efficiency=self.battery_efficiencies()[0] * self.battery_efficiencies()[2],
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)), protected_load_w=self._protected_load_w(),
         )
@@ -1044,7 +1047,7 @@ class HomeEMSRuntime:
             charge_efficiency=ch_eff,
             discharge_efficiency=((r.max_discharge_w * 0.2, lo), (r.max_discharge_w, hi)),
             allow_grid_charge=bool(bat.conf.get(CONF_ALLOW_GRID_CHARGE, True)),
-            allow_export=bool(bat.conf.get(CONF_ALLOW_EXPORT)),
+            allow_export=bat.trading,
             wear_cost=_f(bat.conf, CONF_WEAR_COST),
             terminal_factor=_f(self.conf, CONF_TERMINAL_FACTOR),
         )
@@ -1250,6 +1253,7 @@ class HomeEMSRuntime:
         if self.battery is not None:
             b = data.get("battery", {})
             self.battery.mode = b.get("mode", MODE_AUTO)
+            self.battery.trading = bool(b.get("trading", self.battery.trading))
             led = b.get("ledger") or {}
             self.battery.ledger = ChargeCostLedger(led.get("energy_kwh", 0.0), led.get("cost", 0.0))
         for sid, ch in self.chargers.items():
@@ -1292,7 +1296,8 @@ class HomeEMSRuntime:
                 "chargers": {sid: ch.power_ratio.to_dict() for sid, ch in self.chargers.items()},
                 "loads": {sid: fl.power.to_dict() for sid, fl in self.loads.items()},
             },
-            "battery": {"mode": self.battery.mode, "ledger": self.battery.ledger.as_dict()} if self.battery else {},
+            "battery": {"mode": self.battery.mode, "trading": self.battery.trading,
+                        "ledger": self.battery.ledger.as_dict()} if self.battery else {},
             "chargers": {
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
@@ -1337,6 +1342,14 @@ class HomeEMSRuntime:
         if self.battery is not None:
             self.battery.mode = mode
             self.battery.pi.state = None
+            self.request_replan()
+            self._schedule_save()
+            self._notify()
+
+    def set_battery_trading(self, on: bool) -> None:
+        """Allow or forbid selling stored energy to the grid."""
+        if self.battery is not None:
+            self.battery.trading = on
             self.request_replan()
             self._schedule_save()
             self._notify()

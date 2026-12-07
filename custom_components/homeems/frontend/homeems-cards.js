@@ -1610,10 +1610,6 @@ const FLOW_CSS = `
   .flow .status:empty{display:none}
   :host([hero]) ha-card{padding:0;overflow:hidden} :host([hero]) .flow .scene{border-radius:inherit}
   .flow svg{width:100%;height:auto;display:block}
-  .flow .fl{animation:homeems-flow 1.2s linear infinite}
-  .flow .fl.rev{animation-direction:reverse}
-  @keyframes homeems-flow{to{stroke-dashoffset:-14}}
-  @media (prefers-reduced-motion:reduce){.flow .fl{animation:none}}
   .flow .status{display:flex;flex-direction:column;gap:12px;margin-top:14px}
   .flow .si .sh{font-weight:600;font-size:1em;color:var(--primary-text-color)}
   .flow .si .sp{color:var(--secondary-text-color);font-size:.92em;line-height:1.4;margin-top:2px}
@@ -1755,10 +1751,13 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     }
     // light lines on the wall, all meeting at the box in the middle
     const jx0 = 8.45, jx1 = 9.0, jxc = (jx0 + jx1) / 2, yw = -0.04;
+    let ck = 0;
     const cable = (a, w, reverse, col = C.line) => {
-      const dd = rpath(a), on = Math.abs(w) >= 15;
+      const dd = rpath(a), on = Math.abs(w) >= 15, k = ck++;
+      // dash speed in user units a second: faster with more power, negative runs against the drawn direction
+      const v = (8 + 12 * Math.sqrt(Math.min(1, Math.abs(w) / 5000))) * (reverse ? -1 : 1);
       return on ? `<path d="${dd}" fill="none" stroke="${col}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" style="filter:drop-shadow(0 0 2.5px ${col})"/>`
-          + `<path class="fl${reverse ? ' rev' : ''}" d="${dd}" fill="none" stroke="#fffbea" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2 12"/>`
+          + `<path class="fl" data-k="${k}" data-v="${v.toFixed(2)}" d="${dd}" fill="none" stroke="#fffbea" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2 12"/>`
         : `<path d="${dd}" fill="none" stroke="${C.idle}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`;
     };
     if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, '#f5c542'));
@@ -1837,6 +1836,32 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     }
     const status = this._config.status === false ? '' : items.map(([hd, txt, mix]) => `<div class="si"><div class="sh">${esc(hd)}</div>${txt ? `<div class="sp">${esc(txt)}</div>` : ''}${mix ? `<div class="sm">${esc(mix)}</div>` : ''}</div>`).join('');
     return `${this._config.title ? this._head(this._config.title) : ''}<div class="flow"><div class="scene">${svg}</div><div class="status">${status}</div></div>`;
+  }
+  afterRender(d, f) {
+    if (super.afterRender) super.afterRender(d, f);
+    this._flowStep(0); // the new paths start where the old ones were, before they are painted
+    if (!this._raf) {
+      let last = performance.now();
+      const run = now => {
+        if (!this.isConnected) { this._raf = null; return; }
+        this._flowStep(Math.min(0.1, (now - last) / 1000)); last = now;
+        this._raf = requestAnimationFrame(run);
+      };
+      this._raf = requestAnimationFrame(run);
+    }
+  }
+  // each cable keeps its dash position and speed; the speed eases to the new value, so a change of
+  // direction slows down, stops and turns instead of jumping
+  _flowStep(dt) {
+    const st = this._flow || (this._flow = {}), still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const el of this.shadowRoot.querySelectorAll('path.fl')) {
+      const c = st[el.dataset.k] || (st[el.dataset.k] = { off: 0, v: 0 });
+      if (!still) {
+        c.v += (Number(el.dataset.v) - c.v) * Math.min(1, dt * 2.5);
+        c.off = (c.off - c.v * dt) % 1400;
+      }
+      el.style.strokeDashoffset = c.off.toFixed(2);
+    }
   }
   getCardSize() { return 6; }
 }
@@ -1978,14 +2003,25 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
     // smooth curves: a cubic segment between each pair of quarter midpoints
     const curve = pts => pts.map((pt, i) => i === 0 ? `M${pt[0].toFixed(1)} ${pt[1].toFixed(1)}` : (() => { const pr = pts[i - 1], xm = (pr[0] + pt[0]) / 2; return `C${xm.toFixed(1)} ${pr[1].toFixed(1)} ${xm.toFixed(1)} ${pt[1].toFixed(1)} ${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`; })()).join(' ');
     const defs = [];
+    // where measured meets expected: exactly at now, between the last measured and the first expected quarter
+    const md = x => (x.s + x.e) / 2;
+    const prevM = q.filter(x => x.m && md(x) < d.now).slice(-1)[0], nextE = q.find(x => !x.m && md(x) > d.now);
+    let nowPt = null;
+    if (day === 'today' && d.now > t0 && d.now < t1 && (prevM || nextE)) {
+      const r = prevM && nextE ? (d.now - md(prevM)) / (md(nextE) - md(prevM)) : 0, A = prevM || nextE, Bq = nextE || prevM;
+      nowPt = { t: d.now };
+      for (const k of ['solar', 'use', 'bat']) nowPt[k] = A[k] + (Bq[k] - A[k]) * r;
+    }
     for (const [k, c] of series) {
       defs.push(`<linearGradient id="eg-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset="1" stop-color="${c}" stop-opacity=".02"/></linearGradient>`);
       for (const measured of [true, false]) {
-        // the measured part and the planned part, joined at the last measured quarter
-        let part = q.filter(x => x.m === measured);
-        if (!measured) { const lastM = q.filter(x => x.m).slice(-1); part = lastM.concat(part); }
+        // the measured part up to now and the expected part from now on, joined at the live value
+        const mid = x => (x.s + x.e) / 2;
+        let part = nowPt ? q.filter(x => x.m === measured && (measured ? mid(x) < d.now : mid(x) > d.now)) : q.filter(x => x.m === measured);
+        if (nowPt) part = measured ? part.concat([nowPt]) : [nowPt].concat(part);
+        else if (!measured) part = q.filter(x => x.m).slice(-1).concat(part);
         if (part.length < 2) continue;
-        const pts = part.map(x => [X((x.s + x.e) / 2), Y(x[k])]);
+        const pts = part.map(x => [X(x.t != null ? x.t : mid(x)), Y(x[k])]);
         const line = curve(pts), area = `${line} L${pts[pts.length - 1][0].toFixed(1)} ${Y(0).toFixed(1)} L${pts[0][0].toFixed(1)} ${Y(0).toFixed(1)} Z`;
         parts.push(`<path d="${area}" fill="url(#eg-${k})" opacity="${measured ? 1 : 0.45}"/>`);
         parts.push(`<path d="${line}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"${measured ? '' : ' stroke-dasharray="5 4" opacity=".85"'}/>`);

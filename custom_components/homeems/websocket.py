@@ -54,6 +54,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5},
             "bat": _r(d.battery_w) if d else None, "grid": _r(d.grid_w) if d else None,
             "soc": _r(d.soc, 1) if d else None, "action": d.action if d else None,
+            **({"sc": _r(d.solar_charge_w)} if d and d.battery_w > 0 else {}),
             **({"lv": lv} if lv else {}),
         })
     history = [{**h, "s": _ms(h["s"]), "e": _ms(h["e"])} for h in rt.history]

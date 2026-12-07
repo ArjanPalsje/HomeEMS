@@ -125,6 +125,46 @@ def _current_blocks(
     return out
 
 
+def _value_at(blocks: list, ts: float) -> float | None:
+    for start, end, value in blocks or []:
+        if start <= ts < end:
+            return value
+    return None
+
+
+def _follow_current(hass: HomeAssistant, entity_id: str, scale: float, now: float, ref: list | None) -> list:
+    """Blocks for a sensor that only reports the price *now* (e.g. a "current feed-in price").
+
+    The running quarter gets the sensor's value; later quarters follow the shape of ``ref`` (the market or
+    import price) at the same distance as now. Without a usable reference the value is kept flat.
+    """
+    state = hass.states.get(entity_id)
+    value = as_float(state.state) if state is not None else None
+    if value is None:
+        return []
+    value *= scale
+    slot_start = now // PROFILE_SLOT_S * PROFILE_SLOT_S
+    slot_end = slot_start + PROFILE_SLOT_S
+    ref_now = _value_at(ref, now)
+    if ref_now is None:
+        return [(slot_start, now + CURRENT_HORIZON_S, value)]
+    diff = value - ref_now
+    out = [(slot_start, slot_end, value)]
+    for start, end, v in sorted(ref):
+        if end > slot_end:
+            out.append((max(start, slot_end), end, v + diff))
+    return out
+
+
+def _export_blocks(hass: HomeAssistant, entities: list[str], scale: float, now: float, ref: list | None, read) -> list:
+    """Export price blocks per sensor: its own forecast list, or else its current value (see _follow_current)."""
+    parts = []
+    for entity_id in entities:
+        blocks = read(entity_id)
+        parts.append(blocks if blocks else _follow_current(hass, entity_id, scale, now, ref))
+    return merge_blocks(*parts)
+
+
 def _export_rule(conf: dict[str, Any], mode: str) -> ExportRule:
     return ExportRule(
         mode="fixed" if mode == EXPORT_ENTITY else mode,
@@ -173,7 +213,7 @@ def build_tariff(
         use_profile = profile if forecast == PRICE_FORECAST_HISTORY else None
         imp = _current_blocks(hass, conf.get(CONF_PRICE_ENTITY), scale, now, use_profile)
         if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
-            export_blocks = merge_blocks(*(_current_blocks(hass, e, scale, now, None) for e in conf[CONF_EXPORT_ENTITIES]))
+            export_blocks = _export_blocks(hass, conf[CONF_EXPORT_ENTITIES], scale, now, imp, lambda e: [])
     elif conf.get(CONF_PRICE_ENTITY):
         args = (conf.get(CONF_PRICE_ENTITY), conf.get(CONF_PRICE_ATTRIBUTE),
                 conf.get(CONF_PRICE_TOMORROW_ENTITY), conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE))
@@ -181,10 +221,10 @@ def build_tariff(
         if conf.get(CONF_MARKET_VALUE_KEY):
             market = day_blocks(hass, now, *args, conf.get(CONF_MARKET_VALUE_KEY), scale)
         if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
-            export_blocks = merge_blocks(*(
-                day_blocks(hass, now, e, conf.get(CONF_PRICE_ATTRIBUTE), None, conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE),
-                           conf.get(CONF_EXPORT_VALUE_KEY), scale)
-                for e in conf[CONF_EXPORT_ENTITIES]))
+            export_blocks = _export_blocks(
+                hass, conf[CONF_EXPORT_ENTITIES], scale, now, market or imp,
+                lambda e: day_blocks(hass, now, e, conf.get(CONF_PRICE_ATTRIBUTE), None, conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE),
+                                     conf.get(CONF_EXPORT_VALUE_KEY), scale))
     else:  # older configuration: a list of forecast sensors
         entities = conf.get(CONF_PRICE_ENTITIES) or []
         attribute = conf.get(CONF_PRICE_ATTRIBUTE)
@@ -192,7 +232,9 @@ def build_tariff(
         if conf.get(CONF_MARKET_VALUE_KEY):
             market = _blocks(hass, entities, attribute, conf.get(CONF_MARKET_VALUE_KEY), scale)
         if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
-            export_blocks = _blocks(hass, conf[CONF_EXPORT_ENTITIES], attribute, conf.get(CONF_EXPORT_VALUE_KEY), scale)
+            export_blocks = _export_blocks(
+                hass, conf[CONF_EXPORT_ENTITIES], scale, now, market or imp,
+                lambda e: _blocks(hass, [e], attribute, conf.get(CONF_EXPORT_VALUE_KEY), scale))
     return DynamicTariff(
         import_blocks=imp,
         export_blocks=export_blocks,
@@ -222,12 +264,15 @@ def price_signature(hass: HomeAssistant, conf: dict[str, Any]) -> tuple:
     """Changes when the prices change (used to trigger a new plan)."""
     sig = []
     current = tariff_type(conf) == TARIFF_CURRENT
+    export_ids = set(conf.get(CONF_EXPORT_ENTITIES) or [])
     for entity_id in price_entity_ids(conf):
         state = hass.states.get(entity_id)
         if state is not None:
             attrs = state.attributes
             size = sum(len(v) for v in attrs.values() if isinstance(v, (list, dict)))
-            sig.append((entity_id, size, str(state.last_updated.date()), state.state if current else None))
+            # a sensor with only the current price (often the export price) changes its state, not a list
+            live = current or (entity_id in export_ids and not size)
+            sig.append((entity_id, size, str(state.last_updated.date()), state.state if live else None))
     return tuple(sig)
 
 

@@ -751,12 +751,22 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const DASH = '7 4';
     const segs = vals => { // polyline through the middle of each quarter; a gap breaks the line
       // measured and expected become separate pieces (sharing the joining point), so the expected part can be dashed
+      // planned quarters that already passed but are not measured yet are left out, and the change from measured
+      // to expected is put exactly at "now": solid up to the now line, dashed after it
       const out = []; let cur = [], m = null;
+      const xNow = X(d.now), hasMeasured = slots.some(s => s.m);
       slots.forEach((s, i) => {
         const v = vals[i];
+        if (hasMeasured && !s.m && (s.s + s.e) / 2 <= d.now) return;
         if (v == null) { if (cur.length) out.push({ pts: cur, m }); cur = []; return; }
         const pt = [(X(s.s) + X(s.e)) / 2, YW(v / 1000)];
-        if (cur.length && m !== !!s.m) { out.push({ pts: cur, m }); cur = [cur[cur.length - 1]]; }
+        if (cur.length && m !== !!s.m) {
+          const last = cur[cur.length - 1];
+          if (m && last[0] < xNow && xNow < pt[0]) {
+            const k = (xNow - last[0]) / (pt[0] - last[0]), mid = [xNow, last[1] + (pt[1] - last[1]) * k];
+            cur.push(mid); out.push({ pts: cur, m }); cur = [mid];
+          } else { out.push({ pts: cur, m }); cur = [last]; }
+        }
         m = !!s.m; cur.push(pt);
       });
       if (cur.length) out.push({ pts: cur, m });
@@ -793,7 +803,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
       if (d.battery.min_soc > 0) { parts.push(`<line x1="${L}" x2="${W - R}" y1="${YS(d.battery.min_soc)}" y2="${YS(d.battery.min_soc)}" stroke="${p.axis}" stroke-dasharray="3 3"/>`); parts.push(text(W - R, YS(d.battery.min_soc) - 3, f.s('min'), 'end')); }
       const pp = [];
       for (const s of slots) {
-        if (s.soc == null) continue;
+        if (s.soc == null || (!s.m && s.e <= d.now && slots.some(q => q.m))) continue; // past planned quarters: not measured, leave out
         if (!s.m && d.battery.soc != null && !pp.some(q => q.now)) pp.push({ x: X(d.now), y: YS(d.battery.soc), now: true });
         pp.push({ x: X(s.e), y: YS(s.soc) });
       }

@@ -429,7 +429,7 @@ class HomeEMSBase extends HTMLElement {
   _render() {
     if (!this._hass || !this._config || !this.isConnected) return;
     const d = this.data, f = new Fmt(this._hass, d);
-    const key = [d, this.dark, f.lang, this.clientWidth, this._table].map(x => typeof x === 'object' ? x : String(x));
+    const key = [d, this.dark, f.lang, this.clientWidth, this._table, this.extraKey ? this.extraKey() : ''].map(x => typeof x === 'object' ? x : String(x));
     if (this._key && key.every((v, i) => v === this._key[i])) return;
     const editing = this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === 'INPUT';
     if (this._hovering || editing) { this._pendingRender = true; return; }
@@ -1615,9 +1615,108 @@ const FLOW_CSS = `
   .flow .si .sp{color:var(--secondary-text-color);font-size:.92em;line-height:1.4;margin-top:2px}
   .flow .si .sm{color:var(--secondary-text-color);font-size:.82em;margin-top:3px;font-variant-numeric:tabular-nums}
 `;
+/* ---- the weather above the house (flow card). Without a weather entity the sky stays the plain dusk. */
+const WX_KIND = {
+  'sunny': 'clear', 'clear-night': 'clear', 'windy': 'clear', 'partlycloudy': 'partly', 'windy-variant': 'partly',
+  'cloudy': 'cloudy', 'exceptional': 'cloudy', 'fog': 'fog', 'rainy': 'rain', 'pouring': 'pour', 'hail': 'pour',
+  'lightning': 'storm', 'lightning-rainy': 'storm', 'snowy': 'snow', 'snowy-rainy': 'sleet',
+};
+function weatherInfo(wx) {
+  const k = WX_KIND[wx.state] || 'cloudy';
+  return {
+    k, clouds: { clear: 0, partly: 2, cloudy: 5, fog: 3, rain: 5, pour: 6, storm: 6, snow: 5, sleet: 5 }[k],
+    grey: !['clear', 'partly'].includes(k), rain: { rain: 1, pour: 2, storm: 2, sleet: 1 }[k] || 0,
+    snow: k === 'snow' || k === 'sleet', fog: k === 'fog', bolt: k === 'storm',
+  };
+}
+// [top, bottom] of the sky
+function weatherSky(wx) {
+  if (!wx) return ['#1b2029', '#262c37'];
+  const i = weatherInfo(wx);
+  if (wx.night) return i.grey ? ['#16191e', '#22262d'] : ['#0f1522', '#232b3a'];
+  return i.grey ? (i.rain === 2 ? ['#2e343d', '#48505b'] : ['#3a414c', '#59616c']) : ['#33598a', '#7b9cc0'];
+}
+// sun or moon, stars and clouds: behind the house
+function weatherBack(wx, id) {
+  const i = weatherInfo(wx), out = [], sx = 42, sy = -152;
+  if (!i.grey && wx.night) {
+    const stars = [[-70, -170], [-48, -150], [-20, -176], [8, -160], [70, -174], [96, -150], [120, -168], [150, -178], [176, -158],
+      [214, -172], [238, -150], [262, -166], [-60, -128], [112, -132], [196, -136]];
+    out.push(stars.map(([x, y], n) => `<circle cx="${x}" cy="${y}" r="${n % 3 ? 0.55 : 0.8}" fill="#e8ecf5" opacity="${n % 2 ? 0.45 : 0.75}"/>`).join(''));
+  }
+  if (!i.grey) {
+    if (wx.night) {
+      out.push(`<mask id="${id('moon')}"><rect x="${sx - 12}" y="${sy - 12}" width="24" height="24" fill="#fff"/><circle cx="${sx + 4.5}" cy="${sy - 3}" r="7.2" fill="#000"/></mask>`
+        + `<circle cx="${sx}" cy="${sy}" r="8" fill="#ece8d8" mask="url(#${id('moon')})" style="filter:drop-shadow(0 0 3px rgba(236,232,216,.5))"/>`);
+    } else {
+      out.push(`<radialGradient id="${id('sun')}"><stop offset="0" stop-color="rgba(255,221,120,.55)"/><stop offset="1" stop-color="rgba(255,221,120,0)"/></radialGradient>`
+        + `<circle cx="${sx}" cy="${sy}" r="26" fill="url(#${id('sun')})"/><circle cx="${sx}" cy="${sy}" r="8.5" fill="#ffd96b"/>`);
+    }
+  }
+  const col = wx.night ? (i.grey ? '#3c424b' : '#5a6170') : i.grey ? (i.rain === 2 ? '#5c636e' : '#8a929e') : '#e6ebf1';
+  const shade = wx.night ? 'rgba(0,0,0,.18)' : i.grey ? 'rgba(0,0,0,.14)' : 'rgba(120,140,170,.25)';
+  const cloud = (cx, cy, s) => `<g style="filter:blur(.5px)">`
+    + `<ellipse cx="${cx}" cy="${cy}" rx="${17 * s}" ry="${6.5 * s}" fill="${col}"/>`
+    + `<ellipse cx="${cx - 8 * s}" cy="${cy - 3 * s}" rx="${8 * s}" ry="${6 * s}" fill="${col}"/>`
+    + `<ellipse cx="${cx + 3 * s}" cy="${cy - 6 * s}" rx="${9 * s}" ry="${8 * s}" fill="${col}"/>`
+    + `<ellipse cx="${cx}" cy="${cy + 3 * s}" rx="${15 * s}" ry="${3 * s}" fill="${shade}"/></g>`;
+  const spots = [[62, -145, 0.85], [262, -160, 1.0], [-40, -166, 0.85], [168, -176, 1.1], [112, -158, 0.9], [8, -136, 0.7]];
+  out.push(spots.slice(0, i.clouds).map(([x, y, s]) => cloud(x, y, s)).join(''));
+  if (i.bolt) out.push('<path d="M182 -160 L175 -146 L181 -146 L174 -130" fill="none" stroke="#fff3b0" stroke-width="1.6" stroke-linejoin="round" style="filter:drop-shadow(0 0 3px #fff3b0)"/>');
+  return out.join('');
+}
+// rain, snow and fog: in front of the house, under the labels. The drops are dashes moved by the flow
+// animation; a dash pattern starts again on every sub-path, so each streak starts at its own height.
+function weatherFront(wx, VB) {
+  const i = weatherInfo(wx), out = [];
+  let seed = 7;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const top = VB[1] - 10, bot = VB[1] + VB[3] + 10;
+  // many tracks, each with only a drop or two on it at a time: its own spacing, speed and starting point,
+  // so the drops fall at random places instead of along a few lines. The spacings divide 1400 (where the
+  // dash offset wraps), so the wrap does not show.
+  const PERIODS = [100, 140, 175, 200, 280, 350];
+  const tracks = (n, slant, len, speed, attrs) => {
+    let out = '';
+    for (let k = 0; k < n; k++) {
+      const per = PERIODS[Math.floor(rnd() * PERIODS.length)], l = len * (0.7 + 0.6 * rnd());
+      const x = VB[0] + rnd() * (VB[2] + 80), y0 = top - rnd() * per;
+      const v = speed * (0.75 + 0.5 * rnd());
+      out += `<path class="fl" data-k="wx${n}-${k}-${len}" data-v="${v.toFixed(1)}" d="M${x.toFixed(1)} ${y0.toFixed(1)} L${(x - slant * (bot - y0)).toFixed(1)} ${bot}" fill="none" stroke-linecap="round" stroke-dasharray="${l.toFixed(1)} ${(per - l).toFixed(1)}" ${attrs}/>`;
+    }
+    return out;
+  };
+  if (i.rain) {
+    const heavy = i.rain === 2, col = wx.night ? 'rgba(160,180,205,.42)' : 'rgba(205,218,235,.55)';
+    out.push(tracks(heavy ? 90 : 50, 0.18, heavy ? 8 : 6, heavy ? 60 : 42, `stroke="${col}" stroke-width=".65"`));
+    out.push(tracks(heavy ? 60 : 34, 0.18, 4, heavy ? 44 : 30, `stroke="${col}" stroke-width=".4" opacity=".7"`));
+  }
+  if (i.snow) {
+    out.push(tracks(55, 0.08, 0, 7, 'stroke="#f2f5f9" stroke-width="1.7" opacity=".85"'));
+    out.push(tracks(45, 0.05, 0, 5, 'stroke="#f2f5f9" stroke-width="1.1" opacity=".6"'));
+  }
+  if (i.fog) {
+    const c = wx.night ? '150,158,170' : '205,210,218';
+    for (const [y, hgt, a] of [[-118, 26, 0.18], [-74, 30, 0.26], [-34, 34, 0.32], [8, 36, 0.3], [48, 30, 0.22]])
+      out.push(`<rect x="${VB[0]}" y="${y}" width="${VB[2]}" height="${hgt}" fill="rgba(${c},${a})" style="filter:blur(6px)"/>`);
+  }
+  return out.join('');
+}
+
 class HomeEMSFlowCard extends HomeEMSSingleCard {
-  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }] }; }
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }, { name: 'weather', selector: { entity: { domain: 'weather' } } },
+    { name: 'house', selector: { select: { mode: 'dropdown', options: [{ value: 'detached', label: 'Detached / Vrijstaand' }, { value: 'semi_detached', label: 'Semi-detached / Twee-onder-een-kap' }, { value: 'terraced', label: 'Terraced / Rijtjeshuis' }] } } }] }; }
   get css() { return super.css + FLOW_CSS; }
+  // the weather in the sky: the card's own `weather` entity, else the one set in the integration (Display)
+  _weather(d) {
+    const h = this._hass, ent = this._config.weather || (d && d.weather_entity), st = ent && h && h.states[ent];
+    if (!st || st.state === 'unavailable' || st.state === 'unknown') return null;
+    const sun = h.states['sun.sun'];
+    const night = st.state === 'clear-night' || (!!sun && sun.state === 'below_horizon');
+    const text = h.formatEntityState ? h.formatEntityState(st) : st.state;
+    return { state: st.state, night, text };
+  }
+  extraKey() { const w = this._weather(this.data); return w ? `${w.state}|${w.night}|${w.text}` : ''; }
   // An isometric house at dusk: solar panels on the roof (when configured), a home battery on the front wall
   // (when configured), a charger by the drive (when configured) with a car when one is plugged in, and the grid
   // cable leaving under ground. The cables between them light up with moving dashes where power flows now.
@@ -1631,10 +1730,15 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const ev = L.ev_w || 0, dev = L.devices_w || 0;
     const house = L.house_w != null ? L.house_w : grid != null ? Math.max(0, grid + solar - bat - ev - dev) : null;
     const evW = charger ? Math.max(0, charger.power_w || ev) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
+    // the house: the card's own `house`, else the one chosen in the integration (Display)
+    const style = this._config.house || d.house_style, semi = style === 'semi_detached', terraced = style === 'terraced';
+    const row = semi || terraced; // seen a little from the right, two storeys
 
-    // ---- a low, almost frontal view of the long side: x to the right, y away from us (up-left), z up
-    const K = 16, uid = this._uid || (this._uid = Math.random().toString(36).slice(2, 8)), id = n => `hs-${n}-${uid}`;
-    const P = (x, y, z) => [x * K - y * K * 0.34, -y * K * 0.42 - z * K];
+    // ---- a low, almost frontal view of the long side: x to the right, y away from us, z up. The detached house
+    // is seen a little from the left (its left end shows), the semi-detached pair a little from the right.
+    const K = terraced ? 13 : semi ? 12.5 : 16, SX = row ? 1 : -1, uid = this._uid || (this._uid = Math.random().toString(36).slice(2, 8)), id = n => `hs-${n}-${uid}`;
+    const OX = semi ? 0.36 : 0.34, DX = semi ? -2 : 0;
+    const P = (x, y, z) => [x * K + SX * y * K * OX + DX, -y * K * 0.42 - z * K];
     const pts = a => a.map(q => P(...q).map(v => v.toFixed(1)).join(',')).join(' ');
     const poly = (a, fill, extra = '') => `<polygon points="${pts(a)}" fill="${fill}"${extra}/>`;
     const path = a => a.map((q, i) => (i ? 'L' : 'M') + P(...q).map(v => v.toFixed(1)).join(' ')).join(' ');
@@ -1650,107 +1754,59 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       const e = q[q.length - 1];
       return d + ` L${n(e[0])} ${n(e[1])}`;
     };
-    const box = (x0, x1, y0, y1, z0, z1, c) => // the faces we see: top, left end and front (towards us)
-      poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c.top)
-      + poly([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], c.side)
+    const box = (x0, x1, y0, y1, z0, z1, c) => { // the faces we see: top, the end towards the viewer and front
+      const xs = SX < 0 ? x0 : x1;
+      return poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c.top)
+      + poly([[xs, y0, z0], [xs, y1, z0], [xs, y1, z1], [xs, y0, z1]], c.side)
       + poly([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c.front);
+    };
     const VB = [-82, -182, 364, 252];
 
-    const W = 15, D = 6, h = 3.4, H = 6.3, o = 0.4, he = h - o * (H - h) / (D / 2);
+    // W: length of the detached house; D: depth; h: eaves; H: ridge; o: roof overhang
+    const W = 15, D = semi ? 6 : row ? 8 : 6, h = row ? 5.2 : 3.4, H = semi ? 7.5 : row ? 8.4 : 6.3, o = 0.4, he = h - o * (H - h) / (D / 2);
     const C = { wallTop: '#40454d', wallBot: '#2c2f35', end: '#25282d', roof: '#1a1c21', verge: '#3b4048', line: '#7ee396', idle: '#3c424c' };
     const parts = [];
     // sky, ground and a few trees in the dusk
-    const hz = -50;
+    const hz = -50, wx = this._weather(d), sky = weatherSky(wx);
+    // when it snows, snow lies on the roof, the eaves, the ground and the trees
+    const snowy = !!wx && weatherInfo(wx).snow, SN = wx && wx.night ? '#aab4c2' : '#eef2f6';
+    let sseed = 11;
+    const srnd = () => (sseed = (sseed * 9301 + 49297) % 233280) / 233280;
+    const snowRim = (a, b, t) => {
+      const A = a.length === 3 ? P(...a) : a, B = b.length === 3 ? P(...b) : b;
+      const dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy) || 1;
+      let nx = dy / len, ny = -dx / len;
+      if (ny > 0) { nx = -nx; ny = -ny; } // the side facing up
+      const n = Math.max(3, Math.round(len / 15)), top = [], bot = [];
+      for (let k = 0; k <= n; k++) {
+        const u = k / n, end = Math.sin(Math.PI * u) ** 0.45; // thin at the ends
+        const up = t * end * (0.45 + 0.8 * srnd()), down = t * end * (0.25 + 0.6 * srnd());
+        const x = A[0] + dx * u, y = A[1] + dy * u;
+        top.push([x + nx * up, y + ny * up]); bot.push([x - nx * down, y - ny * down]);
+      }
+      // smooth curves through the points: quadratic segments between the midpoints
+      const curve = q => { let d = ''; for (let k = 1; k < q.length - 1; k++) { const m = [(q[k][0] + q[k + 1][0]) / 2, (q[k][1] + q[k + 1][1]) / 2]; d += ` Q${q[k][0].toFixed(1)} ${q[k][1].toFixed(1)} ${m[0].toFixed(1)} ${m[1].toFixed(1)}`; } return d; };
+      const back = bot.slice().reverse();
+      return `<path d="M${A[0].toFixed(1)} ${A[1].toFixed(1)}${curve(top)} L${B[0].toFixed(1)} ${B[1].toFixed(1)}${curve(back)} Z" fill="${SN}" stroke="rgba(120,135,155,.35)" stroke-width=".4"/>`;
+    };
+    const gnd = !snowy ? ['#262a31', '#1b1e23'] : wx.night ? ['#5a626e', '#363c45'] : ['#c6ced8', '#9ba5b1'];
     parts.push(`<rect x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${hz - VB[1]}" fill="url(#${id('sky')})"/>`);
+    if (wx) parts.push(weatherBack(wx, id));
     parts.push(`<rect x="${VB[0]}" y="${hz}" width="${VB[2]}" height="${VB[1] + VB[3] - hz}" fill="url(#${id('gnd')})"/>`);
-    const tree = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 1.3}" fill="#1a1f22" filter="blur(1.2px)"/>`;
-    parts.push(tree(-52, -66, 17), tree(-70, -52, 13), tree(-38, -50, 10), tree(250, -58, 15), tree(268, -46, 12), tree(236, -46, 9));
-    parts.push(`<ellipse cx="-20" cy="-2" rx="16" ry="6" fill="#192019"/><ellipse cx="226" cy="-1" rx="14" ry="5" fill="#192019"/>`);
-    parts.push(`<ellipse cx="${P(W / 2, 0, 0)[0]}" cy="2" rx="190" ry="9" fill="rgba(0,0,0,.45)" filter="blur(3px)"/>`);
-    // the driveway in front of the garage
-    parts.push(poly([[0.3, 0, 0], [5.8, 0, 0], [5.8, -7, 0], [0.3, -7, 0]], `url(#${id('drive')})`));
-    parts.push(`<path d="${path([[0.3, 0, 0], [0.3, -7, 0]])} ${path([[5.8, 0, 0], [5.8, -7, 0]])}" stroke="rgba(255,255,255,.07)" stroke-width="1"/>`);
-    // left gable end, front wall, roof
-    parts.push(poly([[0, 0, 0], [0, D, 0], [0, D, h], [0, D / 2, H], [0, 0, h]], C.end));
-    parts.push(poly([[0, 0, 0], [W, 0, 0], [W, 0, h], [0, 0, h]], `url(#${id('wall')})`));
-    // the garage on the left: open with its light on when a charger is configured, else a closed door
-    const gx0 = 0.5, gx1 = 5.6, gz = 2.95, gd = 5.4, opening = [[gx0, 0, 0], [gx1, 0, 0], [gx1, 0, gz], [gx0, 0, gz]];
-    let evAnchor = null, carSvg = '';
-    const afterWall = [];
-    if (charger) {
-      parts.push(`<clipPath id="${id('gar')}"><polygon points="${pts(opening)}"/></clipPath>`);
-      const inner = [poly([[gx0, gd, 0], [gx1, gd, 0], [gx1, gd, gz], [gx0, gd, gz]], '#191c21'),
-        poly([[gx0, 0, 0], [gx1, 0, 0], [gx1, gd, 0], [gx0, gd, 0]], '#202329'),
-        poly([[gx1, 0, 0], [gx1, gd, 0], [gx1, gd, gz], [gx1, 0, gz]], '#15171b'),
-        `<ellipse cx="${P(3, 2, gz)[0].toFixed(1)}" cy="${(P(3, 2, gz)[1] + 16).toFixed(1)}" rx="44" ry="24" fill="url(#${id('glow')})"/>`];
-      // the charger on the right-hand wall inside, its light green while it charges
-      const chY0 = 2.3, chY1 = 2.8, chX = gx1 - 0.16;
-      inner.push(box(chX, gx1, chY0, chY1, 1.0, 1.85, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
-      inner.push(poly([[chX - 0.01, chY0 + 0.15, 1.55], [chX - 0.01, chY0 + 0.35, 1.55], [chX - 0.01, chY0 + 0.35, 1.65], [chX - 0.01, chY0 + 0.15, 1.65]], charging ? '#7ee396' : '#8b929c'));
-      if (carHere) {
-        // the car on the driveway, nose to the street; its side profile runs along the depth
-        const cx0 = 2.0, cx1 = 3.95, yN = -4.75, sc = 0.9, Yc = u => yN + (4.8 - u) * sc;
-        const prof = [[0.3, 0.32], [4.75, 0.32], [4.8, 0.72], [4.35, 0.92], [3.35, 1.02], [2.75, 1.52], [1.45, 1.56], [0.75, 1.12], [0.3, 1.02]];
-        const glassEdges = new Set([4, 6]);
-        const car = [];
-        const cA = P(chX, chY0 + 0.25, 1.0), cT = P(cx1, -0.8, 0.85);
-        car.push(`<ellipse cx="${P((cx0 + cx1) / 2, yN + 2.05, 0)[0].toFixed(1)}" cy="${P(0, yN + 2.05, 0)[1].toFixed(1)}" rx="27" ry="12" fill="rgba(0,0,0,.5)" filter="blur(2px)"/>`);
-        car.push(`<path d="${rpath([cA, [cA[0], cT[1]], cT], 4)}" fill="none" stroke="${charging ? C.line : '#4a505a'}" stroke-width="1.3"${charging ? ` style="filter:drop-shadow(0 0 2px ${C.line})"` : ''}/>`);
-        const faces = [];
-        for (let i = 0; i < prof.length; i++) {
-          const [ua, za] = prof[i], [ub, zb] = prof[(i + 1) % prof.length];
-          const nu = zb - za, nz = -(ub - ua);
-          if (nu + 0.42 * nz <= 0.001) continue; // faces away from us
-          const fill = glassEdges.has(i) ? '#2a2e36' : nz > Math.abs(nu) ? '#f1f3f5' : '#d4d8dd';
-          faces.push([Math.min(Yc(ua), Yc(ub)), poly([[cx0, Yc(ua), za], [cx1, Yc(ua), za], [cx1, Yc(ub), zb], [cx0, Yc(ub), zb]], fill)]);
-        }
-        faces.sort((q, r) => r[0] - q[0]); // far ones first
-        car.push(...faces.map(q => q[1]));
-        car.push(poly(prof.map(([u, z]) => [cx0, Yc(u), z]), '#c3c8cf'));
-        car.push(poly([[cx0 - 0.01, Yc(1.55), 0.97], [cx0 - 0.01, Yc(2.62), 0.97], [cx0 - 0.01, Yc(2.62), 1.33], [cx0 - 0.01, Yc(1.6), 1.36], [cx0 - 0.01, Yc(1.05), 1.0]], '#2a2e36'));
-        car.push(poly([[cx0 - 0.01, Yc(2.72), 0.97], [cx0 - 0.01, Yc(3.25), 0.95], [cx0 - 0.01, Yc(2.72), 1.33]], '#2a2e36'));
-        // headlights and a dark lower grille on the nose
-        const yf = Yc(4.79) - 0.02;
-        car.push(poly([[cx0 + 0.08, yf, 0.6], [cx0 + 0.55, yf, 0.6], [cx0 + 0.55, yf, 0.68], [cx0 + 0.08, yf, 0.7]], '#fff4d6', ' style="filter:drop-shadow(0 0 2px #fff4d6)"'));
-        car.push(poly([[cx1 - 0.55, yf, 0.6], [cx1 - 0.08, yf, 0.6], [cx1 - 0.08, yf, 0.7], [cx1 - 0.55, yf, 0.68]], '#fff4d6', ' style="filter:drop-shadow(0 0 2px #fff4d6)"'));
-        car.push(poly([[cx0 + 0.5, yf, 0.36], [cx1 - 0.5, yf, 0.36], [cx1 - 0.5, yf, 0.46], [cx0 + 0.5, yf, 0.46]], '#3a3f47'));
-        const wheel = u => { const r = 0.34, a = [], hub = []; for (let i = 0; i < 20; i++) { const t = i / 20 * 2 * Math.PI; a.push([cx0 - 0.02, Yc(u) + r * Math.cos(t), 0.34 + r * Math.sin(t)]); hub.push([cx0 - 0.03, Yc(u) + r * 0.5 * Math.cos(t), 0.34 + r * 0.5 * Math.sin(t)]); } return poly(a, '#0c0d10') + poly(hub, '#9aa1ab'); };
-        car.push(wheel(1.2), wheel(3.85));
-        carSvg = car.join('');
-      }
-      parts.push(`<g clip-path="url(#${id('gar')})">${inner.join('')}</g>`);
-      afterWall.push(carSvg);
-      evAnchor = P(chX, (chY0 + chY1) / 2, 1.85);
-    } else {
-      parts.push(poly(opening, '#2b2f36'));
-      for (let k = 1; k < 7; k++) parts.push(`<path d="${path([[gx0, -0.01, gz * k / 7], [gx1, -0.01, gz * k / 7]])}" stroke="#1f2227" stroke-width="1"/>`);
-    }
-    parts.push(`<path d="${path([[gx0, -0.01, 0], [gx0, -0.01, gz], [gx1, -0.01, gz], [gx1, -0.01, 0]])}" fill="none" stroke="#3f444c" stroke-width="1.2"/>`);
-    parts.push(...afterWall);
-    // the big window on the right, warm when the house uses power
-    const lit = (house || 0) > 30, wx0 = 10.3, wx1 = 13.9, wz0 = 0.15, wz1 = 2.7;
-    parts.push(poly([[wx0, -0.01, wz0], [wx1, -0.01, wz0], [wx1, -0.01, wz1], [wx0, -0.01, wz1]], lit ? `url(#${id('win')})` : '#232a35'));
-    parts.push(`<path d="${path([[wx0, -0.02, wz0], [wx1, -0.02, wz0], [wx1, -0.02, wz1], [wx0, -0.02, wz1], [wx0, -0.02, wz0]])} ${path([[(wx0 + wx1) / 2 - 0.6, -0.02, wz0], [(wx0 + wx1) / 2 - 0.6, -0.02, wz1]])} ${path([[wx1 - 0.6, -0.02, wz0], [wx1 - 0.6, -0.02, wz1]])}" fill="none" stroke="#121418" stroke-width="2"/>`);
-    if (lit) parts.push(`<ellipse cx="${P((wx0 + wx1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="52" ry="8" fill="url(#${id('spill')})"/>`);
-    // roof: the front slope with its verge, the left verge over the gable
+    const TREES = terraced ? [[-58, -136, 14], [-34, -130, 10], [266, -136, 15], [246, -128, 9]]
+      : semi ? [[-72, -66, 16], [-58, -52, 11], [262, -74, 16], [280, -60, 12], [246, -62, 9],
+        [28, -110, 17], [64, -116, 14], [150, -112, 16], [188, -100, 15], [224, -88, 13]]
+      : [[-52, -66, 17], [-70, -52, 13], [-38, -50, 10], [250, -58, 15], [268, -46, 12], [236, -46, 9]];
+    const BUSHES = terraced ? [] : semi ? [[-8, 6, 16, 9], [22, 9, 13, 8], [62, 8, 12, 8]] : [[-20, -2, 16, 6], [226, -1, 14, 5]];
+    const cap = (x, y, rx, ry) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${SN}" opacity=".7" filter="blur(1px)"/>`;
+    const bushes = () => BUSHES.map(([x, y, rx, ry]) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#192019"/>`
+      + (snowy ? cap(x, y - ry * 0.72, rx * 0.7, ry * 0.3) : '')).join('');
+    parts.push(TREES.map(([x, y, r]) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 1.3}" fill="#1a1f22" filter="blur(1.2px)"/>`).join(''));
+    if (snowy) parts.push(TREES.map(([x, y, r]) => cap(x, y - r * 1.02, r * 0.78, r * 0.26)).join(''));
+    if (!semi) parts.push(bushes());
+    parts.push(`<ellipse cx="${row ? 100 : P(W / 2, 0, 0)[0]}" cy="2" rx="${row ? 200 : 190}" ry="9" fill="rgba(0,0,0,.45)" filter="blur(3px)"/>`);
+    // ---- shared pieces: the roof slope, the cables and the car
     const slope = (x, v) => [x, -o + v * (D / 2 + o), he + v * (H - he)];
-    parts.push(poly([slope(-o, 0), slope(W + o, 0), slope(W + o, 1), slope(-o, 1)], C.roof));
-    parts.push(`<path d="${path([[-o, -o, he], [-o, D / 2, H], [-o, D + o, he]])}" fill="none" stroke="${C.verge}" stroke-width="3" stroke-linejoin="round"/>`);
-    parts.push(`<path d="${path([slope(-o, 0), slope(W + o, 0)])}" fill="none" stroke="${C.verge}" stroke-width="2.6"/>`);
-    parts.push(`<path d="${path([slope(W + o, 0), slope(W + o, 1)])} ${path([slope(-o, 1), slope(W + o, 1)])}" fill="none" stroke="#4a5059" stroke-width="1.4" stroke-linecap="round"/>`);
-    let solarAnchor = null;
-    if (hasSolar) {
-      const cols = 8, rows = 3, x0 = 5.4, x1 = W - 0.3, v0 = 0.12, v1 = 0.92, gx = 0.05, gv = 0.012;
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
-        const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
-        parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
-        parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
-      }
-      solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
-    }
-    // light lines on the wall, all meeting at the box in the middle
-    const jx0 = 8.45, jx1 = 9.0, jxc = (jx0 + jx1) / 2, yw = -0.04;
     let ck = 0;
     const cable = (a, w, reverse, col = C.line) => {
       const dd = rpath(a), on = Math.abs(w) >= 15, k = ck++;
@@ -1760,21 +1816,359 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
           + `<path class="fl" data-k="${k}" data-v="${v.toFixed(2)}" d="${dd}" fill="none" stroke="#fffbea" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2 12"/>`
         : `<path d="${dd}" fill="none" stroke="${C.idle}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`;
     };
-    if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, '#f5c542'));
-    parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false));
-    const gY = P(0, -1.1, 0)[1], gEnd = [P(W + 1.3, 0, 0)[0], gY];
-    parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
-    if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, false));
-    let batAnchor = null;
-    if (b) {
-      parts.push(cable([[jx0, yw, 1.8], [7.45, yw, 1.8]], bat, bat < 0));
-      // a white wall battery with a light strip that shows its charge
-      parts.push(box(6.25, 7.45, -0.34, 0, 0.2, 2.45, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
-      const soc = clamp(b.soc || 0, 0, 100) / 100;
-      parts.push(poly([[6.38, -0.35, 0.4], [6.46, -0.35, 0.4], [6.46, -0.35, 0.4 + 1.85 * soc], [6.38, -0.35, 0.4 + 1.85 * soc]], C.line, ` style="filter:drop-shadow(0 0 2px ${C.line})"`));
-      batAnchor = P(6.85, -0.34, 0.2);
+    // the car, nose to the street, its side profile along the depth; the charge cable comes from `from` (screen)
+    const carModel = (cx0, cx1, yN, from) => {
+      const sc = 0.9, Yc = u => yN + (4.8 - u) * sc, side = SX < 0 ? cx0 : cx1, e = SX;
+      const prof = [[0.3, 0.32], [4.75, 0.32], [4.8, 0.72], [4.35, 0.92], [3.35, 1.02], [2.75, 1.52], [1.45, 1.56], [0.75, 1.12], [0.3, 1.02]];
+      const glassEdges = new Set([4, 6]);
+      const car = [];
+      const nearX = Math.abs(P(cx0, 0, 0)[0] - from[0]) < Math.abs(P(cx1, 0, 0)[0] - from[0]) ? cx0 : cx1;
+      const cT = P(nearX, Yc(0.41), semi ? 0.45 : 0.85);
+      car.push(`<ellipse cx="${P((cx0 + cx1) / 2, yN + 2.05, 0)[0].toFixed(1)}" cy="${P(0, yN + 2.05, 0)[1].toFixed(1)}" rx="27" ry="12" fill="rgba(0,0,0,.5)" filter="blur(2px)"/>`);
+      // while it charges a soft green glow on the ground in the shape of the car, slowly breathing
+      if (charging) car.push(poly([[cx0 - 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(0.1), 0], [cx0 - 0.3, Yc(0.1), 0]], C.line,
+        ' opacity=".5" filter="blur(4px)"').replace('/>', '><animate attributeName="opacity" values=".38;.66;.38" dur="3.2s" repeatCount="indefinite"/></polygon>'));
+      car.push(`<path d="${rpath([from, [from[0], cT[1]], cT], 4)}" fill="none" stroke="${charging ? C.line : '#4a505a'}" stroke-width="1.3"${charging ? ` style="filter:drop-shadow(0 0 2px ${C.line})"` : ''}/>`);
+      const faces = [];
+      for (let i = 0; i < prof.length; i++) {
+        const [ua, za] = prof[i], [ub, zb] = prof[(i + 1) % prof.length];
+        const nu = zb - za, nz = -(ub - ua);
+        if (nu + 0.42 * nz <= 0.001) continue; // faces away from us
+        const fill = glassEdges.has(i) ? '#2a2e36' : nz > Math.abs(nu) ? '#f1f3f5' : '#d4d8dd';
+        faces.push([Math.min(Yc(ua), Yc(ub)), poly([[cx0, Yc(ua), za], [cx1, Yc(ua), za], [cx1, Yc(ub), zb], [cx0, Yc(ub), zb]], fill)]);
+      }
+      faces.sort((q, r) => r[0] - q[0]); // far ones first
+      car.push(...faces.map(q => q[1]));
+      const sx1 = side + e * 0.01;
+      car.push(poly(prof.map(([u, z]) => [side, Yc(u), z]), '#c3c8cf'));
+      car.push(poly([[sx1, Yc(1.55), 0.97], [sx1, Yc(2.62), 0.97], [sx1, Yc(2.62), 1.33], [sx1, Yc(1.6), 1.36], [sx1, Yc(1.05), 1.0]], '#2a2e36'));
+      car.push(poly([[sx1, Yc(2.72), 0.97], [sx1, Yc(3.25), 0.95], [sx1, Yc(2.72), 1.33]], '#2a2e36'));
+      // headlights and a dark lower grille on the nose
+      const yf = Yc(4.79) - 0.02;
+      car.push(poly([[cx0 + 0.08, yf, 0.6], [cx0 + 0.55, yf, 0.6], [cx0 + 0.55, yf, 0.68], [cx0 + 0.08, yf, 0.7]], '#fff4d6', ' style="filter:drop-shadow(0 0 2px #fff4d6)"'));
+      car.push(poly([[cx1 - 0.55, yf, 0.6], [cx1 - 0.08, yf, 0.6], [cx1 - 0.08, yf, 0.7], [cx1 - 0.55, yf, 0.68]], '#fff4d6', ' style="filter:drop-shadow(0 0 2px #fff4d6)"'));
+      car.push(poly([[cx0 + 0.5, yf, 0.36], [cx1 - 0.5, yf, 0.36], [cx1 - 0.5, yf, 0.46], [cx0 + 0.5, yf, 0.46]], '#3a3f47'));
+      const wheel = u => { const r = 0.34, a = [], hub = []; for (let i = 0; i < 20; i++) { const t = i / 20 * 2 * Math.PI; a.push([side + e * 0.02, Yc(u) + r * Math.cos(t), 0.34 + r * Math.sin(t)]); hub.push([side + e * 0.03, Yc(u) + r * 0.5 * Math.cos(t), 0.34 + r * 0.5 * Math.sin(t)]); } return poly(a, '#0c0d10') + poly(hub, '#9aa1ab'); };
+      car.push(wheel(1.2), wheel(3.85));
+      return car.join('');
+    };
+    const win = (x0, x1, z0, z1, fill, frame = '#121418') => poly([[x0, -0.01, z0], [x1, -0.01, z0], [x1, -0.01, z1], [x0, -0.01, z1]], fill)
+      + `<path d="${path([[x0, -0.02, z0], [x1, -0.02, z0], [x1, -0.02, z1], [x0, -0.02, z1], [x0, -0.02, z0]])}" fill="none" stroke="${frame}" stroke-width="1.6"/>`;
+    // a roller shutter or roller door: a light panel with slats
+    const shutter = (x0, x1, z0, z1, col, n) => poly([[x0, -0.01, z0], [x1, -0.01, z0], [x1, -0.01, z1], [x0, -0.01, z1]], col)
+      + `<path d="${Array.from({ length: n - 1 }, (_, k) => path([[x0, -0.02, z0 + (z1 - z0) * (k + 1) / n], [x1, -0.02, z0 + (z1 - z0) * (k + 1) / n]])).join(' ')}" stroke="rgba(0,0,0,.22)" stroke-width=".6"/>`;
+    const lit = (house || 0) > 30;
+    const lay = {}; // where the labels go: [anchor, x, y]
+    let solarAnchor = null;
+    if (semi) {
+      // a semi-detached pair as seen from the street: the neighbours on the left (plain and a little darker),
+      // ours on the right with a flat-roofed carport beside it; the street runs along the front
+      const Xl = -1.6, Xp = 4, Xr = 11, Xa = 17, ga = 2.9, yw = -0.04;
+      // the street along the front
+      parts.push(poly([[-40, -9, 0], [26, -9, 0], [26, -30, 0], [-40, -30, 0]], snowy ? (wx.night ? '#3e444d' : '#a4adb8') : '#1d2024'));
+      parts.push(`<path d="${path([[-40, -9, 0], [26, -9, 0]])}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>`);
+      // the paved drive in front of our half and the garage
+      parts.push(poly([[Xp + 4.6, 0, 0], [Xa + 0.3, 0, 0], [Xa + 0.3, -9, 0], [Xp + 4.6, -9, 0]], `url(#${id('drive')})`));
+      parts.push(`<path d="${[1, 2, 3, 4, 5, 6, 7, 8].map(k => path([[Xp + 4.6, -k, 0], [Xa + 0.3, -k, 0]])).join(' ')}" stroke="rgba(255,255,255,.05)" stroke-width=".8"/>`);
+      // the house itself is drawn into a group, so the neighbours' half can be shown out of focus below
+      const g0 = parts.length;
+      // the right gable end with its tall narrow window, the front wall, the roof
+      parts.push(poly([[Xr, 0, 0], [Xr, D, 0], [Xr, D, h], [Xr, D / 2, H], [Xr, 0, h]], C.end));
+      parts.push(poly([[Xr + 0.01, D / 2 - 0.25, 2.2], [Xr + 0.01, D / 2 + 0.25, 2.2], [Xr + 0.01, D / 2 + 0.25, 6.0], [Xr + 0.01, D / 2 - 0.25, 6.0]], '#232a35'));
+      parts.push(poly([[Xl, 0, 0], [Xr, 0, 0], [Xr, 0, h], [Xl, 0, h]], `url(#${id('wall')})`));
+      parts.push(poly([slope(Xl - o, 0), slope(Xr + o, 0), slope(Xr + o, 1), slope(Xl - o, 1)], C.roof));
+      parts.push(`<path d="${path([[Xr + o, -o, he], [Xr + o, D / 2, H], [Xr + o, D + o, he]])}" fill="none" stroke="${C.verge}" stroke-width="3" stroke-linejoin="round"/>`);
+      parts.push(`<path d="${path([slope(Xl - o, 0), slope(Xr + o, 0)])}" fill="none" stroke="${C.verge}" stroke-width="2.6"/>`);
+      parts.push(`<path d="${path([slope(Xl - o, 0), slope(Xl - o, 1)])} ${path([slope(Xl - o, 1), slope(Xr + o, 1)])}" fill="none" stroke="#4a5059" stroke-width="1.4" stroke-linecap="round"/>`);
+      // the small front gable in the middle, across both halves
+      const cg0 = 1.2, cg1 = 6.8, cgz = h + 1.05;
+      parts.push(poly([[cg0, 0, h - 0.02], [cg1, 0, h - 0.02], [Xp, 0, cgz]], C.wallTop));
+      parts.push(`<path d="${path([[cg0 - 0.35, -0.3, h - 0.2], [Xp, -0.3, cgz + 0.2], [cg1 + 0.35, -0.3, h - 0.2]])}" fill="none" stroke="${C.verge}" stroke-width="2.6" stroke-linejoin="round"/>`);
+      if (snowy) parts.push(snowRim(slope(Xl - o, 0), slope(Xr + o, 0), 5), snowRim(slope(Xl - o, 1), slope(Xr + o, 1), 4),
+        snowRim([Xr + o, -o, he], [Xr + o, D / 2, H], 3.6), snowRim([cg0 - 0.35, -0.3, h - 0.2], [Xp, -0.3, cgz + 0.2], 2.6),
+        snowRim([Xp, -0.3, cgz + 0.2], [cg1 + 0.35, -0.3, h - 0.2], 2.6));
+      // our solar panels, right of the front gable
+      if (hasSolar) {
+        const cols = 4, rows = 3, x0 = 7.2, x1 = Xr - 0.3, v0 = 0.14, v1 = 0.9, gx = 0.05, gv = 0.012;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
+          const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
+          parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
+          parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
+        }
+        if (snowy) parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3));
+        solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
+      }
+      // the neighbours, kept simple: a few plain windows; then a little darker
+      const nwin = (x0, x1, z0, z1) => poly([[x0, -0.01, z0], [x1, -0.01, z0], [x1, -0.01, z1], [x0, -0.01, z1]], '#20252d');
+      parts.push(nwin(-1.1, -0.1, 3.0, 4.3), nwin(0.5, 1.5, 3.0, 4.3), nwin(2.1, 3.1, 3.0, 4.3), nwin(-1.2, 1.0, 0.6, 2.3), nwin(1.8, 2.7, 1.2, 2.0));
+      parts.push(poly([[Xl, -0.03, 0], [Xp, -0.03, 0], [Xp, -0.03, h], [Xl, -0.03, h]], 'rgba(10,12,16,.32)'));
+      parts.push(`<path d="${path([[Xp, -0.04, 0], [Xp, -0.04, h]])}" stroke="rgba(0,0,0,.4)" stroke-width="1"/>`);
+      // our half: a hint of brickwork, three windows upstairs (the left one with a roller shutter), the big window
+      // below (warm when the house uses power, a panel under it) and a small window; light frames
+      const FR = '#9aa0a8';
+      parts.push(`<path d="${Array.from({ length: 20 }, (_, k) => path([[Xp + 0.05, -0.015, 0.25 * (k + 1)], [Xr - 0.05, -0.015, 0.25 * (k + 1)]])).join(' ')}" stroke="rgba(255,255,255,.028)" stroke-width=".5"/>`);
+      for (const ux of [4.6, 6.3, 8.0]) parts.push(win(ux, ux + 1.1, 3.0, 4.15, '#232a35', FR), shutter(ux - 0.05, ux + 1.15, 4.15, 4.38, '#aeb3ba', 1));
+      const bw0 = 5.0, bw1 = 7.6;
+      const bww = (bw1 - bw0 - 0.24) / 3;
+      for (let k = 0; k < 3; k++) {
+        const x0 = bw0 + k * (bww + 0.12);
+        parts.push(win(x0, x0 + bww, 0.75, 2.4, lit ? `url(#${id('win')})` : '#232a35', FR), win(x0, x0 + bww, 0.35, 0.75, '#2a2f38', FR));
+      }
+      if (lit) parts.push(`<ellipse cx="${P((bw0 + bw1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="34" ry="6" fill="url(#${id('spill')})"/>`);
+      // a rain pipe down the corner
+      parts.push(`<path d="${path([[Xr - 0.05, -0.05, h], [Xr - 0.05, -0.05, 0.05]])}" stroke="#6b717a" stroke-width="1.3"/>`);
+      // a shallow depth of field: the house drawn sharp on our side and blurred on the neighbours' side, with a
+      // soft change just left of the party wall
+      {
+        const art = parts.splice(g0).join(''), xb = P(Xp, 0, 0)[0], r = `x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${VB[3]}"`;
+        parts.push(`<defs><g id="${id('semi')}">${art}</g>`
+          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb - 16).toFixed(1)}" x2="${(xb - 2).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
+          + `<linearGradient id="${id('dofs')}" gradientUnits="userSpaceOnUse" x1="${(xb - 16).toFixed(1)}" x2="${(xb - 2).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`
+          + `<mask id="${id('soft')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofg')})"/></mask>`
+          + `<mask id="${id('sharp')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofs')})"/></mask>`
+          + `<filter id="${id('dof')}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.8"/></filter></defs>`
+          + `<use href="#${id('semi')}" mask="url(#${id('sharp')})"/>`
+          + `<g mask="url(#${id('soft')})"><use href="#${id('semi')}" filter="url(#${id('dof')})" opacity=".85"/></g>`);
+      }
+      // the open carport on the right under a flat roof: the front door in the side wall of the house, at the
+      // back two light garage doors with the home battery between them, two downlights
+      const cb = 3.0, cz = 2.6;
+      parts.push(poly([[Xr, 0, 0], [Xa, 0, 0], [Xa, D, 0], [Xr, D, 0]], '#25282d'));
+      parts.push(poly([[Xr, cb, 0], [Xa, cb, 0], [Xa, cb, cz], [Xr, cb, cz]], '#2d3036'));
+      const fd0 = 0.7, fd1 = 2.3, sx = Xr + 0.01;
+      parts.push(poly([[sx, fd0, 0], [sx, fd1, 0], [sx, fd1, 2.2], [sx, fd0, 2.2]], '#1a1c21', ' stroke="#9aa0a8" stroke-width=".8"'));
+      parts.push(poly([[sx + 0.01, fd0 + 0.45, 0.5], [sx + 0.01, fd0 + 0.75, 0.5], [sx + 0.01, fd0 + 0.75, 1.9], [sx + 0.01, fd0 + 0.45, 1.9]], '#d9b27a', ' opacity=".8"'));
+      const gdoor = (x0, x1) => poly([[x0, cb - 0.01, 0], [x1, cb - 0.01, 0], [x1, cb - 0.01, 2.15], [x0, cb - 0.01, 2.15]], '#80868f')
+        + `<path d="${[1, 2, 3, 4, 5].map(k => path([[x0, cb - 0.02, 2.15 * k / 6], [x1, cb - 0.02, 2.15 * k / 6]])).join(' ')}" stroke="rgba(0,0,0,.18)" stroke-width=".6"/>`;
+      parts.push(gdoor(11.9, 13.9), gdoor(15.25, 16.55));
+      for (const lx of [11.5, 15.9]) {
+        const c = P(lx, cb, 1.7), dot = P(lx, 1.1, cz);
+        parts.push(`<ellipse cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" rx="16" ry="14" fill="url(#${id('glow')})"/>`
+          + `<circle cx="${dot[0].toFixed(1)}" cy="${dot[1].toFixed(1)}" r="1.1" fill="#fff4d6" style="filter:drop-shadow(0 0 2px #fff4d6)"/>`);
+      }
+      // light lines on the wall, all meeting at the meter cupboard box between the charger and the car
+      const mx0 = 9.8, mx1 = 10.55, mxc = (mx0 + mx1) / 2, mz0 = 0.8, mz1 = 2.4;
+      const chx0 = 8.3, chx1 = 8.65;
+      if (hasSolar) parts.push(cable([[mxc, yw, h - 0.05], [mxc, yw, mz1]], solar, false, '#f5c542'));
+      parts.push(cable([[mx0, yw, 2.2], [bw1, yw, 2.2]], (house || 0) + dev, false));
+      // the grid line comes from the street up the drive on the right of the car, along the foot of the wall
+      // and up into the bottom of the meter cupboard
+      const gx = mx0 + 0.2, gyS = -9.5, gdx = 14.0, xR = VB[0] + VB[2] - 4;
+      let lo = gx, hi = 26;
+      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (P(m, gyS, 0)[0] < xR) lo = m; else hi = m; }
+      const gEnd = P(lo, gyS, 0);
+      parts.push(cable([[gx, yw, mz0], [gx, yw, 0.02], [gx, -0.35, 0], [gdx, -0.35, 0], [gdx, gyS, 0], gEnd], grid || 0, (grid || 0) > 0));
+      if (charger) parts.push(cable([[mx0, yw, 1.05], [chx1, yw, 1.05]], charging ? evW : 0, false));
+      const bx0 = 14.2, bx1 = 15.05, by = cb - 0.45;
+      if (b) {
+        // low down: out of the bottom of the meter cupboard (right of the grid line), along the foot of the wall,
+        // the carport floor by the house and the foot of the back wall to the battery (which hides the last bit)
+        const fz = 0.1, fy = cb - 0.08;
+        parts.push(cable([[mx1 - 0.2, yw, mz0], [mx1 - 0.2, yw, fz], [Xr + 0.1, yw, fz], [Xr + 0.1, fy, fz], [bx0 + 0.3, fy, fz]], bat, bat < 0));
+      }
+      // the charger low on the wall right of the big window, the car on the drive beside it while it is plugged in
+      let carSvg = '';
+      if (charger) {
+        parts.push(box(chx0, chx1, -0.25, 0, 0.5, 1.3, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
+        parts.push(poly([[chx0 + 0.08, -0.26, 1.02], [chx1 - 0.08, -0.26, 1.02], [chx1 - 0.08, -0.26, 1.1], [chx0 + 0.08, -0.26, 1.1]], charging ? '#7ee396' : '#8b929c'));
+        if (carHere) carSvg = carModel(10.0, 11.95, -7.6, P((chx0 + chx1) / 2, -0.25, 0.5));
+        lay.ev = [P(chx0 + 0.05, -0.25, 0.5), -30, -1.4]; // the leader runs along the foot of the wall: under the window, clear of the car
+      }
+      parts.push(box(mx0, mx1, -0.22, 0, mz0, mz1, { top: '#6a7079', side: '#454a52', front: '#555b64' }));
+      const bolt = P(mxc, -0.23, (mz0 + mz1) / 2);
+      parts.push(`<path d="M${(bolt[0] + 0.8).toFixed(1)} ${(bolt[1] - 4).toFixed(1)} L${(bolt[0] - 1.4).toFixed(1)} ${(bolt[1] + 0.4).toFixed(1)} L${(bolt[0] + 0.6).toFixed(1)} ${(bolt[1] + 0.4).toFixed(1)} L${(bolt[0] - 0.8).toFixed(1)} ${(bolt[1] + 4).toFixed(1)}" fill="none" stroke="#d5d9df" stroke-width=".8" stroke-linejoin="round"/>`);
+      if (b) {
+        parts.push(box(bx0, bx1, by, by + 0.4, 0.15, 2.0, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
+        const soc = clamp(b.soc || 0, 0, 100) / 100;
+        parts.push(poly([[bx0 + 0.12, by - 0.01, 0.35], [bx0 + 0.19, by - 0.01, 0.35], [bx0 + 0.19, by - 0.01, 0.35 + 1.45 * soc], [bx0 + 0.12, by - 0.01, 0.35 + 1.45 * soc]], C.line, ` style="filter:drop-shadow(0 0 2px ${C.line})"`));
+        lay.bat = [P((bx0 + bx1) / 2, by, 2.0), 250, -100];
+      }
+      // the carport's right wall and its flat roof
+      parts.push(box(Xa - 0.3, Xa, 0, D, 0, cz, { top: '#33373e', side: C.end, front: `url(#${id('wall')})` }));
+      parts.push(box(Xr, Xa + 0.2, -0.1, D + 0.2, cz, ga, { top: '#2a2d33', side: '#5a6069', front: '#8d939b' }));
+      if (snowy) parts.push(snowRim([Xr, -0.1, ga], [Xa + 0.2, -0.1, ga], 4));
+      // the front garden: shrubs and a garden light
+      parts.push(bushes());
+      const lamp = [40, 24];
+      parts.push(`<ellipse cx="${lamp[0]}" cy="${lamp[1] + 1}" rx="12" ry="4" fill="url(#${id('spill')})"/>`
+        + `<rect x="${lamp[0] - 1.1}" y="${lamp[1] - 10}" width="2.2" height="10" fill="#3a3f47"/>`
+        + `<rect x="${lamp[0] - 1.4}" y="${lamp[1] - 11.5}" width="2.8" height="2.4" fill="#ffe2a8" style="filter:drop-shadow(0 0 3px #ffe2a8)"/>`);
+      parts.push(carSvg);
+      if (solarAnchor) lay.solar = [solarAnchor, solarAnchor[0], -165];
+      lay.house = [P(6.3, 0, 1.9), -30, -66];
+      lay.grid = [gEnd, 252, 58];
+    } else if (terraced) {
+      // a row of terraced houses as seen from the street: ours in the middle, the neighbours on both sides
+      // (mirrored, plain and a little darker) and the row running on out of the picture
+      const HW = 6.4, X0 = 4, X1 = X0 + HW, Xl = X0 - 2 * HW, Xr = X1 + 2 * HW, yw = -0.04;
+      const sY = P(0, -6, 0)[1];
+      parts.push(`<rect x="${VB[0]}" y="${sY.toFixed(1)}" width="${VB[2]}" height="${(VB[1] + VB[3] - sY).toFixed(1)}" fill="${snowy ? (wx.night ? '#3e444d' : '#a4adb8') : '#1d2024'}"/>`);
+      parts.push(`<path d="M${VB[0]} ${sY.toFixed(1)} H${VB[0] + VB[2]}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>`);
+      // our front garden is paved: the car stands on it
+      parts.push(poly([[X0 + 0.1, 0, 0], [X1 - 0.1, 0, 0], [X1 - 0.1, -6, 0], [X0 + 0.1, -6, 0]], `url(#${id('drive')})`));
+      parts.push(`<path d="${[1, 2, 3, 4, 5].map(k => path([[X0 + 0.1, -k, 0], [X1 - 0.1, -k, 0]])).join(' ')}" stroke="rgba(255,255,255,.05)" stroke-width=".8"/>`);
+      // the front wall and the roof of the whole row
+      parts.push(poly([[Xl, 0, 0], [Xr, 0, 0], [Xr, 0, h], [Xl, 0, h]], `url(#${id('wall')})`));
+      // one long roof: a little lighter than the sky, with rows of tiles and a seam between the houses
+      parts.push(poly([slope(Xl - o, 0), slope(Xr + o, 0), slope(Xr + o, 1), slope(Xl - o, 1)], `url(#${id('roofrow')})`));
+      parts.push(`<path d="${[0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84].map(v => path([slope(Xl - o, v), slope(Xr + o, v)])).join(' ')} ${[Xl + HW, X0, X1, X1 + HW].map(x => path([slope(x, 0), slope(x, 1)])).join(' ')}" stroke="rgba(0,0,0,.32)" stroke-width=".7" fill="none"/>`);
+      parts.push(`<path d="${path([slope(Xl - o, 0), slope(Xr + o, 0)])}" fill="none" stroke="${C.verge}" stroke-width="2.6"/>`);
+      parts.push(`<path d="${path([slope(Xl - o, 1), slope(Xr + o, 1)])}" fill="none" stroke="#565c66" stroke-width="1.6" stroke-linecap="round"/>`);
+      // the neighbours: door, window, two windows upstairs, a hedge in front; each mirrors the next one
+      const neighbour = (x0, flip) => {
+        const m = x => flip ? x0 + HW - (x - x0) : x, out = [];
+        const span = (a, b) => [Math.min(m(a), m(b)), Math.max(m(a), m(b))];
+        const [d0, d1] = span(x0 + 0.5, x0 + 1.5), [w0, w1] = span(x0 + 2.1, x0 + 5.9);
+        out.push(win(d0, d1, 0, 2.25, '#2a2e35'));
+        out.push(poly([[d0 - 0.15, -0.3, 2.3], [d1 + 0.15, -0.3, 2.3], [d1 + 0.15, 0, 2.3], [d0 - 0.15, 0, 2.3]], '#3b4048'));
+        out.push(flip ? shutter(w0, w1, 0.25, 2.3, '#7c8189', 8) : win(w0, w1, 0.25, 2.3, '#232a35'));
+        const [u0, u1] = span(x0 + 0.5, x0 + 2.5), [v0, v1] = span(x0 + 3.1, x0 + 5.9);
+        out.push(win(u0, u1, 3.2, 4.6, '#232a35'), flip ? win(v0, v1, 3.2, 4.6, '#232a35') : shutter(v0, v1, 3.2, 4.6, '#7c8189', 6));
+        out.push(poly([[x0, -0.03, 0], [x0 + HW, -0.03, 0], [x0 + HW, -0.03, h], [x0, -0.03, h]], 'rgba(10,12,16,.32)'));
+        out.push(poly([slope(x0, 0), slope(x0 + HW, 0), slope(x0 + HW, 1), slope(x0, 1)], 'rgba(10,12,16,.16)'));
+        const hd0 = flip ? x0 + 0.3 : x0 + 1.8, hd1 = flip ? x0 + HW - 1.8 : x0 + HW - 0.3;
+        out.push(box(hd0, hd1, -3.2, -2.9, 0, 0.75, { top: '#1f2a20', side: '#162016', front: '#1b241b' }));
+        if (snowy) out.push(snowRim([hd0, -3.05, 0.75], [hd1, -3.05, 0.75], 2.4));
+        return out.join('');
+      };
+      parts.push(neighbour(Xl, false), neighbour(Xl + HW, true), neighbour(X1, true), neighbour(X1 + HW, false));
+      parts.push(`<path d="${[Xl + HW, X0, X1, X1 + HW].map(x => path([[x, -0.04, 0], [x, -0.04, h]])).join(' ')}" stroke="rgba(0,0,0,.4)" stroke-width="1"/>`);
+      // our house: the charger and the big window (warm when the house uses power), the battery and the front door
+      // under a small canopy, two windows upstairs
+      const bw0 = X0 + 0.75, bw1 = X0 + 2.8;
+      parts.push(win(bw0, bw1, 0.25, 2.3, lit ? `url(#${id('win')})` : '#232a35'));
+      parts.push(`<path d="${path([[(bw0 + bw1) / 2, -0.02, 0.25], [(bw0 + bw1) / 2, -0.02, 2.3]])}" stroke="#121418" stroke-width="1.6"/>`);
+      if (lit) parts.push(`<ellipse cx="${P((bw0 + bw1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="30" ry="6" fill="url(#${id('spill')})"/>`);
+      const dr0 = X0 + 4.95, dr1 = X0 + 5.95;
+      parts.push(win(dr0, dr1, 0, 2.25, '#2a2e35'), poly([[dr0 + 0.15, -0.02, 1.5], [dr1 - 0.15, -0.02, 1.5], [dr1 - 0.15, -0.02, 2.0], [dr0 + 0.15, -0.02, 2.0]], '#3d4654'));
+      parts.push(box(dr0 - 0.15, dr1 + 0.15, -0.45, 0, 2.3, 2.45, { top: '#4a5059', side: '#33373e', front: '#3b4048' }));
+      if (snowy) parts.push(snowRim([dr0 - 0.15, -0.22, 2.45], [dr1 + 0.15, -0.22, 2.45], 2.4));
+      parts.push(win(X0 + 0.6, X0 + 2.6, 3.2, 4.6, '#232a35'), win(X0 + 4.0, X0 + 6.0, 3.2, 4.6, '#232a35'));
+      // the roof: snow rims and our solar panels
+      if (snowy) parts.push(snowRim(slope(Xl - o, 0), slope(Xr + o, 0), 5), snowRim(slope(Xl - o, 1), slope(Xr + o, 1), 4));
+      if (hasSolar) {
+        const cols = 4, rows = 3, x0 = X0 + 0.3, x1 = X1 - 0.3, v0 = 0.14, v1 = 0.9, gx = 0.05, gv = 0.012;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
+          const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
+          parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
+          parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
+        }
+        if (snowy) parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3));
+        solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
+      }
+      // light lines on the wall, all meeting at the box between the upstairs windows
+      const jx0 = X0 + 2.9, jx1 = X0 + 3.45, jxc = (jx0 + jx1) / 2, jz0 = 2.5, jz1 = 3.15;
+      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, jz1]], solar, false, '#f5c542'));
+      parts.push(cable([[jx0, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.32]], (house || 0) + dev, false));
+      const gY = sY + 5, gEnd = [VB[0] + VB[2] - 4, gY], gx = X1 - 0.2;
+      parts.push(cable([[jx1, yw, 2.95], [gx, yw, 2.95], [P(gx, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
+      // the charger on the wall left of the big window, the car on the front garden in front of it while it is plugged in
+      let carSvg = '';
+      if (charger) {
+        const cx0 = X0 + 0.2, cx1 = X0 + 0.55, cxm = (cx0 + cx1) / 2;
+        parts.push(cable([[jx0, yw, 2.95], [cxm, yw, 2.95], [cxm, yw, 1.7]], charging ? evW : 0, false));
+        parts.push(box(cx0, cx1, -0.2, 0, 0.9, 1.7, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
+        parts.push(poly([[cx0 + 0.08, -0.21, 1.42], [cx1 - 0.08, -0.21, 1.42], [cx1 - 0.08, -0.21, 1.5], [cx0 + 0.08, -0.21, 1.5]], charging ? '#7ee396' : '#8b929c'));
+        if (carHere) carSvg = carModel(X0 + 0.3, X0 + 2.25, -5.5, P(cxm, -0.2, 0.9));
+        lay.ev = [P(cx0, -0.2, 1.3), -30, -66];
+      }
+      if (b) {
+        const ba0 = X0 + 3.5, ba1 = X0 + 4.2, bam = (ba0 + ba1) / 2;
+        parts.push(cable([[jx1, yw, 2.62], [bam, yw, 2.62], [bam, yw, 2.0]], bat, bat < 0));
+        parts.push(box(ba0, ba1, -0.3, 0, 0.45, 2.0, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
+        const soc = clamp(b.soc || 0, 0, 100) / 100;
+        parts.push(poly([[ba0 + 0.1, -0.31, 0.6], [ba0 + 0.17, -0.31, 0.6], [ba0 + 0.17, -0.31, 0.6 + 1.25 * soc], [ba0 + 0.1, -0.31, 0.6 + 1.25 * soc]], C.line, ` style="filter:drop-shadow(0 0 2px ${C.line})"`));
+        lay.bat = [P(bam, -0.3, 2.0), 250, -112];
+      }
+      parts.push(box(jx0, jx1, -0.16, 0, jz0, jz1, { top: '#5d636c', side: '#3a3e45', front: '#4a4f57' }));
+      parts.push(carSvg);
+      if (solarAnchor) lay.solar = [solarAnchor, solarAnchor[0], -165];
+      lay.house = [P(X0 + 1.4, 0, 1.6), -30, -112];
+      lay.grid = [gEnd, 252, 58];
+    } else {
+      // the driveway in front of the garage
+      parts.push(poly([[0.3, 0, 0], [5.8, 0, 0], [5.8, -7, 0], [0.3, -7, 0]], `url(#${id('drive')})`));
+      parts.push(`<path d="${path([[0.3, 0, 0], [0.3, -7, 0]])} ${path([[5.8, 0, 0], [5.8, -7, 0]])}" stroke="rgba(255,255,255,.07)" stroke-width="1"/>`);
+      // left gable end, front wall, roof
+      parts.push(poly([[0, 0, 0], [0, D, 0], [0, D, h], [0, D / 2, H], [0, 0, h]], C.end));
+      parts.push(poly([[0, 0, 0], [W, 0, 0], [W, 0, h], [0, 0, h]], `url(#${id('wall')})`));
+      // the garage on the left: open with its light on when a charger is configured, else a closed door
+      const gx0 = 0.5, gx1 = 5.6, gz = 2.95, gd = 5.4, opening = [[gx0, 0, 0], [gx1, 0, 0], [gx1, 0, gz], [gx0, 0, gz]];
+      let evAnchor = null, carSvg = '';
+      const afterWall = [];
+      if (charger) {
+        parts.push(`<clipPath id="${id('gar')}"><polygon points="${pts(opening)}"/></clipPath>`);
+        const inner = [poly([[gx0, gd, 0], [gx1, gd, 0], [gx1, gd, gz], [gx0, gd, gz]], '#191c21'),
+          poly([[gx0, 0, 0], [gx1, 0, 0], [gx1, gd, 0], [gx0, gd, 0]], '#202329'),
+          poly([[gx1, 0, 0], [gx1, gd, 0], [gx1, gd, gz], [gx1, 0, gz]], '#15171b'),
+          `<ellipse cx="${P(3, 2, gz)[0].toFixed(1)}" cy="${(P(3, 2, gz)[1] + 16).toFixed(1)}" rx="44" ry="24" fill="url(#${id('glow')})"/>`];
+        // the charger on the right-hand wall inside, its light green while it charges
+        const chY0 = 2.3, chY1 = 2.8, chX = gx1 - 0.16;
+        inner.push(box(chX, gx1, chY0, chY1, 1.0, 1.85, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
+        inner.push(poly([[chX - 0.01, chY0 + 0.15, 1.55], [chX - 0.01, chY0 + 0.35, 1.55], [chX - 0.01, chY0 + 0.35, 1.65], [chX - 0.01, chY0 + 0.15, 1.65]], charging ? '#7ee396' : '#8b929c'));
+        if (carHere) carSvg = carModel(2.0, 3.95, -4.75, P(chX, chY0 + 0.25, 1.0));
+        parts.push(`<g clip-path="url(#${id('gar')})">${inner.join('')}</g>`);
+        afterWall.push(carSvg);
+        evAnchor = P(chX, (chY0 + chY1) / 2, 1.85);
+      } else {
+        parts.push(poly(opening, '#2b2f36'));
+        for (let k = 1; k < 7; k++) parts.push(`<path d="${path([[gx0, -0.01, gz * k / 7], [gx1, -0.01, gz * k / 7]])}" stroke="#1f2227" stroke-width="1"/>`);
+      }
+      parts.push(`<path d="${path([[gx0, -0.01, 0], [gx0, -0.01, gz], [gx1, -0.01, gz], [gx1, -0.01, 0]])}" fill="none" stroke="#3f444c" stroke-width="1.2"/>`);
+      parts.push(...afterWall);
+      // the big window on the right, warm when the house uses power
+      const wx0 = 10.3, wx1 = 13.9, wz0 = 0.15, wz1 = 2.7;
+      parts.push(poly([[wx0, -0.01, wz0], [wx1, -0.01, wz0], [wx1, -0.01, wz1], [wx0, -0.01, wz1]], lit ? `url(#${id('win')})` : '#232a35'));
+      parts.push(`<path d="${path([[wx0, -0.02, wz0], [wx1, -0.02, wz0], [wx1, -0.02, wz1], [wx0, -0.02, wz1], [wx0, -0.02, wz0]])} ${path([[(wx0 + wx1) / 2 - 0.6, -0.02, wz0], [(wx0 + wx1) / 2 - 0.6, -0.02, wz1]])} ${path([[wx1 - 0.6, -0.02, wz0], [wx1 - 0.6, -0.02, wz1]])}" fill="none" stroke="#121418" stroke-width="2"/>`);
+      if (lit) parts.push(`<ellipse cx="${P((wx0 + wx1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="52" ry="8" fill="url(#${id('spill')})"/>`);
+      // roof: the front slope with its verge, the left verge over the gable
+      parts.push(poly([slope(-o, 0), slope(W + o, 0), slope(W + o, 1), slope(-o, 1)], C.roof));
+      parts.push(`<path d="${path([[-o, -o, he], [-o, D / 2, H], [-o, D + o, he]])}" fill="none" stroke="${C.verge}" stroke-width="3" stroke-linejoin="round"/>`);
+      parts.push(`<path d="${path([slope(-o, 0), slope(W + o, 0)])}" fill="none" stroke="${C.verge}" stroke-width="2.6"/>`);
+      // snow: a soft rim along the gutter, the ridge and the gable edge, not the whole roof
+      if (snowy) parts.push(snowRim(slope(-o, 0), slope(W + o, 0), 6), snowRim(slope(-o, 1), slope(W + o, 1), 4.5),
+        snowRim([-o, -o, he], [-o, D / 2, H], 4));
+      parts.push(`<path d="${path([slope(W + o, 0), slope(W + o, 1)])} ${path([slope(-o, 1), slope(W + o, 1)])}" fill="none" stroke="#4a5059" stroke-width="1.4" stroke-linecap="round"/>`);
+      if (hasSolar) {
+        const cols = 8, rows = 3, x0 = 5.4, x1 = W - 0.3, v0 = 0.12, v1 = 0.92, gx = 0.05, gv = 0.012;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
+          const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
+          parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
+          parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
+        }
+        if (snowy) {
+          // a thin ridge of snow on the upper edge of the panels
+          parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3.2));
+        }
+        solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
+      }
+      // light lines on the wall, all meeting at the box in the middle
+      const jx0 = 8.45, jx1 = 9.0, jxc = (jx0 + jx1) / 2, yw = -0.04;
+      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, '#f5c542'));
+      parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false));
+      const gY = P(0, -1.1, 0)[1], gEnd = [P(W + 1.3, 0, 0)[0], gY];
+      parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
+      if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, false));
+      let batAnchor = null;
+      if (b) {
+        parts.push(cable([[jx0, yw, 1.8], [7.45, yw, 1.8]], bat, bat < 0));
+        // a white wall battery with a light strip that shows its charge
+        parts.push(box(6.25, 7.45, -0.34, 0, 0.2, 2.45, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
+        const soc = clamp(b.soc || 0, 0, 100) / 100;
+        parts.push(poly([[6.38, -0.35, 0.4], [6.46, -0.35, 0.4], [6.46, -0.35, 0.4 + 1.85 * soc], [6.38, -0.35, 0.4 + 1.85 * soc]], C.line, ` style="filter:drop-shadow(0 0 2px ${C.line})"`));
+        batAnchor = P(6.85, -0.34, 0.2);
+      }
+      parts.push(box(jx0, jx1, -0.16, 0, 1.45, 2.15, { top: '#5d636c', side: '#3a3e45', front: '#4a4f57' }));
+      if (solarAnchor) lay.solar = [solarAnchor, solarAnchor[0] - 20, -156];
+      lay.house = [P((wx0 + wx1) / 2 + 0.3, 0, wz1 - 0.6), 248, -98];
+      if (evAnchor) lay.ev = [evAnchor, -30, -112];
+      if (batAnchor) lay.bat = [batAnchor, batAnchor[0] - 34, 46];
+      lay.grid = [gEnd, 252, 46];
     }
-    parts.push(box(jx0, jx1, -0.16, 0, 1.45, 2.15, { top: '#5d636c', side: '#3a3e45', front: '#4a4f57' }));
+    if (wx) parts.push(weatherFront(wx, VB));
     // labels with leader lines, like a product shot
     const kw = w => f.watt(Math.abs(w || 0));
     const cw = Math.max(280, this.clientWidth || 600), u = VB[2] / cw; // scene units per screen pixel
@@ -1793,24 +2187,25 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * 0.8).toFixed(1)}" font-size="${fV.toFixed(2)}" font-weight="500" fill="#f4f5f7">${valueHtml}</text>`;
     };
     const labels = [];
-    if (solarAnchor) labels.push(chip(solarAnchor, solarAnchor[0] - 20, -156, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length));
-    labels.push(chip(P((wx0 + wx1) / 2 + 0.3, 0, wz1 - 0.6), 248, -98, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length));
-    if (evAnchor) {
+    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length));
+    labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length));
+    if (lay.ev) {
       const v = charging ? kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
-      labels.push(chip(evAnchor, -30, -112, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7));
+      labels.push(chip(...lay.ev, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7));
     }
-    if (batAnchor) {
+    if (lay.bat) {
       const v = Math.abs(bat) < 15 ? f.pct(b.soc) : `${f.pct(b.soc)} · ${kw(bat)}`;
-      labels.push(chip(batAnchor, batAnchor[0] - 34, 46, 'battery', f.s('fl_bat') + (Math.abs(bat) < 15 ? '' : ' · ' + f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')), esc(v), v.length));
+      labels.push(chip(...lay.bat, 'battery', f.s('fl_bat') + (Math.abs(bat) < 15 ? '' : ' · ' + f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')), esc(v), v.length));
     }
-    if (grid != null) { const gA = gEnd; labels.push(chip(gA, 252, 46, 'grid', `${f.s('fl_grid')}${Math.abs(grid) < 15 ? '' : ' · ' + f.s(grid >= 0 ? 'fl_import' : 'fl_export')}`, esc(kw(grid)), kw(grid).length)); }
-    const svg = `<svg viewBox="${VB.join(' ')}" role="img" aria-label="${esc(f.s('fl_title'))}">
+    if (grid != null) labels.push(chip(...lay.grid, 'grid', `${f.s('fl_grid')}${Math.abs(grid) < 15 ? '' : ' · ' + f.s(grid >= 0 ? 'fl_import' : 'fl_export')}`, esc(kw(grid)), kw(grid).length));
+    const svg = `<svg viewBox="${VB.join(' ')}" role="img" aria-label="${esc(f.s('fl_title') + (wx ? ' · ' + wx.text : ''))}">
       <defs><linearGradient id="${id('panel')}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d3856"/><stop offset=".55" stop-color="#1d2438"/><stop offset="1" stop-color="#262f49"/></linearGradient>
-        <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2029"/><stop offset="1" stop-color="#262c37"/></linearGradient>
-        <linearGradient id="${id('gnd')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262a31"/><stop offset="1" stop-color="#1b1e23"/></linearGradient>
+        <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
+        <linearGradient id="${id('gnd')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${gnd[0]}"/><stop offset="1" stop-color="${gnd[1]}"/></linearGradient>
         <linearGradient id="${id('wall')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.wallTop}"/><stop offset="1" stop-color="${C.wallBot}"/></linearGradient>
         <linearGradient id="${id('bat')}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e9ecf0"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
         <linearGradient id="${id('win')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7dca2"/><stop offset=".6" stop-color="#d9a964"/><stop offset="1" stop-color="#8a6236"/></linearGradient>
+        <linearGradient id="${id('roofrow')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3c424c"/><stop offset="1" stop-color="#30353d"/></linearGradient>
         <linearGradient id="${id('drive')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d3138"/><stop offset="1" stop-color="#25282e"/></linearGradient>
         <radialGradient id="${id('glow')}"><stop offset="0" stop-color="rgba(255,240,215,.22)"/><stop offset="1" stop-color="rgba(255,240,215,0)"/></radialGradient>
         <radialGradient id="${id('spill')}"><stop offset="0" stop-color="rgba(247,206,140,.28)"/><stop offset="1" stop-color="rgba(247,206,140,0)"/></radialGradient></defs>

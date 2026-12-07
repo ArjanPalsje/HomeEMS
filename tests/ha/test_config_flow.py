@@ -145,6 +145,27 @@ async def test_options_menu_grid(recorder_mock, hass: HomeAssistant) -> None:
     assert "export_limit_w" not in entry.options
 
 
+async def test_options_display_weather(recorder_mock, hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={k: v for k, v in GRID.items() if k != "name"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "display" in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "display"})
+    assert result["step_id"] == "display"
+    with _no_setup():
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"weather_entity": "weather.home"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["weather_entity"] == "weather.home"
+    assert entry.options["house_style"] == "detached"  # the default
+    # clearing the field removes the setting
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "display"})
+    with _no_setup():
+        await hass.config_entries.options.async_configure(result["flow_id"], {"house_style": "terraced"})
+    assert "weather_entity" not in entry.options
+    assert entry.options["house_style"] == "terraced"
+
+
 def _nested(result, flat: dict) -> dict:
     """Put flat form values into the sections of the shown form."""
     from homeassistant.data_entry_flow import section  # noqa: PLC0415

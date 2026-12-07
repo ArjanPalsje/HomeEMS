@@ -185,7 +185,8 @@
           "meters": "Meters en vertragingen",
           "tariff_type": "Stroomprijs",
           "forecast": "Verbruik en zonnevoorspelling",
-          "control": "Regeling en planning"
+          "control": "Regeling en planning",
+          "display": "Weergave"
         }
       },
       "grid": {
@@ -386,6 +387,17 @@
           "economic_gate": "Vergelijk de huidige prijs met de kosten van de opgeslagen energie.",
           "terminal_factor": "Deel van de gemiddelde prijs dat de energie aan het eind van de horizon nog waard is."
         }
+      },
+      "display": {
+        "title": "Weergave",
+        "data": {
+          "house_style": "Huis",
+          "weather_entity": "Weer"
+        },
+        "data_description": {
+          "house_style": "Het huis dat op het overzicht wordt getekend.",
+          "weather_entity": "Wordt getoond in de lucht boven het huis op het overzicht: regen, mist, wolken, zon, maan, sneeuw."
+        }
       }
     },
     "error": {
@@ -497,11 +509,14 @@
                 "direction_discharge_option": "Keuze voor ontladen",
                 "mode_entity": "Bedrijfsmodus (keuzelijst)",
                 "mode_option": "Modus voor sturing door HomeEMS",
-                "mode_restore_s": "Modus controleren elke"
+                "mode_restore_s": "Modus controleren elke",
+                "stall_kick_option": "Wisselmodus als de accu stilstaat",
+                "stall_s": "Stilstand voordat er gewisseld wordt"
               },
               "data_description": {
                 "direction_entity": "Alleen bij aansturing met een instelling plus een richting.",
-                "mode_entity": "Modus waarin de accu instellingen van HomeEMS accepteert."
+                "mode_entity": "Modus waarin de accu instellingen van HomeEMS accepteert.",
+                "stall_kick_option": "Blijft de accu op 0 W terwijl HomeEMS vermogen vraagt, dan kiest HomeEMS kort deze modus en daarna weer de modus voor sturing. Anker SOLIX: custom_mode. Leeg laten om dit uit te zetten."
               }
             },
             "advanced": {
@@ -1126,6 +1141,13 @@
         "cooling": "Airco",
         "hot_water": "Boiler",
         "switched": "Schakelbare verbruiker"
+      }
+    },
+    "house_style": {
+      "options": {
+        "detached": "Vrijstaand huis met garage",
+        "semi_detached": "Twee-onder-een-kap met garage",
+        "terraced": "Rijtjeshuis (tussenwoning)"
       }
     }
   },

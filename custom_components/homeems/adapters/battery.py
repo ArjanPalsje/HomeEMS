@@ -13,6 +13,12 @@ jumps from charging to discharging in one step.
 An optional watchdog keeps an operating-mode ``select`` on the option that
 allows external control (some batteries fall back to their own mode after a
 communication problem).
+
+Stall detection: some batteries accept a new setpoint in the external mode but
+keep standing still until that mode is selected again. When a configured
+"kick" option is set and the battery stays near 0 W for a while although a
+real power is asked, the adapter selects the kick option, then the control
+option again, and repeats the setpoint.
 """
 
 from __future__ import annotations
@@ -31,7 +37,7 @@ from ..const import (
     CONF_CONTROL_TYPE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY, CONF_DISCHARGE_POWER,
     CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MIN_SOC, CONF_MIN_SOC_ENTITY,
     CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT,
-    CONF_SOC_ENTITY, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
+    CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_STALL_S, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
 )
 from . import as_float, read
 
@@ -60,6 +66,10 @@ class BatteryAdapter:
         self._custom_since: float | None = None
         self._last_restore_t = 0.0
         self.last_error: str | None = None
+        self._stall_since: float | None = None
+        self._stall_sign = 0
+        self._last_kick_t: float | None = None
+        self._kick_backoff = 300.0
 
     def _c(self, key: str) -> Any:
         return self.conf.get(key)
@@ -195,3 +205,48 @@ class BatteryAdapter:
         except HomeAssistantError as err:
             return f"restore_failed: {err}"
         return f"restored {entity} from {state.state} to {option}"
+
+    # ----------------------------------------------------------------- stall
+    STALL_MIN_W = 200.0  # smaller requests are not checked
+
+    async def async_check_stall(self, now: float, setpoint: float, reading: BatteryReading) -> str | None:
+        """Re-select the control mode when the battery ignores a real setpoint. Returns a log message."""
+        entity, option, kick = self._c(CONF_MODE_ENTITY), self._c(CONF_MODE_OPTION), self._c(CONF_STALL_OPTION)
+        if not entity or not option or not kick or kick == option:
+            return None
+        state = self.hass.states.get(entity)
+        sign = 1 if setpoint > 0 else -1
+        measured = reading.power_w
+        stalled = (
+            state is not None and state.state == option
+            and abs(setpoint) >= self.STALL_MIN_W and measured is not None
+            and measured * sign < max(50.0, 0.1 * abs(setpoint))
+            and reading.soc is not None
+            and (reading.soc < reading.max_soc - 1 if sign > 0 else reading.soc > reading.min_soc + 1)
+        )
+        if not stalled or sign != self._stall_sign:
+            if not stalled and self._last_kick_t is not None and measured is not None and abs(measured) >= self.STALL_MIN_W:
+                self._kick_backoff = 300.0  # the battery follows again
+            self._stall_since = now if stalled else None
+            self._stall_sign = sign if stalled else 0
+            return None
+        if now - self._stall_since < float(self._c(CONF_STALL_S) or 90):
+            return None
+        if self._last_kick_t is not None and now - self._last_kick_t < self._kick_backoff:
+            return None
+        options = state.attributes.get("options")
+        if options and kick not in options:
+            return f"stall_kick_unknown_option: {kick}"
+        if self._last_kick_t is not None:
+            self._kick_backoff = min(1800.0, self._kick_backoff * 2)
+        self._last_kick_t = now
+        self._stall_since = now
+        try:
+            await self._call("select", "select_option", {"entity_id": entity, "option": kick})
+            await asyncio.sleep(2)
+            await self._call("select", "select_option", {"entity_id": entity, "option": option})
+        except HomeAssistantError as err:
+            return f"stall_kick_failed: {err}"
+        self._custom_since = None
+        await self.async_set(setpoint, force=True)
+        return f"battery stood still at {setpoint:.0f} W: selected {kick} and {option} again"

@@ -1,0 +1,115 @@
+"""EV charger adapter (generic: current ``number`` + optional enable entity).
+
+The enable entity may be a ``switch``/``input_boolean`` (on/off) or a
+``select`` with configurable on/off options (e.g. go-e "force state").
+Current writes are rate-limited because many chargers store the value in
+flash memory.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+
+from ..const import (
+    CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CURRENT_ENTITY,
+    CONF_CURRENT_WRITE_INTERVAL_S, CONF_ENABLE_ENTITY, CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_EV_SOC_ENTITY, DEFAULTS,
+)
+from . import domain_of, read, reported_at, state_in
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class ChargerAdapter:
+    def __init__(self, hass: HomeAssistant, conf: dict[str, Any]) -> None:
+        self.hass = hass
+        self.conf = {**DEFAULTS, **conf}
+        self._last_current: float | None = None
+        self._last_enabled: bool | None = None
+        self._last_write_t = 0.0
+        self.last_error: str | None = None
+
+    def entities(self) -> list[str]:
+        keys = (CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY, CONF_CHARGER_POWER, CONF_CHARGER_ENERGY,
+                CONF_CONNECTED_ENTITY, CONF_EV_SOC_ENTITY)
+        return [self.conf[k] for k in keys if self.conf.get(k)]
+
+    def connected(self) -> bool:
+        """Vehicle plugged in. Without a connection sensor a car is assumed present."""
+        if not self.conf.get(CONF_CONNECTED_ENTITY):
+            return True
+        return bool(state_in(self.hass, self.conf[CONF_CONNECTED_ENTITY], self.conf.get(CONF_CONNECTED_STATES)))
+
+    def power_w(self) -> float | None:
+        return read(self.hass, self.conf.get(CONF_CHARGER_POWER), "power")
+
+    def energy_kwh(self) -> float | None:
+        return read(self.hass, self.conf.get(CONF_CHARGER_ENERGY), "energy")
+
+    def soc(self) -> tuple[float | None, float | None]:
+        entity = self.conf.get(CONF_EV_SOC_ENTITY)
+        if not entity:
+            return None, None
+        state = self.hass.states.get(entity)
+        return read(self.hass, entity), reported_at(state)
+
+    def current_setting(self) -> float | None:
+        return read(self.hass, self.conf.get(CONF_CURRENT_ENTITY), "current")
+
+    async def _call(self, domain: str, service: str, data: dict) -> None:
+        await self.hass.services.async_call(domain, service, data, blocking=True)
+
+    async def _set_enabled(self, enabled: bool) -> None:
+        entity = self.conf.get(CONF_ENABLE_ENTITY)
+        if not entity or self._last_enabled == enabled:
+            return
+        domain = domain_of(entity)
+        if domain in ("select", "input_select"):
+            option = self.conf.get(CONF_ENABLE_ON if enabled else CONF_ENABLE_OFF)
+            if option:
+                await self._call(domain, "select_option", {"entity_id": entity, "option": option})
+        else:
+            await self._call("homeassistant", "turn_on" if enabled else "turn_off", {"entity_id": entity})
+        self._last_enabled = enabled
+
+    async def async_apply(self, amps: float, force: bool = False) -> bool:
+        """Set the current; 0 A pauses charging (via the enable entity when present)."""
+        now = time.monotonic()
+        interval = float(self.conf.get(CONF_CURRENT_WRITE_INTERVAL_S) or 0)
+        decreasing = self._last_current is not None and amps < self._last_current
+        if not force and not decreasing and now - self._last_write_t < interval:
+            return False
+        try:
+            if amps <= 0:
+                if self.conf.get(CONF_ENABLE_ENTITY):
+                    await self._set_enabled(False)
+                elif self._last_current != 0:
+                    await self._write_current(0)
+                self._last_current = 0.0
+            else:
+                if self._last_current != amps:
+                    await self._write_current(amps)
+                    self._last_current = amps
+                await self._set_enabled(True)
+        except (HomeAssistantError, ValueError) as err:
+            self.last_error = str(err)
+            _LOGGER.warning("Writing charger current failed: %s", err)
+            return False
+        self.last_error = None
+        self._last_write_t = now
+        return True
+
+    async def _write_current(self, amps: float) -> None:
+        entity = self.conf.get(CONF_CURRENT_ENTITY)
+        if not entity:
+            return
+        state = self.hass.states.get(entity)
+        if state is not None:
+            low = state.attributes.get("min")
+            if amps == 0 and low not in (None, 0):
+                return  # cannot write 0 A; pausing needs an enable entity
+        await self._call(domain_of(entity), "set_value", {"entity_id": entity, "value": amps})

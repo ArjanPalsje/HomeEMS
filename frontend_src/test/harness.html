@@ -1,0 +1,102 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeEMS EV report card harness</title>
+<style>
+  :root{--primary-color:#03a9f4;--primary-text-color:#212121;--secondary-text-color:#727272;--card-background-color:#fff;--secondary-background-color:#f2f4f5;--divider-color:rgba(0,0,0,.12);--error-color:#db4437;--warning-color:#ffa600;--success-color:#43a047;--text-primary-color:#fff}
+  body.dark{--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--card-background-color:#1c1c1c;--secondary-background-color:#282828;--divider-color:rgba(225,225,225,.12)}
+  body{margin:0;padding:16px;background:#fafafa;font-family:Roboto,"Segoe UI",system-ui,sans-serif}
+  body.dark{background:#111}
+  ha-card{display:block;background:var(--card-background-color);border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.12);max-width:1100px;margin:0 auto}
+  .bar{max-width:1100px;margin:0 auto 12px;display:flex;gap:8px;font-size:13px;color:#888}
+</style></head>
+<body>
+<div class="bar"><button onclick="document.body.classList.toggle('dark')">Toggle dark</button><span id="info"></span></div>
+<div id="host"></div>
+<script>
+// ---- minimal mock of the Home Assistant frontend ----
+customElements.define('ha-card', class extends HTMLElement {});
+const now = Date.now();
+const Q = 900000;
+// deterministic random
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const energy = [], power = [], status = [], price = [];
+let v = 1000.0;
+const start = now - 75 * 86400000;
+energy.push({ s: v.toFixed(3), lu: start / 1000 }); power.push({ s: '0', lu: start / 1000 }); status.push({ s: 'Idle', lu: start / 1000 });
+// sessions roughly every 1-3 days in the evening
+for (let d = start + 86400000; d < now - 3600000; d += (1 + Math.floor(rnd() * 3)) * 86400000) {
+  const s = Math.floor(d / 86400000) * 86400000 + (16 + rnd() * 6) * 3600000; // UTC 16-22h
+  const dur = (1 + rnd() * 5) * 3600000, kw = [3.6, 7.2, 11][Math.floor(rnd() * 3)];
+  if (s + dur > now) break;
+  status.push({ s: 'Charging', lu: s / 1000 });
+  let t = s;
+  // a pause of 6 minutes in the middle sometimes
+  const pauseAt = rnd() < 0.4 ? s + dur / 2 : null;
+  while (t < s + dur) {
+    if (pauseAt && t >= pauseAt && t < pauseAt + 360000) { if (power[power.length - 1].s !== '0') power.push({ s: '0', lu: t / 1000 }); t += 5000; continue; }
+    const pw = kw * 1000 * (0.97 + rnd() * 0.05);
+    power.push({ s: pw.toFixed(0), lu: t / 1000 });
+    const step = 5000 + rnd() * 3000;
+    v += pw * step / 3600000 / 1000;
+    t += step;
+    energy.push({ s: v.toFixed(3), lu: t / 1000 });
+  }
+  status.push({ s: 'Complete', lu: (s + dur) / 1000 });
+  power.push({ s: '0', lu: (s + dur) / 1000 });
+}
+// quarter prices with a ~3 s logging delay and attribute timestamp; one missing hour
+for (let t = Math.floor(start / Q) * Q; t < now + 86400000; t += Q) {
+  const h = new Date(t).getUTCHours() + 1;
+  const p = 0.20 + 0.12 * Math.sin((h - 7) / 24 * 2 * Math.PI) + 0.06 * rnd() - (h >= 12 && h <= 14 && rnd() < 0.1 ? 0.3 : 0);
+  if (t > now) break;
+  price.push({ s: p.toFixed(5), lu: (t + 3000) / 1000, a: { timestamp: new Date(t).toISOString(), unit_of_measurement: 'EUR/kWh' } });
+}
+const DATA = { 'sensor.charger_energy': energy, 'sensor.charger_power': power, 'sensor.charger_status': status, 'sensor.homeems_import_price': price };
+const userData = {};
+const hass = {
+  // HomeEMS: the card finds its sources through the entity registry (no entities in the card config)
+  config: { time_zone: 'Europe/Berlin', currency: 'EUR' },
+  locale: { language: 'en' },
+  entities: {
+    'sensor.driveway_charging_current_setpoint': { platform: 'homeems', translation_key: 'ev_current_setpoint' },
+    'sensor.homeems_import_price': { platform: 'homeems', translation_key: 'import_price' },
+  },
+  states: {
+    'sensor.charger_energy': { state: v.toFixed(3), attributes: { unit_of_measurement: 'kWh', state_class: 'total_increasing', device_class: 'energy' } },
+    'sensor.charger_power': { state: '0', attributes: { unit_of_measurement: 'W' } },
+    'sensor.charger_status': { state: 'Idle', attributes: {} },
+    'sensor.homeems_import_price': { state: '0.25', attributes: { unit_of_measurement: 'EUR/kWh' } },
+    'sensor.driveway_charging_current_setpoint': { state: '0', attributes: { unit_of_measurement: 'A',
+      energy_entity: 'sensor.charger_energy', power_entity: 'sensor.charger_power', connected_entity: 'sensor.charger_status' } },
+  },
+  async callWS(msg) {
+    await new Promise(r => setTimeout(r, 60));
+    if (msg.type === 'frontend/get_user_data') return { value: userData[msg.key] ?? null };
+    if (msg.type === 'frontend/set_user_data') { userData[msg.key] = msg.value; return null; }
+    if (msg.type === 'history/history_during_period') {
+      const s = Date.parse(msg.start_time) / 1000, e = Date.parse(msg.end_time) / 1000, out = {};
+      for (const id of msg.entity_ids) {
+        const rows = DATA[id] || [];
+        let before = null; const inside = [];
+        for (const r of rows) { if (r.lu <= s) before = r; else if (r.lu < e) inside.push(r); }
+        const list = (before ? [{ ...before, lu: s }] : []).concat(inside).map(r => msg.minimal_response ? { s: r.s, lu: r.lu } : r);
+        out[id] = list;
+      }
+      return out;
+    }
+    throw new Error('unsupported ' + msg.type);
+  },
+};
+window.__hass = hass;
+document.getElementById('info').textContent = `mock: ${energy.length} meter rows, ${power.length} power rows, ${price.length} prices`;
+</script>
+<script src="../../custom_components/homeems/frontend/homeems-ev-report-card.js"></script>
+<script>
+const card = document.createElement('homeems-ev-report-card');
+card.setConfig({ type: 'custom:homeems-ev-report-card', title: 'EV Charging Reports',
+  settings: { default_tariff: 'variable', fixed_price: 0.30, meter_certified: false },
+  report: { employee: 'Test Employee', employer: 'Example Ltd.', location: 'Home' } });
+card.hass = hass;
+document.getElementById('host').appendChild(card);
+</script>
+</body></html>

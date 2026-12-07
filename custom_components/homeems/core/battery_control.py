@@ -1,0 +1,224 @@
+"""Real-time home-battery control.
+
+:class:`ZeroGridController` is a PI controller that steers the battery
+setpoint so the grid power reaches a target (normally 0 W: "zero on the
+meter"). It keeps the safety features of the proven Node-RED version:
+
+* bumpless (re)start from what the battery is doing now;
+* rate limit (W per second) and saturation at the SOC-dependent limits;
+* anti-windup by back-calculation, and no artificial bias at a one-sided
+  limit (empty battery while importing, full battery while exporting);
+* **settling**: after a large setpoint step the integral is frozen for
+  ``settle_s`` seconds (battery response + meter delay), so a lagging meter
+  does not wind the controller up and cause oscillation.
+
+:func:`decide` turns the user mode, the plan and the economics into one
+instruction for this second.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+MODE_AUTO = "auto"
+MODE_ZERO_GRID = "zero_grid"
+MODE_CHARGE = "charge"
+MODE_HOLD = "hold"
+MODE_OFF = "off"
+BATTERY_MODES = [MODE_AUTO, MODE_ZERO_GRID, MODE_CHARGE, MODE_HOLD, MODE_OFF]
+
+
+@dataclass(slots=True)
+class PIConfig:
+    kp: float = 0.7
+    ki: float = 0.09
+    max_step_w_per_s: float = 1200.0
+    target_w: float = 0.0
+    deadband_w: float = 0.0
+    settle_s: float = 3.0
+    settle_step_w: float = 300.0
+    restart_gap_s: float = 5.0
+
+
+@dataclass(slots=True)
+class PIState:
+    integral: float = 0.0
+    output: float = 0.0
+    t: float = 0.0
+    settle_until: float = 0.0
+
+
+class ZeroGridController:
+    def __init__(self, config: PIConfig) -> None:
+        self.config = config
+        self.state: PIState | None = None
+        self.last_error = 0.0
+        self.saturated = False
+
+    def reset(self, now: float, start_w: float, error_w: float = 0.0) -> None:
+        c = self.config
+        self.state = PIState(start_w + c.kp * error_w, start_w, now, now + c.settle_s)
+
+    def step(
+        self,
+        now: float,
+        grid_w: float,
+        feedback_w: float,
+        max_charge_w: float,
+        max_discharge_w: float,
+        target_w: float | None = None,
+    ) -> float:
+        """New battery setpoint (W, + = charge).
+
+        ``grid_w``: grid power (+ import) as best known now.
+        ``feedback_w``: what the battery is doing / was last told (signed).
+        """
+        c = self.config
+        target = c.target_w if target_w is None else target_w
+        error = grid_w - target
+        if abs(error) <= c.deadband_w:
+            error = 0.0
+        self.last_error = error
+        s = self.state
+        if s is None or now - s.t > c.restart_gap_s or now <= s.t - 1:
+            self.reset(now, max(-max_discharge_w, min(max_charge_w, feedback_w)), error)
+            s = self.state
+        assert s is not None
+        dt = min(3.0, max(0.2, now - s.t))
+        settling = now < s.settle_until
+        integral = s.integral if settling else s.integral - c.ki * error * dt
+        raw = integral - c.kp * error
+        bounded = min(max_charge_w, max(-max_discharge_w, raw))
+        step = c.max_step_w_per_s * dt
+        out = min(max_charge_w, max(-max_discharge_w, min(s.output + step, max(s.output - step, bounded))))
+        self.saturated = abs(out - raw) > 0.5
+        if self.saturated:
+            integral = out + c.kp * error
+            if bounded == 0 and ((max_discharge_w == 0 and error > 0) or (max_charge_w == 0 and error < 0)):
+                integral = 0.0
+        if abs(out - s.output) >= c.settle_step_w:
+            s.settle_until = now + c.settle_s
+        s.integral = integral
+        s.output = out
+        s.t = now
+        return out
+
+
+@dataclass(slots=True)
+class BatteryInputs:
+    """Everything :func:`decide` needs for one control step."""
+
+    mode: str
+    soc: float
+    min_soc: float
+    max_soc: float
+    max_charge_w: float
+    max_discharge_w: float
+    plan_action: str | None = None  # from the plan slot: charge_grid/charge_solar/discharge/hold/idle
+    plan_battery_w: float | None = None
+    plan_valid: bool = False
+    grid_headroom_w: float = 0.0  # import still allowed before the connection limit (excl. battery)
+    current_import_price: float | None = None
+    avg_charge_cost: float | None = None  # cost of the energy in the battery per kWh (incl. losses)
+    roundtrip_efficiency: float = 0.9
+    economic_gate: bool = True
+    protected_load_w: float = 0.0  # load the battery may not supply (EV, protected appliances)
+
+
+@dataclass(slots=True)
+class BatteryDecision:
+    kind: str  # "pi", "fixed", "off"
+    setpoint_w: float = 0.0
+    max_charge_w: float = 0.0
+    max_discharge_w: float = 0.0
+    target_w: float = 0.0
+    reason: str = ""
+    details: dict = field(default_factory=dict)
+
+
+def decide(i: BatteryInputs) -> BatteryDecision:
+    """What the battery should do right now."""
+    can_charge = i.soc < i.max_soc
+    can_discharge = i.soc > i.min_soc
+    max_ch = i.max_charge_w if can_charge else 0.0
+    max_dis = i.max_discharge_w if can_discharge else 0.0
+    target = i.protected_load_w  # import the protected load from the grid, cover the rest
+
+    if i.mode == MODE_OFF:
+        return BatteryDecision("off", 0.0, reason="mode_off")
+    if i.mode == MODE_CHARGE:
+        if not can_charge:
+            return BatteryDecision("pi", max_charge_w=0, max_discharge_w=0, target_w=target, reason="full")
+        sp = max(0.0, min(i.max_charge_w, i.grid_headroom_w))
+        return BatteryDecision("fixed", sp, reason="manual_charge")
+    if i.mode == MODE_HOLD:
+        return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="hold")
+
+    gate_blocked = False
+    if i.economic_gate and i.current_import_price is not None and i.avg_charge_cost is not None:
+        # discharging is only worth it when grid energy now costs more than the stored energy
+        gate_blocked = i.current_import_price <= i.avg_charge_cost / max(0.01, i.roundtrip_efficiency)
+
+    if i.mode == MODE_ZERO_GRID or not i.plan_valid:
+        reason = "zero_grid" if i.mode == MODE_ZERO_GRID else "no_plan"
+        return BatteryDecision(
+            "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,
+            target_w=target, reason="economic_hold" if gate_blocked else reason,
+        )
+
+    # MODE_AUTO with a valid plan
+    action = i.plan_action or "idle"
+    if action == "charge_grid" and can_charge:
+        planned = max(0.0, i.plan_battery_w or 0.0)
+        sp = max(0.0, min(i.max_charge_w, planned, i.grid_headroom_w))
+        return BatteryDecision("fixed", sp, reason="plan_grid_charge")
+    if action == "discharge":
+        return BatteryDecision(
+            "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,
+            target_w=target, reason="economic_hold" if gate_blocked else "plan_discharge",
+        )
+    # hold / idle / charge_solar: store surplus, keep the energy for later
+    return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="plan_hold")
+
+
+class ChargeCostLedger:
+    """Average cost of the energy currently stored in the battery.
+
+    Charging adds energy at the price paid (grid) or the export price missed
+    (solar); discharging removes energy at the running average.
+    """
+
+    def __init__(self, energy_kwh: float = 0.0, cost: float = 0.0) -> None:
+        self.energy_kwh = max(0.0, energy_kwh)
+        self.cost = max(0.0, cost)
+
+    @property
+    def average(self) -> float | None:
+        return self.cost / self.energy_kwh if self.energy_kwh > 0.05 else None
+
+    def charge(self, kwh: float, price: float) -> None:
+        if kwh <= 0:
+            return
+        self.energy_kwh += kwh
+        self.cost += kwh * max(0.0, price)
+
+    def discharge(self, kwh: float) -> None:
+        if kwh <= 0 or self.energy_kwh <= 0:
+            return
+        avg = self.cost / self.energy_kwh
+        take = min(kwh, self.energy_kwh)
+        self.energy_kwh -= take
+        self.cost = max(0.0, self.cost - take * avg)
+
+    def sync(self, stored_kwh: float) -> None:
+        """Keep the ledger consistent with the measured stored energy."""
+        if stored_kwh <= 0:
+            self.energy_kwh = 0.0
+            self.cost = 0.0
+            return
+        if self.energy_kwh > 0:
+            self.cost *= stored_kwh / self.energy_kwh
+        self.energy_kwh = stored_kwh
+
+    def as_dict(self) -> dict:
+        return {"energy_kwh": self.energy_kwh, "cost": self.cost}

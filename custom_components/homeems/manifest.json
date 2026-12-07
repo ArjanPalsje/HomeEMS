@@ -1,0 +1,20 @@
+{
+  "domain": "homeems",
+  "name": "HomeEMS",
+  "after_dependencies": [
+    "energy",
+    "frontend",
+    "http"
+  ],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "recorder"
+  ],
+  "documentation": "https://github.com/OWNER/homeems",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/OWNER/homeems/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

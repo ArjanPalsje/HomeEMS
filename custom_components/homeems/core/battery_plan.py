@@ -1,0 +1,255 @@
+"""Home-battery schedule optimiser (dynamic programming).
+
+The state is the stored energy above the minimum SOC, on a grid of
+``energy_step_kwh``. Working backwards from the end of the horizon, the
+optimiser computes for every state the cheapest cost-to-go; the forward
+pass then follows the best decisions with continuous energy (values between
+grid points are interpolated, so small steps are not rounded away).
+
+Per slot the decision is the battery AC power ``b`` (W, + = charge):
+
+* ``grid = load + fixed_load - solar + b`` (W, + = import);
+* discharging only covers ``load`` (never ``fixed_load``, never causes export,
+  unless ``allow_export``); charging from the grid only if ``allow_grid_charge``;
+* import above the connection limit is penalised, not forbidden, so the
+  planner always returns a schedule (the real-time controller enforces limits);
+* cost = import x import price - export x export price + wear x throughput
+  + penalties + value of what is left at the end.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+import math
+
+from .timeline import Slot, interp_curve
+
+INF = math.inf
+OVERLOAD_PENALTY = 10.0  # currency per kWh above the connection limit
+
+
+@dataclass(slots=True)
+class BatterySpec:
+    capacity_kwh: float
+    soc: float
+    min_soc: float = 0.0
+    max_soc: float = 100.0
+    max_charge_w: float = 3000.0
+    max_discharge_w: float = 3000.0
+    charge_efficiency: float = 0.95
+    # (DC-side power W, efficiency) pairs; a single pair means a constant
+    discharge_efficiency: Sequence[tuple[float, float]] = ((0.0, 0.95),)
+    allow_grid_charge: bool = True
+    allow_export: bool = False
+    wear_cost: float = 0.0
+    terminal_factor: float = 0.9
+    energy_step_kwh: float = 0.0  # 0 = automatic
+
+
+@dataclass(slots=True)
+class DispatchSlot:
+    start: float
+    end: float
+    import_price: float
+    export_price: float
+    load_w: float
+    fixed_load_w: float
+    solar_w: float
+    battery_w: float
+    grid_w: float
+    grid_charge_w: float
+    solar_charge_w: float
+    soc: float
+    action: str
+
+    def as_dict(self) -> dict:
+        return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in {
+            "start": self.start, "end": self.end, "import_price": self.import_price,
+            "export_price": self.export_price, "load_w": self.load_w, "fixed_load_w": self.fixed_load_w,
+            "solar_w": self.solar_w, "battery_w": self.battery_w, "grid_w": self.grid_w,
+            "grid_charge_w": self.grid_charge_w, "solar_charge_w": self.solar_charge_w,
+            "soc": self.soc, "action": self.action}.items()}
+
+
+@dataclass
+class BatteryPlan:
+    valid: bool
+    reason: str | None = None
+    dispatch: list[DispatchSlot] = field(default_factory=list)
+    cost: float = 0.0
+    cost_without_battery: float = 0.0
+
+    @property
+    def saving(self) -> float:
+        return self.cost_without_battery - self.cost
+
+    def slot_at(self, ts: float) -> DispatchSlot | None:
+        for d in self.dispatch:
+            if d.start <= ts < d.end:
+                return d
+        return None
+
+    def charge_windows(self, min_w: float = 25.0) -> list[dict]:
+        """Merged periods of planned grid charging."""
+        out: list[dict] = []
+        for d in self.dispatch:
+            if d.grid_charge_w <= min_w:
+                continue
+            energy = d.grid_charge_w * (d.end - d.start) / 3_600_000
+            if out and abs(out[-1]["end"] - d.start) < 1:
+                out[-1]["end"] = d.end
+                out[-1]["energy_kwh"] += energy
+                out[-1]["target_soc"] = d.soc
+            else:
+                out.append({"start": d.start, "end": d.end, "energy_kwh": energy, "target_soc": d.soc})
+        return out
+
+
+def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float) -> float:
+    if grid_w >= 0:
+        cost = grid_w * h / 1000 * s.import_price
+        if grid_w > max_import:
+            cost += (grid_w - max_import) * h / 1000 * OVERLOAD_PENALTY
+        return cost
+    exp = -grid_w
+    cost = -exp * h / 1000 * s.export_price
+    if exp > max_export:
+        cost += (exp - max_export) * h / 1000 * OVERLOAD_PENALTY
+    return cost
+
+
+def baseline_cost(slots: Sequence[Slot], max_import: float, max_export: float) -> float:
+    total = 0.0
+    for s in slots:
+        total += _grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import, max_export)
+    return total
+
+
+def optimise(
+    slots: Sequence[Slot],
+    battery: BatterySpec,
+    max_import_w: float,
+    max_export_w: float,
+) -> BatteryPlan:
+    """Cheapest battery schedule for ``slots``."""
+    if not slots:
+        return BatteryPlan(False, "no_slots")
+    b = battery
+    if b.capacity_kwh <= 0 or not (0 <= b.min_soc <= b.max_soc <= 100):
+        return BatteryPlan(False, "invalid_battery")
+    for prev, nxt in zip(slots, slots[1:]):
+        if abs(prev.end - nxt.start) > 1:
+            return BatteryPlan(False, "gap_in_slots")
+
+    low = b.capacity_kwh * b.min_soc / 100
+    capacity = b.capacity_kwh * (b.max_soc - b.min_soc) / 100
+    step = b.energy_step_kwh or max(0.02, capacity / 150)
+    n = max(1, math.ceil(capacity / step)) if capacity > 0 else 0
+    q = capacity / n if n else 1.0
+    eta_c = min(1.0, max(0.01, b.charge_efficiency))
+    curve = list(b.discharge_efficiency) or [(0.0, 0.95)]
+
+    def eta_d(dc_w: float) -> float:
+        return min(1.0, max(0.01, interp_curve(curve, dc_w)))
+
+    terminal_price = max(0.0, min(s.import_price for s in slots)) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
+
+    def interp(values: list[float], e: float) -> float:
+        if not n:
+            return values[0]
+        x = min(n, max(0.0, e / q))
+        i = int(x)
+        f = x - i
+        if i >= n or f < 1e-9:
+            return values[min(i, n)]
+        return values[i] * (1 - f) + values[i + 1] * f
+
+    stages = []
+    for s in slots:
+        h = s.hours
+        net = s.load_w + s.fixed_load_w - s.solar_w
+        supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
+        max_dis_w = b.max_discharge_w if b.allow_export else min(b.max_discharge_w, supp)
+        if b.allow_grid_charge:
+            max_ch_w = b.max_charge_w
+        else:
+            max_ch_w = min(b.max_charge_w, max(0.0, -net))
+        stages.append((s, h, net, max_ch_w, max_dis_w))
+
+    def decisions(e: float, stage) -> list[tuple[float, float]]:
+        """Candidate (end_energy, battery_w) pairs from energy ``e``."""
+        s, h, net, max_ch_w, max_dis_w = stage
+        if h <= 0:
+            return [(e, 0.0)]
+        gain = min(max_ch_w * h / 1000 * eta_c, capacity - e)
+        # discharge energy (DC) limited by AC power / efficiency
+        loss = min(max_dis_w * h / 1000 / eta_d(max_dis_w), e) if max_dis_w > 0 else 0.0
+        lo, hi = e - max(0.0, loss), e + max(0.0, gain)
+        ends = {lo, hi, e}
+        # exact self-consumption points
+        if net > 0 and max_dis_w > 0:
+            dc = min(net, max_dis_w) * h / 1000 / eta_d(min(net, max_dis_w))
+            ends.add(max(lo, e - dc))
+        if net < 0 and max_ch_w > 0:
+            ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c))
+        j0 = max(0, math.ceil((lo - 1e-9) / q)) if n else 0
+        j1 = min(n, math.floor((hi + 1e-9) / q)) if n else 0
+        for j in range(j0, j1 + 1):
+            ends.add(j * q)
+        out = []
+        for end in ends:
+            delta = end - e
+            if delta >= 0:
+                bw = delta / (h / 1000) / eta_c
+            else:
+                dc_w = -delta / (h / 1000)
+                bw = -dc_w * eta_d(dc_w)
+            out.append((end, bw))
+        return out
+
+    def stage_cost(e: float, stage, nxt: list[float]) -> tuple[float, float, float]:
+        s, h, net, _, _ = stage
+        best = (INF, e, 0.0)
+        for end, bw in decisions(e, stage):
+            grid = net + bw
+            cost = _grid_cost(grid, h, s, max_import_w, max_export_w)
+            cost += b.wear_cost * abs(end - e) + interp(nxt, end) + abs(end - e) * 1e-7
+            if cost < best[0] - 1e-12:
+                best = (cost, end, bw)
+        return best
+
+    values: list[list[float]] = [[]] * (len(stages) + 1)
+    values[-1] = [-(i * q) * terminal_price for i in range(n + 1)]
+    for k in range(len(stages) - 1, -1, -1):
+        nxt = values[k + 1]
+        stage = stages[k]
+        values[k] = [stage_cost(i * q, stage, nxt)[0] for i in range(n + 1)]
+
+    energy = min(capacity, max(0.0, b.capacity_kwh * b.soc / 100 - low))
+    dispatch: list[DispatchSlot] = []
+    total = 0.0
+    for k, stage in enumerate(stages):
+        s, h, net, _, _ = stage
+        _, end, bw = stage_cost(energy, stage, values[k + 1])
+        grid = net + bw
+        total += _grid_cost(grid, h, s, max_import_w, max_export_w)
+        surplus = max(0.0, -net)
+        solar_charge = min(max(0.0, bw), surplus)
+        grid_charge = max(0.0, bw - solar_charge)
+        if grid_charge > 25:
+            action = "charge_grid"
+        elif solar_charge > 25:
+            action = "charge_solar"
+        elif bw < -25:
+            action = "discharge"
+        elif net > 25 and b.max_discharge_w > 0 and energy > 1e-6:
+            action = "hold"  # load present but the plan keeps the energy for later
+        else:
+            action = "idle"
+        energy = end
+        dispatch.append(DispatchSlot(
+            s.start, s.end, s.import_price, s.export_price, s.load_w, s.fixed_load_w, s.solar_w,
+            bw, grid, grid_charge, solar_charge, 100 * (low + energy) / b.capacity_kwh, action,
+        ))
+    return BatteryPlan(True, None, dispatch, total, baseline_cost(slots, max_import_w, max_export_w))

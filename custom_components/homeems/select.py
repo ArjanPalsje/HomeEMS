@@ -1,0 +1,51 @@
+"""Mode selects: home battery and EV chargers."""
+
+from __future__ import annotations
+
+from homeassistant.components.select import SelectEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .core.battery_control import BATTERY_MODES
+from .core.ev import EV_MODES
+from .entity import HomeEMSEntity
+from .runtime import HomeEMSRuntime
+
+
+class BatteryModeSelect(HomeEMSEntity, SelectEntity):
+    _attr_options = BATTERY_MODES
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        b = rt.battery
+        super().__init__(rt, "battery_mode", b.subentry_id, b.name, "Battery")
+
+    @property
+    def current_option(self) -> str | None:
+        return self.runtime.battery.mode if self.runtime.battery else None
+
+    async def async_select_option(self, option: str) -> None:
+        self.runtime.set_battery_mode(option)
+
+
+class ChargerModeSelect(HomeEMSEntity, SelectEntity):
+    _attr_options = EV_MODES
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        c = rt.chargers[sid]
+        super().__init__(rt, "ev_mode", sid, c.name, "EV charger")
+
+    @property
+    def current_option(self) -> str | None:
+        return self.runtime.chargers[self.subentry_id].mode
+
+    async def async_select_option(self, option: str) -> None:
+        self.runtime.update_charger(self.subentry_id, mode=option)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    rt: HomeEMSRuntime = entry.runtime_data
+    if rt.battery is not None:
+        async_add_entities([BatteryModeSelect(rt)], config_subentry_id=rt.battery.subentry_id)
+    for sid in rt.chargers:
+        async_add_entities([ChargerModeSelect(rt, sid)], config_subentry_id=sid)

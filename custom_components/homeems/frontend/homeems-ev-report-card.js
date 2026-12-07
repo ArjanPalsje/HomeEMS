@@ -1,0 +1,2385 @@
+/*!
+ * homeems-ev-report-card — part of the HomeEMS integration for Home Assistant
+ * EV charging reimbursement reports (PDF / Excel) from Home Assistant history.
+ * Single file, no external dependencies. Generated from frontend_src/ — do not edit.
+ */
+(() => {
+'use strict';
+/* ---- engine.js ---- */
+/* ==========================================================================
+ * ENGINE — pure calculation code (no DOM, no Home Assistant).
+ * All times are epoch milliseconds (UTC). Energy in kWh, power in W,
+ * prices in EUR/kWh. Nothing in here rounds except the explicit
+ * report-level rounding in buildReport().
+ * ========================================================================== */
+const Engine = (() => {
+  'use strict';
+
+  const Q = 15 * 60 * 1000;           // one price quarter
+  const MIN = 60 * 1000;
+  const EPS_KWH = 0.0005;             // below half a Wh counts as "no energy"
+
+  const DEFAULTS = {
+    session_pause_minutes: 10,        // pauses shorter than this do not split a session
+    power_threshold_w: 100,           // power above this = actively charging
+    max_spread_minutes: 5,            // meter step spread window when nothing better is known
+    max_power_kw: 25,                 // a meter step implying more than this is implausible
+    min_session_kwh: 0.05,            // smaller clusters are reported as stray energy
+    stale_price_minutes: 60,          // a price older than this for a quarter is suspicious
+    large_gap_minutes: 30,            // meter gaps longer than this are reported
+    charging_states: ['charging', 'laden', 'lädt', 'laedt', 'ladend', 'charge', '2'],
+  };
+
+  const floorQ = t => Math.floor(t / Q) * Q;
+
+  /* ---------------------------------------------------------------- units */
+  function energyFactor(unit) {
+    const u = String(unit || '').trim().toLowerCase();
+    if (u === 'kwh') return 1;
+    if (u === 'wh') return 0.001;
+    if (u === 'mwh') return 1000;
+    return null;
+  }
+  function powerFactor(unit) {
+    const u = String(unit || '').trim().toLowerCase();
+    if (u === 'w') return 1;
+    if (u === 'kw') return 1000;
+    return null;
+  }
+  const isNum = v => v !== null && v !== '' && isFinite(Number(v));
+
+  /* ------------------------------------------------- normalise HA history */
+  // HA history rows: {s|state, lu|last_updated, lc|last_changed, a|attributes}
+  function rowTime(r) {
+    const v = r.lu ?? r.last_updated ?? r.lc ?? r.last_changed;
+    if (typeof v === 'number') return v * 1000;
+    return Date.parse(v);
+  }
+  function rowState(r) { return r.s ?? r.state; }
+  function rowAttr(r) { return r.a ?? r.attributes ?? null; }
+
+  function normalizeEnergy(rows, factor) {
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = rowState(r);
+      if (!isFinite(t)) continue;
+      out.push(isNum(s) ? { t, v: Number(s) * factor } : { t, v: null });
+    }
+    return dedupe(out);
+  }
+  function normalizePower(rows, factor) {
+    return normalizeEnergy(rows, factor);
+  }
+  function normalizeStatus(rows, chargingStates) {
+    const set = (chargingStates || DEFAULTS.charging_states).map(s => String(s).toLowerCase());
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = String(rowState(r) ?? '').toLowerCase();
+      if (!isFinite(t)) continue;
+      const unknown = s === 'unavailable' || s === 'unknown' || s === '';
+      out.push({ t, v: unknown ? null : set.includes(s) });
+    }
+    return dedupe(out);
+  }
+  // Prices: the effective start of a price is the block timestamp attribute
+  // when present, otherwise the change time snapped back to the quarter
+  // boundary when the change happened within 5 minutes after it.
+  function normalizePrice(rows) {
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = rowState(r), a = rowAttr(r) || {};
+      if (!isFinite(t)) continue;
+      let start = null;
+      const ts = a.timestamp || (a.full_block && a.full_block.from);
+      if (ts && isFinite(Date.parse(ts))) start = Date.parse(ts);
+      if (start === null || Math.abs(start - t) > 2 * Q) {
+        const f = floorQ(t);
+        start = (t - f) <= 5 * MIN ? f : t;
+      }
+      out.push({ t: start, v: isNum(s) ? Number(s) : null, raw_t: t });
+    }
+    out.sort((a, b) => a.t - b.t || a.raw_t - b.raw_t);
+    // keep the last record per effective start
+    const res = [];
+    for (const p of out) {
+      if (res.length && res[res.length - 1].t === p.t) res[res.length - 1] = p; else res.push(p);
+    }
+    return res;
+  }
+  function dedupe(arr) {
+    arr.sort((a, b) => a.t - b.t);
+    const res = [];
+    for (const p of arr) {
+      const last = res[res.length - 1];
+      if (last && last.t === p.t) { res[res.length - 1] = p; continue; }
+      if (last && last.v === p.v) continue;            // unchanged value
+      res.push(p);
+    }
+    return res;
+  }
+
+  /* -------------------------------------------- interval helpers (masks) */
+  // series of {t, v:bool|null} -> [{s,e}] where v===true
+  function boolIntervals(series, endT) {
+    const out = [];
+    for (let i = 0; i < series.length; i++) {
+      if (series[i].v !== true) continue;
+      const s = series[i].t;
+      const e = i + 1 < series.length ? series[i + 1].t : endT;
+      if (e > s) out.push({ s, e });
+    }
+    return mergeIntervals(out, 0);
+  }
+  function powerIntervals(series, thresholdW, endT) {
+    return boolIntervals(series.map(p => ({ t: p.t, v: p.v === null ? null : p.v > thresholdW })), endT);
+  }
+  function mergeIntervals(list, gap) {
+    const l = list.slice().sort((a, b) => a.s - b.s);
+    const out = [];
+    for (const iv of l) {
+      const last = out[out.length - 1];
+      if (last && iv.s - last.e <= gap) last.e = Math.max(last.e, iv.e);
+      else out.push({ s: iv.s, e: iv.e });
+    }
+    return out;
+  }
+  function clipIntervals(list, s, e) {
+    const out = [];
+    for (const iv of list) {
+      const a = Math.max(iv.s, s), b = Math.min(iv.e, e);
+      if (b > a) out.push({ s: a, e: b });
+    }
+    return out;
+  }
+  // integral of power (W·ms) over [s,e]
+  function powerIntegral(series, s, e) {
+    let sum = 0;
+    for (let i = 0; i < series.length; i++) {
+      const a = Math.max(series[i].t, s);
+      const b = Math.min(i + 1 < series.length ? series[i + 1].t : e, e);
+      if (b > a && series[i].v !== null && series[i].v > 0) sum += series[i].v * (b - a);
+    }
+    return sum;
+  }
+
+  /* ------------------------------------------------ energy pieces model
+   * A "piece" is energy known to have been delivered within [s,e] with a
+   * uniform density. Each meter increment becomes one or more pieces.
+   *   kind: 'measured'     consecutive meter readings close together
+   *         'interpolated' spread over a longer gap using power/status data
+   *         'assumed'      spread over a default window (no supporting data)
+   * ------------------------------------------------------------------- */
+  function buildPieces(energy, power, active, opts, issues) {
+    const o = Object.assign({}, DEFAULTS, opts);
+    const spread = o.max_spread_minutes * MIN;
+    const largeGap = o.large_gap_minutes * MIN;
+    const pieces = [];
+    let prev = null;
+    let lastRateKw = null;             // implied power of the last measured step
+    // implied power of the step following index i, when it is a short step
+    const nextRate = i => {
+      for (let j = i + 1; j < energy.length; j++) {
+        if (energy[j].v === null) return null;
+        const dt = energy[j].t - energy[j - 1].t, dv = energy[j].v - (energy[j - 1].v ?? NaN);
+        if (!(dt > 0) || !(dv > 0)) { if (dv === 0) continue; return null; }
+        return dt <= spread ? dv / (dt / 3600000) : null;
+      }
+      return null;
+    };
+    // place `dur` ms of charging backwards from `t`, inside the mask when given
+    const backFill = (t, from, dur, mask) => {
+      const ivs = mask ? clipIntervals(mask, from, t) : [{ s: from, e: t }];
+      const out = [];
+      let left = dur;
+      for (let k = ivs.length - 1; k >= 0 && left > 0; k--) {
+        const take = Math.min(left, ivs[k].e - ivs[k].s);
+        out.push({ s: ivs[k].e - take, e: ivs[k].e });
+        left -= take;
+      }
+      return left > 1 ? null : out.reverse();
+    };
+    for (let i = 0; i < energy.length; i++) {
+      const p = energy[i];
+      if (p.v === null) {
+        if (prev) issues.push({ level: 'warning', code: 'meter_unavailable', t: p.t,
+          msg: 'Energy meter unavailable from ' + iso(p.t) });
+        continue;
+      }
+      if (!prev) { prev = p; continue; }
+      const d = p.v - prev.v;
+      if (d < -EPS_KWH) {
+        issues.push({ level: 'error', code: 'meter_decrease', t: p.t,
+          msg: `Meter reading decreased by ${(-d).toFixed(3)} kWh at ${iso(p.t)} (reset or replaced meter). The step is ignored.` });
+        prev = p; continue;
+      }
+      if (d <= 0) { prev = p; continue; }
+      const gap = p.t - prev.t;
+      let made = null;
+      if (gap <= spread) {
+        made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
+        lastRateKw = d / (gap / 3600000);
+      } else {
+        // Large gap. Preference: power history > local charging rate > status mask > assumed.
+        if (power && power.length) {
+          const ints = powerIntervals(power, o.power_threshold_w, p.t);
+          const inside = clipIntervals(ints, prev.t, p.t);
+          const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
+          if (total > 0) {
+            made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * powerIntegral(power, iv.s, iv.e) / total, kind: 'interpolated' }))
+                         .filter(x => x.kwh > 0);
+          }
+        }
+        if (!made) {
+          // The meter only logs changes: a long gap followed by a small step
+          // usually means "idle, then charging resumed just before p.t".
+          // Use the charging rate seen right after (or right before) the gap.
+          const rate = nextRate(i) || lastRateKw;
+          if (rate && rate > 0.05) {
+            const dur = d / rate * 3600000;
+            const parts = dur < gap ? backFill(p.t, prev.t, dur, active && active.length ? active : null) : null;
+            if (parts && parts.length) {
+              const tot = parts.reduce((a, x) => a + x.e - x.s, 0);
+              made = parts.map(x => ({ s: x.s, e: x.e, kwh: d * (x.e - x.s) / tot, kind: 'interpolated' }));
+            }
+          }
+        }
+        if (!made && active && active.length) {
+          const inside = clipIntervals(active, prev.t, p.t);
+          const dur = inside.reduce((s, iv) => s + iv.e - iv.s, 0);
+          if (dur > 0) made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * (iv.e - iv.s) / dur, kind: 'interpolated' }));
+        }
+        if (!made) {
+          made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
+          if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
+            msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
+        } else if (gap > largeGap && d > 0.1) {
+          issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
+            msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
+        }
+      }
+      // plausibility: implied power of each piece
+      for (const m of made) {
+        const h = (m.e - m.s) / 3600000;
+        const kw = h > 0 ? m.kwh / h : Infinity;
+        if (kw > o.max_power_kw && m.kwh > 0.05) {
+          m.implausible = true;
+          issues.push({ level: 'error', code: 'implausible_step', t: m.e,
+            msg: `Meter step of ${m.kwh.toFixed(3)} kWh at ${iso(m.e)} implies ${kw.toFixed(1)} kW (> ${o.max_power_kw} kW).` });
+        }
+        pieces.push(m);
+      }
+      prev = p;
+    }
+    return pieces;
+  }
+
+  /* ------------------------------------------------------ sessions */
+  function detectSessions(pieces, activity, opts, issues) {
+    const o = Object.assign({}, DEFAULTS, opts);
+    const pause = o.session_pause_minutes * MIN;
+    let windows;
+    if (activity && activity.length) {
+      windows = mergeIntervals(activity, pause).map(w => ({ s: w.s, e: w.e, pieces: [], source: 'activity' }));
+    } else {
+      windows = [];
+    }
+    const stray = [];
+    for (const pc of pieces) {
+      const mid = (pc.s + pc.e) / 2;
+      let w = windows.find(x => mid >= x.s - pause && mid <= x.e + pause);
+      if (w) w.pieces.push(pc); else stray.push(pc);
+    }
+    // stray energy (or everything when no activity source) -> meter-only clusters
+    const clusters = [];
+    for (const pc of stray.sort((a, b) => a.s - b.s)) {
+      const last = clusters[clusters.length - 1];
+      if (last && pc.s - last.e <= pause) { last.e = Math.max(last.e, pc.e); last.pieces.push(pc); }
+      else clusters.push({ s: pc.s, e: pc.e, pieces: [pc], source: 'meter' });
+    }
+    const all = windows.concat(clusters).filter(w => w.pieces.length);
+    all.sort((a, b) => a.s - b.s);
+    const sessions = [];
+    for (const w of all) {
+      const kwh = w.pieces.reduce((s, p) => s + p.kwh, 0);
+      if (kwh < o.min_session_kwh) {
+        if (kwh > 0.005) issues.push({ level: 'info', code: 'small_cluster', t: w.s,
+          msg: `Ignored ${kwh.toFixed(3)} kWh around ${iso(w.s)} (below minimum session size of ${o.min_session_kwh} kWh).` });
+        continue;
+      }
+      if (w.source === 'meter' && activity && activity.length) {
+        issues.push({ level: 'warning', code: 'meter_only_session', t: w.s,
+          msg: `Energy at ${iso(w.s)} was not matched to a charging status/power period; session built from meter readings only.` });
+      }
+      const s = Math.min(w.s, ...w.pieces.map(p => p.s));
+      const e = Math.max(w.e, ...w.pieces.map(p => p.e));
+      sessions.push({ start: s, end: e, pieces: w.pieces.sort((a, b) => a.s - b.s), source: w.source });
+    }
+    return sessions;
+  }
+
+  /* ---------------------------------------------------- quarter binning */
+  // distribute pieces over quarters, optionally clipped to [from,to]
+  function toQuarters(pieces, from, to) {
+    const map = new Map();
+    for (const p of pieces) {
+      const dur = p.e - p.s;
+      const s = Math.max(p.s, from ?? -Infinity), e = Math.min(p.e, to ?? Infinity);
+      if (dur <= 0) {                               // instantaneous: attribute to its quarter
+        if (p.e >= (from ?? -Infinity) && p.e <= (to ?? Infinity)) add(map, floorQ(p.e - 1), p.kwh, p.kind);
+        continue;
+      }
+      if (e <= s) continue;
+      for (let q = floorQ(s); q < e; q += Q) {
+        const a = Math.max(q, s), b = Math.min(q + Q, e);
+        if (b > a) add(map, q, p.kwh * (b - a) / dur, p.kind);
+      }
+    }
+    return [...map.values()].sort((a, b) => a.start - b.start);
+  }
+  function add(map, q, kwh, kind) {
+    let r = map.get(q);
+    if (!r) { r = { start: q, end: q + Q, kwh: 0, measured_kwh: 0, interpolated_kwh: 0 }; map.set(q, r); }
+    r.kwh += kwh;
+    if (kind === 'measured') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;
+  }
+
+  /* ------------------------------------------------------- pricing */
+  function priceAt(prices, q, opts) {
+    // last price whose effective start <= q (+1s tolerance)
+    let lo = 0, hi = prices.length - 1, idx = -1;
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1;
+      if (prices[m].t <= q + 1000) { idx = m; lo = m + 1; } else hi = m - 1;
+    }
+    if (idx < 0) return { price: null, status: 'missing' };
+    const p = prices[idx];
+    if (p.v === null) return { price: null, status: 'unavailable' };
+    const staleMin = (opts && opts.stale_price_minutes) || DEFAULTS.stale_price_minutes;
+    if (q - p.t > staleMin * MIN) return { price: p.v, status: 'stale', since: p.t };
+    return { price: p.v, status: 'ok' };
+  }
+
+  // Converts the price entity value into the full consumer price per kWh.
+  // price_type 'consumer' : entity already includes everything that is not
+  //                         explicitly marked as excluded below.
+  // Flags *_included=false add the component on top; VAT is applied last
+  // over (base + additions) only when vat_included is false.
+  function consumerPrice(base, pc) {
+    if (base === null) return null;
+    let p = base;
+    if (pc.energy_tax_included === false) p += Number(pc.energy_tax_eur_kwh || 0);
+    if (pc.supplier_markup_included === false) p += Number(pc.supplier_markup_eur_kwh || 0);
+    if (pc.vat_included === false) p *= 1 + Number(pc.vat_percent || 0) / 100;
+    return p;
+  }
+
+  // Variable-tariff markup. Percentage markup is applied to the absolute
+  // value of the price so that it always *raises* the price; for negative
+  // prices this reduces the credit instead of enlarging it.
+  function applyVariableMarkup(p, pct, fixed) {
+    if (p === null) return null;
+    return p + Math.abs(p) * (Number(pct) || 0) / 100 + (Number(fixed) || 0);
+  }
+
+  /* ------------------------------------------------------ the report */
+  function round(v, d) { const f = Math.pow(10, d); return Math.round((v + Number.EPSILON * Math.sign(v)) * f) / f; }
+
+  function priceSession(session, prices, tariff, pc, opts) {
+    const quarters = toQuarters(session.pieces);   // full session (for VAST+ max)
+    for (const q of quarters) {
+      const r = priceAt(prices, q.start, opts);
+      q.base_raw = r.price; q.price_status = r.status;
+      q.base = consumerPrice(r.price, pc);
+    }
+    const charged = quarters.filter(q => q.kwh > EPS_KWH);
+    const known = charged.filter(q => q.base !== null);
+    const maxPrice = known.length ? Math.max(...known.map(q => q.base)) : null;
+    return { quarters, maxPrice, missingMax: known.length !== charged.length };
+  }
+
+  function costQuarter(q, tariff, sessionTariff) {
+    if (tariff.model === 'fixed') return { eff: Number(tariff.fixed_price), cost: q.kwh * Number(tariff.fixed_price) };
+    if (tariff.model === 'fixed_plus') return { eff: sessionTariff, cost: sessionTariff === null ? null : q.kwh * sessionTariff };
+    let base = q.base;
+    if (base === null) return { eff: null, cost: null };
+    if (tariff.negative_prices === 'zero' && base < 0) base = 0;
+    const eff = applyVariableMarkup(base, tariff.variable_markup_percent, tariff.variable_markup_fixed);
+    return { eff, cost: q.kwh * eff };
+  }
+
+  /**
+   * buildReport — the single entry point.
+   * input = { energy, power, status, price } normalised series
+   * period = { from, to } epoch ms
+   * tariff = { model:'fixed'|'fixed_plus'|'variable', fixed_price, fixed_plus_margin,
+   *            variable_markup_percent, variable_markup_fixed, negative_prices:'pass'|'zero' }
+   * pc = price composition flags (see consumerPrice)
+   */
+  function buildReport(input, period, tariff, pc, opts, excluded) {
+    const o = Object.assign({}, DEFAULTS, opts);
+    const issues = [];
+    const endT = Math.max(period.to, ...(input.energy || []).map(p => p.t), 0);
+    let activity = null, activitySource = 'meter';
+    if (input.status && input.status.some(p => p.v === true)) {
+      activity = boolIntervals(input.status, endT); activitySource = 'status';
+    } else if (input.power && input.power.length) {
+      activity = powerIntervals(input.power, o.power_threshold_w, endT); activitySource = 'power';
+    }
+    const pieces = buildPieces(input.energy || [], input.power, activity, o, issues);
+    const sessionsAll = detectSessions(pieces, activity, o, issues);
+    const prices = input.price || [];
+    const sessions = [];
+    for (const s of sessionsAll) {
+      if (s.end <= period.from || s.start >= period.to) continue;
+      const id = sessionId(s);
+      const priced = priceSession(s, prices, tariff, pc, o);
+      const margin = Number(tariff.fixed_plus_margin ?? 0.05);
+      const sessionTariff = tariff.model === 'fixed_plus'
+        ? (priced.maxPrice === null ? null : Math.max(Number(tariff.fixed_price), priced.maxPrice + margin))
+        : null;
+      // quarters inside the report period only
+      const inQ = toQuarters(s.pieces, period.from, period.to);
+      const qIndex = new Map(priced.quarters.map(q => [q.start, q]));
+      const qs = inQ.map(q => {
+        const full = qIndex.get(q.start) || {};
+        const r = Object.assign({}, q, { base_raw: full.base_raw ?? null, base: full.base ?? null, price_status: full.price_status || 'missing' });
+        const c = costQuarter(r, tariff, sessionTariff);
+        r.effective = c.eff; r.cost = c.cost;
+        r.markup_percent = tariff.model === 'variable' ? Number(tariff.variable_markup_percent || 0) : 0;
+        r.markup_fixed = tariff.model === 'variable' ? Number(tariff.variable_markup_fixed || 0) : 0;
+        return r;
+      });
+      const kwhFull = s.pieces.reduce((a, p) => a + p.kwh, 0);
+      const kwh = qs.reduce((a, q) => a + q.kwh, 0);
+      const sumCheck = Math.abs(toQuarters(s.pieces).reduce((a, q) => a + q.kwh, 0) - kwhFull);
+      const missing = qs.filter(q => q.kwh > EPS_KWH && q.cost === null);
+      const stale = qs.filter(q => q.kwh > EPS_KWH && q.price_status === 'stale');
+      const negative = qs.filter(q => q.kwh > EPS_KWH && q.base !== null && q.base < 0);
+      const interpolated = qs.reduce((a, q) => a + q.interpolated_kwh, 0);
+      const flags = [];
+      if (missing.length) flags.push({ level: 'error', code: 'missing_price', msg: `${missing.length} charged quarter(s) without a price.` });
+      if (tariff.model === 'fixed_plus' && priced.missingMax) flags.push({ level: 'error', code: 'missing_price_max', msg: 'Highest session price incomplete: price missing for at least one charged quarter.' });
+      if (stale.length) flags.push({ level: 'warning', code: 'stale_price', msg: `${stale.length} quarter(s) priced with a value older than ${o.stale_price_minutes} min.` });
+      if (negative.length) flags.push({ level: 'info', code: 'negative_price', msg: `${negative.length} quarter(s) with a negative price.` });
+      if (interpolated > 0.01) flags.push({ level: interpolated / Math.max(kwh, 1e-9) > 0.1 ? 'warning' : 'info', code: 'interpolated', msg: `${interpolated.toFixed(3)} kWh (${(100 * interpolated / Math.max(kwh, 1e-9)).toFixed(1)}%) distributed over quarters by interpolation.` });
+      if (s.pieces.some(p => p.implausible)) flags.push({ level: 'error', code: 'implausible', msg: 'Contains an implausible meter step.' });
+      if (sumCheck > 1e-6) flags.push({ level: 'error', code: 'sum_check', msg: `Quarter sum differs from meter total by ${sumCheck.toFixed(6)} kWh.` });
+      const partial = Math.abs(kwhFull - kwh) > EPS_KWH;
+      if (partial) flags.push({ level: 'info', code: 'partial', msg: `Session crosses the report period boundary; ${(kwhFull - kwh).toFixed(3)} kWh falls outside this period and is not counted here.` });
+
+      // meter readings of the counted part
+      const startReading = meterAt(input.energy, Math.max(s.start, period.from), 'before');
+      const meterStart = startReading;
+      const kwhR = round(kwh, 3);
+      const meterEnd = meterStart === null ? null : meterStart + kwh;
+      const costRaw = qs.some(q => q.kwh > EPS_KWH && q.cost === null) ? null : qs.reduce((a, q) => a + (q.cost || 0), 0);
+      const cost = costRaw === null ? null : round(costRaw, 2);
+      const peakBase = qs.filter(q => q.kwh > EPS_KWH && q.base !== null).reduce((m, q) => Math.max(m, q.base), -Infinity);
+      sessions.push({
+        id,
+        start: Math.max(s.start, period.from), end: Math.min(s.end, period.to),
+        session_start: s.start, session_end: s.end,
+        source: s.source,
+        kwh, kwh_rounded: kwhR, kwh_full_session: kwhFull,
+        meter_start: meterStart, meter_end: meterEnd,
+        max_price: isFinite(peakBase) ? peakBase : null,
+        max_price_session: priced.maxPrice,
+        session_tariff: sessionTariff,
+        cost_raw: costRaw, cost,
+        avg_price: cost === null || kwh <= EPS_KWH ? null : costRaw / kwh,
+        quarters: qs, flags, partial,
+        excluded: !!(excluded && excluded.includes(id)),
+      });
+    }
+    // Totals: sum of rounded session costs so the report adds up line by line.
+    const included = sessions.filter(s => !s.excluded);
+    const totalKwh = included.reduce((a, s) => a + s.kwh, 0);
+    const complete = included.every(s => s.cost !== null);
+    const totalCost = round(included.reduce((a, s) => a + (s.cost || 0), 0), 2);
+    // Gather severity
+    const sessionErrors = included.flatMap(s => s.flags.filter(f => f.level === 'error').map(f => Object.assign({ session: s.id }, f)));
+    const level = (issues.some(i => i.level === 'error') || sessionErrors.length) ? 'error'
+      : (issues.some(i => i.level === 'warning') || included.some(s => s.flags.some(f => f.level === 'warning'))) ? 'warning' : 'ok';
+    return {
+      period, tariff, price_composition: pc, options: o,
+      activity_source: activitySource,
+      sessions,
+      totals: {
+        sessions: included.length,
+        kwh: totalKwh,
+        kwh_rounded: round(totalKwh, 3),
+        cost: complete ? totalCost : null,
+        cost_partial: totalCost,
+        avg_price: complete && totalKwh > EPS_KWH ? totalCost / totalKwh : null,
+      },
+      issues, quality: level,
+    };
+  }
+
+  function meterAt(series, t, mode) {
+    let v = null;
+    for (const p of series || []) { if (p.t <= t) { if (p.v !== null) v = p.v; } else break; }
+    if (v === null && mode === 'before') {
+      const first = (series || []).find(p => p.v !== null);
+      v = first ? first.v : null;
+    }
+    return v;
+  }
+
+  function sessionId(s) {
+    // stable id: start rounded to minute, base36
+    return 'S' + Math.round(s.start / MIN).toString(36).toUpperCase();
+  }
+
+  function iso(t) { return new Date(t).toISOString().replace('.000Z', 'Z'); }
+
+  /* ------------------------------------------------------- time zones */
+  // Offset (ms) of a zone at a UTC instant.
+  function tzOffset(t, tz) {
+    const dtf = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const parts = Object.fromEntries(dtf.formatToParts(new Date(t)).map(p => [p.type, p.value]));
+    const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    return asUtc - Math.floor(t / 1000) * 1000;
+  }
+  // Local wall time in tz -> UTC epoch ms (handles DST)
+  function zonedToUtc(y, mo, d, h, mi, tz) {
+    const guess = Date.UTC(y, mo - 1, d, h || 0, mi || 0);
+    let t = guess - tzOffset(guess, tz);
+    t = guess - tzOffset(t, tz);
+    return t;
+  }
+  function localParts(t, tz) {
+    const dtf = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const p = Object.fromEntries(dtf.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour, mi: +p.minute, s: +p.second };
+  }
+  function monthRange(y, mo, tz) {
+    const from = zonedToUtc(y, mo, 1, 0, 0, tz);
+    const ny = mo === 12 ? y + 1 : y, nm = mo === 12 ? 1 : mo + 1;
+    return { from, to: zonedToUtc(ny, nm, 1, 0, 0, tz) };
+  }
+
+  /* ---------------------------------------------------------- SHA-256
+   * crypto.subtle is unavailable on plain-http Home Assistant, so a small
+   * implementation is included for archive integrity hashes. */
+  function sha256(str) {
+    const bytes = new TextEncoder().encode(str);
+    const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    const l = bytes.length, nBlocks = ((l + 9 + 63) >> 6);
+    const w = new Uint32Array(nBlocks * 16);
+    for (let i = 0; i < l; i++) w[i >> 2] |= bytes[i] << (24 - (i % 4) * 8);
+    w[l >> 2] |= 0x80 << (24 - (l % 4) * 8);
+    w[nBlocks * 16 - 1] = (l * 8) >>> 0;
+    w[nBlocks * 16 - 2] = Math.floor(l * 8 / 0x100000000);
+    const W = new Uint32Array(64);
+    const r = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let b = 0; b < nBlocks; b++) {
+      for (let i = 0; i < 16; i++) W[i] = w[b * 16 + i];
+      for (let i = 16; i < 64; i++) {
+        const s0 = r(W[i-15],7) ^ r(W[i-15],18) ^ (W[i-15] >>> 3);
+        const s1 = r(W[i-2],17) ^ r(W[i-2],19) ^ (W[i-2] >>> 10);
+        W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+      }
+      let a=h0,b2=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = r(e,6) ^ r(e,11) ^ r(e,25), ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+        const S0 = r(a,2) ^ r(a,13) ^ r(a,22), maj = (a & b2) ^ (a & c) ^ (b2 & c);
+        const t2 = (S0 + maj) >>> 0;
+        h=g; g=f; f=e; e=(d + t1) >>> 0; d=c; c=b2; b2=a; a=(t1 + t2) >>> 0;
+      }
+      h0=(h0+a)>>>0; h1=(h1+b2)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0; h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+    }
+    return [h0,h1,h2,h3,h4,h5,h6,h7].map(x => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  return {
+    Q, MIN, EPS_KWH, DEFAULTS,
+    energyFactor, powerFactor,
+    normalizeEnergy, normalizePower, normalizeStatus, normalizePrice,
+    buildPieces, detectSessions, toQuarters, priceAt, consumerPrice, applyVariableMarkup,
+    buildReport, round, tzOffset, zonedToUtc, localParts, monthRange, sha256, floorQ,
+  };
+})();
+
+/* ---- pdf.js ---- */
+/* ==========================================================================
+ * PDF — minimal PDF 1.4 writer (A4, Helvetica, vector graphics, JPEG images).
+ * Coordinates are in points with the origin at the TOP-LEFT of the page.
+ * ========================================================================== */
+const PdfDoc = (() => {
+  'use strict';
+  const W = 595.28, H = 841.89;
+
+  // Helvetica / Helvetica-Bold AFM widths for 32..126
+  const HV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const HB = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  const EXTRA = { 0x80: [556, 556], 0x95: [350, 350], 0x96: [556, 556], 0x97: [1000, 1000], 0x85: [1000, 1000],
+    0x91: [222, 278], 0x92: [222, 278], 0x93: [333, 500], 0x94: [333, 500], 0xB7: [278, 278], 0xB0: [400, 400], 0xA0: [278, 278] };
+  const WIN = { 0x20AC: 0x80, 0x201A: 0x82, 0x201E: 0x84, 0x2026: 0x85, 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93,
+    0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x2122: 0x99, 0x2265: 0x3E, 0x2264: 0x3C, 0x00D7: 0xD7 };
+
+  function encode(str) {
+    const out = [];
+    for (const ch of String(str)) {
+      const c = ch.codePointAt(0);
+      if (c >= 32 && c < 127) out.push(c);
+      else if (WIN[c] !== undefined) out.push(WIN[c]);
+      else if (c >= 0xA0 && c <= 0xFF) out.push(c);
+      else if (c === 10 || c === 9) out.push(32);
+      else out.push(63); // '?'
+    }
+    return out;
+  }
+  function charWidth(code, bold) {
+    if (code >= 32 && code < 127) return (bold ? HB : HV)[code - 32];
+    if (EXTRA[code]) return EXTRA[code][bold ? 1 : 0];
+    return 556;
+  }
+  const hex = c => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(c || '');
+    if (!m) return [0, 0, 0];
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  };
+  const f = n => (Math.round(n * 100) / 100).toString();
+
+  class Pdf {
+    constructor(meta) {
+      this.meta = meta || {};
+      this.pages = [];
+      this.images = [];
+      this.W = W; this.H = H;
+      this.addPage();
+    }
+    addPage() { this.cur = []; this.pages.push(this.cur); return this; }
+    get pageNo() { return this.pages.length; }
+    op(s) { this.cur.push(s); }
+
+    textWidth(str, size, bold) {
+      return encode(str).reduce((a, c) => a + charWidth(c, bold), 0) * size / 1000;
+    }
+    // truncate with ellipsis to fit width
+    fit(str, size, bold, maxW) {
+      str = String(str ?? '');
+      if (this.textWidth(str, size, bold) <= maxW) return str;
+      while (str.length > 1 && this.textWidth(str + '…', size, bold) > maxW) str = str.slice(0, -1);
+      return str + '…';
+    }
+    wrap(str, size, bold, maxW) {
+      const words = String(str ?? '').split(/\s+/);
+      const lines = []; let line = '';
+      for (const w of words) {
+        const t = line ? line + ' ' + w : w;
+        if (this.textWidth(t, size, bold) > maxW && line) { lines.push(line); line = w; } else line = t;
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+    text(str, x, y, o) {
+      o = o || {};
+      const size = o.size || 10, bold = !!o.bold;
+      const bytes = encode(str);
+      let tx = x;
+      const w = bytes.reduce((a, c) => a + charWidth(c, bold), 0) * size / 1000;
+      if (o.align === 'right') tx = x - w; else if (o.align === 'center') tx = x - w / 2;
+      const [r, g, b] = hex(o.color || '#1f2937');
+      const esc = bytes.map(c => (c === 40 || c === 41 || c === 92) ? '\\' + String.fromCharCode(c)
+        : c < 32 || c > 126 ? '\\' + c.toString(8).padStart(3, '0') : String.fromCharCode(c)).join('');
+      this.op(`BT ${f(r)} ${f(g)} ${f(b)} rg /${bold ? 'F2' : 'F1'} ${f(size)} Tf ${f(tx)} ${f(H - y)} Td (${esc}) Tj ET`);
+      return w;
+    }
+    rect(x, y, w, h, o) {
+      o = o || {};
+      const parts = [];
+      if (o.fill) { const [r, g, b] = hex(o.fill); parts.push(`${f(r)} ${f(g)} ${f(b)} rg`); }
+      if (o.stroke) { const [r, g, b] = hex(o.stroke); parts.push(`${f(r)} ${f(g)} ${f(b)} RG ${f(o.lw || 0.5)} w`); }
+      const rad = Math.min(o.radius || 0, w / 2, h / 2);
+      if (rad > 0) {
+        const k = 0.5523 * rad, X = x, Y = H - y - h;
+        parts.push(`${f(X + rad)} ${f(Y)} m ${f(X + w - rad)} ${f(Y)} l ${f(X + w - rad + k)} ${f(Y)} ${f(X + w)} ${f(Y + rad - k)} ${f(X + w)} ${f(Y + rad)} c`
+          + ` ${f(X + w)} ${f(Y + h - rad)} l ${f(X + w)} ${f(Y + h - rad + k)} ${f(X + w - rad + k)} ${f(Y + h)} ${f(X + w - rad)} ${f(Y + h)} c`
+          + ` ${f(X + rad)} ${f(Y + h)} l ${f(X + rad - k)} ${f(Y + h)} ${f(X)} ${f(Y + h - rad + k)} ${f(X)} ${f(Y + h - rad)} c`
+          + ` ${f(X)} ${f(Y + rad)} l ${f(X)} ${f(Y + rad - k)} ${f(X + rad - k)} ${f(Y)} ${f(X + rad)} ${f(Y)} c h`);
+      } else parts.push(`${f(x)} ${f(H - y - h)} ${f(w)} ${f(h)} re`);
+      parts.push(o.fill && o.stroke ? 'B' : o.fill ? 'f' : 'S');
+      this.op(parts.join(' '));
+    }
+    line(x1, y1, x2, y2, o) {
+      o = o || {};
+      const [r, g, b] = hex(o.color || '#d1d5db');
+      this.op(`${f(r)} ${f(g)} ${f(b)} RG ${f(o.lw || 0.5)} w ${o.dash ? '[2 2] 0 d ' : ''}${f(x1)} ${f(H - y1)} m ${f(x2)} ${f(H - y2)} l S${o.dash ? ' [] 0 d' : ''}`);
+    }
+    polyline(pts, o) {
+      if (pts.length < 2) return;
+      o = o || {};
+      const [r, g, b] = hex(o.color || '#2563eb');
+      const path = pts.map((p, i) => `${f(p[0])} ${f(H - p[1])} ${i ? 'l' : 'm'}`).join(' ');
+      this.op(`${f(r)} ${f(g)} ${f(b)} RG ${f(o.lw || 1)} w 1 j 1 J ${path} S`);
+    }
+    // jpeg: Uint8Array of a baseline JPEG, pxW/pxH its pixel size
+    image(jpeg, pxW, pxH, x, y, w, h) {
+      const name = 'Im' + (this.images.length + 1);
+      this.images.push({ name, data: jpeg, w: pxW, h: pxH });
+      this.op(`q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(H - y - h)} cm /${name} Do Q`);
+    }
+
+    output() {
+      const chunks = []; let len = 0;
+      const enc = new TextEncoder();
+      const push = s => { const b = typeof s === 'string' ? latin1(s) : s; chunks.push(b); len += b.length; };
+      const latin1 = s => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255; return b; };
+      const offsets = [];
+      let n = 0;
+      const obj = body => { n++; offsets[n] = len; push(`${n} 0 obj\n`); if (typeof body === 'function') body(); else push(body); push('\nendobj\n'); return n; };
+      push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+      const catalogId = 1, pagesId = 2;
+      n = 2; // reserve 1 & 2
+      const f1 = obj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+      const f2 = obj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+      const imgIds = {};
+      for (const im of this.images) {
+        imgIds[im.name] = obj(() => {
+          push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.data.length} >>\nstream\n`);
+          push(im.data); push('\nendstream');
+        });
+      }
+      const xobj = this.images.length ? `/XObject << ${this.images.map(im => `/${im.name} ${imgIds[im.name]} 0 R`).join(' ')} >>` : '';
+      const pageIds = [];
+      for (const ops of this.pages) {
+        const content = ops.join('\n');
+        const cBytes = enc.encode(content).length === content.length ? content : content; // content is ASCII only
+        const cid = obj(`<< /Length ${cBytes.length} >>\nstream\n${cBytes}\nendstream`);
+        pageIds.push(obj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${f(W)} ${f(H)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> ${xobj} >> /Contents ${cid} 0 R >>`));
+      }
+      const pdfStr = s => '(' + String(s).replace(/[\\()]/g, m => '\\' + m).replace(/[^\x20-\x7e]/g, '?') + ')';
+      const infoId = obj(`<< /Producer (HomeEMS EV report card) /Title ${pdfStr(this.meta.title || 'Report')} /Author ${pdfStr(this.meta.author || '')} /CreationDate (D:${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}Z) >>`);
+      // catalog and pages tree
+      offsets[catalogId] = len; push(`${catalogId} 0 obj\n<< /Type /Catalog /Pages ${pagesId} 0 R >>\nendobj\n`);
+      offsets[pagesId] = len; push(`${pagesId} 0 obj\n<< /Type /Pages /Kids [${pageIds.map(i => i + ' 0 R').join(' ')}] /Count ${pageIds.length} >>\nendobj\n`);
+      const xref = len;
+      let x = `xref\n0 ${n + 1}\n0000000000 65535 f \n`;
+      for (let i = 1; i <= n; i++) x += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+      push(x);
+      push(`trailer\n<< /Size ${n + 1} /Root ${catalogId} 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+      const out = new Uint8Array(len); let o = 0;
+      for (const c of chunks) { out.set(c, o); o += c.length; }
+      return out;
+    }
+  }
+  return Pdf;
+})();
+
+/* ---- xlsx.js ---- */
+/* ==========================================================================
+ * XLSX — minimal Office Open XML spreadsheet writer (stored ZIP, no deps).
+ *
+ * sheet = { name, title?, columns:[{header, width, style}], rows:[[...]],
+ *           filter?:bool, freeze?:bool, kv?:bool }
+ * style: 'text' | 'int' | 'kwh' | 'eur' | 'eur5' | 'pct' | 'datetime' | 'date' | 'time'
+ * Date/time cells are passed as {t: epochMs} and written in the given time zone.
+ * ========================================================================== */
+const XlsxDoc = (() => {
+  'use strict';
+  const STYLE = { text: 0, header: 1, eur: 2, kwh: 3, eur5: 4, datetime: 5, date: 6, time: 7, bold: 8, title: 9, pct: 10, int: 11, wrap: 12, boldEur: 13, boldKwh: 14, eur3: 15 };
+
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const colName = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+
+  function serial(t, tz) {
+    const p = Engine.localParts(t, tz);
+    return (Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Date.UTC(1899, 11, 30)) / 86400000;
+  }
+
+  function sheetXml(sh, tz) {
+    const rows = [];
+    let r = 1;
+    const cell = (c, v, style) => {
+      const ref = colName(c) + r;
+      const st = STYLE[style] ?? 0;
+      if (v === null || v === undefined || v === '') return st ? `<c r="${ref}" s="${st}"/>` : '';
+      if (typeof v === 'object' && v.t !== undefined) {
+        if (v.t === null) return '';
+        return `<c r="${ref}" s="${st}"><v>${serial(v.t, tz)}</v></c>`;
+      }
+      if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}" s="${st}"><v>${v}</v></c>`;
+      if (typeof v === 'boolean') return `<c r="${ref}" s="${st}" t="b"><v>${v ? 1 : 0}</v></c>`;
+      return `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+    };
+    let headerRow = 0;
+    if (sh.title) { rows.push(`<row r="${r}" ht="22" customHeight="1">${cell(0, sh.title, 'title')}</row>`); r++; r++; }
+    if (sh.columns && !sh.kv) {
+      headerRow = r;
+      rows.push(`<row r="${r}">${sh.columns.map((c, i) => cell(i, c.header, 'header')).join('')}</row>`); r++;
+    }
+    const firstData = r;
+    for (const row of sh.rows) {
+      const isTotal = row.__total;
+      const cells = row.map((v, i) => {
+        let st = row.__styles ? row.__styles[i] : (sh.columns && sh.columns[i] ? sh.columns[i].style : 'text');
+        if (isTotal) st = st === 'eur' ? 'boldEur' : st === 'kwh' ? 'boldKwh' : 'bold';
+        return cell(i, v, st);
+      }).join('');
+      rows.push(`<row r="${r}">${cells}</row>`); r++;
+    }
+    const lastCol = colName(Math.max(0, (sh.columns || []).length - 1));
+    const cols = (sh.columns || []).map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 14}" customWidth="1"/>`).join('');
+    const pane = sh.freeze && headerRow ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+    const dataRows = sh.rows.filter(x => !x.__total).length;
+    const filter = sh.filter && headerRow && dataRows ? `<autoFilter ref="A${headerRow}:${lastCol}${headerRow + dataRows}"/>` : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${pane}<sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${rows.join('')}</sheetData>${filter}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  }
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="7">
+<numFmt numFmtId="164" formatCode="&quot;€&quot;\\ #,##0.00;[Red]&quot;€&quot;\\ -#,##0.00"/>
+<numFmt numFmtId="165" formatCode="#,##0.000"/>
+<numFmt numFmtId="166" formatCode="&quot;€&quot;\\ #,##0.00000"/>
+<numFmt numFmtId="167" formatCode="dd-mm-yyyy hh:mm"/>
+<numFmt numFmtId="168" formatCode="dd-mm-yyyy"/>
+<numFmt numFmtId="169" formatCode="hh:mm"/>
+<numFmt numFmtId="170" formatCode="&quot;€&quot;\\ #,##0.000"/>
+</numFmts>
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="14"/><color rgb="FF0F3D57"/><name val="Calibri"/><family val="2"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F3D57"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF0F3D57"/></top><bottom style="double"><color rgb="FF0F3D57"/></bottom><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="16">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"><alignment vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="169" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment vertical="top"/></xf>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"><alignment wrapText="1" vertical="top"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>
+<xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+  /* ---------------------------------------------------------------- ZIP */
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) {
+    const enc = new TextEncoder();
+    const parts = [], central = [];
+    let off = 0;
+    const d = new Date();
+    const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const fl of files) {
+      const name = enc.encode(fl.name), data = typeof fl.data === 'string' ? enc.encode(fl.data) : fl.data;
+      const crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true);
+      ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      off += 30 + name.length + data.length;
+    }
+    const cdSize = central.reduce((a, b) => a + b.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+    const all = parts.concat(central, [new Uint8Array(end.buffer)]);
+    const out = new Uint8Array(all.reduce((a, b) => a + b.length, 0));
+    let o = 0; for (const p of all) { out.set(p, o); o += p.length; }
+    return out;
+  }
+
+  function build(sheets, tz, meta) {
+    const names = sheets.map(s => s.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+    const files = [
+      { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
+      { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
+      { name: 'docProps/core.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(meta && meta.title)}</dc:title><dc:creator>${esc(meta && meta.author)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>` },
+      { name: 'docProps/app.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>HomeEMS EV report card</Application></Properties>` },
+      { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${sheets.map((s, i) => s.__filterRef ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${s.__filterRef}</definedName>` : '').join('')}</definedNames></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+      { name: 'xl/styles.xml', data: stylesXml },
+    ];
+    sheets.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s, tz) }));
+    return zip(files);
+  }
+  return { build, crc32, zip };
+})();
+
+/* ---- report.js ---- */
+/* ==========================================================================
+ * REPORT — turns an Engine report into a PDF (PdfDoc) or XLSX (XlsxDoc).
+ * ctx = { tz, locale, currency, info:{...}, options:{...}, logo:{jpeg,w,h}|null,
+ *         estimate:bool, entities:{...}, hash, tariffText }
+ * ========================================================================== */
+const ReportOut = (() => {
+  'use strict';
+  const C = { navy: '#0F3D57', teal: '#0E7C86', ink: '#1F2937', mute: '#6B7280', line: '#E5E7EB', zebra: '#F6F8FA',
+    soft: '#EEF5F7', amber: '#B45309', amberBg: '#FEF3C7', green: '#047857', greenBg: '#ECFDF5', red: '#B91C1C', bar: '#0E7C86', bar2: '#2F6FB0', price: '#D97706' };
+
+  function fmt(ctx) {
+    const loc = ctx.locale || 'en', tz = ctx.tz;
+    const nf = (d) => new Intl.NumberFormat(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
+    const n2 = nf(2), n3 = nf(3), n4 = nf(4), n1 = nf(1);
+    const cur = ctx.currency === 'EUR' || !ctx.currency ? '€' : ctx.currency + ' ';
+    const dDate = new Intl.DateTimeFormat(loc, { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric' });
+    const dTime = new Intl.DateTimeFormat(loc, { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return {
+      kwh: v => v === null || v === undefined ? '—' : n2.format(v) + ' kWh',
+      kwh3: v => v === null || v === undefined ? '—' : n3.format(v),
+      kwhN: v => v === null || v === undefined ? '—' : n2.format(v),
+      eur: v => v === null || v === undefined ? '—' : (v < 0 ? '-' : '') + cur + ' ' + n2.format(Math.abs(v)),
+      price: v => v === null || v === undefined ? '—' : (v < 0 ? '-' : '') + cur + ' ' + n3.format(Math.abs(v)),
+      price4: v => v === null || v === undefined ? '—' : (v < 0 ? '-' : '') + cur + ' ' + n4.format(Math.abs(v)),
+      pct: v => n1.format(v) + '%',
+      date: t => dDate.format(new Date(t)),
+      time: t => dTime.format(new Date(t)),
+      dt: t => dDate.format(new Date(t)) + ' ' + dTime.format(new Date(t)),
+      n2: v => n2.format(v),
+    };
+  }
+
+  function tariffText(report, F) {
+    const t = report.tariff;
+    if (t.model === 'fixed') return `Tariff model: FIXED. Every kWh is reimbursed at ${F.price(Number(t.fixed_price))}/kWh. Cost = energy × fixed tariff.`;
+    if (t.model === 'fixed_plus') return `Tariff model: FIXED+. Per session the tariff is the fixed tariff of ${F.price(Number(t.fixed_price))}/kWh, but at least the highest consumer electricity price in any quarter-hour in which energy was charged during that session plus ${F.price(Number(t.fixed_plus_margin ?? 0.05))}/kWh. Each session is evaluated independently.`;
+    const pct = Number(t.variable_markup_percent || 0), fx = Number(t.variable_markup_fixed || 0);
+    return `Tariff model: VARIABLE. Cost = sum over all quarter-hours of (energy in that quarter-hour × dynamic price of that quarter-hour)`
+      + (pct || fx ? `, with markup: effective price = price + |price| × ${F.pct(pct)} + ${F.price(fx)}/kWh` : '')
+      + `. The average price is energy-weighted (total cost ÷ total energy).`
+      + (t.negative_prices === 'zero' ? ' Negative prices are counted as zero.' : ' Negative prices are passed on as credit.');
+  }
+
+  // Calculation text for VARIABLE exports (no model name).
+  function variableText(report, F) {
+    const t = report.tariff;
+    const pct = Number(t.variable_markup_percent || 0), fx = Number(t.variable_markup_fixed || 0);
+    return 'Cost = sum over all quarter-hours of (energy in that quarter-hour × price of that quarter-hour)'
+      + (pct || fx ? `, with markup: effective price = price + |price| × ${F.pct(pct)} + ${F.price(fx)}/kWh` : '')
+      + '. The average price is energy-weighted (total cost ÷ total energy).'
+      + (t.negative_prices === 'zero' ? ' Negative prices are counted as zero.' : ' Negative prices are passed on as credit.');
+  }
+
+  /* ------------------------------------------------- tariff presentation
+   * Exports never name the tariff model. Only VARIABLE shows dynamic prices
+   * and an average price; FIXED and FIXED+ show one price per kWh (per
+   * session for FIXED+), without the dynamic price behind it.            */
+  const isVariable = report => report.tariff.model === 'variable';
+  const sessionPrice = (report, s) => report.tariff.model === 'fixed' ? Number(report.tariff.fixed_price)
+    : report.tariff.model === 'fixed_plus' ? s.session_tariff : s.avg_price;
+  // Price shown for the whole report: VARIABLE = energy-weighted average,
+  // FIXED = the fixed price, FIXED+ = total ÷ energy (one price per kWh).
+  const reportPrice = report => report.tariff.model === 'fixed' ? Number(report.tariff.fixed_price) : report.totals.avg_price;
+  const priceLabel = report => isVariable(report) ? 'Average price' : 'Price';
+  // Data-quality messages, worded without revealing the dynamic price for FIXED / FIXED+.
+  function noteMsg(report, f) {
+    if (isVariable(report)) return f.msg;
+    if (f.code === 'negative_price') return null;
+    if (/price/.test(f.code)) return report.tariff.model === 'fixed' ? null : 'Price data incomplete for this session; the price shown is an estimate.';
+    return f.msg;
+  }
+  // Meter-level issues are listed only when they fall inside a reported session,
+  // so the report says nothing about energy charged outside those sessions.
+  const reportIssues = (report, sessions) => report.issues.filter(i => i.t !== undefined && sessions.some(s => i.t >= s.start - 60000 && i.t <= s.end + 60000));
+  const sessionNotes = (report, s, levels) => s.flags.filter(f => levels.includes(f.level)).map(f => noteMsg(report, f)).filter(Boolean);
+  // Entities listed as sources: the price entity only for VARIABLE.
+  const sourceEntities = (report, ctx) => Object.entries(ctx.entities || {}).filter(([k, v]) => v && (k !== 'price' || isVariable(report)));
+
+  /* ================================================================ PDF */
+  function pdf(report, ctx) {
+    const F = fmt(ctx);
+    const info = ctx.info || {}, opt = ctx.options || {};
+    const variable = isVariable(report);
+    const doc = new PdfDoc({ title: 'EV Charging Reimbursement Report ' + (info.report_number || ''), author: info.employee || '' });
+    const M = 40, W = doc.W - 2 * M, BOTTOM = doc.H - 54;
+    let y = 0;
+    const sessions = report.sessions.filter(s => !s.excluded);
+
+    const header = (first) => {
+      if (first) {
+        doc.rect(0, 0, doc.W, 104, { fill: C.navy });
+        let titleW = W;
+        if (ctx.logo) {
+          const maxW = 120, maxH = 56;
+          const sc = Math.min(maxW / ctx.logo.w, maxH / ctx.logo.h);
+          const w = ctx.logo.w * sc, h = ctx.logo.h * sc;
+          doc.rect(doc.W - M - w - 12, 24, w + 12, h + 12, { fill: '#FFFFFF', radius: 6 });
+          doc.image(ctx.logo.jpeg, ctx.logo.w, ctx.logo.h, doc.W - M - w - 6, 30, w, h);
+          titleW = W - w - 12 - 16;
+        }
+        // Shrink the title so it never runs under the logo.
+        const title = 'EV CHARGING REIMBURSEMENT REPORT';
+        let ts = 19;
+        while (ts > 12 && doc.textWidth(title, ts, true) > titleW) ts -= 0.5;
+        doc.text(title, M, 46, { size: ts, bold: true, color: '#FFFFFF' });
+        doc.text(info.period_label || '', M, 68, { size: 11, color: '#CFE3EA' });
+        doc.text(info.report_number ? 'Report ' + info.report_number : '', M, 86, { size: 9, color: '#9FC3CF' });
+        y = 126;
+      } else {
+        doc.rect(0, 0, doc.W, 34, { fill: C.navy });
+        doc.text('EV CHARGING REIMBURSEMENT REPORT', M, 22, { size: 9, bold: true, color: '#FFFFFF' });
+        doc.text((info.period_label || '') + (info.report_number ? '  ·  ' + info.report_number : ''), doc.W - M, 22, { size: 9, color: '#CFE3EA', align: 'right' });
+        y = 54;
+      }
+    };
+    const newPage = () => { doc.addPage(); header(false); };
+    const ensure = h => { if (y + h > BOTTOM) newPage(); };
+    // keepWith: height of the first block that must stay on the same page as the title
+    const sectionTitle = (t, keepWith) => { ensure(26 + (keepWith || 40)); doc.text(t.toUpperCase(), M, y + 10, { size: 9, bold: true, color: C.teal }); doc.line(M, y + 15, M + W, y + 15, { color: C.teal, lw: 0.8 }); y += 26; };
+
+    header(true);
+
+    // MID statement
+    if (ctx.meter_certified) {
+      doc.rect(M, y, W, 30, { fill: C.greenBg, radius: 6 });
+      doc.rect(M + 10, y + 7, 82, 16, { fill: C.green, radius: 8 });
+      doc.text('MID Certified', M + 51, y + 18.5, { size: 9, bold: true, color: '#FFFFFF', align: 'center' });
+      doc.text('Energy measured using a MID Certified Meter', M + 102, y + 19, { size: 10, bold: true, color: C.green });
+      y += 40;
+    } else {
+      doc.rect(M, y, W, 26, { fill: C.zebra, radius: 6 });
+      doc.text("Energy measured by the charger's energy meter (MID certification not confirmed).", M + 12, y + 16.5, { size: 9, color: C.mute });
+      y += 36;
+    }
+    if (ctx.estimate) {
+      const lines = doc.wrap('ESTIMATE — this report contains data quality issues (' + (variable ? 'missing prices, ' : '') + 'meter gaps or incomplete history). Amounts marked with * are estimates. See "Data quality" at the end of this report.', 9, true, W - 24);
+      const h = 14 + lines.length * 12;
+      doc.rect(M, y, W, h, { fill: C.amberBg, radius: 6 });
+      lines.forEach((l, i) => doc.text(l, M + 12, y + 16 + i * 12, { size: 9, bold: true, color: C.amber }));
+      y += h + 10;
+    }
+
+    // Report information grid
+    const rows = [
+      ['Employee', info.employee], ['Employer', info.employer],
+      ['Charging location', info.location], ['Report period', info.period_label],
+      ['Report number', info.report_number], ['Generated', info.generated],
+      ['Charger', info.charger_id], ['Meter', [info.meter_manufacturer, info.meter_model].filter(Boolean).join(' ')],
+      ['Meter serial number', info.meter_serial], ['Vehicle', info.vehicle],
+    ].filter(r => r[1]);
+    const colW = W / 2;
+    for (let i = 0; i < rows.length; i += 2) {
+      ensure(30);
+      for (let j = 0; j < 2 && i + j < rows.length; j++) {
+        const [k, v] = rows[i + j], x = M + j * colW;
+        doc.text(k.toUpperCase(), x, y + 8, { size: 7, bold: true, color: C.mute });
+        doc.text(doc.fit(v, 10, false, colW - 12), x, y + 21, { size: 10, color: C.ink });
+      }
+      y += 30;
+    }
+    y += 6;
+
+    // Summary tiles
+    ensure(80);
+    const tiles = [
+      ['Total Charging Sessions', String(report.totals.sessions)],
+      ['Total Energy', F.kwh(report.totals.kwh)],
+      [priceLabel(report), reportPrice(report) === null ? '—' : F.price(reportPrice(report)) + '/kWh'],
+      ['Total Reimbursement', (report.totals.cost === null ? F.eur(report.totals.cost_partial) + ' *' : F.eur(report.totals.cost))],
+    ];
+    const tw = (W - 3 * 10) / 4;
+    tiles.forEach(([k, v], i) => {
+      const x = M + i * (tw + 10), hl = i === 3;
+      doc.rect(x, y, tw, 64, { fill: hl ? C.navy : C.soft, radius: 8 });
+      doc.text(k.toUpperCase(), x + 12, y + 20, { size: 7, bold: true, color: hl ? '#CFE3EA' : C.mute });
+      doc.text(doc.fit(v, 15, true, tw - 20), x + 12, y + 45, { size: 15, bold: true, color: hl ? '#FFFFFF' : C.navy });
+    });
+    y += 84;
+
+    // Sessions table
+    if (!opt.summary_only) {
+      sectionTitle('Charging sessions');
+      const cols = [{ h: '#', w: 22, a: 'left', v: (s, i) => String(i + 1) }, { h: 'Date', w: 62, a: 'left', v: s => F.date(s.start) }];
+      if (opt.times) { cols.push({ h: 'Start', w: 38, a: 'left', v: s => F.time(s.start) }, { h: 'End', w: 38, a: 'left', v: s => F.time(s.end) }); }
+      cols.push({ h: 'Energy (kWh)', w: 64, a: 'right', v: s => F.kwhN(s.kwh) });
+      if (opt.price_calc && variable) cols.push({ h: 'Max price', w: 58, a: 'right', v: s => F.price(s.max_price) });
+      const priceHead = variable ? 'Avg €/kWh' : 'Price €/kWh';
+      cols.push({ h: priceHead, w: 58, a: 'right', v: s => F.price(sessionPrice(report, s)) });
+      cols.push({ h: 'Cost', w: 62, a: 'right', v: s => s.cost === null ? '*' : F.eur(s.cost) });
+      // stretch columns to full width
+      const sum = cols.reduce((a, c) => a + c.w, 0);
+      cols.forEach(c => c.w = c.w * W / sum);
+      const drawHead = () => {
+        doc.rect(M, y, W, 18, { fill: C.navy, radius: 3 });
+        let x = M;
+        for (const c of cols) { doc.text(c.h, c.a === 'right' ? x + c.w - 6 : x + 6, y + 12, { size: 7.5, bold: true, color: '#FFFFFF', align: c.a }); x += c.w; }
+        y += 18;
+      };
+      drawHead();
+      sessions.forEach((s, i) => {
+        if (y + 16 > BOTTOM - 24) { newPage(); drawHead(); }
+        if (i % 2) doc.rect(M, y, W, 16, { fill: C.zebra });
+        let x = M;
+        const flagged = sessionNotes(report, s, ['warning', 'error']).length > 0;
+        for (const c of cols) {
+          const v = c.v(s, i);
+          doc.text(doc.fit(v, 8.5, false, c.w - 8), c.a === 'right' ? x + c.w - 6 : x + 6, y + 11, { size: 8.5, color: C.ink, align: c.a });
+          x += c.w;
+        }
+        if (flagged || s.partial) doc.text(s.partial ? '¹' : '!', M + W + 4, y + 11, { size: 8, bold: true, color: flagged ? C.amber : C.mute });
+        y += 16;
+      });
+      // totals row
+      ensure(26);
+      doc.line(M, y + 1, M + W, y + 1, { color: C.navy, lw: 1 });
+      doc.rect(M, y + 2, W, 20, { fill: C.soft });
+      let x = M; const energyIdx = cols.findIndex(c => c.h === 'Energy (kWh)');
+      cols.forEach((c, i) => {
+        let v = '';
+        if (i === 0) v = 'Total';
+        else if (i === energyIdx) v = F.kwhN(report.totals.kwh);
+        else if (c.h === priceHead) v = F.price(reportPrice(report));
+        else if (c.h === 'Cost') v = report.totals.cost === null ? F.eur(report.totals.cost_partial) + ' *' : F.eur(report.totals.cost);
+        if (v) doc.text(v, c.a === 'right' ? x + c.w - 6 : x + 6, y + 15, { size: 9, bold: true, color: C.navy, align: c.a });
+        x += c.w;
+      });
+      y += 30;
+      if (sessions.some(s => s.partial)) { ensure(14); doc.text('¹ Session crosses the report period boundary; only the energy charged within this period is included.', M, y, { size: 7.5, color: C.mute }); y += 12; }
+    }
+
+    // Charts
+    if (opt.graphs && sessions.length) {
+      sectionTitle('Charts', 176);
+      const labels = sessions.map(s => F.date(s.start).slice(0, 5));
+      ensure(170); barChart(doc, M, y, W, 150, labels, sessions.map(s => s.kwh), { title: 'Energy charged per session (kWh)', color: C.bar, fmt: v => F.n2(v) }); y += 176;
+      ensure(170); barChart(doc, M, y, W, 150, labels, sessions.map(s => s.cost ?? 0), { title: 'Charging cost per session (€)', color: C.bar2, fmt: v => F.n2(v) }); y += 176;
+    }
+
+    // Quarter-hour details
+    if (opt.quarters && !opt.summary_only) {
+      sectionTitle('Quarter-hour details', opt.graphs ? 160 : 80);
+      for (const [i, s] of sessions.entries()) {
+        ensure(60);
+        doc.text(`Session ${i + 1} · ${F.date(s.start)} ${F.time(s.start)}–${F.time(s.end)} · ${F.kwh(s.kwh)} · ${s.cost === null ? 'cost incomplete' : F.eur(s.cost)}`, M, y + 8, { size: 9, bold: true, color: C.navy });
+        y += 16;
+        if (opt.graphs && s.quarters.length > 1) {
+          ensure(130); sessionChart(doc, M, y, W, 110, s, F, variable); y += 128;
+        }
+        const sp = sessionPrice(report, s);
+        const qc = variable
+          ? [['Quarter', 0.2, 'left'], ['Energy (kWh)', 0.14, 'right'], ['Base price', 0.15, 'right'], ['Markup %', 0.1, 'right'], ['Markup €', 0.11, 'right'], ['Effective', 0.15, 'right'], ['Cost', 0.15, 'right']]
+          : [['Quarter', 0.4, 'left'], ['Energy (kWh)', 0.2, 'right'], ['Price €/kWh', 0.2, 'right'], ['Cost', 0.2, 'right']];
+        const head = () => { doc.rect(M, y, W, 15, { fill: C.soft }); let x = M; qc.forEach(([h, w, a]) => { doc.text(h, a === 'right' ? x + w * W - 5 : x + 5, y + 10.5, { size: 7, bold: true, color: C.navy, align: a }); x += w * W; }); y += 15; };
+        head();
+        for (const q of s.quarters) {
+          if (y + 12 > BOTTOM - 10) { newPage(); head(); }
+          const qLabel = F.time(q.start) + '–' + F.time(q.end) + (q.interpolated_kwh > 0.01 ? ' ~' : '');
+          const qCost = variable ? q.cost : (sp === null || sp === undefined ? null : q.kwh * sp);
+          const vals = variable
+            ? [qLabel, F.kwh3(q.kwh), F.price4(q.base), q.markup_percent ? F.pct(q.markup_percent) : '—', q.markup_fixed ? F.price(q.markup_fixed) : '—', F.price4(q.effective), q.cost === null ? 'missing' : F.price4(q.cost)]
+            : [qLabel, F.kwh3(q.kwh), F.price4(sp), qCost === null ? '—' : F.price4(qCost)];
+          let x = M;
+          qc.forEach(([h, w, a], k) => { doc.text(vals[k], a === 'right' ? x + w * W - 5 : x + 5, y + 9, { size: 7.5, color: qCost === null ? C.red : C.ink, align: a }); x += w * W; });
+          y += 12;
+        }
+        y += 10;
+      }
+      ensure(14); doc.text('~ quarter contains energy distributed by interpolation (see Data quality).', M, y, { size: 7.5, color: C.mute }); y += 14;
+    }
+
+    // Calculation method
+    if (opt.price_calc) {
+      sectionTitle('Calculation method');
+      const txt = [
+        'Energy source: cumulative meter readings recorded by Home Assistant. Each increase of the meter reading is assigned to the time between two consecutive readings; consecutive readings less than ' + report.options.max_spread_minutes + ' minutes apart are treated as measured.',
+        'Longer gaps between readings are distributed using recorded charging power (or charging status) and are marked as interpolated. Quarter-hour energies always add up exactly to the meter difference.',
+        ...(variable ? [
+          'Prices: ' + (ctx.priceText || 'dynamic quarter-hour price from Home Assistant').replace(/\.?\s*$/, '') + '. The price of a quarter-hour is the price valid at the start of that quarter-hour.',
+          variableText(report, F),
+        ] : [
+          'Cost: energy (kWh) × price per kWh' + (report.tariff.model === 'fixed' ? ' (' + F.price(Number(report.tariff.fixed_price)) + '/kWh)' : '') + '.',
+        ]),
+        'Rounding: calculations use full precision; each session cost is rounded to cents and the total is the sum of the rounded session costs.',
+      ];
+      for (const p of txt) {
+        const ls = doc.wrap(p, 8.5, false, W);
+        ensure(ls.length * 11 + 4);
+        ls.forEach(l => { doc.text(l, M, y + 8, { size: 8.5, color: C.ink }); y += 11; });
+        y += 4;
+      }
+    }
+
+    // Data quality
+    const notes = [];
+    for (const i of reportIssues(report, sessions)) if (i.level !== 'info') notes.push(i.msg);
+    sessions.forEach((s, i) => [...new Set(sessionNotes(report, s, ['warning', 'error']))].forEach(m => notes.push(`Session ${i + 1} (${F.date(s.start)}): ${m}`)));
+    if (ctx.historyNote) notes.unshift(ctx.historyNote);
+    sectionTitle('Data quality');
+    if (!notes.length) { doc.text(variable ? 'No data quality issues detected. All charged quarter-hours have a recorded price and meter readings are continuous.' : 'No data quality issues detected. Meter readings are continuous.', M, y + 8, { size: 8.5, color: C.green }); y += 18; }
+    for (const n of notes.slice(0, 60)) {
+      const ls = doc.wrap('• ' + n, 8, false, W);
+      ensure(ls.length * 10 + 2);
+      ls.forEach(l => { doc.text(l, M, y + 8, { size: 8, color: C.ink }); y += 10; });
+    }
+    if (notes.length > 60) { doc.text(`… and ${notes.length - 60} more (see Excel export).`, M, y + 8, { size: 8, color: C.mute }); y += 12; }
+    y += 6;
+    const src = `Sources: ${sourceEntities(report, ctx).map(([k, v]) => k + ' = ' + v).join(', ')}. Data fingerprint (SHA-256): ${ctx.hash || '—'}`;
+    const sl = doc.wrap(src, 7, false, W);
+    ensure(sl.length * 9 + 4);
+    sl.forEach(l => { doc.text(l, M, y + 8, { size: 7, color: C.mute }); y += 9; });
+
+    // footers
+    const total = doc.pages.length;
+    doc.pages.forEach((ops, i) => {
+      doc.cur = ops;
+      doc.line(M, doc.H - 34, doc.W - M, doc.H - 34, { color: C.line });
+      doc.text('Generated with Home Assistant · ' + (info.generated || ''), M, doc.H - 22, { size: 7.5, color: C.mute });
+      doc.text(`Page ${i + 1} of ${total}`, doc.W - M, doc.H - 22, { size: 7.5, color: C.mute, align: 'right' });
+    });
+    return doc.output();
+  }
+
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+  }
+  function barChart(doc, x, y, w, h, labels, values, o) {
+    doc.text(o.title, x, y + 8, { size: 9, bold: true, color: C.ink });
+    const top = y + 18, ch = h - 36, left = x + 34, cw = w - 40;
+    const maxV = niceMax(Math.max(0, ...values)), minV = Math.min(0, ...values) < 0 ? -niceMax(-Math.min(...values)) : 0;
+    const span = maxV - minV || 1;
+    const Y = v => top + ch - (v - minV) / span * ch;
+    for (let k = 0; k <= 4; k++) {
+      const v = minV + span * k / 4, yy = Y(v);
+      doc.line(left, yy, left + cw, yy, { color: C.line, lw: 0.4 });
+      doc.text(o.fmt(v), left - 4, yy + 3, { size: 6.5, color: C.mute, align: 'right' });
+    }
+    const n = values.length, slot = cw / Math.max(n, 1), bw = Math.min(26, slot * 0.7);
+    const every = Math.ceil(n / Math.floor(cw / 30));
+    values.forEach((v, i) => {
+      const cx = left + slot * i + slot / 2;
+      const y0 = Y(Math.max(0, minV)), y1 = Y(v);
+      doc.rect(cx - bw / 2, Math.min(y0, y1), bw, Math.max(0.6, Math.abs(y1 - y0)), { fill: o.color, radius: Math.min(2, bw / 4) });
+      if (n <= 24 && bw > 14) doc.text(o.fmt(v), cx, Math.min(y0, y1) - 3, { size: 6, color: C.mute, align: 'center' });
+      if (i % every === 0) doc.text(labels[i], cx, top + ch + 11, { size: 6.5, color: C.mute, align: 'center' });
+    });
+  }
+  function sessionChart(doc, x, y, w, h, s, F, showPrice) {
+    const qs = s.quarters;
+    const top = y + 14, ch = h - 30, left = x + 34, cw = w - (showPrice ? 74 : 40);
+    const maxE = niceMax(Math.max(...qs.map(q => q.kwh)));
+    const prices = qs.map(q => q.base).filter(v => v !== null);
+    const pMax = niceMax(Math.max(0.01, ...prices)), pMin = Math.min(0, ...prices) < 0 ? -niceMax(-Math.min(...prices)) : 0;
+    const slot = cw / qs.length, bw = Math.max(1.5, slot * 0.72);
+    for (let k = 0; k <= 4; k++) {
+      const yy = top + ch - ch * k / 4;
+      doc.line(left, yy, left + cw, yy, { color: C.line, lw: 0.4 });
+      doc.text(F.n2(maxE * k / 4), left - 4, yy + 3, { size: 6, color: C.bar, align: 'right' });
+      if (showPrice) doc.text(F.price(pMin + (pMax - pMin) * k / 4), left + cw + 4, yy + 3, { size: 6, color: C.price });
+    }
+    qs.forEach((q, i) => {
+      const hh = q.kwh / maxE * ch;
+      doc.rect(left + slot * i + (slot - bw) / 2, top + ch - hh, bw, Math.max(0.4, hh), { fill: q.interpolated_kwh > q.measured_kwh ? '#7FB8BD' : C.bar });
+    });
+    const pts = []; qs.forEach((q, i) => { if (q.base !== null) pts.push([left + slot * i + slot / 2, top + ch - (q.base - pMin) / (pMax - pMin) * ch]); });
+    if (showPrice) doc.polyline(pts, { color: C.price, lw: 1.2 });
+    const every = Math.ceil(qs.length / 12);
+    qs.forEach((q, i) => { if (i % every === 0) doc.text(F.time(q.start), left + slot * i + slot / 2, top + ch + 10, { size: 6, color: C.mute, align: 'center' }); });
+    doc.text('kWh per quarter', x, y + 2, { size: 6.5, color: C.bar });
+    if (showPrice) doc.text('price €/kWh', left + cw + 4, y + 2, { size: 6.5, color: C.price });
+  }
+
+  /* =============================================================== XLSX */
+  function xlsx(report, ctx) {
+    const F = fmt(ctx);
+    const info = ctx.info || {}, opt = ctx.options || {};
+    const sessions = report.sessions.filter(s => !s.excluded);
+    const t = report.tariff;
+    const variable = isVariable(report);
+    const r5 = v => v === null || v === undefined || isNaN(v) ? null : Engine.round(v, 5);
+    const kv = (k, v, st) => { const r = [k, v]; r.__styles = ['bold', st || 'text']; return r; };
+    const summary = {
+      name: 'Summary', title: 'EV Charging Reimbursement Report', kv: true,
+      columns: [{ width: 30 }, { width: 46 }],
+      rows: [
+        kv('Report period', info.period_label), kv('Period start', { t: report.period.from }, 'datetime'), kv('Period end', { t: report.period.to }, 'datetime'),
+        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location),
+        kv('Total charging sessions', report.totals.sessions, 'int'),
+        kv('Total energy (kWh)', Engine.round(report.totals.kwh, 3), 'kwh'),
+        kv('Total costs', report.totals.cost ?? report.totals.cost_partial, 'eur'),
+        kv(priceLabel(report) + ' (€/kWh)', r5(reportPrice(report)), 'eur5'),
+        kv('Status', ctx.estimate ? 'ESTIMATE — see Report Information for data quality notes' : 'Complete'),
+        kv('Energy measurement', ctx.meter_certified ? 'Energy measured using a MID Certified Meter' : 'MID certification not confirmed'),
+      ],
+    };
+    const sesSheet = {
+      name: 'Charging Sessions', filter: true, freeze: true,
+      columns: [
+        { header: 'Session ID', width: 14 }, { header: 'Date', width: 12, style: 'date' }, { header: 'Start time', width: 17, style: 'datetime' },
+        { header: 'End time', width: 17, style: 'datetime' },
+        { header: 'Energy (kWh)', width: 13, style: 'kwh' },
+        ...(variable ? [{ header: 'Highest price (€/kWh)', width: 16, style: 'eur5' }, { header: 'Average price (€/kWh)', width: 16, style: 'eur5' }]
+          : [{ header: 'Price (€/kWh)', width: 16, style: 'eur5' }]),
+        { header: 'Total cost', width: 13, style: 'eur' },
+        { header: 'Interpolated (kWh)', width: 14, style: 'kwh' }, { header: 'Partial period', width: 12 }, { header: 'Detection', width: 11 }, { header: 'Notes', width: 60, style: 'wrap' },
+      ],
+      rows: sessions.map(s => [s.id, { t: s.start }, { t: s.start }, { t: s.end }, Engine.round(s.kwh, 3),
+        ...(variable ? [r5(s.max_price), r5(s.avg_price)] : [r5(sessionPrice(report, s))]), s.cost,
+        Engine.round(s.quarters.reduce((a, q) => a + q.interpolated_kwh, 0), 3), s.partial ? 'yes' : 'no', s.source,
+        [...new Set(sessionNotes(report, s, ['info', 'warning', 'error']))].join(' ')]),
+    };
+    const tot = ['Total', null, null, null, Engine.round(report.totals.kwh, 3), ...(variable ? [null] : []),
+      r5(reportPrice(report)), report.totals.cost ?? report.totals.cost_partial];
+    tot.__total = true; sesSheet.rows.push(tot);
+    const sheets = [summary, sesSheet];
+    if (opt.quarters) {
+      if (!variable) sheets.push({
+        name: 'Quarter Details', filter: true, freeze: true,
+        columns: [{ header: 'Session ID', width: 14 }, { header: 'Quarter start', width: 17, style: 'datetime' }, { header: 'Quarter end', width: 17, style: 'datetime' },
+          { header: 'Energy (kWh)', width: 13, style: 'kwh' }, { header: 'of which interpolated', width: 14, style: 'kwh' }, { header: 'Price (€/kWh)', width: 16, style: 'eur5' }, { header: 'Cost', width: 12, style: 'eur5' }],
+        rows: sessions.flatMap(s => { const sp = sessionPrice(report, s); return s.quarters.map(q => [s.id, { t: q.start }, { t: q.end }, Engine.round(q.kwh, 6), Engine.round(q.interpolated_kwh, 6),
+          r5(sp), sp === null || sp === undefined ? null : Engine.round(q.kwh * sp, 6)]); })
+          .map(r => { r.__styles = ['text', 'datetime', 'datetime', 'kwh', 'kwh', 'eur5', 'eur5']; return r; }),
+      });
+      else sheets.push({
+        name: 'Quarter Details', filter: true, freeze: true,
+        columns: [{ header: 'Session ID', width: 14 }, { header: 'Quarter start', width: 17, style: 'datetime' }, { header: 'Quarter end', width: 17, style: 'datetime' },
+          { header: 'Energy (kWh)', width: 13, style: 'kwh' }, { header: 'of which interpolated', width: 14, style: 'kwh' }, { header: 'Base price (€/kWh)', width: 16, style: 'eur5' },
+          { header: 'Markup %', width: 10, style: 'text' }, { header: 'Markup (€/kWh)', width: 14, style: 'eur5' }, { header: 'Effective price (€/kWh)', width: 18, style: 'eur5' },
+          { header: 'Cost', width: 12, style: 'eur5' }, { header: 'Price status', width: 12 }],
+        rows: sessions.flatMap(s => s.quarters.map(q => [s.id, { t: q.start }, { t: q.end }, Engine.round(q.kwh, 6), Engine.round(q.interpolated_kwh, 6),
+          q.base === null ? null : q.base, q.markup_percent ? q.markup_percent / 100 : 0, q.markup_fixed, q.effective, q.cost === null ? null : Engine.round(q.cost, 6), q.price_status]))
+          .map(r => { r.__styles = ['text', 'datetime', 'datetime', 'kwh', 'kwh', 'eur5', 'pct', 'eur5', 'eur5', 'eur5', 'text']; return r; }),
+      });
+    }
+    const notes = [];
+    if (ctx.historyNote) notes.push(['History', ctx.historyNote]);
+    reportIssues(report, sessions).forEach(i => notes.push([i.level, i.msg]));
+    sessions.forEach(s => s.flags.forEach(f => { const m = noteMsg(report, f); if (m) notes.push([f.level, s.id + ': ' + m]); }));
+    const infoRows = [
+      kv('Generated', info.generated), kv('Card version', ctx.version),
+      ...Object.entries(ctx.entities || {}).filter(([k]) => k !== 'price' || variable).map(([k, v]) => kv('Entity: ' + k, v || '—')),
+      kv('Charger', info.charger_id), kv('Meter manufacturer', info.meter_manufacturer), kv('Meter model', info.meter_model), kv('Meter serial', info.meter_serial),
+      kv('MID certified (confirmed by user)', ctx.meter_certified ? 'yes' : 'no'),
+      ...(variable ? [
+        kv('Price markup %', Number(t.variable_markup_percent || 0)), kv('Price markup (€/kWh)', Number(t.variable_markup_fixed || 0), 'eur5'),
+        kv('Negative prices', t.negative_prices === 'zero' ? 'counted as zero' : 'passed on'),
+        kv('Price composition', ctx.priceText || ''),
+      ] : t.model === 'fixed' ? [kv('Price (€/kWh)', Number(t.fixed_price), 'eur5')] : []),
+      kv('Session pause (min)', report.options.session_pause_minutes), kv('Activity source', report.activity_source),
+      kv('Data fingerprint (SHA-256)', ctx.hash || ''),
+      kv('Overall data quality', report.quality.toUpperCase()),
+    ];
+    const infoSheet = { name: 'Report Information', columns: [{ width: 34 }, { width: 110 }], kv: true, title: 'Report information', rows: infoRows.concat([kv('', '')], notes.map(n => { const r = [n[0].toUpperCase(), n[1]]; r.__styles = ['bold', 'wrap']; return r; })) };
+    sheets.push(infoSheet);
+    return XlsxDoc.build(sheets, ctx.tz, { title: 'EV Charging Report ' + (info.period_label || ''), author: info.employee || '' });
+  }
+
+  return { pdf, xlsx, fmt, tariffText };
+})();
+
+/* ---- card.js ---- */
+/* ==========================================================================
+ * CARD — <homeems-ev-report-card>
+ * ========================================================================== */
+const CARD_VERSION = '1.0.4';
+
+const HistoryLoader = (() => {
+  'use strict';
+  const DB = 'homeems-ev-report-cache', STORE = 'chunks';
+  let dbp = null;
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise(res => {
+      try {
+        const r = indexedDB.open(DB, 1);
+        r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+    return dbp;
+  }
+  async function cacheGet(key) {
+    const d = await db(); if (!d) return null;
+    return new Promise(res => { try { const q = d.transaction(STORE).objectStore(STORE).get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
+  }
+  async function cachePut(key, val) {
+    const d = await db(); if (!d) return;
+    try { d.transaction(STORE, 'readwrite').objectStore(STORE).put(val, key); } catch (e) { /* quota: ignore */ }
+  }
+  async function clear() {
+    const d = await db(); if (!d) return;
+    try { d.transaction(STORE, 'readwrite').objectStore(STORE).clear(); } catch (e) { /* ignore */ }
+  }
+
+  /**
+   * Fetch history for one entity between from..to in chunks.
+   * withAttributes: needed for the price block timestamp.
+   * Returns rows in compressed HA format {s, lu, a?}.
+   */
+  async function fetchEntity(hass, entity, from, to, opt, onChunk) {
+    const chunkMs = (opt.chunkDays || 7) * 86400000;
+    const rows = [];
+    const now = Date.now();
+    for (let s = from; s < to; s += chunkMs) {
+      const e = Math.min(to, s + chunkMs);
+      const key = `${entity}|${opt.withAttributes ? 'a' : 'm'}|${s}|${e}`;
+      let chunk = e < now - 2 * 3600000 ? await cacheGet(key) : null;
+      if (!chunk) {
+        const msg = {
+          type: 'history/history_during_period',
+          start_time: new Date(s).toISOString(), end_time: new Date(e).toISOString(),
+          entity_ids: [entity], include_start_time_state: true,
+          significant_changes_only: false,
+          minimal_response: !opt.withAttributes, no_attributes: !opt.withAttributes,
+        };
+        const res = await hass.callWS(msg);
+        chunk = (res && res[entity]) || [];
+        if (opt.withAttributes) {
+          // keep only what the engine needs to keep cache and archives small
+          chunk = chunk.map(r => ({ s: r.s ?? r.state, lu: r.lu ?? (Date.parse(r.last_updated) / 1000),
+            a: (r.a || r.attributes) ? { timestamp: (r.a || r.attributes).timestamp, unit_of_measurement: (r.a || r.attributes).unit_of_measurement } : undefined }));
+        } else {
+          chunk = chunk.map(r => ({ s: r.s ?? r.state, lu: r.lu ?? r.lc ?? (Date.parse(r.last_updated) / 1000) }));
+        }
+        if (e < now - 2 * 3600000) cachePut(key, chunk);
+      }
+      // drop the clamped start-time row of later chunks (duplicate of previous state)
+      for (const r of chunk) rows.push(r);
+      if (onChunk) onChunk();
+    }
+    return rows;
+  }
+  function chunkCount(from, to, days) { return Math.ceil((to - from) / ((days || 7) * 86400000)); }
+  return { fetchEntity, chunkCount, clear };
+})();
+
+class MidEvChargingReportCard extends HTMLElement {
+  static getStubConfig(hass) {
+    const ids = Object.keys((hass && hass.states) || {});
+    const reg = (hass && hass.entities) || {};
+    const find = re => ids.find(i => re.test(i)) || '';
+    const own = key => Object.keys(reg).find(i => reg[i].platform === 'homeems' && reg[i].translation_key === key && hass.states[i]) || '';
+    // 1. HomeEMS: the charger's setpoint sensor names its source meters; the import price sensor gives the price.
+    const setpoint = own('ev_current_setpoint');
+    const attrs = setpoint ? hass.states[setpoint].attributes : {};
+    // 2. Otherwise: well-known charger sensors (go-e).
+    return {
+      type: 'custom:homeems-ev-report-card',
+      title: 'EV Charging Reports',
+      entities: {
+        energy: attrs.energy_entity || find(/^sensor\.goe_(wan_)?\w+_eto$/),
+        power: attrs.power_entity || find(/^sensor\.goe_(wan_)?\w+_nrg_11$/),
+        status: attrs.connected_entity || find(/^sensor\.goe_(wan_)?\w+_car(_value)?$/),
+        price: own('import_price'),
+      },
+      settings: { default_tariff: 'variable', fixed_price: 0.30, meter_certified: false },
+    };
+  }
+  static getConfigElement() { return document.createElement('homeems-ev-report-card-editor'); }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._s = null;           // UI state
+    this._data = null;        // normalised series for the loaded window
+    this._report = null;
+    this._open = new Set();   // expanded sessions
+    this._loading = null;
+    this._ack = false;
+  }
+
+  setConfig(config) {
+    if (!config) throw new Error('Invalid configuration');
+    this._config = JSON.parse(JSON.stringify(config));
+    this._config.entities = this._config.entities || {};
+    this._config.settings = this._config.settings || {};
+    this._config.report = this._config.report || {};
+    this._key = 'homeems_ev_report:' + (this._config.storage_key || this._config.title || 'default').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    this._s = null; this._data = null; this._report = null;
+    if (this._hass) this._init();
+  }
+
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    if (first && this._config) this._init();
+  }
+  get hass() { return this._hass; }
+  getCardSize() { return 14; }
+  // Sections view: full section width by default (24/36/48 columns in a wider
+  // section), resizable down to 3 columns; height follows the content. The layout adapts to the card width.
+  getGridOptions() { return { columns: 'full', min_columns: 3, rows: 'auto' }; }
+  getLayoutOptions() { return { grid_columns: 4, grid_min_columns: 1 }; }   // HA < 2024.11
+
+  /* ------------------------------------------------------- config/state */
+  _cfg() {
+    const c = this._config, st = c.settings, stub = MidEvChargingReportCard.getStubConfig(this._hass).entities;
+    const ent = Object.assign({}, c.entities);
+    for (const k of ['energy', 'power', 'status', 'price']) if (ent[k] === undefined) ent[k] = stub[k];
+    return {
+      entities: ent,
+      tz: st.timezone || (this._hass && this._hass.config && this._hass.config.time_zone) || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      locale: st.locale || (this._hass && this._hass.locale && this._hass.locale.language) || navigator.language || 'en',
+      currency: st.currency || (this._hass && this._hass.config && this._hass.config.currency) || 'EUR',
+    };
+  }
+  _defaults() {
+    const st = this._config.settings, rp = this._config.report, now = Engine.localParts(Date.now(), this._cfg().tz);
+    const inc = st.price_includes || {};
+    return {
+      mode: 'month', year: now.y, month: now.mo,
+      fromDate: '', fromTime: '00:00', toDate: '', toTime: '00:00',
+      tariff: {
+        model: st.default_tariff || 'variable',
+        fixed_price: Number(st.fixed_price ?? 0.30),
+        fixed_plus_margin: Number(st.fixed_plus_margin ?? 0.05),
+        variable_markup_percent: Number(st.variable_markup_percent ?? 0),
+        variable_markup_fixed: Number(st.variable_markup_fixed ?? 0),
+        negative_prices: st.negative_prices || 'pass',
+      },
+      pc: {
+        price_type: st.price_type || 'consumer',
+        vat_included: inc.vat ?? true, vat_percent: Number(st.vat_percent ?? 21),
+        energy_tax_included: inc.energy_tax ?? true, energy_tax_eur_kwh: Number(st.energy_tax_eur_kwh ?? 0),
+        supplier_markup_included: inc.supplier_markup ?? true, supplier_markup_eur_kwh: Number(st.supplier_markup_eur_kwh ?? 0),
+      },
+      engine: {
+        session_pause_minutes: Number(st.session_pause_minutes ?? 10),
+        power_threshold_w: Number(st.power_threshold_w ?? 100),
+        min_session_kwh: Number(st.min_session_kwh ?? 0.05),
+        max_power_kw: Number(st.max_power_kw ?? 25),
+        charging_states: st.charging_states || Engine.DEFAULTS.charging_states,
+      },
+      info: {
+        employee: rp.employee || '', employer: rp.employer || '', location: rp.location || '',
+        report_number: '', charger_id: st.charger_id || rp.charger_id || '', vehicle: rp.vehicle || '',
+        meter_manufacturer: st.meter_manufacturer || '', meter_model: st.meter_model || '', meter_serial: st.meter_serial || '',
+        meter_certified: !!st.meter_certified, logo: rp.logo || '',
+      },
+      options: Object.assign({ graphs: false, quarters: false, times: false, meter: false, price_calc: false, summary_only: false }, c_opts(this._config.options)),
+      excluded: [],
+    };
+    function c_opts(o) {
+      if (!o) return {};
+      return { graphs: o.include_graphs, quarters: o.include_quarter_details, times: o.include_times, meter: o.include_meter_readings,
+        price_calc: o.include_price_calculations, summary_only: o.summary_only };
+    }
+  }
+  async _init() {
+    const d = this._defaults();
+    let saved = null;
+    try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: this._key }); saved = r && r.value; } catch (e) { /* older HA */ }
+    if (!saved) { try { saved = JSON.parse(localStorage.getItem(this._key) || 'null'); } catch (e) { saved = null; } }
+    this._s = saved ? deepMerge(d, saved) : d;
+    // these are never persisted
+    this._s.archive = null;
+    try { this._logoLocal = localStorage.getItem(this._key + ':logo') || ''; } catch (e) { this._logoLocal = ''; }
+    this._render();
+    this._load();
+  }
+  _persist() {
+    const s = Object.assign({}, this._s); delete s.archive;
+    clearTimeout(this._pt);
+    this._pt = setTimeout(async () => {
+      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: this._key, value: s }); }
+      catch (e) { try { localStorage.setItem(this._key, JSON.stringify(s)); } catch (e2) { /* ignore */ } }
+    }, 600);
+  }
+
+  _period() {
+    const tz = this._cfg().tz, s = this._s;
+    if (s.mode === 'month') return Engine.monthRange(s.year, s.month, tz);
+    const pd = (d, t) => { const [y, mo, da] = d.split('-').map(Number); const [h, mi] = (t || '00:00').split(':').map(Number); return Engine.zonedToUtc(y, mo, da, h, mi, tz); };
+    if (!s.fromDate || !s.toDate) return null;
+    const from = pd(s.fromDate, s.fromTime), to = pd(s.toDate, s.toTime || '00:00') + (s.toTime && s.toTime !== '00:00' ? 0 : 86400000);
+    return to > from ? { from, to } : null;
+  }
+  _periodLabel() {
+    const s = this._s, cfg = this._cfg();
+    if (s.mode === 'month') {
+      const name = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, s.month - 1, 1)));
+      return `${name} ${s.year}`;
+    }
+    const p = this._period(); if (!p) return '';
+    const F = ReportOut.fmt({ tz: cfg.tz, locale: cfg.locale });
+    return `${F.dt(p.from)} – ${F.dt(p.to - 60000)}`;
+  }
+  _fileStem() {
+    const s = this._s, p = this._period();
+    if (s.mode === 'month') return `EV_Charging_Report_${s.year}-${String(s.month).padStart(2, '0')}`;
+    const lp = Engine.localParts(p.from, this._cfg().tz), lq = Engine.localParts(p.to - 1, this._cfg().tz);
+    const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
+    return `EV_Charging_Report_${d(lp)}_${d(lq)}`;
+  }
+
+  /* --------------------------------------------------------- data load */
+  async _load(force) {
+    const period = this._period();
+    if (!period) { this._error = 'Select a valid period.'; this._render(); return; }
+    if (this._s.archive) { this._compute(); return; }
+    const cfg = this._cfg(), ent = cfg.entities, hass = this._hass;
+    this._error = null;
+    const check = this._checkEntities(ent);
+    if (check.fatal) { this._error = check.fatal; this._data = null; this._report = null; this._render(); return; }
+    const margin = 36 * 3600000;                         // reconstruct sessions crossing the period edges
+    const from = period.from - margin, to = Math.min(period.to + margin, Date.now() + 60000);
+    if (to <= from) { this._data = { energy: [], price: [], window: { from, to } }; this._compute(); return; }
+    const plan = [['energy', 7, false], ['price', 14, true]];
+    if (ent.status) plan.push(['status', 14, false]);
+    if (ent.power) plan.push(['power', 2, false]);
+    const token = {}; this._loading = { token, done: 0, total: plan.reduce((a, p) => a + HistoryLoader.chunkCount(from, to, p[1]), 0) };
+    if (force) await HistoryLoader.clear();
+    this._render();
+    try {
+      const raw = {};
+      for (const [k, days, attrs] of plan) {
+        raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs }, () => {
+          if (this._loading && this._loading.token === token) { this._loading.done++; this._progress(); }
+        });
+        if (this._loading.token !== token) return;     // superseded
+      }
+      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now() };
+      this._normalize();
+      this._loading = null;
+      this._compute();
+    } catch (e) {
+      this._loading = null;
+      this._error = 'Could not load history: ' + (e && (e.message || e.code) || e);
+      this._render();
+    }
+  }
+  // validates (and clears unusable optional entities in) the given entity map
+  _checkEntities(ent) {
+    const st = this._hass.states;
+    const msgs = [], units = {};
+    if (!ent.energy) return { fatal: 'No energy entity configured and none found (HomeEMS charger energy sensor or go-e sensor.goe_*_eto). Set entities.energy in the card configuration.' };
+    if (!ent.price) return { fatal: 'No price entity configured. Set entities.price in the card configuration.' };
+    for (const k of ['energy', 'price', 'power', 'status']) {
+      if (!ent[k]) continue;
+      if (!st[ent[k]]) { if (k === 'energy' || k === 'price') return { fatal: `Entity ${ent[k]} (${k}) does not exist.` }; msgs.push(`Entity ${ent[k]} (${k}) does not exist and is ignored.`); ent[k] = ''; continue; }
+      units[k] = st[ent[k]].attributes.unit_of_measurement || '';
+    }
+    if (Engine.energyFactor(units.energy) === null) return { fatal: `Energy entity ${ent.energy} has unit "${units.energy}"; expected kWh, Wh or MWh.` };
+    if (ent.power && Engine.powerFactor(units.power) === null) { msgs.push(`Power entity unit "${units.power}" not supported (W or kW); power is ignored.`); ent.power = ''; }
+    if (!/kwh|mwh/i.test(units.price || '')) msgs.push(`Price entity unit "${units.price}" is not per kWh; values are used as €/kWh.`);
+    const sc = st[ent.energy].attributes.state_class;
+    if (sc && !/total/.test(sc)) msgs.push(`Energy entity has state_class "${sc}"; a cumulative (total_increasing) meter is expected.`);
+    this._entityMsgs = msgs;
+    return { units };
+  }
+  _normalize() {
+    const d = this._data, s = this._s, u = d.units;
+    const priceFactor = /mwh/i.test(u.price || '') ? 0.001 : 1;
+    d.energy = Engine.normalizeEnergy(d.raw.energy || [], Engine.energyFactor(u.energy) ?? 1);
+    d.power = d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
+    d.status = d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
+    d.price = Engine.normalizePrice(d.raw.price || []).map(p => ({ t: p.t, v: p.v === null ? null : p.v * priceFactor }));
+    // history coverage
+    const firstE = d.energy.find(p => p.v !== null), firstP = d.price.find(p => p.v !== null);
+    const period = this._period();
+    d.coverage = { energy: firstE ? firstE.t : null, price: firstP ? firstP.t : null };
+    d.historyNote = null;
+    const lim = 10 * 60000;
+    const F = ReportOut.fmt(this._cfg());
+    if (!firstE || firstE.t > period.from + lim) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
+    else if (!firstP || firstP.t > period.from + lim) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
+  }
+  _compute() {
+    if (!this._data) { this._render(); return; }
+    const period = this._period(); if (!period) { this._render(); return; }
+    const s = this._s, d = this._data;
+    const pc = Object.assign({}, s.pc);
+    if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
+    if (d.window && (period.from < d.window.from || period.to > d.window.to + 60000) && !s.archive) { /* outside loaded window */ }
+    if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {
+      this._report.issues.unshift({ level: 'warning', code: 'archive_window', msg: 'Selected period extends beyond the data contained in the imported archive.' });
+    }
+    this._hash = Engine.sha256(JSON.stringify({ e: d.energy, p: d.price, s: d.status, w: d.power ? d.power.length : 0 }));
+    this._render();
+  }
+
+  /* -------------------------------------------------------- rendering */
+  _progress() {
+    const el = this.shadowRoot.querySelector('.progress > i');
+    if (el && this._loading) el.style.width = (100 * this._loading.done / Math.max(1, this._loading.total)).toFixed(1) + '%';
+    const t = this.shadowRoot.querySelector('.progress-label');
+    if (t && this._loading) t.textContent = `Loading history… ${this._loading.done}/${this._loading.total}`;
+  }
+  _render() {
+    if (!this._s) { this.shadowRoot.innerHTML = `<ha-card><div class="pad">Loading…</div></ha-card>`; return; }
+    const cfg = this._cfg(), s = this._s, r = this._report, F = ReportOut.fmt(cfg);
+    const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const T = r ? r.totals : null;
+    const years = []; const ny = Engine.localParts(Date.now(), cfg.tz).y; for (let y = ny - 3; y <= ny; y++) years.push(y);
+    const months = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, i, 1))));
+    const tm = s.tariff.model;
+    const errors = r ? r.issues.filter(i => i.level !== 'info').concat(r.sessions.filter(x => !x.excluded).flatMap(x => x.flags.filter(f => f.level !== 'info').map(f => Object.assign({ sid: x.id, date: F.date(x.start) }, f)))) : [];
+    const hasError = r && r.quality === 'error' || !!(this._data && this._data.historyNote);
+    const canExport = r && T.sessions > 0 && (!hasError || this._ack);
+    const chk = (k, label) => `<label class="chk"><input type="checkbox" data-opt="${k}" ${s.options[k] ? 'checked' : ''}><span>${label}</span></label>`;
+    const num = (path, v, step, label, suffix) => `<label class="fld"><span>${label}</span><div class="inp"><input type="number" step="${step}" data-path="${path}" value="${esc(v)}">${suffix ? `<em>${suffix}</em>` : ''}</div></label>`;
+    const txt = (path, v, label, ph) => `<label class="fld"><span>${label}</span><div class="inp"><input type="text" data-path="${path}" value="${esc(v)}" placeholder="${esc(ph || '')}"></div></label>`;
+    const sessionsHtml = !r ? '' : r.sessions.map((x, i) => {
+      const open = this._open.has(x.id);
+      const sev = x.flags.some(f => f.level === 'error') ? 'err' : x.flags.some(f => f.level === 'warning') ? 'warn' : '';
+      return `<div class="row ${x.excluded ? 'excl' : ''} ${open ? 'open' : ''}" data-sid="${x.id}">
+        <label class="cb" title="Include in report"><input type="checkbox" data-incl="${x.id}" ${x.excluded ? '' : 'checked'}></label>
+        <button class="rowmain" data-toggle="${x.id}">
+          <span class="c-date">${F.date(x.start)}<small>${F.time(x.start)}–${F.time(x.end)}${x.partial ? ' · partial' : ''}</small></span>
+          <span class="c-num">${F.kwh(x.kwh)}</span>
+          <span class="c-num">${F.price(x.avg_price)}</span>
+          <span class="c-num strong">${x.cost === null ? '<span class="bad">missing price</span>' : F.eur(x.cost)}</span>
+          <span class="c-flag">${sev ? `<i class="dot ${sev}" title="${esc(x.flags.map(f => f.msg).join('\n'))}"></i>` : ''}<svg viewBox="0 0 24 24" class="chev"><path d="M7 10l5 5 5-5z"/></svg></span>
+        </button>
+        ${open ? this._detail(x, F, esc) : ''}
+      </div>`;
+    }).join('');
+
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+<ha-card>
+  <div class="head">
+    <div>
+      <div class="title">${esc(this._config.title || 'EV Charging Reports')}</div>
+      <div class="sub">${s.archive ? `<span class="chip arch">Archive · ${esc(s.archive.name)}</span>` : `<span class="chip live">Live</span>`}
+        ${esc(cfg.entities.energy || '—')} · ${esc(cfg.entities.price || '—')}</div>
+    </div>
+    <div class="headbtns">
+      <button class="icon" data-act="refresh" title="Reload history"><svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
+      <button class="icon" data-act="export-archive" title="Export data archive (JSON)"><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-18-5.5 5.5 1.41 1.41L11 5.83V16h2V5.83l3.09 3.08 1.41-1.41z"/></svg></button>
+      <button class="icon" data-act="import-archive" title="Import data archive (JSON)"><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg></button>
+      <input type="file" accept="application/json,.json" class="hidden" data-file="archive">
+    </div>
+  </div>
+  ${this._loading ? `<div class="loading"><div class="progress"><i style="width:${(100 * this._loading.done / Math.max(1, this._loading.total)).toFixed(1)}%"></i></div><div class="progress-label">Loading history… ${this._loading.done}/${this._loading.total}</div></div>` : ''}
+  ${this._error ? `<div class="banner error">${esc(this._error)}</div>` : ''}
+  ${(this._entityMsgs || []).map(m => `<div class="banner warn">${esc(m)}</div>`).join('')}
+
+  <div class="tiles">
+    <div class="tile"><span>Total Energy</span><b>${T ? F.kwh(T.kwh) : '—'}</b></div>
+    <div class="tile"><span>Total Costs</span><b>${T ? (T.cost === null ? F.eur(T.cost_partial) + '*' : F.eur(T.cost)) : '—'}</b></div>
+    <div class="tile"><span>Average Price</span><b>${T && T.avg_price !== null ? F.price(T.avg_price) + '<small>/kWh</small>' : '—'}</b></div>
+    <div class="tile"><span>Charging Sessions</span><b>${T ? T.sessions : '—'}</b></div>
+  </div>
+
+  <div class="panel">
+    <div class="group">
+      <div class="gtitle">Report period</div>
+      <div class="seg" role="tablist">
+        <button class="${s.mode === 'month' ? 'on' : ''}" data-set="mode" data-val="month">Month</button>
+        <button class="${s.mode === 'custom' ? 'on' : ''}" data-set="mode" data-val="custom">Custom period</button>
+      </div>
+      ${s.mode === 'month' ? `
+      <div class="grid2">
+        <label class="fld"><span>Month</span><div class="inp"><select data-path="month">${months.map((m, i) => `<option value="${i + 1}" ${s.month === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div></label>
+        <label class="fld"><span>Year</span><div class="inp"><select data-path="year">${years.map(y => `<option ${s.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div></label>
+      </div>
+      <div class="quick"><button data-act="this-month">Current month</button><button data-act="last-month">Previous month</button></div>`
+      : `<div class="grid2">
+        <label class="fld"><span>Start date</span><div class="inp"><input type="date" data-path="fromDate" value="${esc(s.fromDate)}"></div></label>
+        <label class="fld"><span>Start time</span><div class="inp"><input type="time" data-path="fromTime" value="${esc(s.fromTime)}"></div></label>
+        <label class="fld"><span>End date</span><div class="inp"><input type="date" data-path="toDate" value="${esc(s.toDate)}"></div></label>
+        <label class="fld"><span>End time <small>(00:00 = end of day)</small></span><div class="inp"><input type="time" data-path="toTime" value="${esc(s.toTime)}"></div></label>
+      </div>`}
+      <div class="hint">${esc(this._periodLabel())} · ${esc(cfg.tz)}</div>
+    </div>
+
+    <div class="group">
+      <div class="gtitle">Tariff</div>
+      <div class="seg three">
+        <button class="${tm === 'fixed' ? 'on' : ''}" data-set="tariff.model" data-val="fixed">Fixed</button>
+        <button class="${tm === 'fixed_plus' ? 'on' : ''}" data-set="tariff.model" data-val="fixed_plus">Fixed+</button>
+        <button class="${tm === 'variable' ? 'on' : ''}" data-set="tariff.model" data-val="variable">Variable</button>
+      </div>
+      <div class="grid2">
+        ${tm !== 'variable' ? num('tariff.fixed_price', s.tariff.fixed_price, '0.001', 'Fixed tariff', '€/kWh') : ''}
+        ${tm === 'fixed_plus' ? num('tariff.fixed_plus_margin', s.tariff.fixed_plus_margin, '0.001', 'Minimum above session peak', '€/kWh') : ''}
+        ${tm === 'variable' ? num('tariff.variable_markup_percent', s.tariff.variable_markup_percent, '0.1', 'Markup', '%') + num('tariff.variable_markup_fixed', s.tariff.variable_markup_fixed, '0.001', 'Fixed markup', '€/kWh') : ''}
+        ${tm === 'variable' ? `<label class="fld"><span>Negative prices</span><div class="inp"><select data-path="tariff.negative_prices"><option value="pass" ${s.tariff.negative_prices !== 'zero' ? 'selected' : ''}>Pass on as credit</option><option value="zero" ${s.tariff.negative_prices === 'zero' ? 'selected' : ''}>Count as €0</option></select></div></label>` : ''}
+      </div>
+      <div class="hint">${esc(this._tariffHint())}</div>
+    </div>
+
+    <details class="group" ${this._openGroups && this._openGroups.pc ? 'open' : ''} data-grp="pc">
+      <summary class="gtitle">Price composition</summary>
+      <div class="seg">
+        <button class="${s.pc.price_type === 'consumer' ? 'on' : ''}" data-set="pc.price_type" data-val="consumer">All-in consumer price</button>
+        <button class="${s.pc.price_type === 'market' ? 'on' : ''}" data-set="pc.price_type" data-val="market">Market / partial price</button>
+      </div>
+      ${s.pc.price_type === 'market' ? `<div class="grid2">
+        <label class="chk"><input type="checkbox" data-bool="pc.vat_included" ${s.pc.vat_included ? 'checked' : ''}><span>Includes VAT</span></label>
+        ${s.pc.vat_included ? '<span></span>' : num('pc.vat_percent', s.pc.vat_percent, '0.1', 'VAT', '%')}
+        <label class="chk"><input type="checkbox" data-bool="pc.energy_tax_included" ${s.pc.energy_tax_included ? 'checked' : ''}><span>Includes energy tax</span></label>
+        ${s.pc.energy_tax_included ? '<span></span>' : num('pc.energy_tax_eur_kwh', s.pc.energy_tax_eur_kwh, '0.00001', 'Energy tax (excl. VAT)', '€/kWh')}
+        <label class="chk"><input type="checkbox" data-bool="pc.supplier_markup_included" ${s.pc.supplier_markup_included ? 'checked' : ''}><span>Includes supplier markup</span></label>
+        ${s.pc.supplier_markup_included ? '<span></span>' : num('pc.supplier_markup_eur_kwh', s.pc.supplier_markup_eur_kwh, '0.00001', 'Supplier markup (excl. VAT)', '€/kWh')}
+      </div>` : ''}
+      <div class="hint">${esc(this._priceText())}</div>
+    </details>
+
+    <details class="group" ${this._openGroups && this._openGroups.info ? 'open' : ''} data-grp="info">
+      <summary class="gtitle">Report details</summary>
+      <div class="grid2">
+        ${txt('info.employee', s.info.employee, 'Employee name')}
+        ${txt('info.employer', s.info.employer, 'Employer')}
+        ${txt('info.location', s.info.location, 'Charging location')}
+        ${txt('info.report_number', s.info.report_number, 'Report number', this._reportNumber(true))}
+        ${txt('info.charger_id', s.info.charger_id, 'Charger identification')}
+        ${txt('info.vehicle', s.info.vehicle, 'Vehicle')}
+        ${txt('info.meter_manufacturer', s.info.meter_manufacturer, 'Meter manufacturer')}
+        ${txt('info.meter_model', s.info.meter_model, 'Meter model')}
+        ${txt('info.meter_serial', s.info.meter_serial, 'Meter serial number')}
+        ${txt('info.logo', s.info.logo, 'Company logo URL', '/local/logo.png')}
+      </div>
+      <div class="quick">
+        <label class="chk"><input type="checkbox" data-bool="info.meter_certified" ${s.info.meter_certified ? 'checked' : ''}><span>Energy meter is MID certified (I confirm)</span></label>
+        <button data-act="logo-upload">${this._logoLocal ? 'Replace uploaded logo' : 'Upload logo'}</button>${this._logoLocal ? '<button data-act="logo-clear">Remove logo</button>' : ''}
+        <input type="file" accept="image/*" class="hidden" data-file="logo">
+      </div>
+    </details>
+
+    <div class="group">
+      <div class="gtitle">Report Options</div>
+      <div class="opts">
+        ${chk('graphs', 'Include Charging Graphs')}${chk('quarters', 'Include Quarter-Hour Details')}${chk('times', 'Include Session Start/End Times')}
+        ${chk('price_calc', 'Include Price Calculations')}${chk('summary_only', 'Summary Only')}
+      </div>
+    </div>
+  </div>
+
+  ${errors.length || (this._data && this._data.historyNote) ? `<div class="quality ${hasError ? 'error' : 'warn'}">
+    <div class="qhead"><b>${hasError ? 'Data quality: not suitable for a definitive report' : 'Data quality notes'}</b><span>${errors.length + (this._data && this._data.historyNote ? 1 : 0)} item(s)</span></div>
+    <ul>${this._data && this._data.historyNote ? `<li>${esc(this._data.historyNote)}</li>` : ''}${errors.slice(0, 8).map(e => `<li>${e.date ? `<b>${esc(e.date)}</b> ` : ''}${esc(e.msg)}</li>`).join('')}${errors.length > 8 ? `<li>… ${errors.length - 8} more (all listed in the exports)</li>` : ''}</ul>
+  </div>` : ''}
+
+  <div class="sessions">
+    <div class="shead"><span></span><span>Date</span><span class="c-num">Energy</span><span class="c-num">Avg. price</span><span class="c-num">Cost</span><span></span></div>
+    ${r && r.sessions.length ? sessionsHtml : `<div class="empty">${this._loading ? 'Loading…' : r ? 'No charging sessions found in this period.' : ''}</div>`}
+    ${r && r.sessions.length ? `<div class="srow-total"><span></span><span>Total (${T.sessions} included)</span><span class="c-num">${F.kwh(T.kwh)}</span><span class="c-num">${F.price(T.avg_price)}</span><span class="c-num strong">${T.cost === null ? F.eur(T.cost_partial) + '*' : F.eur(T.cost)}</span><span></span></div>` : ''}
+    ${r && r.sessions.length > 1 ? `<div class="mini">${this._barsSvg(r.sessions.filter(x => !x.excluded), F)}</div>` : ''}
+  </div>
+
+  <div class="actions">
+    ${hasError && r && T.sessions ? `<label class="chk ack"><input type="checkbox" data-act="ack" ${this._ack ? 'checked' : ''}><span>I understand the data issues above. Export as an <b>ESTIMATE</b> (clearly marked in the report).</span></label>` : ''}
+    <div class="btns">
+      <button class="sec" data-act="preview" ${canExport ? '' : 'disabled'}>Preview</button>
+      <button class="pri" data-act="pdf" ${canExport ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg>Download PDF</button>
+      <button class="pri" data-act="xlsx" ${canExport ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg>Download Excel</button>
+    </div>
+    <div class="foot">v${CARD_VERSION} · ${r ? `detection: ${r.activity_source}` : ''}${this._hash ? ` · data ${this._hash.slice(0, 12)}` : ''}</div>
+  </div>
+</ha-card>
+  ${this._preview ? `<div class="overlay" data-act="close-preview"><div class="sheet" onclick="event.stopPropagation()"><div class="sheethead"><b>Report preview</b><button class="icon" data-act="close-preview" title="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div><iframe src="${this._preview}" title="PDF preview"></iframe></div></div>` : ''}`;
+    this._bind();
+  }
+
+  _detail(x, F, esc) {
+    const q = x.quarters;
+    const showQ = q.length <= 200;
+    return `<div class="detail">
+      <div class="kv">
+        <div><span>Session</span><b>${esc(x.id)}</b></div>
+        <div><span>Start – end</span><b>${F.dt(x.start)} – ${F.time(x.end)}</b></div>
+        <div><span>Meter start</span><b>${F.kwh3(x.meter_start)} kWh</b></div>
+        <div><span>Meter end</span><b>${F.kwh3(x.meter_end)} kWh</b></div>
+        <div><span>Highest price</span><b>${F.price(x.max_price_session)}</b></div>
+        ${x.session_tariff !== null ? `<div><span>Session tariff (Fixed+)</span><b>${F.price(x.session_tariff)}</b></div>` : ''}
+        <div><span>Detected from</span><b>${esc(x.source === 'activity' ? (this._report.activity_source === 'status' ? 'charging status + meter' : 'charging power + meter') : 'meter readings only')}</b></div>
+      </div>
+      ${x.flags.length ? `<ul class="flags">${x.flags.map(f => `<li class="${f.level}">${esc(f.msg)}</li>`).join('')}</ul>` : ''}
+      ${q.length > 1 ? this._sessionSvg(x, F) : ''}
+      ${showQ ? `<div class="qtable"><div class="qh"><span>Quarter</span><span>kWh</span><span>Price</span><span>Effective</span><span>Cost</span></div>
+        ${q.map(z => `<div class="${z.cost === null ? 'bad' : ''}"><span>${F.time(z.start)}–${F.time(z.end)}${z.interpolated_kwh > 0.01 ? ' <i title="interpolated">~</i>' : ''}</span><span>${F.kwh3(z.kwh)}</span><span>${F.price4(z.base)}</span><span>${F.price4(z.effective)}</span><span>${z.cost === null ? 'missing' : F.price4(z.cost)}</span></div>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  _barsSvg(list, F) {
+    const W = 600, H = 120, n = list.length, max = Math.max(...list.map(s => s.kwh), 0.001);
+    const slot = W / n, bw = Math.max(2, Math.min(28, slot * 0.7));
+    return `<svg viewBox="0 0 ${W} ${H + 16}" preserveAspectRatio="none" class="bars" role="img" aria-label="Energy per session">
+      ${list.map((s, i) => { const h = s.kwh / max * H; return `<rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="2"><title>${F.date(s.start)}: ${F.kwh(s.kwh)}</title></rect>`; }).join('')}
+      <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="axis"/>
+    </svg><div class="minilabel">Energy per session (kWh)</div>`;
+  }
+  _sessionSvg(x, F) {
+    const q = x.quarters, W = 600, H = 130;
+    const maxE = Math.max(...q.map(z => z.kwh), 0.001);
+    const ps = q.map(z => z.base).filter(v => v !== null);
+    const pMax = Math.max(0.01, ...ps), pMin = Math.min(0, ...ps);
+    const slot = W / q.length, bw = Math.max(1.5, slot * 0.72);
+    const pts = q.map((z, i) => z.base === null ? null : `${(i * slot + slot / 2).toFixed(1)},${(H - (z.base - pMin) / (pMax - pMin) * H).toFixed(1)}`).filter(Boolean).join(' ');
+    // optional power line from loaded data
+    let powerPath = '';
+    if (this._data && this._data.power && this._data.power.length) {
+      const pw = this._data.power.filter(p => p.t >= q[0].start && p.t <= q[q.length - 1].end && p.v !== null);
+      if (pw.length > 1) {
+        const step = Math.ceil(pw.length / 400), maxW = Math.max(...pw.map(p => p.v), 1), t0 = q[0].start, span = q[q.length - 1].end - t0;
+        powerPath = `<polyline class="pw" points="${pw.filter((_, i) => i % step === 0).map(p => `${((p.t - t0) / span * W).toFixed(1)},${(H - p.v / maxW * H).toFixed(1)}`).join(' ')}"/>`;
+      }
+    }
+    const every = Math.ceil(q.length / 8);
+    return `<svg viewBox="0 0 ${W} ${H + 18}" class="schart" preserveAspectRatio="none" role="img" aria-label="Energy and price per quarter">
+      ${q.map((z, i) => { const h = z.kwh / maxE * H; return `<rect class="${z.interpolated_kwh > z.measured_kwh ? 'ip' : ''}" x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, h).toFixed(1)}"><title>${F.time(z.start)} ${F.kwh3(z.kwh)} kWh · ${F.price4(z.base)}</title></rect>`; }).join('')}
+      ${powerPath}<polyline class="pr" points="${pts}"/>
+      ${q.map((z, i) => i % every === 0 ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${H + 14}">${F.time(z.start)}</text>` : '').join('')}
+    </svg><div class="legend"><i class="lb"></i>kWh per quarter <i class="lp"></i>price ${this._data && this._data.power ? '<i class="lw"></i>power' : ''}</div>`;
+  }
+
+  _tariffHint() {
+    const t = this._s.tariff;
+    if (t.model === 'fixed') return `Cost = kWh × €${Number(t.fixed_price).toFixed(3)}. The dynamic price is not used.`;
+    if (t.model === 'fixed_plus') return `Per session: tariff = max(€${Number(t.fixed_price).toFixed(3)}, highest quarter price while charging + €${Number(t.fixed_plus_margin).toFixed(3)}).`;
+    return `Per quarter: effective price = price + |price| × ${Number(t.variable_markup_percent)}% + €${Number(t.variable_markup_fixed).toFixed(3)}. Average is energy-weighted.`;
+  }
+  _priceText() {
+    const p = this._s.pc;
+    if (p.price_type === 'consumer') return 'The price entity is treated as the full consumer price (incl. VAT, energy tax and supplier markup). Nothing is added.';
+    const parts = [];
+    if (!p.supplier_markup_included) parts.push(`+ supplier markup €${p.supplier_markup_eur_kwh}`);
+    if (!p.energy_tax_included) parts.push(`+ energy tax €${p.energy_tax_eur_kwh}`);
+    if (!p.vat_included) parts.push(`then × (1 + ${p.vat_percent}% VAT)`);
+    return 'Consumer price = entity price ' + (parts.length ? parts.join(' ') : '(all components included)') + '.';
+  }
+  _reportNumber(placeholderOnly) {
+    if (this._s.info.report_number && !placeholderOnly) return this._s.info.report_number;
+    const p = this._period(); if (!p) return '';
+    const lp = Engine.localParts(p.from, this._cfg().tz);
+    const h = Engine.sha256(this._s.info.employee + '|' + p.from + '|' + p.to).slice(0, 4).toUpperCase();
+    return `EV-${lp.y}${String(lp.mo).padStart(2, '0')}-${h}`;
+  }
+
+  /* ----------------------------------------------------------- events */
+  _bind() {
+    const root = this.shadowRoot;
+    root.querySelectorAll('details[data-grp]').forEach(d => d.addEventListener('toggle', () => {
+      this._openGroups = this._openGroups || {}; this._openGroups[d.dataset.grp] = d.open;
+    }));
+    root.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => {
+      this._setPath(b.dataset.set, b.dataset.val);
+      if (b.dataset.set === 'mode' && b.dataset.val === 'custom' && !this._s.fromDate) {
+        const p = this._period() || Engine.monthRange(this._s.year, this._s.month, this._cfg().tz);
+        this._seedCustom();
+      }
+      this._afterChange(b.dataset.set);
+    }));
+    root.querySelectorAll('[data-path]').forEach(inp => inp.addEventListener('change', () => {
+      let v = inp.value;
+      if (inp.type === 'number') { v = inp.value === '' ? 0 : Number(String(inp.value).replace(',', '.')); if (!isFinite(v)) return; }
+      if (inp.tagName === 'SELECT' && /^(year|month)$/.test(inp.dataset.path)) v = Number(v);
+      this._setPath(inp.dataset.path, v);
+      this._afterChange(inp.dataset.path);
+    }));
+    root.querySelectorAll('[data-bool]').forEach(inp => inp.addEventListener('change', () => { this._setPath(inp.dataset.bool, inp.checked); this._afterChange(inp.dataset.bool); }));
+    root.querySelectorAll('[data-opt]').forEach(inp => inp.addEventListener('change', () => {
+      this._s.options[inp.dataset.opt] = inp.checked;
+      if (inp.dataset.opt === 'summary_only' && inp.checked) Object.assign(this._s.options, { quarters: false });
+      this._persist(); this._render();
+    }));
+    root.querySelectorAll('[data-incl]').forEach(inp => inp.addEventListener('change', () => {
+      const id = inp.dataset.incl, ex = new Set(this._s.excluded);
+      if (inp.checked) ex.delete(id); else ex.add(id);
+      this._s.excluded = [...ex]; this._persist(); this._compute();
+    }));
+    root.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.toggle; if (this._open.has(id)) this._open.delete(id); else this._open.add(id); this._render();
+    }));
+    root.querySelectorAll('[data-act]').forEach(b => b.addEventListener(b.type === 'checkbox' ? 'change' : 'click', e => this._action(b.dataset.act, b, e)));
+    const af = root.querySelector('[data-file="archive"]');
+    if (af) af.addEventListener('change', () => this._importArchive(af.files[0]));
+    const lf = root.querySelector('[data-file="logo"]');
+    if (lf) lf.addEventListener('change', () => this._uploadLogo(lf.files[0]));
+  }
+  _seedCustom() {
+    const tz = this._cfg().tz, p = Engine.monthRange(this._s.year, this._s.month, tz);
+    const a = Engine.localParts(p.from, tz), b = Engine.localParts(p.to - 86400000, tz);
+    const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
+    this._s.fromDate = d(a); this._s.toDate = d(b); this._s.fromTime = '00:00'; this._s.toTime = '00:00';
+  }
+  _setPath(path, v) {
+    const ks = path.split('.'); let o = this._s;
+    for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+    o[ks[ks.length - 1]] = v;
+  }
+  _afterChange(path) {
+    this._persist(); this._ack = false;
+    if (/^(mode|year|month|fromDate|fromTime|toDate|toTime)$/.test(path)) { this._open.clear(); this._load(); return; }
+    if (/^engine\.charging_states/.test(path)) { this._normalize(); }
+    this._compute();
+  }
+  async _action(act, el) {
+    const tz = this._cfg().tz, now = Engine.localParts(Date.now(), tz);
+    switch (act) {
+      case 'refresh': this._load(true); break;
+      case 'this-month': Object.assign(this._s, { mode: 'month', year: now.y, month: now.mo }); this._afterChange('month'); break;
+      case 'last-month': Object.assign(this._s, { mode: 'month', year: now.mo === 1 ? now.y - 1 : now.y, month: now.mo === 1 ? 12 : now.mo - 1 }); this._afterChange('month'); break;
+      case 'ack': this._ack = el.checked; this._render(); break;
+      case 'pdf': this._download('pdf'); break;
+      case 'xlsx': this._download('xlsx'); break;
+      case 'preview': this._showPreview(); break;
+      case 'close-preview': if (this._preview) URL.revokeObjectURL(this._preview); this._preview = null; this._render(); break;
+      case 'export-archive': this._exportArchive(); break;
+      case 'import-archive': if (this._s.archive) { this._s.archive = null; this._data = null; this._load(); } else this.shadowRoot.querySelector('[data-file="archive"]').click(); break;
+      case 'logo-upload': this.shadowRoot.querySelector('[data-file="logo"]').click(); break;
+      case 'logo-clear': this._logoLocal = ''; try { localStorage.removeItem(this._key + ':logo'); } catch (e) { /* ignore */ } this._render(); break;
+    }
+  }
+
+  /* ---------------------------------------------------------- exports */
+  async _ctx() {
+    const cfg = this._cfg(), s = this._s, F = ReportOut.fmt(cfg);
+    const r = this._report;
+    const estimate = r.quality === 'error' || !!(this._data && this._data.historyNote);
+    return {
+      tz: cfg.tz, locale: cfg.locale, currency: cfg.currency, version: CARD_VERSION,
+      meter_certified: !!s.info.meter_certified,
+      info: Object.assign({}, s.info, { period_label: this._periodLabel(), report_number: this._reportNumber(), generated: F.dt(Date.now()) }),
+      options: s.options, estimate,
+      logo: await this._logo(),
+      entities: s.archive ? s.archive.entities : cfg.entities,
+      hash: this._hash, priceText: this._priceText(),
+      historyNote: this._data && this._data.historyNote,
+    };
+  }
+  async _logo() {
+    const src = this._logoLocal || this._s.info.logo;
+    if (!src) return null;
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
+      const scale = Math.min(1, 600 / img.naturalWidth);
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const b64 = c.toDataURL('image/jpeg', 0.92).split(',')[1];
+      const bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return { jpeg: bytes, w: c.width, h: c.height };
+    } catch (e) { return null; }
+  }
+  async _build(kind) {
+    const ctx = await this._ctx();
+    return kind === 'pdf' ? ReportOut.pdf(this._report, ctx) : ReportOut.xlsx(this._report, ctx);
+  }
+  async _download(kind) {
+    try {
+      const bytes = await this._build(kind);
+      const type = kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const est = (this._report.quality === 'error' || (this._data && this._data.historyNote)) ? '_ESTIMATE' : '';
+      saveBlob(new Blob([bytes], { type }), `${this._fileStem()}${est}.${kind}`);
+    } catch (e) { this._error = 'Export failed: ' + (e.message || e); this._render(); }
+  }
+  async _showPreview() {
+    const bytes = await this._build('pdf');
+    if (this._preview) URL.revokeObjectURL(this._preview);
+    this._preview = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    this._render();
+  }
+  _exportArchive() {
+    if (!this._data) return;
+    const s = this._s, d = this._data, cfg = this._cfg();
+    const series = { energy: d.energy, power: d.power, status: d.status, price: d.price };
+    const body = {
+      format: 'mid-ev-charging-report-archive', format_version: 1, card_version: CARD_VERSION,
+      created: new Date().toISOString(), tz: cfg.tz,
+      entities: s.archive ? s.archive.entities : cfg.entities, units: d.units,
+      window: d.window, period: this._period(), period_label: this._periodLabel(),
+      history_note: d.historyNote,
+      settings: { tariff: s.tariff, pc: s.pc, engine: s.engine, info: s.info, options: s.options, excluded: s.excluded },
+      totals: this._report && this._report.totals,
+      series,
+    };
+    body.sha256 = Engine.sha256(JSON.stringify(series));
+    saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json' }), `${this._fileStem()}_data.json`);
+  }
+  async _importArchive(file) {
+    if (!file) return;
+    try {
+      const j = JSON.parse(await file.text());
+      if (j.format !== 'mid-ev-charging-report-archive') throw new Error('Not a charging report archive.');
+      const ok = Engine.sha256(JSON.stringify(j.series)) === j.sha256;
+      Object.assign(this._s.tariff, j.settings.tariff); Object.assign(this._s.pc, j.settings.pc);
+      Object.assign(this._s.engine, j.settings.engine); Object.assign(this._s.options, j.settings.options);
+      Object.assign(this._s.info, j.settings.info);
+      this._s.excluded = j.settings.excluded || [];
+      const tz = j.tz || this._cfg().tz, a = Engine.localParts(j.period.from, tz);
+      const isMonth = (() => { const m = Engine.monthRange(a.y, a.mo, tz); return m.from === j.period.from && m.to === j.period.to; })();
+      if (isMonth) Object.assign(this._s, { mode: 'month', year: a.y, month: a.mo });
+      else { const b = Engine.localParts(j.period.to, tz); const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`; const t = x => `${String(x.h).padStart(2, '0')}:${String(x.mi).padStart(2, '0')}`;
+        Object.assign(this._s, { mode: 'custom', fromDate: d(a), fromTime: t(a), toDate: d(b), toTime: t(b) }); }
+      this._s.archive = { name: file.name, entities: j.entities, integrity: ok };
+      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
+      this._entityMsgs = ok ? [] : ['Archive integrity check FAILED: the data was modified after export. Reports from this archive are marked as estimate.'];
+      if (!ok) this._data.historyNote = (this._data.historyNote ? this._data.historyNote + ' ' : '') + 'Archive integrity check failed.';
+      this._error = null;
+      this._compute();
+    } catch (e) { this._error = 'Import failed: ' + (e.message || e); this._render(); }
+  }
+  async _uploadLogo(file) {
+    if (!file) return;
+    if (file.size > 400000) { this._error = 'Logo too large (max 400 kB).'; this._render(); return; }
+    const url = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+    this._logoLocal = url; try { localStorage.setItem(this._key + ':logo', url); } catch (e) { /* ignore */ }
+    this._render();
+  }
+}
+
+function deepMerge(a, b) {
+  const out = Array.isArray(a) ? a.slice() : Object.assign({}, a);
+  for (const k of Object.keys(b || {})) {
+    if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') out[k] = deepMerge(a[k], b[k]);
+    else if (b[k] !== undefined) out[k] = b[k];
+  }
+  return out;
+}
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+const STYLE = `
+:host{--mev-accent:var(--primary-color,#03a9f4);--mev-ok:var(--success-color,#2e7d32);--mev-warn:var(--warning-color,#f59e0b);--mev-err:var(--error-color,#db4437);--mev-soft:var(--secondary-background-color,rgba(127,127,127,.08));--mev-line:var(--divider-color,rgba(127,127,127,.2));--mev-text:var(--primary-text-color);--mev-mute:var(--secondary-text-color)}
+:host{display:block}
+ha-card{display:block;container-type:inline-size;padding:0;overflow:hidden;color:var(--mev-text)}
+.pad{padding:16px}
+button{font:inherit;color:inherit;cursor:pointer}
+.hidden{display:none}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 16px 8px}
+.title{font-size:20px;font-weight:500;line-height:1.3}
+.sub{font-size:12px;color:var(--mev-mute);margin-top:4px;word-break:break-all}
+.chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;margin-right:6px}
+.chip.live{background:color-mix(in srgb,var(--mev-ok) 15%,transparent);color:var(--mev-ok)}
+.chip.arch{background:color-mix(in srgb,var(--mev-warn) 18%,transparent);color:var(--mev-warn)}
+.headbtns{display:flex;gap:2px;flex-shrink:0}
+.icon{background:none;border:0;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--mev-mute)}
+.icon:hover{background:var(--mev-soft);color:var(--mev-text)}
+.icon svg,.pri svg{width:20px;height:20px;fill:currentColor}
+.loading{padding:4px 16px 8px}
+.progress{height:4px;border-radius:2px;background:var(--mev-soft);overflow:hidden}
+.progress>i{display:block;height:100%;background:var(--mev-accent);transition:width .2s}
+.progress-label{font-size:12px;color:var(--mev-mute);margin-top:4px}
+.banner{margin:4px 16px 8px;padding:10px 12px;border-radius:8px;font-size:13px}
+.banner.error{background:color-mix(in srgb,var(--mev-err) 12%,transparent);color:var(--mev-err)}
+.banner.warn{background:color-mix(in srgb,var(--mev-warn) 14%,transparent)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:8px 16px 12px}
+.tile{background:var(--mev-soft);border-radius:12px;padding:12px 14px;min-width:0}
+.tile span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mev-mute)}
+.tile b{display:block;font-size:22px;font-weight:600;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.tile b small{font-size:12px;font-weight:400;color:var(--mev-mute)}
+.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px 12px}
+.group{border:1px solid var(--mev-line);border-radius:12px;padding:12px;min-width:0}
+details.group>summary{cursor:pointer;list-style:none}
+details.group>summary::-webkit-details-marker{display:none}
+details.group>summary::after{content:'＋';float:right;color:var(--mev-mute)}
+details.group[open]>summary::after{content:'－'}
+.gtitle{font-size:13px;font-weight:600;margin-bottom:10px}
+details.group:not([open]) .gtitle{margin-bottom:0}
+.seg{display:flex;background:var(--mev-soft);border-radius:10px;padding:3px;gap:3px;margin-bottom:10px}
+.seg button{flex:1;border:0;background:none;padding:7px 8px;border-radius:8px;font-size:13px;color:var(--mev-mute)}
+.seg button.on{background:var(--card-background-color,#fff);color:var(--mev-text);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.fld{display:block;min-width:0}
+.fld>span{display:block;font-size:11px;color:var(--mev-mute);margin-bottom:3px}
+.inp{display:flex;align-items:center;border:1px solid var(--mev-line);border-radius:8px;background:var(--card-background-color,transparent);padding:0 8px}
+.inp:focus-within{border-color:var(--mev-accent)}
+.inp input,.inp select{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;font-size:14px;padding:7px 0;outline:none}
+.inp select option{color:#000}
+.inp em{font-style:normal;font-size:12px;color:var(--mev-mute);padding-left:6px;white-space:nowrap}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.quick button{border:1px solid var(--mev-line);background:none;border-radius:16px;padding:5px 12px;font-size:12px}
+.quick button:hover{border-color:var(--mev-accent);color:var(--mev-accent)}
+.hint{font-size:12px;color:var(--mev-mute);margin-top:8px;line-height:1.4}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;line-height:1.35}
+.chk input{margin:2px 0 0;accent-color:var(--mev-accent);width:16px;height:16px;flex-shrink:0}
+.quality{margin:0 16px 12px;border-radius:12px;padding:10px 14px;font-size:13px}
+.quality.warn{background:color-mix(in srgb,var(--mev-warn) 12%,transparent)}
+.quality.error{background:color-mix(in srgb,var(--mev-err) 10%,transparent)}
+.qhead{display:flex;justify-content:space-between;gap:8px}
+.quality.error .qhead b{color:var(--mev-err)}
+.qhead span{color:var(--mev-mute);font-size:12px}
+.quality ul{margin:6px 0 0;padding-left:18px}
+.quality li{margin:2px 0}
+.sessions{padding:0 16px 8px}
+.shead,.rowmain,.srow-total{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr 1fr 44px;align-items:center;gap:8px}
+.shead{grid-template-columns:28px minmax(0,1.6fr) 1fr 1fr 1fr 44px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mev-mute);padding:6px 0;border-bottom:1px solid var(--mev-line)}
+.srow-total{grid-template-columns:28px minmax(0,1.6fr) 1fr 1fr 1fr 44px;padding:10px 0;font-weight:600;border-top:2px solid var(--mev-line)}
+.row{display:grid;grid-template-columns:28px 1fr;border-bottom:1px solid var(--mev-line)}
+.row.excl .rowmain{opacity:.45;text-decoration:line-through}
+.cb{display:grid;place-items:center}
+.cb input{accent-color:var(--mev-accent);width:16px;height:16px}
+.rowmain{border:0;background:none;text-align:left;padding:9px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.rowmain:hover{background:var(--mev-soft)}
+.c-date small{display:block;font-size:11px;color:var(--mev-mute)}
+.c-num{text-align:right}
+.strong{font-weight:600}
+.c-flag{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.chev{width:20px;height:20px;fill:var(--mev-mute);transition:transform .15s}
+.row.open .chev{transform:rotate(180deg)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot.warn{background:var(--mev-warn)}.dot.err{background:var(--mev-err)}
+.bad{color:var(--mev-err)}
+.detail{grid-column:1/-1;padding:4px 0 14px 28px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:8px}
+.kv span{display:block;font-size:11px;color:var(--mev-mute)}
+.kv b{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.flags{margin:4px 0 8px;padding-left:18px;font-size:12px}
+.flags li.error{color:var(--mev-err)}.flags li.warning{color:var(--mev-warn)}.flags li.info{color:var(--mev-mute)}
+.schart,.bars{width:100%;height:150px;display:block}
+.bars{height:110px}
+.schart rect,.bars rect{fill:var(--mev-accent)}
+.schart rect.ip{fill:color-mix(in srgb,var(--mev-accent) 45%,transparent)}
+.schart .pr{fill:none;stroke:var(--mev-warn);stroke-width:2;vector-effect:non-scaling-stroke}
+.schart .pw{fill:none;stroke:var(--mev-mute);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.schart text{font-size:10px;fill:var(--mev-mute);text-anchor:middle}
+.axis{stroke:var(--mev-line)}
+.legend,.minilabel{font-size:11px;color:var(--mev-mute);display:flex;gap:6px;align-items:center;margin-top:2px}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block;margin-left:8px}
+.lb{background:var(--mev-accent)}.lp{background:var(--mev-warn)}.lw{background:var(--mev-mute)}
+.mini{margin-top:10px}
+.qtable{margin-top:8px;font-size:12px;font-variant-numeric:tabular-nums;max-height:320px;overflow:auto;border:1px solid var(--mev-line);border-radius:8px}
+.qtable>div{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 1fr;gap:6px;padding:4px 8px}
+.qtable>div:nth-child(even){background:var(--mev-soft)}
+.qtable span:not(:first-child){text-align:right}
+.qh{font-weight:600;position:sticky;top:0;background:var(--card-background-color,#fff)}
+.empty{padding:24px 0;text-align:center;color:var(--mev-mute);font-size:14px}
+.actions{padding:8px 16px 16px;border-top:1px solid var(--mev-line);margin-top:4px}
+.ack{margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--mev-err) 8%,transparent)}
+.btns{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.btns button{display:inline-flex;align-items:center;gap:6px;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:600}
+.pri{background:var(--mev-accent);color:var(--text-primary-color,#fff)!important;border:0}
+.sec{background:none;border:1px solid var(--mev-line)}
+.btns button:disabled{opacity:.4;cursor:not-allowed}
+.foot{font-size:11px;color:var(--mev-mute);margin-top:10px;text-align:right}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:grid;place-items:center;padding:16px}
+.sheet{background:var(--card-background-color,#fff);border-radius:12px;width:min(900px,100%);height:min(92vh,1100px);display:flex;flex-direction:column;overflow:hidden}
+.sheethead{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 16px;border-bottom:1px solid var(--mev-line)}
+.sheet iframe{flex:1;border:0;width:100%;background:#525659}
+/* layout follows the card width (resizable in sections view), not the screen */
+@container (max-width:760px){
+  .tiles{grid-template-columns:1fr 1fr}
+  .panel{grid-template-columns:1fr}
+  .tile b{font-size:18px}
+}
+@container (max-width:420px){
+  .grid2,.opts{grid-template-columns:1fr}
+  .shead,.srow-total{grid-template-columns:24px minmax(0,1.3fr) 1fr 1fr 26px}
+  .rowmain{grid-template-columns:minmax(0,1.3fr) 1fr 1fr 26px}
+  .shead>span:nth-child(4),.srow-total>span:nth-child(4),.rowmain>span:nth-child(3){display:none}
+  .detail{padding-left:0}
+  .btns button{flex:1;justify-content:center;padding:10px 8px}
+}
+`;
+
+/* ------------------------------------------------------------ visual editor
+ * Uses Home Assistant's own <ha-form> with entity selectors. The form is flat;
+ * values are mapped to/from config.entities.* and config.settings.*.        */
+const EDITOR_SOURCES = [
+  { name: 'energy', label: 'Energy meter (kWh, cumulative)', required: true, selector: { entity: { domain: 'sensor', device_class: 'energy' } },
+    helper: 'Total energy meter of the charger (cumulative kWh).' },
+  { name: 'price', label: 'Electricity price (€/kWh)', required: true, selector: { entity: { domain: 'sensor' } },
+    helper: 'Price sensor (e.g. the HomeEMS import price), used for the Variable and Fixed+ tariffs.' },
+  { name: 'power', label: 'Charging power (W) — optional', selector: { entity: { domain: 'sensor', device_class: 'power' } },
+    helper: 'Improves session detection and gap interpolation.' },
+  { name: 'status', label: 'Charging status — optional', selector: { entity: { domain: ['sensor', 'binary_sensor'] } },
+    helper: 'Car / charging state, used when no power sensor is set.' },
+];
+const EDITOR_SCHEMA = [
+  { name: 'title', label: 'Title', selector: { text: {} } },
+  { name: 'sources', type: 'expandable', flatten: true, expanded: true, title: 'Data sources', icon: 'mdi:database', schema: EDITOR_SOURCES },
+  { name: 'tariff', type: 'expandable', flatten: true, title: 'Default tariff', icon: 'mdi:currency-eur', schema: [
+    { name: 'default_tariff', label: 'Tariff model', selector: { select: { mode: 'dropdown', options: [
+      { value: 'variable', label: 'Variable' }, { value: 'fixed', label: 'Fixed' }, { value: 'fixed_plus', label: 'Fixed+' }] } } },
+    { name: 'fixed_price', label: 'Fixed price (€/kWh)', selector: { number: { min: 0, max: 5, step: 0.001, mode: 'box' } } },
+    { name: 'meter_certified', label: 'Energy meter is MID-certified', selector: { boolean: {} } },
+  ] },
+];
+const ENTITY_KEYS = ['energy', 'price', 'power', 'status'];
+const SETTING_KEYS = ['default_tariff', 'fixed_price', 'meter_certified'];
+
+async function ensureHaForm() {
+  if (customElements.get('ha-form') && customElements.get('ha-selector')) return;
+  // ha-form is lazy-loaded by the frontend; loading a built-in card editor pulls it in.
+  try {
+    const helpers = await window.loadCardHelpers();
+    const c = await helpers.createCardElement({ type: 'entities', entities: [] });
+    if (c && c.constructor.getConfigElement) await c.constructor.getConfigElement();
+  } catch (e) { /* fall through: wait for definition */ }
+  await Promise.race([customElements.whenDefined('ha-form'), new Promise(r => setTimeout(r, 5000))]);
+}
+
+class MidEvChargingReportCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = JSON.parse(JSON.stringify(config || {}));
+    this._update();
+  }
+  set hass(h) { this._hass = h; this._update(); }
+
+  _data() {
+    const c = this._config, e = c.entities || {}, s = c.settings || {}, d = { title: c.title || '' };
+    for (const k of ENTITY_KEYS) if (e[k]) d[k] = e[k];
+    for (const k of SETTING_KEYS) if (s[k] !== undefined) d[k] = s[k];
+    return d;
+  }
+  async _update() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      if (this._building) return;
+      this._building = true;
+      await ensureHaForm();
+      const f = document.createElement('ha-form');
+      f.computeLabel = s => s.label || s.name;
+      f.computeHelper = s => {
+        if (!ENTITY_KEYS.includes(s.name)) return s.helper || '';
+        const auto = MidEvChargingReportCard.getStubConfig(this._hass).entities[s.name];
+        const e = this._config.entities || {};
+        return (s.helper || '') + (!e[s.name] && auto ? ` Empty = automatic (${auto}).` : '');
+      };
+      f.addEventListener('value-changed', ev => this._changed(ev.detail.value));
+      this.appendChild(f);
+      this._form = f;
+      this._building = false;
+    }
+    this._form.hass = this._hass;
+    this._form.schema = EDITOR_SCHEMA;
+    this._form.data = this._data();
+  }
+  _changed(v) {
+    const c = JSON.parse(JSON.stringify(this._config));
+    if (v.title) c.title = v.title; else delete c.title;
+    c.entities = Object.assign({}, c.entities);
+    for (const k of ENTITY_KEYS) { if (v[k]) c.entities[k] = v[k]; else delete c.entities[k]; }
+    c.settings = Object.assign({}, c.settings);
+    for (const k of SETTING_KEYS) { if (v[k] !== undefined && v[k] !== '') c.settings[k] = v[k]; else delete c.settings[k]; }
+    this._config = c;
+    this._form.data = this._data();
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: c }, bubbles: true, composed: true }));
+  }
+}
+
+if (typeof customElements !== 'undefined' && !customElements.get('homeems-ev-report-card-editor')) {
+  customElements.define('homeems-ev-report-card-editor', MidEvChargingReportCardEditor);
+}
+
+if (typeof customElements !== 'undefined' && !customElements.get('homeems-ev-report-card')) {
+  customElements.define('homeems-ev-report-card', MidEvChargingReportCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: 'homeems-ev-report-card', name: 'HomeEMS EV Charging Report', description: 'EV charging reimbursement reports (PDF/Excel) from Home Assistant history.', preview: false });
+  console.info(`%c HOMEEMS-EV-REPORT %c v${CARD_VERSION} `, 'background:#0F3D57;color:#fff;font-weight:600', 'background:#0E7C86;color:#fff');
+}
+
+})();

@@ -1,0 +1,321 @@
+"""Constants and configuration keys for HomeEMS."""
+
+from __future__ import annotations
+
+from homeassistant.const import Platform
+
+DOMAIN = "homeems"
+NAME = "HomeEMS"
+VERSION = "0.1.0"
+
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.DATETIME,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.TIME,
+]
+
+STORAGE_VERSION = 1
+
+# ---------------------------------------------------------------- subentries
+SUBENTRY_BATTERY = "battery"
+SUBENTRY_CHARGER = "ev_charger"
+SUBENTRY_APPLIANCE = "appliance"
+
+# ---------------------------------------------------------------- grid
+CONF_PHASES = "phases"
+CONF_FUSE_A = "fuse_a"
+CONF_VOLTAGE = "voltage"
+CONF_SAFETY_MARGIN_A = "safety_margin_a"
+CONF_EXPORT_LIMIT_W = "export_limit_w"
+CONF_GRID_POWER = "grid_power_entity"
+CONF_GRID_POWER_INVERT = "grid_power_invert"
+CONF_GRID_DELAY_S = "grid_delay_s"
+CONF_GRID_MAX_AGE_S = "grid_max_age_s"
+CONF_GRID_FAST_POWER = "grid_fast_power_entity"
+CONF_GRID_FAST_DELAY_S = "grid_fast_delay_s"
+CONF_PHASE_CURRENTS = "phase_current_entities"
+CONF_PHASE_CURRENTS_FAST = "phase_current_fast_entities"
+CONF_VOLTAGE_ENTITY = "voltage_entity"
+
+# ---------------------------------------------------------------- tariff
+CONF_TARIFF_TYPE = "tariff_type"
+TARIFF_DYNAMIC = "dynamic"
+TARIFF_FIXED = "fixed"
+CONF_PRICE_ENTITIES = "price_entities"
+CONF_PRICE_ATTRIBUTE = "price_attribute"
+CONF_PRICE_VALUE_KEY = "price_value_key"
+CONF_PRICE_SCALE = "price_scale"
+CONF_PRICE_ALL_IN = "price_all_in"
+CONF_MARKUP_PCT = "markup_pct"
+CONF_MARKUP_FIXED = "markup_fixed"
+CONF_ENERGY_TAX = "energy_tax"
+CONF_VAT_PCT = "vat_pct"
+CONF_EXPORT_MODE = "export_mode"
+EXPORT_ENTITY = "entity"
+EXPORT_MARKET = "market"
+EXPORT_FIXED = "fixed"
+EXPORT_IMPORT = "import"
+CONF_EXPORT_ENTITIES = "export_entities"
+CONF_EXPORT_VALUE_KEY = "export_value_key"
+CONF_MARKET_VALUE_KEY = "market_value_key"
+CONF_EXPORT_FIXED = "export_fixed_price"
+CONF_EXPORT_ADJUST = "export_adjust"
+CONF_EXPORT_INCLUDE_VAT = "export_include_vat"
+CONF_EXPORT_FLOOR_ZERO = "export_floor_zero"
+CONF_FIXED_NORMAL = "fixed_normal_price"
+CONF_FIXED_DUAL = "fixed_dual"
+CONF_FIXED_LOW = "fixed_low_price"
+CONF_LOW_START = "low_start"
+CONF_LOW_END = "low_end"
+CONF_WEEKEND_LOW = "weekend_low"
+CONF_NET_METERING = "net_metering"
+CONF_NET_METERING_END = "net_metering_end"
+
+# ---------------------------------------------------------------- forecast
+CONF_HOUSE_SOURCE = "house_source"
+HOUSE_SENSOR = "sensor"
+HOUSE_DERIVED = "derived"
+CONF_HOUSE_ENTITY = "house_entity"
+CONF_HOUSE_EXCLUDE_PLANNED = "house_exclude_planned"
+CONF_HISTORY_DAYS = "history_days"
+CONF_WEEKDAY_WEIGHT = "weekday_weight"
+CONF_RECENT_WEIGHT = "recent_weight"
+CONF_EXTRA_PCT = "extra_pct"
+CONF_FALLBACK_W = "fallback_w"
+CONF_SOLAR_POWER = "solar_power_entity"
+CONF_SOLAR_ENTRIES = "solar_forecast_entries"
+CONF_SOLAR_ENTITIES = "solar_forecast_entities"
+CONF_SOLAR_COMBINE = "solar_combine"
+CONF_SOLAR_SCALE = "solar_scale"
+
+# ---------------------------------------------------------------- control
+CONF_CONTROL_INTERVAL_S = "control_interval_s"
+CONF_PLAN_INTERVAL_S = "plan_interval_s"
+CONF_PI_KP = "pi_kp"
+CONF_PI_KI = "pi_ki"
+CONF_PI_MAX_STEP = "pi_max_step_w_per_s"
+CONF_PI_TARGET = "pi_target_w"
+CONF_PI_DEADBAND = "pi_deadband_w"
+CONF_SETTLE_S = "settle_s"
+CONF_ECONOMIC_GATE = "economic_gate"
+CONF_TERMINAL_FACTOR = "terminal_factor"
+CONF_SLOT_MINUTES = "slot_minutes"
+CONF_HORIZON_H = "horizon_h"
+
+# ---------------------------------------------------------------- battery subentry
+CONF_NAME = "name"
+CONF_PRESET = "preset"
+PRESET_GENERIC = "generic"
+PRESET_ANKER = "anker_solix_official"
+PRESET_GOE = "goecharger_api2"
+PRESET_MIELE = "miele_lan"
+CONF_DEVICE = "device_id"
+CONF_SOC_ENTITY = "soc_entity"
+CONF_CAPACITY_KWH = "capacity_kwh"
+CONF_CAPACITY_ENTITY = "capacity_entity"
+CONF_MIN_SOC = "min_soc"
+CONF_MIN_SOC_ENTITY = "min_soc_entity"
+CONF_MAX_SOC = "max_soc"
+CONF_MAX_SOC_ENTITY = "max_soc_entity"
+CONF_BATTERY_POWER = "battery_power_entity"
+CONF_BATTERY_POWER_INVERT = "battery_power_invert"
+CONF_CHARGE_POWER = "charge_power_entity"
+CONF_DISCHARGE_POWER = "discharge_power_entity"
+CONF_CONTROL_TYPE = "control_type"
+CONTROL_SIGNED = "signed_number"
+CONTROL_DIRECTION = "number_direction"
+CONF_SETPOINT_ENTITY = "setpoint_entity"
+CONF_SETPOINT_INVERT = "setpoint_invert"
+CONF_DIRECTION_ENTITY = "direction_entity"
+CONF_DIRECTION_CHARGE = "direction_charge_option"
+CONF_DIRECTION_DISCHARGE = "direction_discharge_option"
+CONF_MAX_CHARGE_W = "max_charge_w"
+CONF_MAX_DISCHARGE_W = "max_discharge_w"
+CONF_CHARGE_EFF = "charge_efficiency"
+CONF_DISCHARGE_EFF_LOW = "discharge_efficiency_low"
+CONF_DISCHARGE_EFF_HIGH = "discharge_efficiency_high"
+CONF_WRITE_MIN_DELTA_W = "write_min_delta_w"
+CONF_WRITE_MIN_INTERVAL_S = "write_min_interval_s"
+CONF_RESPONSE_S = "response_s"
+CONF_MEASURE_DELAY_S = "measure_delay_s"
+CONF_WEAR_COST = "wear_cost"
+CONF_ALLOW_GRID_CHARGE = "allow_grid_charge"
+CONF_ALLOW_EXPORT = "allow_export"
+CONF_MODE_ENTITY = "mode_entity"
+CONF_MODE_OPTION = "mode_option"
+CONF_MODE_RESTORE_S = "mode_restore_s"
+
+# ---------------------------------------------------------------- charger subentry
+CONF_CURRENT_ENTITY = "current_entity"
+CONF_ENABLE_ENTITY = "enable_entity"
+CONF_ENABLE_ON = "enable_on_option"
+CONF_ENABLE_OFF = "enable_off_option"
+CONF_CHARGER_POWER = "charger_power_entity"
+CONF_CHARGER_ENERGY = "charger_energy_entity"
+CONF_CONNECTED_ENTITY = "connected_entity"
+CONF_CONNECTED_STATES = "connected_states"
+CONF_CHARGER_PHASES = "charger_phases"
+CONF_CHARGER_PHASE = "charger_phase"
+CONF_MIN_A = "min_current_a"
+CONF_MAX_A = "max_current_a"
+CONF_UPSCALE_DELAY_S = "upscale_delay_s"
+CONF_SAFETY_BAND_A = "safety_band_a"
+CONF_MAX_UP_STEP_A = "max_up_step_a"
+CONF_START_DELAY_S = "start_delay_s"
+CONF_STOP_DELAY_S = "stop_delay_s"
+CONF_CURRENT_WRITE_INTERVAL_S = "current_write_interval_s"
+CONF_EV_CAPACITY_KWH = "ev_capacity_kwh"
+CONF_EV_SOC_ENTITY = "ev_soc_entity"
+CONF_EV_EFFICIENCY = "ev_charge_efficiency"
+CONF_DEFAULT_TARGET_SOC = "default_target_soc"
+CONF_DEFAULT_DEPARTURE = "default_departure"
+CONF_BATTERY_MAY_SUPPLY = "battery_may_supply"
+CONF_EV_SOLAR_PRIORITY = "ev_solar_priority"
+
+# ---------------------------------------------------------------- appliance subentry
+CONF_ACTUATOR = "actuator"
+ACTUATOR_BUTTON = "button"
+ACTUATOR_SWITCH = "switch"
+ACTUATOR_SCRIPT = "script"
+ACTUATOR_NONE = "none"
+CONF_START_ENTITY = "start_entity"
+CONF_STOP_ENTITY = "stop_entity"
+CONF_SWITCH_OFF_AFTER = "switch_off_after_run"
+CONF_READY_ENTITY = "ready_entity"
+CONF_READY_STATES = "ready_states"
+CONF_POWER_ENTITY = "power_entity"
+CONF_RUNNING_THRESHOLD_W = "running_threshold_w"
+CONF_STATE_ENTITY = "state_entity"
+CONF_RUNNING_STATES = "running_states"
+CONF_DURATION_MIN = "duration_min"
+CONF_ENERGY_KWH = "energy_kwh"
+CONF_PROFILE_SHAPE = "profile_shape"
+CONF_LEARN = "learn_profile"
+CONF_DEFAULT_FINISH = "default_finish_time"
+CONF_MAX_AHEAD_H = "max_ahead_h"
+CONF_CONFIRM_TIMEOUT_S = "confirm_timeout_s"
+CONF_END_DEBOUNCE_S = "end_debounce_s"
+CONF_PROTECTED = "protected"
+CONF_AUTO_SCHEDULE = "auto_schedule_when_ready"
+
+# ---------------------------------------------------------------- defaults
+DEFAULTS: dict[str, object] = {
+    CONF_PHASES: 1,
+    CONF_FUSE_A: 25.0,
+    CONF_VOLTAGE: 230.0,
+    CONF_SAFETY_MARGIN_A: 1.0,
+    CONF_GRID_DELAY_S: 1.0,
+    CONF_GRID_MAX_AGE_S: 40.0,
+    CONF_GRID_FAST_DELAY_S: 0.2,
+    CONF_GRID_POWER_INVERT: False,
+    CONF_TARIFF_TYPE: TARIFF_DYNAMIC,
+    CONF_PRICE_SCALE: 1.0,
+    CONF_PRICE_ALL_IN: True,
+    CONF_MARKUP_PCT: 0.0,
+    CONF_MARKUP_FIXED: 0.0,
+    CONF_ENERGY_TAX: 0.0,
+    CONF_VAT_PCT: 21.0,
+    CONF_EXPORT_MODE: EXPORT_FIXED,
+    CONF_EXPORT_FIXED: 0.0,
+    CONF_EXPORT_ADJUST: 0.0,
+    CONF_EXPORT_INCLUDE_VAT: False,
+    CONF_EXPORT_FLOOR_ZERO: False,
+    CONF_FIXED_NORMAL: 0.30,
+    CONF_FIXED_DUAL: False,
+    CONF_FIXED_LOW: 0.25,
+    CONF_LOW_START: "23:00:00",
+    CONF_LOW_END: "07:00:00",
+    CONF_WEEKEND_LOW: True,
+    CONF_NET_METERING: False,
+    CONF_HOUSE_SOURCE: HOUSE_DERIVED,
+    CONF_HOUSE_EXCLUDE_PLANNED: True,
+    CONF_HISTORY_DAYS: 14,
+    CONF_WEEKDAY_WEIGHT: 2.0,
+    CONF_RECENT_WEIGHT: 2.0,
+    CONF_EXTRA_PCT: 10.0,
+    CONF_FALLBACK_W: 400.0,
+    CONF_SOLAR_COMBINE: "mean",
+    CONF_SOLAR_SCALE: 1.0,
+    CONF_CONTROL_INTERVAL_S: 1.0,
+    CONF_PLAN_INTERVAL_S: 300.0,
+    CONF_PI_KP: 0.7,
+    CONF_PI_KI: 0.09,
+    CONF_PI_MAX_STEP: 1200.0,
+    CONF_PI_TARGET: 0.0,
+    CONF_PI_DEADBAND: 0.0,
+    CONF_SETTLE_S: 3.0,
+    CONF_ECONOMIC_GATE: True,
+    CONF_TERMINAL_FACTOR: 0.9,
+    CONF_SLOT_MINUTES: 15,
+    CONF_HORIZON_H: 48,
+    # battery
+    CONF_MIN_SOC: 10.0,
+    CONF_MAX_SOC: 100.0,
+    CONF_CONTROL_TYPE: CONTROL_SIGNED,
+    CONF_SETPOINT_INVERT: False,
+    CONF_BATTERY_POWER_INVERT: False,
+    CONF_MAX_CHARGE_W: 2500.0,
+    CONF_MAX_DISCHARGE_W: 2500.0,
+    CONF_CHARGE_EFF: 0.95,
+    CONF_DISCHARGE_EFF_LOW: 0.90,
+    CONF_DISCHARGE_EFF_HIGH: 0.95,
+    CONF_WRITE_MIN_DELTA_W: 15.0,
+    CONF_WRITE_MIN_INTERVAL_S: 1.0,
+    CONF_RESPONSE_S: 3.0,
+    CONF_MEASURE_DELAY_S: 1.0,
+    CONF_WEAR_COST: 0.0,
+    CONF_ALLOW_GRID_CHARGE: True,
+    CONF_ALLOW_EXPORT: False,
+    CONF_MODE_RESTORE_S: 60.0,
+    # charger
+    CONF_CHARGER_PHASES: 1,
+    CONF_CHARGER_PHASE: 1,
+    CONF_MIN_A: 6.0,
+    CONF_MAX_A: 16.0,
+    CONF_UPSCALE_DELAY_S: 120.0,
+    CONF_SAFETY_BAND_A: 2.0,
+    CONF_MAX_UP_STEP_A: 2.0,
+    CONF_START_DELAY_S: 60.0,
+    CONF_STOP_DELAY_S: 300.0,
+    CONF_CURRENT_WRITE_INTERVAL_S: 5.0,
+    CONF_EV_EFFICIENCY: 0.9,
+    CONF_DEFAULT_TARGET_SOC: 80.0,
+    CONF_DEFAULT_DEPARTURE: "07:00:00",
+    CONF_BATTERY_MAY_SUPPLY: False,
+    CONF_EV_SOLAR_PRIORITY: True,
+    # appliance
+    CONF_ACTUATOR: ACTUATOR_BUTTON,
+    CONF_SWITCH_OFF_AFTER: False,
+    CONF_RUNNING_THRESHOLD_W: 10.0,
+    CONF_DURATION_MIN: 120.0,
+    CONF_ENERGY_KWH: 1.0,
+    CONF_PROFILE_SHAPE: "uniform",
+    CONF_LEARN: True,
+    CONF_DEFAULT_FINISH: "07:00:00",
+    CONF_MAX_AHEAD_H: 36.0,
+    CONF_CONFIRM_TIMEOUT_S: 60.0,
+    CONF_END_DEBOUNCE_S: 180.0,
+    CONF_PROTECTED: False,
+    CONF_AUTO_SCHEDULE: False,
+}
+
+SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"
+
+ATTR_FINISH_BY = "finish_by"
+ATTR_EARLIEST_START = "earliest_start"
+ATTR_DURATION = "duration"
+ATTR_ENERGY = "energy_kwh"
+ATTR_TARGET_SOC = "target_soc"
+ATTR_DEPARTURE = "departure"
+ATTR_SOC = "soc"
+
+SERVICE_SCHEDULE = "schedule_appliance"
+SERVICE_CANCEL = "cancel_appliance"
+SERVICE_SET_EV_TARGET = "set_ev_target"
+SERVICE_SET_EV_SOC = "set_ev_soc"
+SERVICE_REPLAN = "replan"

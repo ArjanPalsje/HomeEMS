@@ -1,0 +1,987 @@
+/* ==========================================================================
+ * CARD — <homeems-ev-report-card>
+ * ========================================================================== */
+const CARD_VERSION = '1.0.4';
+
+const HistoryLoader = (() => {
+  'use strict';
+  const DB = 'homeems-ev-report-cache', STORE = 'chunks';
+  let dbp = null;
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise(res => {
+      try {
+        const r = indexedDB.open(DB, 1);
+        r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+    return dbp;
+  }
+  async function cacheGet(key) {
+    const d = await db(); if (!d) return null;
+    return new Promise(res => { try { const q = d.transaction(STORE).objectStore(STORE).get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
+  }
+  async function cachePut(key, val) {
+    const d = await db(); if (!d) return;
+    try { d.transaction(STORE, 'readwrite').objectStore(STORE).put(val, key); } catch (e) { /* quota: ignore */ }
+  }
+  async function clear() {
+    const d = await db(); if (!d) return;
+    try { d.transaction(STORE, 'readwrite').objectStore(STORE).clear(); } catch (e) { /* ignore */ }
+  }
+
+  /**
+   * Fetch history for one entity between from..to in chunks.
+   * withAttributes: needed for the price block timestamp.
+   * Returns rows in compressed HA format {s, lu, a?}.
+   */
+  async function fetchEntity(hass, entity, from, to, opt, onChunk) {
+    const chunkMs = (opt.chunkDays || 7) * 86400000;
+    const rows = [];
+    const now = Date.now();
+    for (let s = from; s < to; s += chunkMs) {
+      const e = Math.min(to, s + chunkMs);
+      const key = `${entity}|${opt.withAttributes ? 'a' : 'm'}|${s}|${e}`;
+      let chunk = e < now - 2 * 3600000 ? await cacheGet(key) : null;
+      if (!chunk) {
+        const msg = {
+          type: 'history/history_during_period',
+          start_time: new Date(s).toISOString(), end_time: new Date(e).toISOString(),
+          entity_ids: [entity], include_start_time_state: true,
+          significant_changes_only: false,
+          minimal_response: !opt.withAttributes, no_attributes: !opt.withAttributes,
+        };
+        const res = await hass.callWS(msg);
+        chunk = (res && res[entity]) || [];
+        if (opt.withAttributes) {
+          // keep only what the engine needs to keep cache and archives small
+          chunk = chunk.map(r => ({ s: r.s ?? r.state, lu: r.lu ?? (Date.parse(r.last_updated) / 1000),
+            a: (r.a || r.attributes) ? { timestamp: (r.a || r.attributes).timestamp, unit_of_measurement: (r.a || r.attributes).unit_of_measurement } : undefined }));
+        } else {
+          chunk = chunk.map(r => ({ s: r.s ?? r.state, lu: r.lu ?? r.lc ?? (Date.parse(r.last_updated) / 1000) }));
+        }
+        if (e < now - 2 * 3600000) cachePut(key, chunk);
+      }
+      // drop the clamped start-time row of later chunks (duplicate of previous state)
+      for (const r of chunk) rows.push(r);
+      if (onChunk) onChunk();
+    }
+    return rows;
+  }
+  function chunkCount(from, to, days) { return Math.ceil((to - from) / ((days || 7) * 86400000)); }
+  return { fetchEntity, chunkCount, clear };
+})();
+
+class MidEvChargingReportCard extends HTMLElement {
+  static getStubConfig(hass) {
+    const ids = Object.keys((hass && hass.states) || {});
+    const reg = (hass && hass.entities) || {};
+    const find = re => ids.find(i => re.test(i)) || '';
+    const own = key => Object.keys(reg).find(i => reg[i].platform === 'homeems' && reg[i].translation_key === key && hass.states[i]) || '';
+    // 1. HomeEMS: the charger's setpoint sensor names its source meters; the import price sensor gives the price.
+    const setpoint = own('ev_current_setpoint');
+    const attrs = setpoint ? hass.states[setpoint].attributes : {};
+    // 2. Otherwise: well-known charger sensors (go-e).
+    return {
+      type: 'custom:homeems-ev-report-card',
+      title: 'EV Charging Reports',
+      entities: {
+        energy: attrs.energy_entity || find(/^sensor\.goe_(wan_)?\w+_eto$/),
+        power: attrs.power_entity || find(/^sensor\.goe_(wan_)?\w+_nrg_11$/),
+        status: attrs.connected_entity || find(/^sensor\.goe_(wan_)?\w+_car(_value)?$/),
+        price: own('import_price'),
+      },
+      settings: { default_tariff: 'variable', fixed_price: 0.30, meter_certified: false },
+    };
+  }
+  static getConfigElement() { return document.createElement('homeems-ev-report-card-editor'); }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._s = null;           // UI state
+    this._data = null;        // normalised series for the loaded window
+    this._report = null;
+    this._open = new Set();   // expanded sessions
+    this._loading = null;
+    this._ack = false;
+  }
+
+  setConfig(config) {
+    if (!config) throw new Error('Invalid configuration');
+    this._config = JSON.parse(JSON.stringify(config));
+    this._config.entities = this._config.entities || {};
+    this._config.settings = this._config.settings || {};
+    this._config.report = this._config.report || {};
+    this._key = 'homeems_ev_report:' + (this._config.storage_key || this._config.title || 'default').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    this._s = null; this._data = null; this._report = null;
+    if (this._hass) this._init();
+  }
+
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    if (first && this._config) this._init();
+  }
+  get hass() { return this._hass; }
+  getCardSize() { return 14; }
+  // Sections view: full section width by default (24/36/48 columns in a wider
+  // section), resizable down to 3 columns; height follows the content. The layout adapts to the card width.
+  getGridOptions() { return { columns: 'full', min_columns: 3, rows: 'auto' }; }
+  getLayoutOptions() { return { grid_columns: 4, grid_min_columns: 1 }; }   // HA < 2024.11
+
+  /* ------------------------------------------------------- config/state */
+  _cfg() {
+    const c = this._config, st = c.settings, stub = MidEvChargingReportCard.getStubConfig(this._hass).entities;
+    const ent = Object.assign({}, c.entities);
+    for (const k of ['energy', 'power', 'status', 'price']) if (ent[k] === undefined) ent[k] = stub[k];
+    return {
+      entities: ent,
+      tz: st.timezone || (this._hass && this._hass.config && this._hass.config.time_zone) || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      locale: st.locale || (this._hass && this._hass.locale && this._hass.locale.language) || navigator.language || 'en',
+      currency: st.currency || (this._hass && this._hass.config && this._hass.config.currency) || 'EUR',
+    };
+  }
+  _defaults() {
+    const st = this._config.settings, rp = this._config.report, now = Engine.localParts(Date.now(), this._cfg().tz);
+    const inc = st.price_includes || {};
+    return {
+      mode: 'month', year: now.y, month: now.mo,
+      fromDate: '', fromTime: '00:00', toDate: '', toTime: '00:00',
+      tariff: {
+        model: st.default_tariff || 'variable',
+        fixed_price: Number(st.fixed_price ?? 0.30),
+        fixed_plus_margin: Number(st.fixed_plus_margin ?? 0.05),
+        variable_markup_percent: Number(st.variable_markup_percent ?? 0),
+        variable_markup_fixed: Number(st.variable_markup_fixed ?? 0),
+        negative_prices: st.negative_prices || 'pass',
+      },
+      pc: {
+        price_type: st.price_type || 'consumer',
+        vat_included: inc.vat ?? true, vat_percent: Number(st.vat_percent ?? 21),
+        energy_tax_included: inc.energy_tax ?? true, energy_tax_eur_kwh: Number(st.energy_tax_eur_kwh ?? 0),
+        supplier_markup_included: inc.supplier_markup ?? true, supplier_markup_eur_kwh: Number(st.supplier_markup_eur_kwh ?? 0),
+      },
+      engine: {
+        session_pause_minutes: Number(st.session_pause_minutes ?? 10),
+        power_threshold_w: Number(st.power_threshold_w ?? 100),
+        min_session_kwh: Number(st.min_session_kwh ?? 0.05),
+        max_power_kw: Number(st.max_power_kw ?? 25),
+        charging_states: st.charging_states || Engine.DEFAULTS.charging_states,
+      },
+      info: {
+        employee: rp.employee || '', employer: rp.employer || '', location: rp.location || '',
+        report_number: '', charger_id: st.charger_id || rp.charger_id || '', vehicle: rp.vehicle || '',
+        meter_manufacturer: st.meter_manufacturer || '', meter_model: st.meter_model || '', meter_serial: st.meter_serial || '',
+        meter_certified: !!st.meter_certified, logo: rp.logo || '',
+      },
+      options: Object.assign({ graphs: false, quarters: false, times: false, meter: false, price_calc: false, summary_only: false }, c_opts(this._config.options)),
+      excluded: [],
+    };
+    function c_opts(o) {
+      if (!o) return {};
+      return { graphs: o.include_graphs, quarters: o.include_quarter_details, times: o.include_times, meter: o.include_meter_readings,
+        price_calc: o.include_price_calculations, summary_only: o.summary_only };
+    }
+  }
+  async _init() {
+    const d = this._defaults();
+    let saved = null;
+    try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: this._key }); saved = r && r.value; } catch (e) { /* older HA */ }
+    if (!saved) { try { saved = JSON.parse(localStorage.getItem(this._key) || 'null'); } catch (e) { saved = null; } }
+    this._s = saved ? deepMerge(d, saved) : d;
+    // these are never persisted
+    this._s.archive = null;
+    try { this._logoLocal = localStorage.getItem(this._key + ':logo') || ''; } catch (e) { this._logoLocal = ''; }
+    this._render();
+    this._load();
+  }
+  _persist() {
+    const s = Object.assign({}, this._s); delete s.archive;
+    clearTimeout(this._pt);
+    this._pt = setTimeout(async () => {
+      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: this._key, value: s }); }
+      catch (e) { try { localStorage.setItem(this._key, JSON.stringify(s)); } catch (e2) { /* ignore */ } }
+    }, 600);
+  }
+
+  _period() {
+    const tz = this._cfg().tz, s = this._s;
+    if (s.mode === 'month') return Engine.monthRange(s.year, s.month, tz);
+    const pd = (d, t) => { const [y, mo, da] = d.split('-').map(Number); const [h, mi] = (t || '00:00').split(':').map(Number); return Engine.zonedToUtc(y, mo, da, h, mi, tz); };
+    if (!s.fromDate || !s.toDate) return null;
+    const from = pd(s.fromDate, s.fromTime), to = pd(s.toDate, s.toTime || '00:00') + (s.toTime && s.toTime !== '00:00' ? 0 : 86400000);
+    return to > from ? { from, to } : null;
+  }
+  _periodLabel() {
+    const s = this._s, cfg = this._cfg();
+    if (s.mode === 'month') {
+      const name = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, s.month - 1, 1)));
+      return `${name} ${s.year}`;
+    }
+    const p = this._period(); if (!p) return '';
+    const F = ReportOut.fmt({ tz: cfg.tz, locale: cfg.locale });
+    return `${F.dt(p.from)} – ${F.dt(p.to - 60000)}`;
+  }
+  _fileStem() {
+    const s = this._s, p = this._period();
+    if (s.mode === 'month') return `EV_Charging_Report_${s.year}-${String(s.month).padStart(2, '0')}`;
+    const lp = Engine.localParts(p.from, this._cfg().tz), lq = Engine.localParts(p.to - 1, this._cfg().tz);
+    const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
+    return `EV_Charging_Report_${d(lp)}_${d(lq)}`;
+  }
+
+  /* --------------------------------------------------------- data load */
+  async _load(force) {
+    const period = this._period();
+    if (!period) { this._error = 'Select a valid period.'; this._render(); return; }
+    if (this._s.archive) { this._compute(); return; }
+    const cfg = this._cfg(), ent = cfg.entities, hass = this._hass;
+    this._error = null;
+    const check = this._checkEntities(ent);
+    if (check.fatal) { this._error = check.fatal; this._data = null; this._report = null; this._render(); return; }
+    const margin = 36 * 3600000;                         // reconstruct sessions crossing the period edges
+    const from = period.from - margin, to = Math.min(period.to + margin, Date.now() + 60000);
+    if (to <= from) { this._data = { energy: [], price: [], window: { from, to } }; this._compute(); return; }
+    const plan = [['energy', 7, false], ['price', 14, true]];
+    if (ent.status) plan.push(['status', 14, false]);
+    if (ent.power) plan.push(['power', 2, false]);
+    const token = {}; this._loading = { token, done: 0, total: plan.reduce((a, p) => a + HistoryLoader.chunkCount(from, to, p[1]), 0) };
+    if (force) await HistoryLoader.clear();
+    this._render();
+    try {
+      const raw = {};
+      for (const [k, days, attrs] of plan) {
+        raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs }, () => {
+          if (this._loading && this._loading.token === token) { this._loading.done++; this._progress(); }
+        });
+        if (this._loading.token !== token) return;     // superseded
+      }
+      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now() };
+      this._normalize();
+      this._loading = null;
+      this._compute();
+    } catch (e) {
+      this._loading = null;
+      this._error = 'Could not load history: ' + (e && (e.message || e.code) || e);
+      this._render();
+    }
+  }
+  // validates (and clears unusable optional entities in) the given entity map
+  _checkEntities(ent) {
+    const st = this._hass.states;
+    const msgs = [], units = {};
+    if (!ent.energy) return { fatal: 'No energy entity configured and none found (HomeEMS charger energy sensor or go-e sensor.goe_*_eto). Set entities.energy in the card configuration.' };
+    if (!ent.price) return { fatal: 'No price entity configured. Set entities.price in the card configuration.' };
+    for (const k of ['energy', 'price', 'power', 'status']) {
+      if (!ent[k]) continue;
+      if (!st[ent[k]]) { if (k === 'energy' || k === 'price') return { fatal: `Entity ${ent[k]} (${k}) does not exist.` }; msgs.push(`Entity ${ent[k]} (${k}) does not exist and is ignored.`); ent[k] = ''; continue; }
+      units[k] = st[ent[k]].attributes.unit_of_measurement || '';
+    }
+    if (Engine.energyFactor(units.energy) === null) return { fatal: `Energy entity ${ent.energy} has unit "${units.energy}"; expected kWh, Wh or MWh.` };
+    if (ent.power && Engine.powerFactor(units.power) === null) { msgs.push(`Power entity unit "${units.power}" not supported (W or kW); power is ignored.`); ent.power = ''; }
+    if (!/kwh|mwh/i.test(units.price || '')) msgs.push(`Price entity unit "${units.price}" is not per kWh; values are used as €/kWh.`);
+    const sc = st[ent.energy].attributes.state_class;
+    if (sc && !/total/.test(sc)) msgs.push(`Energy entity has state_class "${sc}"; a cumulative (total_increasing) meter is expected.`);
+    this._entityMsgs = msgs;
+    return { units };
+  }
+  _normalize() {
+    const d = this._data, s = this._s, u = d.units;
+    const priceFactor = /mwh/i.test(u.price || '') ? 0.001 : 1;
+    d.energy = Engine.normalizeEnergy(d.raw.energy || [], Engine.energyFactor(u.energy) ?? 1);
+    d.power = d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
+    d.status = d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
+    d.price = Engine.normalizePrice(d.raw.price || []).map(p => ({ t: p.t, v: p.v === null ? null : p.v * priceFactor }));
+    // history coverage
+    const firstE = d.energy.find(p => p.v !== null), firstP = d.price.find(p => p.v !== null);
+    const period = this._period();
+    d.coverage = { energy: firstE ? firstE.t : null, price: firstP ? firstP.t : null };
+    d.historyNote = null;
+    const lim = 10 * 60000;
+    const F = ReportOut.fmt(this._cfg());
+    if (!firstE || firstE.t > period.from + lim) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
+    else if (!firstP || firstP.t > period.from + lim) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
+  }
+  _compute() {
+    if (!this._data) { this._render(); return; }
+    const period = this._period(); if (!period) { this._render(); return; }
+    const s = this._s, d = this._data;
+    const pc = Object.assign({}, s.pc);
+    if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
+    if (d.window && (period.from < d.window.from || period.to > d.window.to + 60000) && !s.archive) { /* outside loaded window */ }
+    if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {
+      this._report.issues.unshift({ level: 'warning', code: 'archive_window', msg: 'Selected period extends beyond the data contained in the imported archive.' });
+    }
+    this._hash = Engine.sha256(JSON.stringify({ e: d.energy, p: d.price, s: d.status, w: d.power ? d.power.length : 0 }));
+    this._render();
+  }
+
+  /* -------------------------------------------------------- rendering */
+  _progress() {
+    const el = this.shadowRoot.querySelector('.progress > i');
+    if (el && this._loading) el.style.width = (100 * this._loading.done / Math.max(1, this._loading.total)).toFixed(1) + '%';
+    const t = this.shadowRoot.querySelector('.progress-label');
+    if (t && this._loading) t.textContent = `Loading history… ${this._loading.done}/${this._loading.total}`;
+  }
+  _render() {
+    if (!this._s) { this.shadowRoot.innerHTML = `<ha-card><div class="pad">Loading…</div></ha-card>`; return; }
+    const cfg = this._cfg(), s = this._s, r = this._report, F = ReportOut.fmt(cfg);
+    const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const T = r ? r.totals : null;
+    const years = []; const ny = Engine.localParts(Date.now(), cfg.tz).y; for (let y = ny - 3; y <= ny; y++) years.push(y);
+    const months = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, i, 1))));
+    const tm = s.tariff.model;
+    const errors = r ? r.issues.filter(i => i.level !== 'info').concat(r.sessions.filter(x => !x.excluded).flatMap(x => x.flags.filter(f => f.level !== 'info').map(f => Object.assign({ sid: x.id, date: F.date(x.start) }, f)))) : [];
+    const hasError = r && r.quality === 'error' || !!(this._data && this._data.historyNote);
+    const canExport = r && T.sessions > 0 && (!hasError || this._ack);
+    const chk = (k, label) => `<label class="chk"><input type="checkbox" data-opt="${k}" ${s.options[k] ? 'checked' : ''}><span>${label}</span></label>`;
+    const num = (path, v, step, label, suffix) => `<label class="fld"><span>${label}</span><div class="inp"><input type="number" step="${step}" data-path="${path}" value="${esc(v)}">${suffix ? `<em>${suffix}</em>` : ''}</div></label>`;
+    const txt = (path, v, label, ph) => `<label class="fld"><span>${label}</span><div class="inp"><input type="text" data-path="${path}" value="${esc(v)}" placeholder="${esc(ph || '')}"></div></label>`;
+    const sessionsHtml = !r ? '' : r.sessions.map((x, i) => {
+      const open = this._open.has(x.id);
+      const sev = x.flags.some(f => f.level === 'error') ? 'err' : x.flags.some(f => f.level === 'warning') ? 'warn' : '';
+      return `<div class="row ${x.excluded ? 'excl' : ''} ${open ? 'open' : ''}" data-sid="${x.id}">
+        <label class="cb" title="Include in report"><input type="checkbox" data-incl="${x.id}" ${x.excluded ? '' : 'checked'}></label>
+        <button class="rowmain" data-toggle="${x.id}">
+          <span class="c-date">${F.date(x.start)}<small>${F.time(x.start)}–${F.time(x.end)}${x.partial ? ' · partial' : ''}</small></span>
+          <span class="c-num">${F.kwh(x.kwh)}</span>
+          <span class="c-num">${F.price(x.avg_price)}</span>
+          <span class="c-num strong">${x.cost === null ? '<span class="bad">missing price</span>' : F.eur(x.cost)}</span>
+          <span class="c-flag">${sev ? `<i class="dot ${sev}" title="${esc(x.flags.map(f => f.msg).join('\n'))}"></i>` : ''}<svg viewBox="0 0 24 24" class="chev"><path d="M7 10l5 5 5-5z"/></svg></span>
+        </button>
+        ${open ? this._detail(x, F, esc) : ''}
+      </div>`;
+    }).join('');
+
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+<ha-card>
+  <div class="head">
+    <div>
+      <div class="title">${esc(this._config.title || 'EV Charging Reports')}</div>
+      <div class="sub">${s.archive ? `<span class="chip arch">Archive · ${esc(s.archive.name)}</span>` : `<span class="chip live">Live</span>`}
+        ${esc(cfg.entities.energy || '—')} · ${esc(cfg.entities.price || '—')}</div>
+    </div>
+    <div class="headbtns">
+      <button class="icon" data-act="refresh" title="Reload history"><svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
+      <button class="icon" data-act="export-archive" title="Export data archive (JSON)"><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-18-5.5 5.5 1.41 1.41L11 5.83V16h2V5.83l3.09 3.08 1.41-1.41z"/></svg></button>
+      <button class="icon" data-act="import-archive" title="Import data archive (JSON)"><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg></button>
+      <input type="file" accept="application/json,.json" class="hidden" data-file="archive">
+    </div>
+  </div>
+  ${this._loading ? `<div class="loading"><div class="progress"><i style="width:${(100 * this._loading.done / Math.max(1, this._loading.total)).toFixed(1)}%"></i></div><div class="progress-label">Loading history… ${this._loading.done}/${this._loading.total}</div></div>` : ''}
+  ${this._error ? `<div class="banner error">${esc(this._error)}</div>` : ''}
+  ${(this._entityMsgs || []).map(m => `<div class="banner warn">${esc(m)}</div>`).join('')}
+
+  <div class="tiles">
+    <div class="tile"><span>Total Energy</span><b>${T ? F.kwh(T.kwh) : '—'}</b></div>
+    <div class="tile"><span>Total Costs</span><b>${T ? (T.cost === null ? F.eur(T.cost_partial) + '*' : F.eur(T.cost)) : '—'}</b></div>
+    <div class="tile"><span>Average Price</span><b>${T && T.avg_price !== null ? F.price(T.avg_price) + '<small>/kWh</small>' : '—'}</b></div>
+    <div class="tile"><span>Charging Sessions</span><b>${T ? T.sessions : '—'}</b></div>
+  </div>
+
+  <div class="panel">
+    <div class="group">
+      <div class="gtitle">Report period</div>
+      <div class="seg" role="tablist">
+        <button class="${s.mode === 'month' ? 'on' : ''}" data-set="mode" data-val="month">Month</button>
+        <button class="${s.mode === 'custom' ? 'on' : ''}" data-set="mode" data-val="custom">Custom period</button>
+      </div>
+      ${s.mode === 'month' ? `
+      <div class="grid2">
+        <label class="fld"><span>Month</span><div class="inp"><select data-path="month">${months.map((m, i) => `<option value="${i + 1}" ${s.month === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div></label>
+        <label class="fld"><span>Year</span><div class="inp"><select data-path="year">${years.map(y => `<option ${s.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div></label>
+      </div>
+      <div class="quick"><button data-act="this-month">Current month</button><button data-act="last-month">Previous month</button></div>`
+      : `<div class="grid2">
+        <label class="fld"><span>Start date</span><div class="inp"><input type="date" data-path="fromDate" value="${esc(s.fromDate)}"></div></label>
+        <label class="fld"><span>Start time</span><div class="inp"><input type="time" data-path="fromTime" value="${esc(s.fromTime)}"></div></label>
+        <label class="fld"><span>End date</span><div class="inp"><input type="date" data-path="toDate" value="${esc(s.toDate)}"></div></label>
+        <label class="fld"><span>End time <small>(00:00 = end of day)</small></span><div class="inp"><input type="time" data-path="toTime" value="${esc(s.toTime)}"></div></label>
+      </div>`}
+      <div class="hint">${esc(this._periodLabel())} · ${esc(cfg.tz)}</div>
+    </div>
+
+    <div class="group">
+      <div class="gtitle">Tariff</div>
+      <div class="seg three">
+        <button class="${tm === 'fixed' ? 'on' : ''}" data-set="tariff.model" data-val="fixed">Fixed</button>
+        <button class="${tm === 'fixed_plus' ? 'on' : ''}" data-set="tariff.model" data-val="fixed_plus">Fixed+</button>
+        <button class="${tm === 'variable' ? 'on' : ''}" data-set="tariff.model" data-val="variable">Variable</button>
+      </div>
+      <div class="grid2">
+        ${tm !== 'variable' ? num('tariff.fixed_price', s.tariff.fixed_price, '0.001', 'Fixed tariff', '€/kWh') : ''}
+        ${tm === 'fixed_plus' ? num('tariff.fixed_plus_margin', s.tariff.fixed_plus_margin, '0.001', 'Minimum above session peak', '€/kWh') : ''}
+        ${tm === 'variable' ? num('tariff.variable_markup_percent', s.tariff.variable_markup_percent, '0.1', 'Markup', '%') + num('tariff.variable_markup_fixed', s.tariff.variable_markup_fixed, '0.001', 'Fixed markup', '€/kWh') : ''}
+        ${tm === 'variable' ? `<label class="fld"><span>Negative prices</span><div class="inp"><select data-path="tariff.negative_prices"><option value="pass" ${s.tariff.negative_prices !== 'zero' ? 'selected' : ''}>Pass on as credit</option><option value="zero" ${s.tariff.negative_prices === 'zero' ? 'selected' : ''}>Count as €0</option></select></div></label>` : ''}
+      </div>
+      <div class="hint">${esc(this._tariffHint())}</div>
+    </div>
+
+    <details class="group" ${this._openGroups && this._openGroups.pc ? 'open' : ''} data-grp="pc">
+      <summary class="gtitle">Price composition</summary>
+      <div class="seg">
+        <button class="${s.pc.price_type === 'consumer' ? 'on' : ''}" data-set="pc.price_type" data-val="consumer">All-in consumer price</button>
+        <button class="${s.pc.price_type === 'market' ? 'on' : ''}" data-set="pc.price_type" data-val="market">Market / partial price</button>
+      </div>
+      ${s.pc.price_type === 'market' ? `<div class="grid2">
+        <label class="chk"><input type="checkbox" data-bool="pc.vat_included" ${s.pc.vat_included ? 'checked' : ''}><span>Includes VAT</span></label>
+        ${s.pc.vat_included ? '<span></span>' : num('pc.vat_percent', s.pc.vat_percent, '0.1', 'VAT', '%')}
+        <label class="chk"><input type="checkbox" data-bool="pc.energy_tax_included" ${s.pc.energy_tax_included ? 'checked' : ''}><span>Includes energy tax</span></label>
+        ${s.pc.energy_tax_included ? '<span></span>' : num('pc.energy_tax_eur_kwh', s.pc.energy_tax_eur_kwh, '0.00001', 'Energy tax (excl. VAT)', '€/kWh')}
+        <label class="chk"><input type="checkbox" data-bool="pc.supplier_markup_included" ${s.pc.supplier_markup_included ? 'checked' : ''}><span>Includes supplier markup</span></label>
+        ${s.pc.supplier_markup_included ? '<span></span>' : num('pc.supplier_markup_eur_kwh', s.pc.supplier_markup_eur_kwh, '0.00001', 'Supplier markup (excl. VAT)', '€/kWh')}
+      </div>` : ''}
+      <div class="hint">${esc(this._priceText())}</div>
+    </details>
+
+    <details class="group" ${this._openGroups && this._openGroups.info ? 'open' : ''} data-grp="info">
+      <summary class="gtitle">Report details</summary>
+      <div class="grid2">
+        ${txt('info.employee', s.info.employee, 'Employee name')}
+        ${txt('info.employer', s.info.employer, 'Employer')}
+        ${txt('info.location', s.info.location, 'Charging location')}
+        ${txt('info.report_number', s.info.report_number, 'Report number', this._reportNumber(true))}
+        ${txt('info.charger_id', s.info.charger_id, 'Charger identification')}
+        ${txt('info.vehicle', s.info.vehicle, 'Vehicle')}
+        ${txt('info.meter_manufacturer', s.info.meter_manufacturer, 'Meter manufacturer')}
+        ${txt('info.meter_model', s.info.meter_model, 'Meter model')}
+        ${txt('info.meter_serial', s.info.meter_serial, 'Meter serial number')}
+        ${txt('info.logo', s.info.logo, 'Company logo URL', '/local/logo.png')}
+      </div>
+      <div class="quick">
+        <label class="chk"><input type="checkbox" data-bool="info.meter_certified" ${s.info.meter_certified ? 'checked' : ''}><span>Energy meter is MID certified (I confirm)</span></label>
+        <button data-act="logo-upload">${this._logoLocal ? 'Replace uploaded logo' : 'Upload logo'}</button>${this._logoLocal ? '<button data-act="logo-clear">Remove logo</button>' : ''}
+        <input type="file" accept="image/*" class="hidden" data-file="logo">
+      </div>
+    </details>
+
+    <div class="group">
+      <div class="gtitle">Report Options</div>
+      <div class="opts">
+        ${chk('graphs', 'Include Charging Graphs')}${chk('quarters', 'Include Quarter-Hour Details')}${chk('times', 'Include Session Start/End Times')}
+        ${chk('price_calc', 'Include Price Calculations')}${chk('summary_only', 'Summary Only')}
+      </div>
+    </div>
+  </div>
+
+  ${errors.length || (this._data && this._data.historyNote) ? `<div class="quality ${hasError ? 'error' : 'warn'}">
+    <div class="qhead"><b>${hasError ? 'Data quality: not suitable for a definitive report' : 'Data quality notes'}</b><span>${errors.length + (this._data && this._data.historyNote ? 1 : 0)} item(s)</span></div>
+    <ul>${this._data && this._data.historyNote ? `<li>${esc(this._data.historyNote)}</li>` : ''}${errors.slice(0, 8).map(e => `<li>${e.date ? `<b>${esc(e.date)}</b> ` : ''}${esc(e.msg)}</li>`).join('')}${errors.length > 8 ? `<li>… ${errors.length - 8} more (all listed in the exports)</li>` : ''}</ul>
+  </div>` : ''}
+
+  <div class="sessions">
+    <div class="shead"><span></span><span>Date</span><span class="c-num">Energy</span><span class="c-num">Avg. price</span><span class="c-num">Cost</span><span></span></div>
+    ${r && r.sessions.length ? sessionsHtml : `<div class="empty">${this._loading ? 'Loading…' : r ? 'No charging sessions found in this period.' : ''}</div>`}
+    ${r && r.sessions.length ? `<div class="srow-total"><span></span><span>Total (${T.sessions} included)</span><span class="c-num">${F.kwh(T.kwh)}</span><span class="c-num">${F.price(T.avg_price)}</span><span class="c-num strong">${T.cost === null ? F.eur(T.cost_partial) + '*' : F.eur(T.cost)}</span><span></span></div>` : ''}
+    ${r && r.sessions.length > 1 ? `<div class="mini">${this._barsSvg(r.sessions.filter(x => !x.excluded), F)}</div>` : ''}
+  </div>
+
+  <div class="actions">
+    ${hasError && r && T.sessions ? `<label class="chk ack"><input type="checkbox" data-act="ack" ${this._ack ? 'checked' : ''}><span>I understand the data issues above. Export as an <b>ESTIMATE</b> (clearly marked in the report).</span></label>` : ''}
+    <div class="btns">
+      <button class="sec" data-act="preview" ${canExport ? '' : 'disabled'}>Preview</button>
+      <button class="pri" data-act="pdf" ${canExport ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg>Download PDF</button>
+      <button class="pri" data-act="xlsx" ${canExport ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg>Download Excel</button>
+    </div>
+    <div class="foot">v${CARD_VERSION} · ${r ? `detection: ${r.activity_source}` : ''}${this._hash ? ` · data ${this._hash.slice(0, 12)}` : ''}</div>
+  </div>
+</ha-card>
+  ${this._preview ? `<div class="overlay" data-act="close-preview"><div class="sheet" onclick="event.stopPropagation()"><div class="sheethead"><b>Report preview</b><button class="icon" data-act="close-preview" title="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div><iframe src="${this._preview}" title="PDF preview"></iframe></div></div>` : ''}`;
+    this._bind();
+  }
+
+  _detail(x, F, esc) {
+    const q = x.quarters;
+    const showQ = q.length <= 200;
+    return `<div class="detail">
+      <div class="kv">
+        <div><span>Session</span><b>${esc(x.id)}</b></div>
+        <div><span>Start – end</span><b>${F.dt(x.start)} – ${F.time(x.end)}</b></div>
+        <div><span>Meter start</span><b>${F.kwh3(x.meter_start)} kWh</b></div>
+        <div><span>Meter end</span><b>${F.kwh3(x.meter_end)} kWh</b></div>
+        <div><span>Highest price</span><b>${F.price(x.max_price_session)}</b></div>
+        ${x.session_tariff !== null ? `<div><span>Session tariff (Fixed+)</span><b>${F.price(x.session_tariff)}</b></div>` : ''}
+        <div><span>Detected from</span><b>${esc(x.source === 'activity' ? (this._report.activity_source === 'status' ? 'charging status + meter' : 'charging power + meter') : 'meter readings only')}</b></div>
+      </div>
+      ${x.flags.length ? `<ul class="flags">${x.flags.map(f => `<li class="${f.level}">${esc(f.msg)}</li>`).join('')}</ul>` : ''}
+      ${q.length > 1 ? this._sessionSvg(x, F) : ''}
+      ${showQ ? `<div class="qtable"><div class="qh"><span>Quarter</span><span>kWh</span><span>Price</span><span>Effective</span><span>Cost</span></div>
+        ${q.map(z => `<div class="${z.cost === null ? 'bad' : ''}"><span>${F.time(z.start)}–${F.time(z.end)}${z.interpolated_kwh > 0.01 ? ' <i title="interpolated">~</i>' : ''}</span><span>${F.kwh3(z.kwh)}</span><span>${F.price4(z.base)}</span><span>${F.price4(z.effective)}</span><span>${z.cost === null ? 'missing' : F.price4(z.cost)}</span></div>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  _barsSvg(list, F) {
+    const W = 600, H = 120, n = list.length, max = Math.max(...list.map(s => s.kwh), 0.001);
+    const slot = W / n, bw = Math.max(2, Math.min(28, slot * 0.7));
+    return `<svg viewBox="0 0 ${W} ${H + 16}" preserveAspectRatio="none" class="bars" role="img" aria-label="Energy per session">
+      ${list.map((s, i) => { const h = s.kwh / max * H; return `<rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="2"><title>${F.date(s.start)}: ${F.kwh(s.kwh)}</title></rect>`; }).join('')}
+      <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="axis"/>
+    </svg><div class="minilabel">Energy per session (kWh)</div>`;
+  }
+  _sessionSvg(x, F) {
+    const q = x.quarters, W = 600, H = 130;
+    const maxE = Math.max(...q.map(z => z.kwh), 0.001);
+    const ps = q.map(z => z.base).filter(v => v !== null);
+    const pMax = Math.max(0.01, ...ps), pMin = Math.min(0, ...ps);
+    const slot = W / q.length, bw = Math.max(1.5, slot * 0.72);
+    const pts = q.map((z, i) => z.base === null ? null : `${(i * slot + slot / 2).toFixed(1)},${(H - (z.base - pMin) / (pMax - pMin) * H).toFixed(1)}`).filter(Boolean).join(' ');
+    // optional power line from loaded data
+    let powerPath = '';
+    if (this._data && this._data.power && this._data.power.length) {
+      const pw = this._data.power.filter(p => p.t >= q[0].start && p.t <= q[q.length - 1].end && p.v !== null);
+      if (pw.length > 1) {
+        const step = Math.ceil(pw.length / 400), maxW = Math.max(...pw.map(p => p.v), 1), t0 = q[0].start, span = q[q.length - 1].end - t0;
+        powerPath = `<polyline class="pw" points="${pw.filter((_, i) => i % step === 0).map(p => `${((p.t - t0) / span * W).toFixed(1)},${(H - p.v / maxW * H).toFixed(1)}`).join(' ')}"/>`;
+      }
+    }
+    const every = Math.ceil(q.length / 8);
+    return `<svg viewBox="0 0 ${W} ${H + 18}" class="schart" preserveAspectRatio="none" role="img" aria-label="Energy and price per quarter">
+      ${q.map((z, i) => { const h = z.kwh / maxE * H; return `<rect class="${z.interpolated_kwh > z.measured_kwh ? 'ip' : ''}" x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, h).toFixed(1)}"><title>${F.time(z.start)} ${F.kwh3(z.kwh)} kWh · ${F.price4(z.base)}</title></rect>`; }).join('')}
+      ${powerPath}<polyline class="pr" points="${pts}"/>
+      ${q.map((z, i) => i % every === 0 ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${H + 14}">${F.time(z.start)}</text>` : '').join('')}
+    </svg><div class="legend"><i class="lb"></i>kWh per quarter <i class="lp"></i>price ${this._data && this._data.power ? '<i class="lw"></i>power' : ''}</div>`;
+  }
+
+  _tariffHint() {
+    const t = this._s.tariff;
+    if (t.model === 'fixed') return `Cost = kWh × €${Number(t.fixed_price).toFixed(3)}. The dynamic price is not used.`;
+    if (t.model === 'fixed_plus') return `Per session: tariff = max(€${Number(t.fixed_price).toFixed(3)}, highest quarter price while charging + €${Number(t.fixed_plus_margin).toFixed(3)}).`;
+    return `Per quarter: effective price = price + |price| × ${Number(t.variable_markup_percent)}% + €${Number(t.variable_markup_fixed).toFixed(3)}. Average is energy-weighted.`;
+  }
+  _priceText() {
+    const p = this._s.pc;
+    if (p.price_type === 'consumer') return 'The price entity is treated as the full consumer price (incl. VAT, energy tax and supplier markup). Nothing is added.';
+    const parts = [];
+    if (!p.supplier_markup_included) parts.push(`+ supplier markup €${p.supplier_markup_eur_kwh}`);
+    if (!p.energy_tax_included) parts.push(`+ energy tax €${p.energy_tax_eur_kwh}`);
+    if (!p.vat_included) parts.push(`then × (1 + ${p.vat_percent}% VAT)`);
+    return 'Consumer price = entity price ' + (parts.length ? parts.join(' ') : '(all components included)') + '.';
+  }
+  _reportNumber(placeholderOnly) {
+    if (this._s.info.report_number && !placeholderOnly) return this._s.info.report_number;
+    const p = this._period(); if (!p) return '';
+    const lp = Engine.localParts(p.from, this._cfg().tz);
+    const h = Engine.sha256(this._s.info.employee + '|' + p.from + '|' + p.to).slice(0, 4).toUpperCase();
+    return `EV-${lp.y}${String(lp.mo).padStart(2, '0')}-${h}`;
+  }
+
+  /* ----------------------------------------------------------- events */
+  _bind() {
+    const root = this.shadowRoot;
+    root.querySelectorAll('details[data-grp]').forEach(d => d.addEventListener('toggle', () => {
+      this._openGroups = this._openGroups || {}; this._openGroups[d.dataset.grp] = d.open;
+    }));
+    root.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => {
+      this._setPath(b.dataset.set, b.dataset.val);
+      if (b.dataset.set === 'mode' && b.dataset.val === 'custom' && !this._s.fromDate) {
+        const p = this._period() || Engine.monthRange(this._s.year, this._s.month, this._cfg().tz);
+        this._seedCustom();
+      }
+      this._afterChange(b.dataset.set);
+    }));
+    root.querySelectorAll('[data-path]').forEach(inp => inp.addEventListener('change', () => {
+      let v = inp.value;
+      if (inp.type === 'number') { v = inp.value === '' ? 0 : Number(String(inp.value).replace(',', '.')); if (!isFinite(v)) return; }
+      if (inp.tagName === 'SELECT' && /^(year|month)$/.test(inp.dataset.path)) v = Number(v);
+      this._setPath(inp.dataset.path, v);
+      this._afterChange(inp.dataset.path);
+    }));
+    root.querySelectorAll('[data-bool]').forEach(inp => inp.addEventListener('change', () => { this._setPath(inp.dataset.bool, inp.checked); this._afterChange(inp.dataset.bool); }));
+    root.querySelectorAll('[data-opt]').forEach(inp => inp.addEventListener('change', () => {
+      this._s.options[inp.dataset.opt] = inp.checked;
+      if (inp.dataset.opt === 'summary_only' && inp.checked) Object.assign(this._s.options, { quarters: false });
+      this._persist(); this._render();
+    }));
+    root.querySelectorAll('[data-incl]').forEach(inp => inp.addEventListener('change', () => {
+      const id = inp.dataset.incl, ex = new Set(this._s.excluded);
+      if (inp.checked) ex.delete(id); else ex.add(id);
+      this._s.excluded = [...ex]; this._persist(); this._compute();
+    }));
+    root.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.toggle; if (this._open.has(id)) this._open.delete(id); else this._open.add(id); this._render();
+    }));
+    root.querySelectorAll('[data-act]').forEach(b => b.addEventListener(b.type === 'checkbox' ? 'change' : 'click', e => this._action(b.dataset.act, b, e)));
+    const af = root.querySelector('[data-file="archive"]');
+    if (af) af.addEventListener('change', () => this._importArchive(af.files[0]));
+    const lf = root.querySelector('[data-file="logo"]');
+    if (lf) lf.addEventListener('change', () => this._uploadLogo(lf.files[0]));
+  }
+  _seedCustom() {
+    const tz = this._cfg().tz, p = Engine.monthRange(this._s.year, this._s.month, tz);
+    const a = Engine.localParts(p.from, tz), b = Engine.localParts(p.to - 86400000, tz);
+    const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
+    this._s.fromDate = d(a); this._s.toDate = d(b); this._s.fromTime = '00:00'; this._s.toTime = '00:00';
+  }
+  _setPath(path, v) {
+    const ks = path.split('.'); let o = this._s;
+    for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+    o[ks[ks.length - 1]] = v;
+  }
+  _afterChange(path) {
+    this._persist(); this._ack = false;
+    if (/^(mode|year|month|fromDate|fromTime|toDate|toTime)$/.test(path)) { this._open.clear(); this._load(); return; }
+    if (/^engine\.charging_states/.test(path)) { this._normalize(); }
+    this._compute();
+  }
+  async _action(act, el) {
+    const tz = this._cfg().tz, now = Engine.localParts(Date.now(), tz);
+    switch (act) {
+      case 'refresh': this._load(true); break;
+      case 'this-month': Object.assign(this._s, { mode: 'month', year: now.y, month: now.mo }); this._afterChange('month'); break;
+      case 'last-month': Object.assign(this._s, { mode: 'month', year: now.mo === 1 ? now.y - 1 : now.y, month: now.mo === 1 ? 12 : now.mo - 1 }); this._afterChange('month'); break;
+      case 'ack': this._ack = el.checked; this._render(); break;
+      case 'pdf': this._download('pdf'); break;
+      case 'xlsx': this._download('xlsx'); break;
+      case 'preview': this._showPreview(); break;
+      case 'close-preview': if (this._preview) URL.revokeObjectURL(this._preview); this._preview = null; this._render(); break;
+      case 'export-archive': this._exportArchive(); break;
+      case 'import-archive': if (this._s.archive) { this._s.archive = null; this._data = null; this._load(); } else this.shadowRoot.querySelector('[data-file="archive"]').click(); break;
+      case 'logo-upload': this.shadowRoot.querySelector('[data-file="logo"]').click(); break;
+      case 'logo-clear': this._logoLocal = ''; try { localStorage.removeItem(this._key + ':logo'); } catch (e) { /* ignore */ } this._render(); break;
+    }
+  }
+
+  /* ---------------------------------------------------------- exports */
+  async _ctx() {
+    const cfg = this._cfg(), s = this._s, F = ReportOut.fmt(cfg);
+    const r = this._report;
+    const estimate = r.quality === 'error' || !!(this._data && this._data.historyNote);
+    return {
+      tz: cfg.tz, locale: cfg.locale, currency: cfg.currency, version: CARD_VERSION,
+      meter_certified: !!s.info.meter_certified,
+      info: Object.assign({}, s.info, { period_label: this._periodLabel(), report_number: this._reportNumber(), generated: F.dt(Date.now()) }),
+      options: s.options, estimate,
+      logo: await this._logo(),
+      entities: s.archive ? s.archive.entities : cfg.entities,
+      hash: this._hash, priceText: this._priceText(),
+      historyNote: this._data && this._data.historyNote,
+    };
+  }
+  async _logo() {
+    const src = this._logoLocal || this._s.info.logo;
+    if (!src) return null;
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
+      const scale = Math.min(1, 600 / img.naturalWidth);
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const b64 = c.toDataURL('image/jpeg', 0.92).split(',')[1];
+      const bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return { jpeg: bytes, w: c.width, h: c.height };
+    } catch (e) { return null; }
+  }
+  async _build(kind) {
+    const ctx = await this._ctx();
+    return kind === 'pdf' ? ReportOut.pdf(this._report, ctx) : ReportOut.xlsx(this._report, ctx);
+  }
+  async _download(kind) {
+    try {
+      const bytes = await this._build(kind);
+      const type = kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const est = (this._report.quality === 'error' || (this._data && this._data.historyNote)) ? '_ESTIMATE' : '';
+      saveBlob(new Blob([bytes], { type }), `${this._fileStem()}${est}.${kind}`);
+    } catch (e) { this._error = 'Export failed: ' + (e.message || e); this._render(); }
+  }
+  async _showPreview() {
+    const bytes = await this._build('pdf');
+    if (this._preview) URL.revokeObjectURL(this._preview);
+    this._preview = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    this._render();
+  }
+  _exportArchive() {
+    if (!this._data) return;
+    const s = this._s, d = this._data, cfg = this._cfg();
+    const series = { energy: d.energy, power: d.power, status: d.status, price: d.price };
+    const body = {
+      format: 'mid-ev-charging-report-archive', format_version: 1, card_version: CARD_VERSION,
+      created: new Date().toISOString(), tz: cfg.tz,
+      entities: s.archive ? s.archive.entities : cfg.entities, units: d.units,
+      window: d.window, period: this._period(), period_label: this._periodLabel(),
+      history_note: d.historyNote,
+      settings: { tariff: s.tariff, pc: s.pc, engine: s.engine, info: s.info, options: s.options, excluded: s.excluded },
+      totals: this._report && this._report.totals,
+      series,
+    };
+    body.sha256 = Engine.sha256(JSON.stringify(series));
+    saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json' }), `${this._fileStem()}_data.json`);
+  }
+  async _importArchive(file) {
+    if (!file) return;
+    try {
+      const j = JSON.parse(await file.text());
+      if (j.format !== 'mid-ev-charging-report-archive') throw new Error('Not a charging report archive.');
+      const ok = Engine.sha256(JSON.stringify(j.series)) === j.sha256;
+      Object.assign(this._s.tariff, j.settings.tariff); Object.assign(this._s.pc, j.settings.pc);
+      Object.assign(this._s.engine, j.settings.engine); Object.assign(this._s.options, j.settings.options);
+      Object.assign(this._s.info, j.settings.info);
+      this._s.excluded = j.settings.excluded || [];
+      const tz = j.tz || this._cfg().tz, a = Engine.localParts(j.period.from, tz);
+      const isMonth = (() => { const m = Engine.monthRange(a.y, a.mo, tz); return m.from === j.period.from && m.to === j.period.to; })();
+      if (isMonth) Object.assign(this._s, { mode: 'month', year: a.y, month: a.mo });
+      else { const b = Engine.localParts(j.period.to, tz); const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`; const t = x => `${String(x.h).padStart(2, '0')}:${String(x.mi).padStart(2, '0')}`;
+        Object.assign(this._s, { mode: 'custom', fromDate: d(a), fromTime: t(a), toDate: d(b), toTime: t(b) }); }
+      this._s.archive = { name: file.name, entities: j.entities, integrity: ok };
+      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
+      this._entityMsgs = ok ? [] : ['Archive integrity check FAILED: the data was modified after export. Reports from this archive are marked as estimate.'];
+      if (!ok) this._data.historyNote = (this._data.historyNote ? this._data.historyNote + ' ' : '') + 'Archive integrity check failed.';
+      this._error = null;
+      this._compute();
+    } catch (e) { this._error = 'Import failed: ' + (e.message || e); this._render(); }
+  }
+  async _uploadLogo(file) {
+    if (!file) return;
+    if (file.size > 400000) { this._error = 'Logo too large (max 400 kB).'; this._render(); return; }
+    const url = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+    this._logoLocal = url; try { localStorage.setItem(this._key + ':logo', url); } catch (e) { /* ignore */ }
+    this._render();
+  }
+}
+
+function deepMerge(a, b) {
+  const out = Array.isArray(a) ? a.slice() : Object.assign({}, a);
+  for (const k of Object.keys(b || {})) {
+    if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') out[k] = deepMerge(a[k], b[k]);
+    else if (b[k] !== undefined) out[k] = b[k];
+  }
+  return out;
+}
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+const STYLE = `
+:host{--mev-accent:var(--primary-color,#03a9f4);--mev-ok:var(--success-color,#2e7d32);--mev-warn:var(--warning-color,#f59e0b);--mev-err:var(--error-color,#db4437);--mev-soft:var(--secondary-background-color,rgba(127,127,127,.08));--mev-line:var(--divider-color,rgba(127,127,127,.2));--mev-text:var(--primary-text-color);--mev-mute:var(--secondary-text-color)}
+:host{display:block}
+ha-card{display:block;container-type:inline-size;padding:0;overflow:hidden;color:var(--mev-text)}
+.pad{padding:16px}
+button{font:inherit;color:inherit;cursor:pointer}
+.hidden{display:none}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 16px 8px}
+.title{font-size:20px;font-weight:500;line-height:1.3}
+.sub{font-size:12px;color:var(--mev-mute);margin-top:4px;word-break:break-all}
+.chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;margin-right:6px}
+.chip.live{background:color-mix(in srgb,var(--mev-ok) 15%,transparent);color:var(--mev-ok)}
+.chip.arch{background:color-mix(in srgb,var(--mev-warn) 18%,transparent);color:var(--mev-warn)}
+.headbtns{display:flex;gap:2px;flex-shrink:0}
+.icon{background:none;border:0;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--mev-mute)}
+.icon:hover{background:var(--mev-soft);color:var(--mev-text)}
+.icon svg,.pri svg{width:20px;height:20px;fill:currentColor}
+.loading{padding:4px 16px 8px}
+.progress{height:4px;border-radius:2px;background:var(--mev-soft);overflow:hidden}
+.progress>i{display:block;height:100%;background:var(--mev-accent);transition:width .2s}
+.progress-label{font-size:12px;color:var(--mev-mute);margin-top:4px}
+.banner{margin:4px 16px 8px;padding:10px 12px;border-radius:8px;font-size:13px}
+.banner.error{background:color-mix(in srgb,var(--mev-err) 12%,transparent);color:var(--mev-err)}
+.banner.warn{background:color-mix(in srgb,var(--mev-warn) 14%,transparent)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:8px 16px 12px}
+.tile{background:var(--mev-soft);border-radius:12px;padding:12px 14px;min-width:0}
+.tile span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mev-mute)}
+.tile b{display:block;font-size:22px;font-weight:600;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.tile b small{font-size:12px;font-weight:400;color:var(--mev-mute)}
+.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px 12px}
+.group{border:1px solid var(--mev-line);border-radius:12px;padding:12px;min-width:0}
+details.group>summary{cursor:pointer;list-style:none}
+details.group>summary::-webkit-details-marker{display:none}
+details.group>summary::after{content:'＋';float:right;color:var(--mev-mute)}
+details.group[open]>summary::after{content:'－'}
+.gtitle{font-size:13px;font-weight:600;margin-bottom:10px}
+details.group:not([open]) .gtitle{margin-bottom:0}
+.seg{display:flex;background:var(--mev-soft);border-radius:10px;padding:3px;gap:3px;margin-bottom:10px}
+.seg button{flex:1;border:0;background:none;padding:7px 8px;border-radius:8px;font-size:13px;color:var(--mev-mute)}
+.seg button.on{background:var(--card-background-color,#fff);color:var(--mev-text);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.fld{display:block;min-width:0}
+.fld>span{display:block;font-size:11px;color:var(--mev-mute);margin-bottom:3px}
+.inp{display:flex;align-items:center;border:1px solid var(--mev-line);border-radius:8px;background:var(--card-background-color,transparent);padding:0 8px}
+.inp:focus-within{border-color:var(--mev-accent)}
+.inp input,.inp select{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;font-size:14px;padding:7px 0;outline:none}
+.inp select option{color:#000}
+.inp em{font-style:normal;font-size:12px;color:var(--mev-mute);padding-left:6px;white-space:nowrap}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.quick button{border:1px solid var(--mev-line);background:none;border-radius:16px;padding:5px 12px;font-size:12px}
+.quick button:hover{border-color:var(--mev-accent);color:var(--mev-accent)}
+.hint{font-size:12px;color:var(--mev-mute);margin-top:8px;line-height:1.4}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;line-height:1.35}
+.chk input{margin:2px 0 0;accent-color:var(--mev-accent);width:16px;height:16px;flex-shrink:0}
+.quality{margin:0 16px 12px;border-radius:12px;padding:10px 14px;font-size:13px}
+.quality.warn{background:color-mix(in srgb,var(--mev-warn) 12%,transparent)}
+.quality.error{background:color-mix(in srgb,var(--mev-err) 10%,transparent)}
+.qhead{display:flex;justify-content:space-between;gap:8px}
+.quality.error .qhead b{color:var(--mev-err)}
+.qhead span{color:var(--mev-mute);font-size:12px}
+.quality ul{margin:6px 0 0;padding-left:18px}
+.quality li{margin:2px 0}
+.sessions{padding:0 16px 8px}
+.shead,.rowmain,.srow-total{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr 1fr 44px;align-items:center;gap:8px}
+.shead{grid-template-columns:28px minmax(0,1.6fr) 1fr 1fr 1fr 44px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mev-mute);padding:6px 0;border-bottom:1px solid var(--mev-line)}
+.srow-total{grid-template-columns:28px minmax(0,1.6fr) 1fr 1fr 1fr 44px;padding:10px 0;font-weight:600;border-top:2px solid var(--mev-line)}
+.row{display:grid;grid-template-columns:28px 1fr;border-bottom:1px solid var(--mev-line)}
+.row.excl .rowmain{opacity:.45;text-decoration:line-through}
+.cb{display:grid;place-items:center}
+.cb input{accent-color:var(--mev-accent);width:16px;height:16px}
+.rowmain{border:0;background:none;text-align:left;padding:9px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.rowmain:hover{background:var(--mev-soft)}
+.c-date small{display:block;font-size:11px;color:var(--mev-mute)}
+.c-num{text-align:right}
+.strong{font-weight:600}
+.c-flag{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.chev{width:20px;height:20px;fill:var(--mev-mute);transition:transform .15s}
+.row.open .chev{transform:rotate(180deg)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot.warn{background:var(--mev-warn)}.dot.err{background:var(--mev-err)}
+.bad{color:var(--mev-err)}
+.detail{grid-column:1/-1;padding:4px 0 14px 28px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:8px}
+.kv span{display:block;font-size:11px;color:var(--mev-mute)}
+.kv b{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.flags{margin:4px 0 8px;padding-left:18px;font-size:12px}
+.flags li.error{color:var(--mev-err)}.flags li.warning{color:var(--mev-warn)}.flags li.info{color:var(--mev-mute)}
+.schart,.bars{width:100%;height:150px;display:block}
+.bars{height:110px}
+.schart rect,.bars rect{fill:var(--mev-accent)}
+.schart rect.ip{fill:color-mix(in srgb,var(--mev-accent) 45%,transparent)}
+.schart .pr{fill:none;stroke:var(--mev-warn);stroke-width:2;vector-effect:non-scaling-stroke}
+.schart .pw{fill:none;stroke:var(--mev-mute);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.schart text{font-size:10px;fill:var(--mev-mute);text-anchor:middle}
+.axis{stroke:var(--mev-line)}
+.legend,.minilabel{font-size:11px;color:var(--mev-mute);display:flex;gap:6px;align-items:center;margin-top:2px}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block;margin-left:8px}
+.lb{background:var(--mev-accent)}.lp{background:var(--mev-warn)}.lw{background:var(--mev-mute)}
+.mini{margin-top:10px}
+.qtable{margin-top:8px;font-size:12px;font-variant-numeric:tabular-nums;max-height:320px;overflow:auto;border:1px solid var(--mev-line);border-radius:8px}
+.qtable>div{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 1fr;gap:6px;padding:4px 8px}
+.qtable>div:nth-child(even){background:var(--mev-soft)}
+.qtable span:not(:first-child){text-align:right}
+.qh{font-weight:600;position:sticky;top:0;background:var(--card-background-color,#fff)}
+.empty{padding:24px 0;text-align:center;color:var(--mev-mute);font-size:14px}
+.actions{padding:8px 16px 16px;border-top:1px solid var(--mev-line);margin-top:4px}
+.ack{margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--mev-err) 8%,transparent)}
+.btns{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.btns button{display:inline-flex;align-items:center;gap:6px;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:600}
+.pri{background:var(--mev-accent);color:var(--text-primary-color,#fff)!important;border:0}
+.sec{background:none;border:1px solid var(--mev-line)}
+.btns button:disabled{opacity:.4;cursor:not-allowed}
+.foot{font-size:11px;color:var(--mev-mute);margin-top:10px;text-align:right}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:grid;place-items:center;padding:16px}
+.sheet{background:var(--card-background-color,#fff);border-radius:12px;width:min(900px,100%);height:min(92vh,1100px);display:flex;flex-direction:column;overflow:hidden}
+.sheethead{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 16px;border-bottom:1px solid var(--mev-line)}
+.sheet iframe{flex:1;border:0;width:100%;background:#525659}
+/* layout follows the card width (resizable in sections view), not the screen */
+@container (max-width:760px){
+  .tiles{grid-template-columns:1fr 1fr}
+  .panel{grid-template-columns:1fr}
+  .tile b{font-size:18px}
+}
+@container (max-width:420px){
+  .grid2,.opts{grid-template-columns:1fr}
+  .shead,.srow-total{grid-template-columns:24px minmax(0,1.3fr) 1fr 1fr 26px}
+  .rowmain{grid-template-columns:minmax(0,1.3fr) 1fr 1fr 26px}
+  .shead>span:nth-child(4),.srow-total>span:nth-child(4),.rowmain>span:nth-child(3){display:none}
+  .detail{padding-left:0}
+  .btns button{flex:1;justify-content:center;padding:10px 8px}
+}
+`;
+
+/* ------------------------------------------------------------ visual editor
+ * Uses Home Assistant's own <ha-form> with entity selectors. The form is flat;
+ * values are mapped to/from config.entities.* and config.settings.*.        */
+const EDITOR_SOURCES = [
+  { name: 'energy', label: 'Energy meter (kWh, cumulative)', required: true, selector: { entity: { domain: 'sensor', device_class: 'energy' } },
+    helper: 'Total energy meter of the charger (cumulative kWh).' },
+  { name: 'price', label: 'Electricity price (€/kWh)', required: true, selector: { entity: { domain: 'sensor' } },
+    helper: 'Price sensor (e.g. the HomeEMS import price), used for the Variable and Fixed+ tariffs.' },
+  { name: 'power', label: 'Charging power (W) — optional', selector: { entity: { domain: 'sensor', device_class: 'power' } },
+    helper: 'Improves session detection and gap interpolation.' },
+  { name: 'status', label: 'Charging status — optional', selector: { entity: { domain: ['sensor', 'binary_sensor'] } },
+    helper: 'Car / charging state, used when no power sensor is set.' },
+];
+const EDITOR_SCHEMA = [
+  { name: 'title', label: 'Title', selector: { text: {} } },
+  { name: 'sources', type: 'expandable', flatten: true, expanded: true, title: 'Data sources', icon: 'mdi:database', schema: EDITOR_SOURCES },
+  { name: 'tariff', type: 'expandable', flatten: true, title: 'Default tariff', icon: 'mdi:currency-eur', schema: [
+    { name: 'default_tariff', label: 'Tariff model', selector: { select: { mode: 'dropdown', options: [
+      { value: 'variable', label: 'Variable' }, { value: 'fixed', label: 'Fixed' }, { value: 'fixed_plus', label: 'Fixed+' }] } } },
+    { name: 'fixed_price', label: 'Fixed price (€/kWh)', selector: { number: { min: 0, max: 5, step: 0.001, mode: 'box' } } },
+    { name: 'meter_certified', label: 'Energy meter is MID-certified', selector: { boolean: {} } },
+  ] },
+];
+const ENTITY_KEYS = ['energy', 'price', 'power', 'status'];
+const SETTING_KEYS = ['default_tariff', 'fixed_price', 'meter_certified'];
+
+async function ensureHaForm() {
+  if (customElements.get('ha-form') && customElements.get('ha-selector')) return;
+  // ha-form is lazy-loaded by the frontend; loading a built-in card editor pulls it in.
+  try {
+    const helpers = await window.loadCardHelpers();
+    const c = await helpers.createCardElement({ type: 'entities', entities: [] });
+    if (c && c.constructor.getConfigElement) await c.constructor.getConfigElement();
+  } catch (e) { /* fall through: wait for definition */ }
+  await Promise.race([customElements.whenDefined('ha-form'), new Promise(r => setTimeout(r, 5000))]);
+}
+
+class MidEvChargingReportCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = JSON.parse(JSON.stringify(config || {}));
+    this._update();
+  }
+  set hass(h) { this._hass = h; this._update(); }
+
+  _data() {
+    const c = this._config, e = c.entities || {}, s = c.settings || {}, d = { title: c.title || '' };
+    for (const k of ENTITY_KEYS) if (e[k]) d[k] = e[k];
+    for (const k of SETTING_KEYS) if (s[k] !== undefined) d[k] = s[k];
+    return d;
+  }
+  async _update() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      if (this._building) return;
+      this._building = true;
+      await ensureHaForm();
+      const f = document.createElement('ha-form');
+      f.computeLabel = s => s.label || s.name;
+      f.computeHelper = s => {
+        if (!ENTITY_KEYS.includes(s.name)) return s.helper || '';
+        const auto = MidEvChargingReportCard.getStubConfig(this._hass).entities[s.name];
+        const e = this._config.entities || {};
+        return (s.helper || '') + (!e[s.name] && auto ? ` Empty = automatic (${auto}).` : '');
+      };
+      f.addEventListener('value-changed', ev => this._changed(ev.detail.value));
+      this.appendChild(f);
+      this._form = f;
+      this._building = false;
+    }
+    this._form.hass = this._hass;
+    this._form.schema = EDITOR_SCHEMA;
+    this._form.data = this._data();
+  }
+  _changed(v) {
+    const c = JSON.parse(JSON.stringify(this._config));
+    if (v.title) c.title = v.title; else delete c.title;
+    c.entities = Object.assign({}, c.entities);
+    for (const k of ENTITY_KEYS) { if (v[k]) c.entities[k] = v[k]; else delete c.entities[k]; }
+    c.settings = Object.assign({}, c.settings);
+    for (const k of SETTING_KEYS) { if (v[k] !== undefined && v[k] !== '') c.settings[k] = v[k]; else delete c.settings[k]; }
+    this._config = c;
+    this._form.data = this._data();
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: c }, bubbles: true, composed: true }));
+  }
+}
+
+if (typeof customElements !== 'undefined' && !customElements.get('homeems-ev-report-card-editor')) {
+  customElements.define('homeems-ev-report-card-editor', MidEvChargingReportCardEditor);
+}
+
+if (typeof customElements !== 'undefined' && !customElements.get('homeems-ev-report-card')) {
+  customElements.define('homeems-ev-report-card', MidEvChargingReportCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: 'homeems-ev-report-card', name: 'HomeEMS EV Charging Report', description: 'EV charging reimbursement reports (PDF/Excel) from Home Assistant history.', preview: false });
+  console.info(`%c HOMEEMS-EV-REPORT %c v${CARD_VERSION} `, 'background:#0F3D57;color:#fff;font-weight:600', 'background:#0E7C86;color:#fff');
+}

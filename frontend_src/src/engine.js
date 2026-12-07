@@ -1,0 +1,598 @@
+/* ==========================================================================
+ * ENGINE — pure calculation code (no DOM, no Home Assistant).
+ * All times are epoch milliseconds (UTC). Energy in kWh, power in W,
+ * prices in EUR/kWh. Nothing in here rounds except the explicit
+ * report-level rounding in buildReport().
+ * ========================================================================== */
+const Engine = (() => {
+  'use strict';
+
+  const Q = 15 * 60 * 1000;           // one price quarter
+  const MIN = 60 * 1000;
+  const EPS_KWH = 0.0005;             // below half a Wh counts as "no energy"
+
+  const DEFAULTS = {
+    session_pause_minutes: 10,        // pauses shorter than this do not split a session
+    power_threshold_w: 100,           // power above this = actively charging
+    max_spread_minutes: 5,            // meter step spread window when nothing better is known
+    max_power_kw: 25,                 // a meter step implying more than this is implausible
+    min_session_kwh: 0.05,            // smaller clusters are reported as stray energy
+    stale_price_minutes: 60,          // a price older than this for a quarter is suspicious
+    large_gap_minutes: 30,            // meter gaps longer than this are reported
+    charging_states: ['charging', 'laden', 'lädt', 'laedt', 'ladend', 'charge', '2'],
+  };
+
+  const floorQ = t => Math.floor(t / Q) * Q;
+
+  /* ---------------------------------------------------------------- units */
+  function energyFactor(unit) {
+    const u = String(unit || '').trim().toLowerCase();
+    if (u === 'kwh') return 1;
+    if (u === 'wh') return 0.001;
+    if (u === 'mwh') return 1000;
+    return null;
+  }
+  function powerFactor(unit) {
+    const u = String(unit || '').trim().toLowerCase();
+    if (u === 'w') return 1;
+    if (u === 'kw') return 1000;
+    return null;
+  }
+  const isNum = v => v !== null && v !== '' && isFinite(Number(v));
+
+  /* ------------------------------------------------- normalise HA history */
+  // HA history rows: {s|state, lu|last_updated, lc|last_changed, a|attributes}
+  function rowTime(r) {
+    const v = r.lu ?? r.last_updated ?? r.lc ?? r.last_changed;
+    if (typeof v === 'number') return v * 1000;
+    return Date.parse(v);
+  }
+  function rowState(r) { return r.s ?? r.state; }
+  function rowAttr(r) { return r.a ?? r.attributes ?? null; }
+
+  function normalizeEnergy(rows, factor) {
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = rowState(r);
+      if (!isFinite(t)) continue;
+      out.push(isNum(s) ? { t, v: Number(s) * factor } : { t, v: null });
+    }
+    return dedupe(out);
+  }
+  function normalizePower(rows, factor) {
+    return normalizeEnergy(rows, factor);
+  }
+  function normalizeStatus(rows, chargingStates) {
+    const set = (chargingStates || DEFAULTS.charging_states).map(s => String(s).toLowerCase());
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = String(rowState(r) ?? '').toLowerCase();
+      if (!isFinite(t)) continue;
+      const unknown = s === 'unavailable' || s === 'unknown' || s === '';
+      out.push({ t, v: unknown ? null : set.includes(s) });
+    }
+    return dedupe(out);
+  }
+  // Prices: the effective start of a price is the block timestamp attribute
+  // when present, otherwise the change time snapped back to the quarter
+  // boundary when the change happened within 5 minutes after it.
+  function normalizePrice(rows) {
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = rowState(r), a = rowAttr(r) || {};
+      if (!isFinite(t)) continue;
+      let start = null;
+      const ts = a.timestamp || (a.full_block && a.full_block.from);
+      if (ts && isFinite(Date.parse(ts))) start = Date.parse(ts);
+      if (start === null || Math.abs(start - t) > 2 * Q) {
+        const f = floorQ(t);
+        start = (t - f) <= 5 * MIN ? f : t;
+      }
+      out.push({ t: start, v: isNum(s) ? Number(s) : null, raw_t: t });
+    }
+    out.sort((a, b) => a.t - b.t || a.raw_t - b.raw_t);
+    // keep the last record per effective start
+    const res = [];
+    for (const p of out) {
+      if (res.length && res[res.length - 1].t === p.t) res[res.length - 1] = p; else res.push(p);
+    }
+    return res;
+  }
+  function dedupe(arr) {
+    arr.sort((a, b) => a.t - b.t);
+    const res = [];
+    for (const p of arr) {
+      const last = res[res.length - 1];
+      if (last && last.t === p.t) { res[res.length - 1] = p; continue; }
+      if (last && last.v === p.v) continue;            // unchanged value
+      res.push(p);
+    }
+    return res;
+  }
+
+  /* -------------------------------------------- interval helpers (masks) */
+  // series of {t, v:bool|null} -> [{s,e}] where v===true
+  function boolIntervals(series, endT) {
+    const out = [];
+    for (let i = 0; i < series.length; i++) {
+      if (series[i].v !== true) continue;
+      const s = series[i].t;
+      const e = i + 1 < series.length ? series[i + 1].t : endT;
+      if (e > s) out.push({ s, e });
+    }
+    return mergeIntervals(out, 0);
+  }
+  function powerIntervals(series, thresholdW, endT) {
+    return boolIntervals(series.map(p => ({ t: p.t, v: p.v === null ? null : p.v > thresholdW })), endT);
+  }
+  function mergeIntervals(list, gap) {
+    const l = list.slice().sort((a, b) => a.s - b.s);
+    const out = [];
+    for (const iv of l) {
+      const last = out[out.length - 1];
+      if (last && iv.s - last.e <= gap) last.e = Math.max(last.e, iv.e);
+      else out.push({ s: iv.s, e: iv.e });
+    }
+    return out;
+  }
+  function clipIntervals(list, s, e) {
+    const out = [];
+    for (const iv of list) {
+      const a = Math.max(iv.s, s), b = Math.min(iv.e, e);
+      if (b > a) out.push({ s: a, e: b });
+    }
+    return out;
+  }
+  // integral of power (W·ms) over [s,e]
+  function powerIntegral(series, s, e) {
+    let sum = 0;
+    for (let i = 0; i < series.length; i++) {
+      const a = Math.max(series[i].t, s);
+      const b = Math.min(i + 1 < series.length ? series[i + 1].t : e, e);
+      if (b > a && series[i].v !== null && series[i].v > 0) sum += series[i].v * (b - a);
+    }
+    return sum;
+  }
+
+  /* ------------------------------------------------ energy pieces model
+   * A "piece" is energy known to have been delivered within [s,e] with a
+   * uniform density. Each meter increment becomes one or more pieces.
+   *   kind: 'measured'     consecutive meter readings close together
+   *         'interpolated' spread over a longer gap using power/status data
+   *         'assumed'      spread over a default window (no supporting data)
+   * ------------------------------------------------------------------- */
+  function buildPieces(energy, power, active, opts, issues) {
+    const o = Object.assign({}, DEFAULTS, opts);
+    const spread = o.max_spread_minutes * MIN;
+    const largeGap = o.large_gap_minutes * MIN;
+    const pieces = [];
+    let prev = null;
+    let lastRateKw = null;             // implied power of the last measured step
+    // implied power of the step following index i, when it is a short step
+    const nextRate = i => {
+      for (let j = i + 1; j < energy.length; j++) {
+        if (energy[j].v === null) return null;
+        const dt = energy[j].t - energy[j - 1].t, dv = energy[j].v - (energy[j - 1].v ?? NaN);
+        if (!(dt > 0) || !(dv > 0)) { if (dv === 0) continue; return null; }
+        return dt <= spread ? dv / (dt / 3600000) : null;
+      }
+      return null;
+    };
+    // place `dur` ms of charging backwards from `t`, inside the mask when given
+    const backFill = (t, from, dur, mask) => {
+      const ivs = mask ? clipIntervals(mask, from, t) : [{ s: from, e: t }];
+      const out = [];
+      let left = dur;
+      for (let k = ivs.length - 1; k >= 0 && left > 0; k--) {
+        const take = Math.min(left, ivs[k].e - ivs[k].s);
+        out.push({ s: ivs[k].e - take, e: ivs[k].e });
+        left -= take;
+      }
+      return left > 1 ? null : out.reverse();
+    };
+    for (let i = 0; i < energy.length; i++) {
+      const p = energy[i];
+      if (p.v === null) {
+        if (prev) issues.push({ level: 'warning', code: 'meter_unavailable', t: p.t,
+          msg: 'Energy meter unavailable from ' + iso(p.t) });
+        continue;
+      }
+      if (!prev) { prev = p; continue; }
+      const d = p.v - prev.v;
+      if (d < -EPS_KWH) {
+        issues.push({ level: 'error', code: 'meter_decrease', t: p.t,
+          msg: `Meter reading decreased by ${(-d).toFixed(3)} kWh at ${iso(p.t)} (reset or replaced meter). The step is ignored.` });
+        prev = p; continue;
+      }
+      if (d <= 0) { prev = p; continue; }
+      const gap = p.t - prev.t;
+      let made = null;
+      if (gap <= spread) {
+        made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
+        lastRateKw = d / (gap / 3600000);
+      } else {
+        // Large gap. Preference: power history > local charging rate > status mask > assumed.
+        if (power && power.length) {
+          const ints = powerIntervals(power, o.power_threshold_w, p.t);
+          const inside = clipIntervals(ints, prev.t, p.t);
+          const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
+          if (total > 0) {
+            made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * powerIntegral(power, iv.s, iv.e) / total, kind: 'interpolated' }))
+                         .filter(x => x.kwh > 0);
+          }
+        }
+        if (!made) {
+          // The meter only logs changes: a long gap followed by a small step
+          // usually means "idle, then charging resumed just before p.t".
+          // Use the charging rate seen right after (or right before) the gap.
+          const rate = nextRate(i) || lastRateKw;
+          if (rate && rate > 0.05) {
+            const dur = d / rate * 3600000;
+            const parts = dur < gap ? backFill(p.t, prev.t, dur, active && active.length ? active : null) : null;
+            if (parts && parts.length) {
+              const tot = parts.reduce((a, x) => a + x.e - x.s, 0);
+              made = parts.map(x => ({ s: x.s, e: x.e, kwh: d * (x.e - x.s) / tot, kind: 'interpolated' }));
+            }
+          }
+        }
+        if (!made && active && active.length) {
+          const inside = clipIntervals(active, prev.t, p.t);
+          const dur = inside.reduce((s, iv) => s + iv.e - iv.s, 0);
+          if (dur > 0) made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * (iv.e - iv.s) / dur, kind: 'interpolated' }));
+        }
+        if (!made) {
+          made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
+          if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
+            msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
+        } else if (gap > largeGap && d > 0.1) {
+          issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
+            msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
+        }
+      }
+      // plausibility: implied power of each piece
+      for (const m of made) {
+        const h = (m.e - m.s) / 3600000;
+        const kw = h > 0 ? m.kwh / h : Infinity;
+        if (kw > o.max_power_kw && m.kwh > 0.05) {
+          m.implausible = true;
+          issues.push({ level: 'error', code: 'implausible_step', t: m.e,
+            msg: `Meter step of ${m.kwh.toFixed(3)} kWh at ${iso(m.e)} implies ${kw.toFixed(1)} kW (> ${o.max_power_kw} kW).` });
+        }
+        pieces.push(m);
+      }
+      prev = p;
+    }
+    return pieces;
+  }
+
+  /* ------------------------------------------------------ sessions */
+  function detectSessions(pieces, activity, opts, issues) {
+    const o = Object.assign({}, DEFAULTS, opts);
+    const pause = o.session_pause_minutes * MIN;
+    let windows;
+    if (activity && activity.length) {
+      windows = mergeIntervals(activity, pause).map(w => ({ s: w.s, e: w.e, pieces: [], source: 'activity' }));
+    } else {
+      windows = [];
+    }
+    const stray = [];
+    for (const pc of pieces) {
+      const mid = (pc.s + pc.e) / 2;
+      let w = windows.find(x => mid >= x.s - pause && mid <= x.e + pause);
+      if (w) w.pieces.push(pc); else stray.push(pc);
+    }
+    // stray energy (or everything when no activity source) -> meter-only clusters
+    const clusters = [];
+    for (const pc of stray.sort((a, b) => a.s - b.s)) {
+      const last = clusters[clusters.length - 1];
+      if (last && pc.s - last.e <= pause) { last.e = Math.max(last.e, pc.e); last.pieces.push(pc); }
+      else clusters.push({ s: pc.s, e: pc.e, pieces: [pc], source: 'meter' });
+    }
+    const all = windows.concat(clusters).filter(w => w.pieces.length);
+    all.sort((a, b) => a.s - b.s);
+    const sessions = [];
+    for (const w of all) {
+      const kwh = w.pieces.reduce((s, p) => s + p.kwh, 0);
+      if (kwh < o.min_session_kwh) {
+        if (kwh > 0.005) issues.push({ level: 'info', code: 'small_cluster', t: w.s,
+          msg: `Ignored ${kwh.toFixed(3)} kWh around ${iso(w.s)} (below minimum session size of ${o.min_session_kwh} kWh).` });
+        continue;
+      }
+      if (w.source === 'meter' && activity && activity.length) {
+        issues.push({ level: 'warning', code: 'meter_only_session', t: w.s,
+          msg: `Energy at ${iso(w.s)} was not matched to a charging status/power period; session built from meter readings only.` });
+      }
+      const s = Math.min(w.s, ...w.pieces.map(p => p.s));
+      const e = Math.max(w.e, ...w.pieces.map(p => p.e));
+      sessions.push({ start: s, end: e, pieces: w.pieces.sort((a, b) => a.s - b.s), source: w.source });
+    }
+    return sessions;
+  }
+
+  /* ---------------------------------------------------- quarter binning */
+  // distribute pieces over quarters, optionally clipped to [from,to]
+  function toQuarters(pieces, from, to) {
+    const map = new Map();
+    for (const p of pieces) {
+      const dur = p.e - p.s;
+      const s = Math.max(p.s, from ?? -Infinity), e = Math.min(p.e, to ?? Infinity);
+      if (dur <= 0) {                               // instantaneous: attribute to its quarter
+        if (p.e >= (from ?? -Infinity) && p.e <= (to ?? Infinity)) add(map, floorQ(p.e - 1), p.kwh, p.kind);
+        continue;
+      }
+      if (e <= s) continue;
+      for (let q = floorQ(s); q < e; q += Q) {
+        const a = Math.max(q, s), b = Math.min(q + Q, e);
+        if (b > a) add(map, q, p.kwh * (b - a) / dur, p.kind);
+      }
+    }
+    return [...map.values()].sort((a, b) => a.start - b.start);
+  }
+  function add(map, q, kwh, kind) {
+    let r = map.get(q);
+    if (!r) { r = { start: q, end: q + Q, kwh: 0, measured_kwh: 0, interpolated_kwh: 0 }; map.set(q, r); }
+    r.kwh += kwh;
+    if (kind === 'measured') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;
+  }
+
+  /* ------------------------------------------------------- pricing */
+  function priceAt(prices, q, opts) {
+    // last price whose effective start <= q (+1s tolerance)
+    let lo = 0, hi = prices.length - 1, idx = -1;
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1;
+      if (prices[m].t <= q + 1000) { idx = m; lo = m + 1; } else hi = m - 1;
+    }
+    if (idx < 0) return { price: null, status: 'missing' };
+    const p = prices[idx];
+    if (p.v === null) return { price: null, status: 'unavailable' };
+    const staleMin = (opts && opts.stale_price_minutes) || DEFAULTS.stale_price_minutes;
+    if (q - p.t > staleMin * MIN) return { price: p.v, status: 'stale', since: p.t };
+    return { price: p.v, status: 'ok' };
+  }
+
+  // Converts the price entity value into the full consumer price per kWh.
+  // price_type 'consumer' : entity already includes everything that is not
+  //                         explicitly marked as excluded below.
+  // Flags *_included=false add the component on top; VAT is applied last
+  // over (base + additions) only when vat_included is false.
+  function consumerPrice(base, pc) {
+    if (base === null) return null;
+    let p = base;
+    if (pc.energy_tax_included === false) p += Number(pc.energy_tax_eur_kwh || 0);
+    if (pc.supplier_markup_included === false) p += Number(pc.supplier_markup_eur_kwh || 0);
+    if (pc.vat_included === false) p *= 1 + Number(pc.vat_percent || 0) / 100;
+    return p;
+  }
+
+  // Variable-tariff markup. Percentage markup is applied to the absolute
+  // value of the price so that it always *raises* the price; for negative
+  // prices this reduces the credit instead of enlarging it.
+  function applyVariableMarkup(p, pct, fixed) {
+    if (p === null) return null;
+    return p + Math.abs(p) * (Number(pct) || 0) / 100 + (Number(fixed) || 0);
+  }
+
+  /* ------------------------------------------------------ the report */
+  function round(v, d) { const f = Math.pow(10, d); return Math.round((v + Number.EPSILON * Math.sign(v)) * f) / f; }
+
+  function priceSession(session, prices, tariff, pc, opts) {
+    const quarters = toQuarters(session.pieces);   // full session (for VAST+ max)
+    for (const q of quarters) {
+      const r = priceAt(prices, q.start, opts);
+      q.base_raw = r.price; q.price_status = r.status;
+      q.base = consumerPrice(r.price, pc);
+    }
+    const charged = quarters.filter(q => q.kwh > EPS_KWH);
+    const known = charged.filter(q => q.base !== null);
+    const maxPrice = known.length ? Math.max(...known.map(q => q.base)) : null;
+    return { quarters, maxPrice, missingMax: known.length !== charged.length };
+  }
+
+  function costQuarter(q, tariff, sessionTariff) {
+    if (tariff.model === 'fixed') return { eff: Number(tariff.fixed_price), cost: q.kwh * Number(tariff.fixed_price) };
+    if (tariff.model === 'fixed_plus') return { eff: sessionTariff, cost: sessionTariff === null ? null : q.kwh * sessionTariff };
+    let base = q.base;
+    if (base === null) return { eff: null, cost: null };
+    if (tariff.negative_prices === 'zero' && base < 0) base = 0;
+    const eff = applyVariableMarkup(base, tariff.variable_markup_percent, tariff.variable_markup_fixed);
+    return { eff, cost: q.kwh * eff };
+  }
+
+  /**
+   * buildReport — the single entry point.
+   * input = { energy, power, status, price } normalised series
+   * period = { from, to } epoch ms
+   * tariff = { model:'fixed'|'fixed_plus'|'variable', fixed_price, fixed_plus_margin,
+   *            variable_markup_percent, variable_markup_fixed, negative_prices:'pass'|'zero' }
+   * pc = price composition flags (see consumerPrice)
+   */
+  function buildReport(input, period, tariff, pc, opts, excluded) {
+    const o = Object.assign({}, DEFAULTS, opts);
+    const issues = [];
+    const endT = Math.max(period.to, ...(input.energy || []).map(p => p.t), 0);
+    let activity = null, activitySource = 'meter';
+    if (input.status && input.status.some(p => p.v === true)) {
+      activity = boolIntervals(input.status, endT); activitySource = 'status';
+    } else if (input.power && input.power.length) {
+      activity = powerIntervals(input.power, o.power_threshold_w, endT); activitySource = 'power';
+    }
+    const pieces = buildPieces(input.energy || [], input.power, activity, o, issues);
+    const sessionsAll = detectSessions(pieces, activity, o, issues);
+    const prices = input.price || [];
+    const sessions = [];
+    for (const s of sessionsAll) {
+      if (s.end <= period.from || s.start >= period.to) continue;
+      const id = sessionId(s);
+      const priced = priceSession(s, prices, tariff, pc, o);
+      const margin = Number(tariff.fixed_plus_margin ?? 0.05);
+      const sessionTariff = tariff.model === 'fixed_plus'
+        ? (priced.maxPrice === null ? null : Math.max(Number(tariff.fixed_price), priced.maxPrice + margin))
+        : null;
+      // quarters inside the report period only
+      const inQ = toQuarters(s.pieces, period.from, period.to);
+      const qIndex = new Map(priced.quarters.map(q => [q.start, q]));
+      const qs = inQ.map(q => {
+        const full = qIndex.get(q.start) || {};
+        const r = Object.assign({}, q, { base_raw: full.base_raw ?? null, base: full.base ?? null, price_status: full.price_status || 'missing' });
+        const c = costQuarter(r, tariff, sessionTariff);
+        r.effective = c.eff; r.cost = c.cost;
+        r.markup_percent = tariff.model === 'variable' ? Number(tariff.variable_markup_percent || 0) : 0;
+        r.markup_fixed = tariff.model === 'variable' ? Number(tariff.variable_markup_fixed || 0) : 0;
+        return r;
+      });
+      const kwhFull = s.pieces.reduce((a, p) => a + p.kwh, 0);
+      const kwh = qs.reduce((a, q) => a + q.kwh, 0);
+      const sumCheck = Math.abs(toQuarters(s.pieces).reduce((a, q) => a + q.kwh, 0) - kwhFull);
+      const missing = qs.filter(q => q.kwh > EPS_KWH && q.cost === null);
+      const stale = qs.filter(q => q.kwh > EPS_KWH && q.price_status === 'stale');
+      const negative = qs.filter(q => q.kwh > EPS_KWH && q.base !== null && q.base < 0);
+      const interpolated = qs.reduce((a, q) => a + q.interpolated_kwh, 0);
+      const flags = [];
+      if (missing.length) flags.push({ level: 'error', code: 'missing_price', msg: `${missing.length} charged quarter(s) without a price.` });
+      if (tariff.model === 'fixed_plus' && priced.missingMax) flags.push({ level: 'error', code: 'missing_price_max', msg: 'Highest session price incomplete: price missing for at least one charged quarter.' });
+      if (stale.length) flags.push({ level: 'warning', code: 'stale_price', msg: `${stale.length} quarter(s) priced with a value older than ${o.stale_price_minutes} min.` });
+      if (negative.length) flags.push({ level: 'info', code: 'negative_price', msg: `${negative.length} quarter(s) with a negative price.` });
+      if (interpolated > 0.01) flags.push({ level: interpolated / Math.max(kwh, 1e-9) > 0.1 ? 'warning' : 'info', code: 'interpolated', msg: `${interpolated.toFixed(3)} kWh (${(100 * interpolated / Math.max(kwh, 1e-9)).toFixed(1)}%) distributed over quarters by interpolation.` });
+      if (s.pieces.some(p => p.implausible)) flags.push({ level: 'error', code: 'implausible', msg: 'Contains an implausible meter step.' });
+      if (sumCheck > 1e-6) flags.push({ level: 'error', code: 'sum_check', msg: `Quarter sum differs from meter total by ${sumCheck.toFixed(6)} kWh.` });
+      const partial = Math.abs(kwhFull - kwh) > EPS_KWH;
+      if (partial) flags.push({ level: 'info', code: 'partial', msg: `Session crosses the report period boundary; ${(kwhFull - kwh).toFixed(3)} kWh falls outside this period and is not counted here.` });
+
+      // meter readings of the counted part
+      const startReading = meterAt(input.energy, Math.max(s.start, period.from), 'before');
+      const meterStart = startReading;
+      const kwhR = round(kwh, 3);
+      const meterEnd = meterStart === null ? null : meterStart + kwh;
+      const costRaw = qs.some(q => q.kwh > EPS_KWH && q.cost === null) ? null : qs.reduce((a, q) => a + (q.cost || 0), 0);
+      const cost = costRaw === null ? null : round(costRaw, 2);
+      const peakBase = qs.filter(q => q.kwh > EPS_KWH && q.base !== null).reduce((m, q) => Math.max(m, q.base), -Infinity);
+      sessions.push({
+        id,
+        start: Math.max(s.start, period.from), end: Math.min(s.end, period.to),
+        session_start: s.start, session_end: s.end,
+        source: s.source,
+        kwh, kwh_rounded: kwhR, kwh_full_session: kwhFull,
+        meter_start: meterStart, meter_end: meterEnd,
+        max_price: isFinite(peakBase) ? peakBase : null,
+        max_price_session: priced.maxPrice,
+        session_tariff: sessionTariff,
+        cost_raw: costRaw, cost,
+        avg_price: cost === null || kwh <= EPS_KWH ? null : costRaw / kwh,
+        quarters: qs, flags, partial,
+        excluded: !!(excluded && excluded.includes(id)),
+      });
+    }
+    // Totals: sum of rounded session costs so the report adds up line by line.
+    const included = sessions.filter(s => !s.excluded);
+    const totalKwh = included.reduce((a, s) => a + s.kwh, 0);
+    const complete = included.every(s => s.cost !== null);
+    const totalCost = round(included.reduce((a, s) => a + (s.cost || 0), 0), 2);
+    // Gather severity
+    const sessionErrors = included.flatMap(s => s.flags.filter(f => f.level === 'error').map(f => Object.assign({ session: s.id }, f)));
+    const level = (issues.some(i => i.level === 'error') || sessionErrors.length) ? 'error'
+      : (issues.some(i => i.level === 'warning') || included.some(s => s.flags.some(f => f.level === 'warning'))) ? 'warning' : 'ok';
+    return {
+      period, tariff, price_composition: pc, options: o,
+      activity_source: activitySource,
+      sessions,
+      totals: {
+        sessions: included.length,
+        kwh: totalKwh,
+        kwh_rounded: round(totalKwh, 3),
+        cost: complete ? totalCost : null,
+        cost_partial: totalCost,
+        avg_price: complete && totalKwh > EPS_KWH ? totalCost / totalKwh : null,
+      },
+      issues, quality: level,
+    };
+  }
+
+  function meterAt(series, t, mode) {
+    let v = null;
+    for (const p of series || []) { if (p.t <= t) { if (p.v !== null) v = p.v; } else break; }
+    if (v === null && mode === 'before') {
+      const first = (series || []).find(p => p.v !== null);
+      v = first ? first.v : null;
+    }
+    return v;
+  }
+
+  function sessionId(s) {
+    // stable id: start rounded to minute, base36
+    return 'S' + Math.round(s.start / MIN).toString(36).toUpperCase();
+  }
+
+  function iso(t) { return new Date(t).toISOString().replace('.000Z', 'Z'); }
+
+  /* ------------------------------------------------------- time zones */
+  // Offset (ms) of a zone at a UTC instant.
+  function tzOffset(t, tz) {
+    const dtf = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const parts = Object.fromEntries(dtf.formatToParts(new Date(t)).map(p => [p.type, p.value]));
+    const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    return asUtc - Math.floor(t / 1000) * 1000;
+  }
+  // Local wall time in tz -> UTC epoch ms (handles DST)
+  function zonedToUtc(y, mo, d, h, mi, tz) {
+    const guess = Date.UTC(y, mo - 1, d, h || 0, mi || 0);
+    let t = guess - tzOffset(guess, tz);
+    t = guess - tzOffset(t, tz);
+    return t;
+  }
+  function localParts(t, tz) {
+    const dtf = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const p = Object.fromEntries(dtf.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour, mi: +p.minute, s: +p.second };
+  }
+  function monthRange(y, mo, tz) {
+    const from = zonedToUtc(y, mo, 1, 0, 0, tz);
+    const ny = mo === 12 ? y + 1 : y, nm = mo === 12 ? 1 : mo + 1;
+    return { from, to: zonedToUtc(ny, nm, 1, 0, 0, tz) };
+  }
+
+  /* ---------------------------------------------------------- SHA-256
+   * crypto.subtle is unavailable on plain-http Home Assistant, so a small
+   * implementation is included for archive integrity hashes. */
+  function sha256(str) {
+    const bytes = new TextEncoder().encode(str);
+    const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    const l = bytes.length, nBlocks = ((l + 9 + 63) >> 6);
+    const w = new Uint32Array(nBlocks * 16);
+    for (let i = 0; i < l; i++) w[i >> 2] |= bytes[i] << (24 - (i % 4) * 8);
+    w[l >> 2] |= 0x80 << (24 - (l % 4) * 8);
+    w[nBlocks * 16 - 1] = (l * 8) >>> 0;
+    w[nBlocks * 16 - 2] = Math.floor(l * 8 / 0x100000000);
+    const W = new Uint32Array(64);
+    const r = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let b = 0; b < nBlocks; b++) {
+      for (let i = 0; i < 16; i++) W[i] = w[b * 16 + i];
+      for (let i = 16; i < 64; i++) {
+        const s0 = r(W[i-15],7) ^ r(W[i-15],18) ^ (W[i-15] >>> 3);
+        const s1 = r(W[i-2],17) ^ r(W[i-2],19) ^ (W[i-2] >>> 10);
+        W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+      }
+      let a=h0,b2=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = r(e,6) ^ r(e,11) ^ r(e,25), ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+        const S0 = r(a,2) ^ r(a,13) ^ r(a,22), maj = (a & b2) ^ (a & c) ^ (b2 & c);
+        const t2 = (S0 + maj) >>> 0;
+        h=g; g=f; f=e; e=(d + t1) >>> 0; d=c; c=b2; b2=a; a=(t1 + t2) >>> 0;
+      }
+      h0=(h0+a)>>>0; h1=(h1+b2)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0; h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+    }
+    return [h0,h1,h2,h3,h4,h5,h6,h7].map(x => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  return {
+    Q, MIN, EPS_KWH, DEFAULTS,
+    energyFactor, powerFactor,
+    normalizeEnergy, normalizePower, normalizeStatus, normalizePrice,
+    buildPieces, detectSessions, toQuarters, priceAt, consumerPrice, applyVariableMarkup,
+    buildReport, round, tzOffset, zonedToUtc, localParts, monthRange, sha256, floorQ,
+  };
+})();

@@ -1,0 +1,845 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Grid connection",
+        "data": {
+          "name": "Name",
+          "phases": "Grid phases",
+          "fuse_a": "Main fuse per phase",
+          "voltage": "Nominal voltage",
+          "safety_margin_a": "Safety margin",
+          "grid_power_entity": "Grid power (accurate meter)",
+          "grid_power_invert": "Invert grid power sign",
+          "export_limit_w": "Export limit"
+        },
+        "data_description": {
+          "safety_margin_a": "Kept free below the main fuse.",
+          "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
+          "grid_power_invert": "Enable when the meter reports export as positive.",
+          "export_limit_w": "Leave empty when there is no limit."
+        },
+        "description": "Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page."
+      },
+      "tariff_type": {
+        "title": "Electricity price",
+        "data": {
+          "tariff_type": "Tariff type"
+        }
+      },
+      "tariff_dynamic": {
+        "title": "Dynamic tariff",
+        "data": {
+          "price_entities": "Price sensors",
+          "price_attribute": "Forecast attribute",
+          "price_value_key": "Price field",
+          "price_scale": "Price scale factor",
+          "price_all_in": "Prices are all-in",
+          "markup_pct": "Markup (percent)",
+          "markup_fixed": "Markup per kWh",
+          "energy_tax": "Energy tax per kWh",
+          "vat_pct": "VAT",
+          "export_mode": "Export compensation",
+          "export_entities": "Export price sensors",
+          "export_value_key": "Export price field",
+          "market_value_key": "Market price field",
+          "export_fixed_price": "Export price per kWh",
+          "export_adjust": "Export adjustment per kWh",
+          "export_include_vat": "Add VAT to export price",
+          "export_floor_zero": "Never below zero",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "price_entities": "Sensors with the price forecast in their attributes (Nord Pool, ENTSO-e, energy suppliers, …). Several sensors are merged, e.g. today and tomorrow.",
+          "price_attribute": "Leave empty for automatic detection.",
+          "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
+          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
+          "price_all_in": "On: the sensor already includes tax, VAT and markup.",
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_adjust": "Added to the export price (negative for a feed-in cost).",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date the export compensation applies."
+        }
+      },
+      "tariff_fixed": {
+        "title": "Fixed tariff",
+        "data": {
+          "fixed_normal_price": "Price per kWh (normal)",
+          "fixed_dual": "Dual rate",
+          "fixed_low_price": "Price per kWh (low)",
+          "low_start": "Low rate starts",
+          "low_end": "Low rate ends",
+          "weekend_low": "Low rate all weekend",
+          "export_fixed_price": "Export price per kWh",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "fixed_dual": "Normal and low rate.",
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date the export compensation applies."
+        }
+      },
+      "forecast": {
+        "title": "Consumption and solar forecast",
+        "data": {
+          "house_source": "House consumption",
+          "house_entity": "House consumption sensor",
+          "house_exclude_planned": "Exclude planned devices",
+          "history_days": "History",
+          "weekday_weight": "Weight of same weekday",
+          "recent_weight": "Weight of recent days",
+          "extra_pct": "Extra margin",
+          "fallback_w": "Fallback consumption",
+          "solar_power_entity": "Solar power",
+          "solar_forecast_entries": "Solar forecast integrations",
+          "solar_forecast_entities": "Solar forecast sensors",
+          "solar_combine": "Combine sources",
+          "solar_scale": "Solar correction factor"
+        },
+        "data_description": {
+          "house_exclude_planned": "Subtract EV chargers and planned appliances from the history, so they are not counted twice.",
+          "fallback_w": "Used when there is no history.",
+          "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
+          "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast)."
+        }
+      }
+    },
+    "error": {
+      "house_entity_required": "Choose a house consumption sensor.",
+      "capacity_required": "Enter a capacity or a capacity sensor.",
+      "direction_required": "A direction select with both options is required.",
+      "min_above_max": "Minimum is above maximum.",
+      "enable_options_required": "Enter the options for charging and stopping.",
+      "start_entity_required": "Choose an entity to start the appliance."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HomeEMS options",
+        "menu_options": {
+          "grid": "Grid connection",
+          "meters": "Meters and delays",
+          "tariff_type": "Electricity price",
+          "forecast": "Consumption and solar forecast",
+          "control": "Control and planning"
+        }
+      },
+      "grid": {
+        "title": "Grid connection",
+        "data": {
+          "phases": "Grid phases",
+          "fuse_a": "Main fuse per phase",
+          "voltage": "Nominal voltage",
+          "safety_margin_a": "Safety margin",
+          "grid_power_entity": "Grid power (accurate meter)",
+          "grid_power_invert": "Invert grid power sign",
+          "export_limit_w": "Export limit"
+        },
+        "data_description": {
+          "safety_margin_a": "Kept free below the main fuse.",
+          "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
+          "grid_power_invert": "Enable when the meter reports export as positive.",
+          "export_limit_w": "Leave empty when there is no limit."
+        }
+      },
+      "meters": {
+        "title": "Meters and delays",
+        "data": {
+          "grid_delay_s": "Delay of the accurate meter",
+          "grid_max_age_s": "Maximum age of a reading",
+          "grid_fast_power_entity": "Grid power (fast meter)",
+          "grid_fast_delay_s": "Delay of the fast meter",
+          "phase_current_entities": "Phase currents (accurate)",
+          "phase_current_fast_entities": "Phase currents (fast)",
+          "voltage_entity": "Voltage sensor"
+        },
+        "data_description": {
+          "grid_delay_s": "Time between a real change and the meter reporting it.",
+          "grid_max_age_s": "Older readings are stale: batteries and chargers go to a safe state.",
+          "grid_fast_power_entity": "Optional meter on the same connection that updates quickly (e.g. 10×/s). Used to detect changes; the accurate meter stays the reference.",
+          "phase_current_entities": "One sensor per phase, in phase order.",
+          "phase_current_fast_entities": "Same order as the accurate phase currents."
+        },
+        "description": "Optionally add a fast meter next to the accurate one. HomeEMS uses the fast meter to detect changes and the accurate meter for precise control."
+      },
+      "tariff_type": {
+        "title": "Electricity price",
+        "data": {
+          "tariff_type": "Tariff type"
+        }
+      },
+      "tariff_dynamic": {
+        "title": "Dynamic tariff",
+        "data": {
+          "price_entities": "Price sensors",
+          "price_attribute": "Forecast attribute",
+          "price_value_key": "Price field",
+          "price_scale": "Price scale factor",
+          "price_all_in": "Prices are all-in",
+          "markup_pct": "Markup (percent)",
+          "markup_fixed": "Markup per kWh",
+          "energy_tax": "Energy tax per kWh",
+          "vat_pct": "VAT",
+          "export_mode": "Export compensation",
+          "export_entities": "Export price sensors",
+          "export_value_key": "Export price field",
+          "market_value_key": "Market price field",
+          "export_fixed_price": "Export price per kWh",
+          "export_adjust": "Export adjustment per kWh",
+          "export_include_vat": "Add VAT to export price",
+          "export_floor_zero": "Never below zero",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "price_entities": "Sensors with the price forecast in their attributes (Nord Pool, ENTSO-e, energy suppliers, …). Several sensors are merged, e.g. today and tomorrow.",
+          "price_attribute": "Leave empty for automatic detection.",
+          "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
+          "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
+          "price_all_in": "On: the sensor already includes tax, VAT and markup.",
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_adjust": "Added to the export price (negative for a feed-in cost).",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date the export compensation applies."
+        }
+      },
+      "tariff_fixed": {
+        "title": "Fixed tariff",
+        "data": {
+          "fixed_normal_price": "Price per kWh (normal)",
+          "fixed_dual": "Dual rate",
+          "fixed_low_price": "Price per kWh (low)",
+          "low_start": "Low rate starts",
+          "low_end": "Low rate ends",
+          "weekend_low": "Low rate all weekend",
+          "export_fixed_price": "Export price per kWh",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "fixed_dual": "Normal and low rate.",
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date the export compensation applies."
+        }
+      },
+      "forecast": {
+        "title": "Consumption and solar forecast",
+        "data": {
+          "house_source": "House consumption",
+          "house_entity": "House consumption sensor",
+          "house_exclude_planned": "Exclude planned devices",
+          "history_days": "History",
+          "weekday_weight": "Weight of same weekday",
+          "recent_weight": "Weight of recent days",
+          "extra_pct": "Extra margin",
+          "fallback_w": "Fallback consumption",
+          "solar_power_entity": "Solar power",
+          "solar_forecast_entries": "Solar forecast integrations",
+          "solar_forecast_entities": "Solar forecast sensors",
+          "solar_combine": "Combine sources",
+          "solar_scale": "Solar correction factor"
+        },
+        "data_description": {
+          "house_exclude_planned": "Subtract EV chargers and planned appliances from the history, so they are not counted twice.",
+          "fallback_w": "Used when there is no history.",
+          "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
+          "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast)."
+        }
+      },
+      "control": {
+        "title": "Control and planning",
+        "data": {
+          "control_interval_s": "Control interval",
+          "plan_interval_s": "Planning interval",
+          "slot_minutes": "Planning slot",
+          "horizon_h": "Planning horizon",
+          "pi_kp": "Proportional gain (Kp)",
+          "pi_ki": "Integral gain (Ki)",
+          "pi_max_step_w_per_s": "Maximum change",
+          "pi_target_w": "Grid target",
+          "pi_deadband_w": "Deadband",
+          "settle_s": "Settle time",
+          "economic_gate": "Only discharge when profitable",
+          "terminal_factor": "Value of energy left at the end"
+        },
+        "data_description": {
+          "pi_target_w": "Usually 0 W.",
+          "settle_s": "After a change, wait this long before correcting again.",
+          "economic_gate": "Compare the current price with the cost of the stored energy.",
+          "terminal_factor": "Fraction of the average price that energy still in the battery is worth at the end of the horizon."
+        }
+      }
+    },
+    "error": {
+      "house_entity_required": "Choose a house consumption sensor.",
+      "capacity_required": "Enter a capacity or a capacity sensor.",
+      "direction_required": "A direction select with both options is required.",
+      "min_above_max": "Minimum is above maximum.",
+      "enable_options_required": "Enter the options for charging and stopping.",
+      "start_entity_required": "Choose an entity to start the appliance."
+    }
+  },
+  "config_subentries": {
+    "battery": {
+      "initiate_flow": {
+        "user": "Add home battery",
+        "reconfigure": "Edit home battery"
+      },
+      "entry_type": "Home battery",
+      "step": {
+        "user": {
+          "title": "Home battery",
+          "data": {
+            "preset": "Device type",
+            "device_id": "Device"
+          },
+          "data_description": {
+            "preset": "Known integrations fill in the entities for you."
+          },
+          "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
+        },
+        "details": {
+          "title": "Home battery",
+          "data": {
+            "name": "Name",
+            "soc_entity": "State of charge",
+            "capacity_kwh": "Usable capacity",
+            "capacity_entity": "Capacity sensor",
+            "min_soc": "Minimum state of charge",
+            "min_soc_entity": "Minimum state of charge (entity)",
+            "max_soc": "Maximum state of charge",
+            "max_soc_entity": "Maximum state of charge (entity)",
+            "battery_power_entity": "Battery power",
+            "battery_power_invert": "Invert battery power sign",
+            "charge_power_entity": "Charging power",
+            "discharge_power_entity": "Discharging power",
+            "control_type": "Control method",
+            "setpoint_entity": "Power setpoint",
+            "setpoint_invert": "Invert setpoint sign",
+            "direction_entity": "Direction select",
+            "direction_charge_option": "Option for charging",
+            "direction_discharge_option": "Option for discharging",
+            "max_charge_w": "Maximum charging power",
+            "max_discharge_w": "Maximum discharging power",
+            "charge_efficiency": "Charging efficiency",
+            "discharge_efficiency_low": "Discharging efficiency (low power)",
+            "discharge_efficiency_high": "Discharging efficiency (high power)",
+            "allow_grid_charge": "Allow charging from the grid",
+            "allow_export": "Allow discharging to the grid",
+            "wear_cost": "Wear cost per kWh",
+            "write_min_delta_w": "Minimum change before writing",
+            "write_min_interval_s": "Minimum time between writes",
+            "response_s": "Response time",
+            "measure_delay_s": "Measurement delay",
+            "mode_entity": "Operating mode select",
+            "mode_option": "Required mode",
+            "mode_restore_s": "Restore mode after"
+          },
+          "data_description": {
+            "capacity_entity": "Overrides the fixed capacity.",
+            "battery_power_entity": "Positive = charging.",
+            "charge_power_entity": "Use when there is no signed battery power sensor.",
+            "response_s": "Time the device needs to reach a new setpoint.",
+            "measure_delay_s": "Time before the device's own power sensor shows a change.",
+            "mode_entity": "Mode the battery must be in to accept setpoints."
+          }
+        }
+      },
+      "error": {
+        "house_entity_required": "Choose a house consumption sensor.",
+        "capacity_required": "Enter a capacity or a capacity sensor.",
+        "direction_required": "A direction select with both options is required.",
+        "min_above_max": "Minimum is above maximum.",
+        "enable_options_required": "Enter the options for charging and stopping.",
+        "start_entity_required": "Choose an entity to start the appliance."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved.",
+        "battery_exists": "A home battery is already configured."
+      }
+    },
+    "ev_charger": {
+      "initiate_flow": {
+        "user": "Add ev charger",
+        "reconfigure": "Edit ev charger"
+      },
+      "entry_type": "EV charger",
+      "step": {
+        "user": {
+          "title": "EV charger",
+          "data": {
+            "preset": "Device type",
+            "device_id": "Device"
+          },
+          "data_description": {
+            "preset": "Known integrations fill in the entities for you."
+          },
+          "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
+        },
+        "details": {
+          "title": "EV charger",
+          "data": {
+            "name": "Name",
+            "current_entity": "Charging current",
+            "enable_entity": "Enable charging",
+            "enable_on_option": "Option to charge",
+            "enable_off_option": "Option to stop",
+            "charger_power_entity": "Charging power",
+            "charger_energy_entity": "Energy meter",
+            "connected_entity": "Car connected",
+            "connected_states": "States that mean connected",
+            "charger_phases": "Charger phases",
+            "charger_phase": "Phase (1-phase charger)",
+            "min_current_a": "Minimum current",
+            "max_current_a": "Maximum current",
+            "safety_band_a": "Safety band",
+            "upscale_delay_s": "Calm time before increasing",
+            "max_up_step_a": "Maximum increase per step",
+            "response_s": "Response time",
+            "measure_delay_s": "Measurement delay",
+            "start_delay_s": "Start delay",
+            "stop_delay_s": "Stop delay",
+            "current_write_interval_s": "Minimum time between writes",
+            "ev_capacity_kwh": "Car battery capacity",
+            "ev_soc_entity": "Car state of charge",
+            "ev_charge_efficiency": "Charging efficiency",
+            "default_target_soc": "Default target",
+            "default_departure": "Default departure",
+            "battery_may_supply": "Home battery may charge the car",
+            "ev_solar_priority": "Solar surplus to the car first"
+          },
+          "data_description": {
+            "enable_entity": "Switch or select that allows / stops charging.",
+            "charger_energy_entity": "Cumulative kWh; used for the SOC estimate and charging reports.",
+            "safety_band_a": "Coming closer than this to the limit counts as 'tight'.",
+            "upscale_delay_s": "The current only goes up after this long without being in the safety band. Short peaks (e.g. an induction hob) are ignored; decreases are always immediate.",
+            "response_s": "Time the device needs to reach a new setpoint.",
+            "measure_delay_s": "Time before the device's own power sensor shows a change.",
+            "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value."
+          }
+        }
+      },
+      "error": {
+        "house_entity_required": "Choose a house consumption sensor.",
+        "capacity_required": "Enter a capacity or a capacity sensor.",
+        "direction_required": "A direction select with both options is required.",
+        "min_above_max": "Minimum is above maximum.",
+        "enable_options_required": "Enter the options for charging and stopping.",
+        "start_entity_required": "Choose an entity to start the appliance."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "appliance": {
+      "initiate_flow": {
+        "user": "Add appliance",
+        "reconfigure": "Edit appliance"
+      },
+      "entry_type": "Appliance",
+      "step": {
+        "user": {
+          "title": "Appliance",
+          "data": {
+            "preset": "Device type",
+            "device_id": "Device"
+          },
+          "data_description": {
+            "preset": "Known integrations fill in the entities for you."
+          },
+          "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
+        },
+        "details": {
+          "title": "Appliance",
+          "data": {
+            "name": "Name",
+            "actuator": "Start method",
+            "start_entity": "Start entity",
+            "stop_entity": "Stop entity",
+            "switch_off_after_run": "Switch off after the run",
+            "ready_entity": "Ready entity",
+            "ready_states": "Ready states",
+            "power_entity": "Power",
+            "running_threshold_w": "Running above",
+            "state_entity": "Status entity",
+            "running_states": "Running states",
+            "duration_min": "Run duration",
+            "energy_kwh": "Energy per run",
+            "profile_shape": "Power profile",
+            "learn_profile": "Learn from previous runs",
+            "default_finish_time": "Default ready by",
+            "max_ahead_h": "Plan at most ahead",
+            "confirm_timeout_s": "Start confirmation timeout",
+            "end_debounce_s": "End detection delay",
+            "protected": "Protected",
+            "auto_schedule_when_ready": "Plan automatically when ready"
+          },
+          "data_description": {
+            "ready_entity": "Shows that the appliance is ready for a remote start.",
+            "protected": "Never stop this appliance once it runs."
+          }
+        }
+      },
+      "error": {
+        "house_entity_required": "Choose a house consumption sensor.",
+        "capacity_required": "Enter a capacity or a capacity sensor.",
+        "direction_required": "A direction select with both options is required.",
+        "min_above_max": "Minimum is above maximum.",
+        "enable_options_required": "Enter the options for charging and stopping.",
+        "start_entity_required": "Choose an entity to start the appliance."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "selector": {
+    "phases": {
+      "options": {
+        "1": "1 phase",
+        "3": "3 phases"
+      }
+    },
+    "charger_phase": {
+      "options": {
+        "1": "L1",
+        "2": "L2",
+        "3": "L3"
+      }
+    },
+    "slot_minutes": {
+      "options": {
+        "15": "15 minutes",
+        "30": "30 minutes",
+        "60": "1 hour"
+      }
+    },
+    "tariff_type": {
+      "options": {
+        "dynamic": "Dynamic (hourly / quarter-hourly prices)",
+        "fixed": "Fixed (single or dual rate)"
+      }
+    },
+    "export_mode": {
+      "options": {
+        "fixed": "Fixed price",
+        "market": "Market price",
+        "entity": "From price sensor",
+        "import": "Same as import price"
+      }
+    },
+    "house_source": {
+      "options": {
+        "derived": "Calculated from grid, solar and battery",
+        "sensor": "From a sensor"
+      }
+    },
+    "solar_combine": {
+      "options": {
+        "mean": "Average",
+        "median": "Median",
+        "min": "Lowest (cautious)",
+        "max": "Highest",
+        "first": "First available"
+      }
+    },
+    "control_type": {
+      "options": {
+        "signed_number": "One setpoint (+ charge / − discharge)",
+        "number_direction": "Setpoint plus direction select"
+      }
+    },
+    "preset": {
+      "options": {
+        "generic": "Other / manual",
+        "anker_solix_official": "Anker SOLIX",
+        "goecharger_api2": "go-e Charger",
+        "miele_lan": "Miele"
+      }
+    },
+    "actuator": {
+      "options": {
+        "button": "Button",
+        "switch": "Switch",
+        "script": "Script",
+        "none": "None (plan and notify only)"
+      }
+    },
+    "ev_mode": {
+      "options": {
+        "off": "Off",
+        "solar": "Solar only",
+        "min_solar": "Minimum + solar",
+        "normal": "Normal",
+        "fast": "Fast",
+        "smart": "Smart (cheapest)"
+      }
+    },
+    "profile_shape": {
+      "options": {
+        "uniform": "Even",
+        "heat_first": "Heating first (washers, dishwashers)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "starting": "Starting",
+          "active": "Active",
+          "shadow": "Shadow mode",
+          "no_grid_measurement": "No grid measurement",
+          "error": "Error"
+        }
+      },
+      "plan": {
+        "name": "Plan"
+      },
+      "import_price": {
+        "name": "Import price"
+      },
+      "export_price": {
+        "name": "Export price"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "free_current": {
+        "name": "Free current"
+      },
+      "savings_total": {
+        "name": "Savings"
+      },
+      "consumption_forecast_today": {
+        "name": "Expected consumption today"
+      },
+      "next_charge_window_start": {
+        "name": "Next charge window start"
+      },
+      "next_charge_window_end": {
+        "name": "Next charge window end"
+      },
+      "battery_setpoint": {
+        "name": "Setpoint"
+      },
+      "battery_reason": {
+        "name": "Reason"
+      },
+      "battery_charge_cost": {
+        "name": "Cost of stored energy"
+      },
+      "ev_soc": {
+        "name": "Car state of charge"
+      },
+      "ev_current_setpoint": {
+        "name": "Charging current setpoint"
+      },
+      "ev_energy_needed": {
+        "name": "Energy needed"
+      },
+      "ev_planned_energy": {
+        "name": "Planned energy"
+      },
+      "ev_next_charge": {
+        "name": "Next charge"
+      },
+      "appliance_status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "waiting": "Planned",
+          "starting": "Starting",
+          "running": "Running",
+          "done": "Done",
+          "uncertain": "Uncertain",
+          "expired": "Expired",
+          "failed": "Failed",
+          "cancelled": "Cancelled"
+        }
+      },
+      "appliance_planned_start": {
+        "name": "Planned start"
+      },
+      "appliance_expected_energy": {
+        "name": "Expected energy"
+      }
+    },
+    "select": {
+      "battery_mode": {
+        "name": "Battery mode",
+        "state": {
+          "auto": "Automatic (plan)",
+          "zero_grid": "Zero on the meter",
+          "charge": "Charge",
+          "hold": "Hold",
+          "off": "Off"
+        }
+      },
+      "ev_mode": {
+        "name": "Charging mode",
+        "state": {
+          "off": "Off",
+          "solar": "Solar only",
+          "min_solar": "Minimum + solar",
+          "normal": "Normal",
+          "fast": "Fast",
+          "smart": "Smart (cheapest)"
+        }
+      }
+    },
+    "number": {
+      "ev_target_soc": {
+        "name": "Target state of charge"
+      },
+      "ev_min_soc": {
+        "name": "Minimum state of charge"
+      },
+      "ev_energy_target": {
+        "name": "Energy to charge"
+      },
+      "ev_manual_soc": {
+        "name": "Current state of charge"
+      }
+    },
+    "time": {
+      "ev_departure": {
+        "name": "Departure"
+      }
+    },
+    "datetime": {
+      "appliance_finish_by": {
+        "name": "Ready by"
+      }
+    },
+    "switch": {
+      "control_active": {
+        "name": "Control devices"
+      },
+      "appliance_auto_schedule": {
+        "name": "Plan automatically"
+      }
+    },
+    "button": {
+      "replan": {
+        "name": "Plan now"
+      },
+      "appliance_schedule": {
+        "name": "Plan run"
+      },
+      "appliance_cancel": {
+        "name": "Cancel"
+      }
+    },
+    "binary_sensor": {
+      "plan_valid": {
+        "name": "Plan valid"
+      },
+      "grid_measurement_ok": {
+        "name": "Grid measurement OK"
+      },
+      "charge_window_active": {
+        "name": "Charge window active"
+      },
+      "ev_connected": {
+        "name": "Car connected"
+      }
+    }
+  },
+  "services": {
+    "schedule_appliance": {
+      "name": "Plan appliance",
+      "description": "Plans the cheapest start for an appliance.",
+      "fields": {
+        "device_id": {
+          "name": "Appliance",
+          "description": "Appliance"
+        },
+        "finish_by": {
+          "name": "Ready by",
+          "description": "Ready by"
+        },
+        "earliest_start": {
+          "name": "Earliest start",
+          "description": "Earliest start"
+        },
+        "duration": {
+          "name": "Duration (minutes)",
+          "description": "Duration (minutes)"
+        },
+        "energy_kwh": {
+          "name": "Energy (kWh)",
+          "description": "Energy (kWh)"
+        }
+      }
+    },
+    "cancel_appliance": {
+      "name": "Cancel appliance",
+      "description": "Cancels the planned run.",
+      "fields": {
+        "device_id": {
+          "name": "Appliance",
+          "description": "Appliance"
+        }
+      }
+    },
+    "set_ev_target": {
+      "name": "Set charging target",
+      "description": "Sets target, departure and/or mode of an EV charger.",
+      "fields": {
+        "device_id": {
+          "name": "EV charger",
+          "description": "EV charger"
+        },
+        "target_soc": {
+          "name": "Target state of charge",
+          "description": "Target state of charge"
+        },
+        "departure": {
+          "name": "Departure",
+          "description": "Departure"
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Mode"
+        }
+      }
+    },
+    "set_ev_soc": {
+      "name": "Set car state of charge",
+      "description": "Enter the current state of charge when the car does not report it.",
+      "fields": {
+        "device_id": {
+          "name": "EV charger",
+          "description": "EV charger"
+        },
+        "soc": {
+          "name": "State of charge",
+          "description": "State of charge"
+        }
+      }
+    },
+    "replan": {
+      "name": "Plan now",
+      "description": "Recalculates the plan.",
+      "fields": {}
+    }
+  },
+  "exceptions": {
+    "unknown_device": {
+      "message": "Not a HomeEMS device."
+    },
+    "not_an_appliance": {
+      "message": "This device is not an appliance."
+    },
+    "not_a_charger": {
+      "message": "This device is not an EV charger."
+    }
+  }
+}

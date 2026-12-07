@@ -1,0 +1,845 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Netaansluiting",
+        "data": {
+          "name": "Naam",
+          "phases": "Fasen aansluiting",
+          "fuse_a": "Hoofdzekering per fase",
+          "voltage": "Nominale spanning",
+          "safety_margin_a": "Veiligheidsmarge",
+          "grid_power_entity": "Netvermogen (geijkte meter)",
+          "grid_power_invert": "Teken netvermogen omdraaien",
+          "export_limit_w": "Terugleverlimiet"
+        },
+        "data_description": {
+          "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
+          "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
+          "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
+          "export_limit_w": "Leeg laten als er geen limiet is."
+        },
+        "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
+      },
+      "tariff_type": {
+        "title": "Stroomprijs",
+        "data": {
+          "tariff_type": "Soort tarief"
+        }
+      },
+      "tariff_dynamic": {
+        "title": "Dynamisch tarief",
+        "data": {
+          "price_entities": "Prijssensoren",
+          "price_attribute": "Attribuut met verwachting",
+          "price_value_key": "Prijsveld",
+          "price_scale": "Schaalfactor prijs",
+          "price_all_in": "Prijzen zijn all-in",
+          "markup_pct": "Opslag (procent)",
+          "markup_fixed": "Opslag per kWh",
+          "energy_tax": "Energiebelasting per kWh",
+          "vat_pct": "Btw",
+          "export_mode": "Terugleververgoeding",
+          "export_entities": "Sensoren terugleverprijs",
+          "export_value_key": "Veld terugleverprijs",
+          "market_value_key": "Veld marktprijs",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_adjust": "Correctie teruglevering per kWh",
+          "export_include_vat": "Btw over terugleverprijs",
+          "export_floor_zero": "Nooit onder nul",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "price_entities": "Sensoren met de prijsverwachting in hun attributen (Nord Pool, ENTSO-e, energieleveranciers, …). Meerdere sensoren worden samengevoegd, bijv. vandaag en morgen.",
+          "price_attribute": "Leeg laten voor automatische herkenning.",
+          "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
+          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag.",
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_adjust": "Opgeteld bij de terugleverprijs (negatief voor terugleverkosten).",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+        }
+      },
+      "tariff_fixed": {
+        "title": "Vast tarief",
+        "data": {
+          "fixed_normal_price": "Prijs per kWh (normaal)",
+          "fixed_dual": "Dubbel tarief",
+          "fixed_low_price": "Prijs per kWh (dal)",
+          "low_start": "Daltarief begint",
+          "low_end": "Daltarief eindigt",
+          "weekend_low": "Hele weekend daltarief",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "fixed_dual": "Normaal- en daltarief.",
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+        }
+      },
+      "forecast": {
+        "title": "Verbruik en zonnevoorspelling",
+        "data": {
+          "house_source": "Huisverbruik",
+          "house_entity": "Sensor huisverbruik",
+          "house_exclude_planned": "Geplande apparaten uitsluiten",
+          "history_days": "Historie",
+          "weekday_weight": "Gewicht zelfde weekdag",
+          "recent_weight": "Gewicht recente dagen",
+          "extra_pct": "Extra marge",
+          "fallback_w": "Standaardverbruik",
+          "solar_power_entity": "Zonnevermogen",
+          "solar_forecast_entries": "Integraties zonnevoorspelling",
+          "solar_forecast_entities": "Sensoren zonnevoorspelling",
+          "solar_combine": "Bronnen combineren",
+          "solar_scale": "Correctiefactor zon"
+        },
+        "data_description": {
+          "house_exclude_planned": "EV-laadpalen en geplande apparaten van de historie aftrekken, zodat ze niet dubbel tellen.",
+          "fallback_w": "Gebruikt als er geen historie is.",
+          "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
+          "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast)."
+        }
+      }
+    },
+    "error": {
+      "house_entity_required": "Kies een sensor voor het huisverbruik.",
+      "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
+      "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
+      "min_above_max": "Minimum ligt boven maximum.",
+      "enable_options_required": "Vul de opties voor laden en stoppen in.",
+      "start_entity_required": "Kies een entiteit om het apparaat te starten."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HomeEMS-opties",
+        "menu_options": {
+          "grid": "Netaansluiting",
+          "meters": "Meters en vertragingen",
+          "tariff_type": "Stroomprijs",
+          "forecast": "Verbruik en zonnevoorspelling",
+          "control": "Regeling en planning"
+        }
+      },
+      "grid": {
+        "title": "Netaansluiting",
+        "data": {
+          "phases": "Fasen aansluiting",
+          "fuse_a": "Hoofdzekering per fase",
+          "voltage": "Nominale spanning",
+          "safety_margin_a": "Veiligheidsmarge",
+          "grid_power_entity": "Netvermogen (geijkte meter)",
+          "grid_power_invert": "Teken netvermogen omdraaien",
+          "export_limit_w": "Terugleverlimiet"
+        },
+        "data_description": {
+          "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
+          "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
+          "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
+          "export_limit_w": "Leeg laten als er geen limiet is."
+        }
+      },
+      "meters": {
+        "title": "Meters en vertragingen",
+        "data": {
+          "grid_delay_s": "Vertraging geijkte meter",
+          "grid_max_age_s": "Maximale leeftijd meting",
+          "grid_fast_power_entity": "Netvermogen (snelle meter)",
+          "grid_fast_delay_s": "Vertraging snelle meter",
+          "phase_current_entities": "Fasestromen (geijkt)",
+          "phase_current_fast_entities": "Fasestromen (snel)",
+          "voltage_entity": "Spanningssensor"
+        },
+        "data_description": {
+          "grid_delay_s": "Tijd tussen een echte verandering en de melding van de meter.",
+          "grid_max_age_s": "Oudere metingen gelden als verouderd: accu en laadpalen gaan naar een veilige stand.",
+          "grid_fast_power_entity": "Optionele meter op dezelfde aansluiting die snel bijwerkt (bijv. 10×/s). Wordt gebruikt om veranderingen te zien; de geijkte meter blijft de referentie.",
+          "phase_current_entities": "Eén sensor per fase, in volgorde van de fasen.",
+          "phase_current_fast_entities": "Zelfde volgorde als de geijkte fasestromen."
+        },
+        "description": "Voeg eventueel een snelle meter toe naast de geijkte meter. HomeEMS gebruikt de snelle meter om veranderingen te zien en de geijkte meter om precies te regelen."
+      },
+      "tariff_type": {
+        "title": "Stroomprijs",
+        "data": {
+          "tariff_type": "Soort tarief"
+        }
+      },
+      "tariff_dynamic": {
+        "title": "Dynamisch tarief",
+        "data": {
+          "price_entities": "Prijssensoren",
+          "price_attribute": "Attribuut met verwachting",
+          "price_value_key": "Prijsveld",
+          "price_scale": "Schaalfactor prijs",
+          "price_all_in": "Prijzen zijn all-in",
+          "markup_pct": "Opslag (procent)",
+          "markup_fixed": "Opslag per kWh",
+          "energy_tax": "Energiebelasting per kWh",
+          "vat_pct": "Btw",
+          "export_mode": "Terugleververgoeding",
+          "export_entities": "Sensoren terugleverprijs",
+          "export_value_key": "Veld terugleverprijs",
+          "market_value_key": "Veld marktprijs",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_adjust": "Correctie teruglevering per kWh",
+          "export_include_vat": "Btw over terugleverprijs",
+          "export_floor_zero": "Nooit onder nul",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "price_entities": "Sensoren met de prijsverwachting in hun attributen (Nord Pool, ENTSO-e, energieleveranciers, …). Meerdere sensoren worden samengevoegd, bijv. vandaag en morgen.",
+          "price_attribute": "Leeg laten voor automatische herkenning.",
+          "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
+          "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag.",
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_adjust": "Opgeteld bij de terugleverprijs (negatief voor terugleverkosten).",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+        }
+      },
+      "tariff_fixed": {
+        "title": "Vast tarief",
+        "data": {
+          "fixed_normal_price": "Prijs per kWh (normaal)",
+          "fixed_dual": "Dubbel tarief",
+          "fixed_low_price": "Prijs per kWh (dal)",
+          "low_start": "Daltarief begint",
+          "low_end": "Daltarief eindigt",
+          "weekend_low": "Hele weekend daltarief",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "fixed_dual": "Normaal- en daltarief.",
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+        }
+      },
+      "forecast": {
+        "title": "Verbruik en zonnevoorspelling",
+        "data": {
+          "house_source": "Huisverbruik",
+          "house_entity": "Sensor huisverbruik",
+          "house_exclude_planned": "Geplande apparaten uitsluiten",
+          "history_days": "Historie",
+          "weekday_weight": "Gewicht zelfde weekdag",
+          "recent_weight": "Gewicht recente dagen",
+          "extra_pct": "Extra marge",
+          "fallback_w": "Standaardverbruik",
+          "solar_power_entity": "Zonnevermogen",
+          "solar_forecast_entries": "Integraties zonnevoorspelling",
+          "solar_forecast_entities": "Sensoren zonnevoorspelling",
+          "solar_combine": "Bronnen combineren",
+          "solar_scale": "Correctiefactor zon"
+        },
+        "data_description": {
+          "house_exclude_planned": "EV-laadpalen en geplande apparaten van de historie aftrekken, zodat ze niet dubbel tellen.",
+          "fallback_w": "Gebruikt als er geen historie is.",
+          "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
+          "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast)."
+        }
+      },
+      "control": {
+        "title": "Regeling en planning",
+        "data": {
+          "control_interval_s": "Regelinterval",
+          "plan_interval_s": "Planningsinterval",
+          "slot_minutes": "Planningsblok",
+          "horizon_h": "Planningshorizon",
+          "pi_kp": "Proportionele versterking (Kp)",
+          "pi_ki": "Integrerende versterking (Ki)",
+          "pi_max_step_w_per_s": "Maximale verandering",
+          "pi_target_w": "Doel netvermogen",
+          "pi_deadband_w": "Dode zone",
+          "settle_s": "Insteltijd",
+          "economic_gate": "Alleen ontladen als het loont",
+          "terminal_factor": "Waarde resterende energie"
+        },
+        "data_description": {
+          "pi_target_w": "Meestal 0 W.",
+          "settle_s": "Na een wijziging zo lang wachten voor een nieuwe correctie.",
+          "economic_gate": "Vergelijk de huidige prijs met de kosten van de opgeslagen energie.",
+          "terminal_factor": "Deel van de gemiddelde prijs dat de energie aan het eind van de horizon nog waard is."
+        }
+      }
+    },
+    "error": {
+      "house_entity_required": "Kies een sensor voor het huisverbruik.",
+      "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
+      "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
+      "min_above_max": "Minimum ligt boven maximum.",
+      "enable_options_required": "Vul de opties voor laden en stoppen in.",
+      "start_entity_required": "Kies een entiteit om het apparaat te starten."
+    }
+  },
+  "config_subentries": {
+    "battery": {
+      "initiate_flow": {
+        "user": "Thuisaccu toevoegen",
+        "reconfigure": "Thuisaccu wijzigen"
+      },
+      "entry_type": "Thuisaccu",
+      "step": {
+        "user": {
+          "title": "Thuisaccu",
+          "data": {
+            "preset": "Soort apparaat",
+            "device_id": "Apparaat"
+          },
+          "data_description": {
+            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
+          },
+          "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
+        },
+        "details": {
+          "title": "Thuisaccu",
+          "data": {
+            "name": "Naam",
+            "soc_entity": "Laadtoestand",
+            "capacity_kwh": "Bruikbare capaciteit",
+            "capacity_entity": "Sensor capaciteit",
+            "min_soc": "Minimale laadtoestand",
+            "min_soc_entity": "Minimale laadtoestand (entiteit)",
+            "max_soc": "Maximale laadtoestand",
+            "max_soc_entity": "Maximale laadtoestand (entiteit)",
+            "battery_power_entity": "Accuvermogen",
+            "battery_power_invert": "Teken accuvermogen omdraaien",
+            "charge_power_entity": "Laadvermogen",
+            "discharge_power_entity": "Ontlaadvermogen",
+            "control_type": "Aansturing",
+            "setpoint_entity": "Vermogensinstelling",
+            "setpoint_invert": "Teken instelling omdraaien",
+            "direction_entity": "Keuzelijst richting",
+            "direction_charge_option": "Optie voor laden",
+            "direction_discharge_option": "Optie voor ontladen",
+            "max_charge_w": "Maximaal laadvermogen",
+            "max_discharge_w": "Maximaal ontlaadvermogen",
+            "charge_efficiency": "Rendement laden",
+            "discharge_efficiency_low": "Rendement ontladen (laag vermogen)",
+            "discharge_efficiency_high": "Rendement ontladen (hoog vermogen)",
+            "allow_grid_charge": "Laden van het net toestaan",
+            "allow_export": "Ontladen naar het net toestaan",
+            "wear_cost": "Slijtagekosten per kWh",
+            "write_min_delta_w": "Minimale wijziging voor schrijven",
+            "write_min_interval_s": "Minimale tijd tussen schrijfacties",
+            "response_s": "Reactietijd",
+            "measure_delay_s": "Meetvertraging",
+            "mode_entity": "Keuzelijst bedrijfsmodus",
+            "mode_option": "Vereiste modus",
+            "mode_restore_s": "Modus herstellen na"
+          },
+          "data_description": {
+            "capacity_entity": "Gaat voor de vaste capaciteit.",
+            "battery_power_entity": "Positief = laden.",
+            "charge_power_entity": "Gebruiken als er geen accuvermogen met teken is.",
+            "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
+            "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien.",
+            "mode_entity": "Modus waarin de accu instellingen accepteert."
+          }
+        }
+      },
+      "error": {
+        "house_entity_required": "Kies een sensor voor het huisverbruik.",
+        "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
+        "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
+        "min_above_max": "Minimum ligt boven maximum.",
+        "enable_options_required": "Vul de opties voor laden en stoppen in.",
+        "start_entity_required": "Kies een entiteit om het apparaat te starten."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen.",
+        "battery_exists": "Er is al een thuisaccu ingesteld."
+      }
+    },
+    "ev_charger": {
+      "initiate_flow": {
+        "user": "Laadpaal toevoegen",
+        "reconfigure": "Laadpaal wijzigen"
+      },
+      "entry_type": "Laadpaal",
+      "step": {
+        "user": {
+          "title": "Laadpaal",
+          "data": {
+            "preset": "Soort apparaat",
+            "device_id": "Apparaat"
+          },
+          "data_description": {
+            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
+          },
+          "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
+        },
+        "details": {
+          "title": "Laadpaal",
+          "data": {
+            "name": "Naam",
+            "current_entity": "Laadstroom",
+            "enable_entity": "Laden inschakelen",
+            "enable_on_option": "Optie voor laden",
+            "enable_off_option": "Optie voor stoppen",
+            "charger_power_entity": "Laadvermogen",
+            "charger_energy_entity": "Energiemeter",
+            "connected_entity": "Auto aangesloten",
+            "connected_states": "Toestanden voor aangesloten",
+            "charger_phases": "Fasen laadpaal",
+            "charger_phase": "Fase (1-fase laadpaal)",
+            "min_current_a": "Minimale stroom",
+            "max_current_a": "Maximale stroom",
+            "safety_band_a": "Veiligheidsband",
+            "upscale_delay_s": "Rustige tijd voor verhogen",
+            "max_up_step_a": "Maximale verhoging per stap",
+            "response_s": "Reactietijd",
+            "measure_delay_s": "Meetvertraging",
+            "start_delay_s": "Startvertraging",
+            "stop_delay_s": "Stopvertraging",
+            "current_write_interval_s": "Minimale tijd tussen schrijfacties",
+            "ev_capacity_kwh": "Accucapaciteit auto",
+            "ev_soc_entity": "Laadtoestand auto",
+            "ev_charge_efficiency": "Laadrendement",
+            "default_target_soc": "Standaarddoel",
+            "default_departure": "Standaard vertrektijd",
+            "battery_may_supply": "Thuisaccu mag de auto laden",
+            "ev_solar_priority": "Zonne-overschot eerst naar de auto"
+          },
+          "data_description": {
+            "enable_entity": "Schakelaar of keuzelijst die laden toestaat of stopt.",
+            "charger_energy_entity": "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten.",
+            "safety_band_a": "Dichter dan dit bij de grens komen geldt als 'krap'.",
+            "upscale_delay_s": "De stroom gaat pas omhoog na zo lang niet in de veiligheidsband te zijn geweest. Korte pieken (bijv. een inductieplaat) worden genegeerd; verlagen gebeurt altijd direct.",
+            "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
+            "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien.",
+            "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd."
+          }
+        }
+      },
+      "error": {
+        "house_entity_required": "Kies een sensor voor het huisverbruik.",
+        "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
+        "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
+        "min_above_max": "Minimum ligt boven maximum.",
+        "enable_options_required": "Vul de opties voor laden en stoppen in.",
+        "start_entity_required": "Kies een entiteit om het apparaat te starten."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "appliance": {
+      "initiate_flow": {
+        "user": "Apparaat toevoegen",
+        "reconfigure": "Apparaat wijzigen"
+      },
+      "entry_type": "Apparaat",
+      "step": {
+        "user": {
+          "title": "Apparaat",
+          "data": {
+            "preset": "Soort apparaat",
+            "device_id": "Apparaat"
+          },
+          "data_description": {
+            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
+          },
+          "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
+        },
+        "details": {
+          "title": "Apparaat",
+          "data": {
+            "name": "Naam",
+            "actuator": "Startmethode",
+            "start_entity": "Start-entiteit",
+            "stop_entity": "Stop-entiteit",
+            "switch_off_after_run": "Uitschakelen na afloop",
+            "ready_entity": "Gereed-entiteit",
+            "ready_states": "Gereed-toestanden",
+            "power_entity": "Vermogen",
+            "running_threshold_w": "Draait boven",
+            "state_entity": "Status-entiteit",
+            "running_states": "Draai-toestanden",
+            "duration_min": "Looptijd",
+            "energy_kwh": "Energie per keer",
+            "profile_shape": "Vermogensprofiel",
+            "learn_profile": "Leren van eerdere keren",
+            "default_finish_time": "Standaard klaar om",
+            "max_ahead_h": "Maximaal vooruit plannen",
+            "confirm_timeout_s": "Wachttijd startbevestiging",
+            "end_debounce_s": "Vertraging einde-detectie",
+            "protected": "Beschermd",
+            "auto_schedule_when_ready": "Automatisch plannen als gereed"
+          },
+          "data_description": {
+            "ready_entity": "Geeft aan dat het apparaat klaar is voor starten op afstand.",
+            "protected": "Dit apparaat nooit stoppen als het eenmaal draait."
+          }
+        }
+      },
+      "error": {
+        "house_entity_required": "Kies een sensor voor het huisverbruik.",
+        "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
+        "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
+        "min_above_max": "Minimum ligt boven maximum.",
+        "enable_options_required": "Vul de opties voor laden en stoppen in.",
+        "start_entity_required": "Kies een entiteit om het apparaat te starten."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    }
+  },
+  "selector": {
+    "phases": {
+      "options": {
+        "1": "1 fase",
+        "3": "3 fasen"
+      }
+    },
+    "charger_phase": {
+      "options": {
+        "1": "L1",
+        "2": "L2",
+        "3": "L3"
+      }
+    },
+    "slot_minutes": {
+      "options": {
+        "15": "15 minuten",
+        "30": "30 minuten",
+        "60": "1 uur"
+      }
+    },
+    "tariff_type": {
+      "options": {
+        "dynamic": "Dynamisch (uur- of kwartierprijzen)",
+        "fixed": "Vast (enkel- of dubbeltarief)"
+      }
+    },
+    "export_mode": {
+      "options": {
+        "fixed": "Vaste prijs",
+        "market": "Marktprijs",
+        "entity": "Uit prijssensor",
+        "import": "Gelijk aan afnameprijs"
+      }
+    },
+    "house_source": {
+      "options": {
+        "derived": "Berekend uit net, zon en accu",
+        "sensor": "Uit een sensor"
+      }
+    },
+    "solar_combine": {
+      "options": {
+        "mean": "Gemiddelde",
+        "median": "Mediaan",
+        "min": "Laagste (voorzichtig)",
+        "max": "Hoogste",
+        "first": "Eerste beschikbare"
+      }
+    },
+    "control_type": {
+      "options": {
+        "signed_number": "Eén instelling (+ laden / − ontladen)",
+        "number_direction": "Instelling plus keuzelijst richting"
+      }
+    },
+    "preset": {
+      "options": {
+        "generic": "Overig / handmatig",
+        "anker_solix_official": "Anker SOLIX",
+        "goecharger_api2": "go-e Charger",
+        "miele_lan": "Miele"
+      }
+    },
+    "actuator": {
+      "options": {
+        "button": "Knop",
+        "switch": "Schakelaar",
+        "script": "Script",
+        "none": "Geen (alleen plannen en melden)"
+      }
+    },
+    "ev_mode": {
+      "options": {
+        "off": "Uit",
+        "solar": "Alleen zon",
+        "min_solar": "Minimum + zon",
+        "normal": "Normaal",
+        "fast": "Snel",
+        "smart": "Slim (goedkoopst)"
+      }
+    },
+    "profile_shape": {
+      "options": {
+        "uniform": "Gelijkmatig",
+        "heat_first": "Eerst verwarmen (wasmachine, vaatwasser)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "starting": "Opstarten",
+          "active": "Actief",
+          "shadow": "Schaduwmodus",
+          "no_grid_measurement": "Geen netmeting",
+          "error": "Fout"
+        }
+      },
+      "plan": {
+        "name": "Planning"
+      },
+      "import_price": {
+        "name": "Afnameprijs"
+      },
+      "export_price": {
+        "name": "Terugleverprijs"
+      },
+      "grid_power": {
+        "name": "Netvermogen"
+      },
+      "free_current": {
+        "name": "Vrije stroom"
+      },
+      "savings_total": {
+        "name": "Besparing"
+      },
+      "consumption_forecast_today": {
+        "name": "Verwacht verbruik vandaag"
+      },
+      "next_charge_window_start": {
+        "name": "Volgend laadvenster begin"
+      },
+      "next_charge_window_end": {
+        "name": "Volgend laadvenster eind"
+      },
+      "battery_setpoint": {
+        "name": "Instelling"
+      },
+      "battery_reason": {
+        "name": "Reden"
+      },
+      "battery_charge_cost": {
+        "name": "Kosten opgeslagen energie"
+      },
+      "ev_soc": {
+        "name": "Laadtoestand auto"
+      },
+      "ev_current_setpoint": {
+        "name": "Ingestelde laadstroom"
+      },
+      "ev_energy_needed": {
+        "name": "Benodigde energie"
+      },
+      "ev_planned_energy": {
+        "name": "Geplande energie"
+      },
+      "ev_next_charge": {
+        "name": "Volgende laadbeurt"
+      },
+      "appliance_status": {
+        "name": "Status",
+        "state": {
+          "idle": "Inactief",
+          "waiting": "Gepland",
+          "starting": "Starten",
+          "running": "Bezig",
+          "done": "Klaar",
+          "uncertain": "Onzeker",
+          "expired": "Verlopen",
+          "failed": "Mislukt",
+          "cancelled": "Geannuleerd"
+        }
+      },
+      "appliance_planned_start": {
+        "name": "Geplande start"
+      },
+      "appliance_expected_energy": {
+        "name": "Verwachte energie"
+      }
+    },
+    "select": {
+      "battery_mode": {
+        "name": "Accumodus",
+        "state": {
+          "auto": "Automatisch (planning)",
+          "zero_grid": "Nul op de meter",
+          "charge": "Laden",
+          "hold": "Vasthouden",
+          "off": "Uit"
+        }
+      },
+      "ev_mode": {
+        "name": "Laadmodus",
+        "state": {
+          "off": "Uit",
+          "solar": "Alleen zon",
+          "min_solar": "Minimum + zon",
+          "normal": "Normaal",
+          "fast": "Snel",
+          "smart": "Slim (goedkoopst)"
+        }
+      }
+    },
+    "number": {
+      "ev_target_soc": {
+        "name": "Doel laadtoestand"
+      },
+      "ev_min_soc": {
+        "name": "Minimale laadtoestand"
+      },
+      "ev_energy_target": {
+        "name": "Te laden energie"
+      },
+      "ev_manual_soc": {
+        "name": "Huidige laadtoestand"
+      }
+    },
+    "time": {
+      "ev_departure": {
+        "name": "Vertrek"
+      }
+    },
+    "datetime": {
+      "appliance_finish_by": {
+        "name": "Klaar om"
+      }
+    },
+    "switch": {
+      "control_active": {
+        "name": "Apparaten aansturen"
+      },
+      "appliance_auto_schedule": {
+        "name": "Automatisch plannen"
+      }
+    },
+    "button": {
+      "replan": {
+        "name": "Nu plannen"
+      },
+      "appliance_schedule": {
+        "name": "Inplannen"
+      },
+      "appliance_cancel": {
+        "name": "Annuleren"
+      }
+    },
+    "binary_sensor": {
+      "plan_valid": {
+        "name": "Planning geldig"
+      },
+      "grid_measurement_ok": {
+        "name": "Netmeting in orde"
+      },
+      "charge_window_active": {
+        "name": "Laadvenster actief"
+      },
+      "ev_connected": {
+        "name": "Auto aangesloten"
+      }
+    }
+  },
+  "services": {
+    "schedule_appliance": {
+      "name": "Apparaat inplannen",
+      "description": "Plant de goedkoopste start voor een apparaat.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "Apparaat"
+        },
+        "finish_by": {
+          "name": "Klaar om",
+          "description": "Klaar om"
+        },
+        "earliest_start": {
+          "name": "Vroegste start",
+          "description": "Vroegste start"
+        },
+        "duration": {
+          "name": "Duur (minuten)",
+          "description": "Duur (minuten)"
+        },
+        "energy_kwh": {
+          "name": "Energie (kWh)",
+          "description": "Energie (kWh)"
+        }
+      }
+    },
+    "cancel_appliance": {
+      "name": "Apparaat annuleren",
+      "description": "Annuleert de geplande run.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "Apparaat"
+        }
+      }
+    },
+    "set_ev_target": {
+      "name": "Laaddoel instellen",
+      "description": "Stelt doel, vertrektijd en/of modus van een laadpaal in.",
+      "fields": {
+        "device_id": {
+          "name": "Laadpaal",
+          "description": "Laadpaal"
+        },
+        "target_soc": {
+          "name": "Doel laadtoestand",
+          "description": "Doel laadtoestand"
+        },
+        "departure": {
+          "name": "Vertrek",
+          "description": "Vertrek"
+        },
+        "mode": {
+          "name": "Modus",
+          "description": "Modus"
+        }
+      }
+    },
+    "set_ev_soc": {
+      "name": "Laadtoestand auto instellen",
+      "description": "Voer de huidige laadtoestand in als de auto die niet doorgeeft.",
+      "fields": {
+        "device_id": {
+          "name": "Laadpaal",
+          "description": "Laadpaal"
+        },
+        "soc": {
+          "name": "Laadtoestand",
+          "description": "Laadtoestand"
+        }
+      }
+    },
+    "replan": {
+      "name": "Nu plannen",
+      "description": "Berekent de planning opnieuw.",
+      "fields": {}
+    }
+  },
+  "exceptions": {
+    "unknown_device": {
+      "message": "Geen HomeEMS-apparaat."
+    },
+    "not_an_appliance": {
+      "message": "Dit apparaat is geen in te plannen apparaat."
+    },
+    "not_a_charger": {
+      "message": "Dit apparaat is geen laadpaal."
+    }
+  }
+}

@@ -1,0 +1,54 @@
+"""EV charging targets."""
+
+from __future__ import annotations
+
+from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import PERCENTAGE, UnitOfEnergy
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .const import CONF_EV_SOC_ENTITY
+from .entity import HomeEMSEntity
+from .runtime import HomeEMSRuntime
+
+
+class ChargerNumber(HomeEMSEntity, NumberEntity):
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str, key: str, attr: str, unit: str, maximum: float,
+                 step: float = 1.0) -> None:
+        c = rt.chargers[sid]
+        super().__init__(rt, key, sid, c.name, "EV charger")
+        self._attr_name_attr = attr
+        self._attr_native_unit_of_measurement = unit
+        self._attr_native_min_value = 0
+        self._attr_native_max_value = maximum
+        self._attr_native_step = step
+        if unit == PERCENTAGE:
+            self._attr_device_class = NumberDeviceClass.BATTERY
+        else:
+            self._attr_device_class = NumberDeviceClass.ENERGY
+
+    @property
+    def native_value(self) -> float | None:
+        c = self.runtime.chargers[self.subentry_id]
+        if self._attr_name_attr == "manual_soc":
+            return round(c.soc.soc, 1) if c.soc.soc is not None else None
+        return getattr(c, self._attr_name_attr)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.runtime.update_charger(self.subentry_id, **{self._attr_name_attr: value})
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    rt: HomeEMSRuntime = entry.runtime_data
+    for sid, c in rt.chargers.items():
+        entities = [
+            ChargerNumber(rt, sid, "ev_target_soc", "target_soc", PERCENTAGE, 100),
+            ChargerNumber(rt, sid, "ev_min_soc", "min_soc", PERCENTAGE, 100),
+            ChargerNumber(rt, sid, "ev_energy_target", "energy_target_kwh", UnitOfEnergy.KILO_WATT_HOUR, 200, 0.5),
+        ]
+        if not c.conf.get(CONF_EV_SOC_ENTITY):
+            entities.append(ChargerNumber(rt, sid, "ev_manual_soc", "manual_soc", PERCENTAGE, 100))
+        async_add_entities(entities, config_subentry_id=sid)

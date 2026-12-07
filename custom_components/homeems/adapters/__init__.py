@@ -1,0 +1,72 @@
+"""Adapters translate between Home Assistant entities and the core models.
+
+Each device type has one adapter class that knows how to read its state and
+how to write a setpoint. New device types are added here without touching
+the planners or controllers.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, State
+
+_POWER = {"W": 1.0, "kW": 1000.0, "MW": 1_000_000.0, "mW": 0.001}
+_ENERGY = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
+_CURRENT = {"A": 1.0, "mA": 0.001}
+
+
+def as_float(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    if out != out or out in (float("inf"), float("-inf")):
+        return None
+    return out
+
+
+def state_value(state: State | None, kind: str | None = None) -> float | None:
+    """Numeric state, converted to W / kWh / A when ``kind`` is power/energy/current."""
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, "", None):
+        return None
+    value = as_float(state.state)
+    if value is None:
+        return None
+    unit = state.attributes.get("unit_of_measurement")
+    table = {"power": _POWER, "energy": _ENERGY, "current": _CURRENT}.get(kind or "")
+    if table and unit in table:
+        value *= table[unit]
+    return value
+
+
+def read(hass: HomeAssistant, entity_id: str | None, kind: str | None = None) -> float | None:
+    if not entity_id:
+        return None
+    return state_value(hass.states.get(entity_id), kind)
+
+
+def reported_at(state: State | None) -> float | None:
+    """When the entity last reported a value (even an unchanged one)."""
+    if state is None:
+        return None
+    ts = getattr(state, "last_reported", None) or state.last_updated
+    return ts.timestamp()
+
+
+def state_in(hass: HomeAssistant, entity_id: str | None, states: list[str] | None) -> bool | None:
+    """True/False if ``entity_id`` is (not) in ``states``; None when unknown or unset."""
+    if not entity_id:
+        return None
+    st = hass.states.get(entity_id)
+    if st is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return None
+    wanted = [s.strip().lower() for s in (states or ["on"]) if str(s).strip()]
+    return st.state.strip().lower() in wanted
+
+
+def domain_of(entity_id: str) -> str:
+    return entity_id.split(".", 1)[0]

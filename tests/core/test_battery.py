@@ -1,0 +1,126 @@
+from core.battery_control import (
+    MODE_AUTO, MODE_CHARGE, MODE_HOLD, MODE_OFF, BatteryInputs, ChargeCostLedger, PIConfig,
+    ZeroGridController, decide,
+)
+from core.battery_plan import BatterySpec, optimise
+from core.timeline import Slot
+
+H = 3600.0
+
+
+def slots_from(prices, load=500.0, solar=None, export=None, fixed=0.0):
+    out = []
+    for i, p in enumerate(prices):
+        out.append(Slot(i * H, (i + 1) * H, p, export[i] if export else 0.0, load_w=load, fixed_load_w=fixed,
+                        solar_w=solar[i] if solar else 0.0))
+    return out
+
+
+def spec(**kw):
+    base = dict(capacity_kwh=5.0, soc=0.0, min_soc=0, max_soc=100, max_charge_w=2000, max_discharge_w=2000,
+                charge_efficiency=1.0, discharge_efficiency=((0, 1.0),), terminal_factor=0.0, energy_step_kwh=0.1)
+    base.update(kw)
+    return BatterySpec(**base)
+
+
+def test_arbitrage_charges_cheap_and_discharges_expensive():
+    prices = [0.10, 0.10, 0.40, 0.40]
+    plan = optimise(slots_from(prices, load=2000), spec(), 10000, 10000)
+    assert plan.valid
+    acts = [d.action for d in plan.dispatch]
+    assert acts[:2] == ["charge_grid", "charge_grid"]
+    assert acts[2:] == ["discharge", "discharge"]
+    # 2 kWh needed per expensive hour; the battery covers both
+    assert abs(plan.dispatch[2].grid_w) < 1 and abs(plan.dispatch[3].grid_w) < 1
+    assert plan.cost < plan.cost_without_battery
+    assert abs(plan.saving - (4 * 0.40 - 4 * 0.10)) < 0.01
+
+
+def test_no_arbitrage_when_losses_eat_the_spread():
+    prices = [0.30, 0.31]
+    plan = optimise(slots_from(prices), spec(charge_efficiency=0.9, discharge_efficiency=((0, 0.9),)), 10000, 10000)
+    assert all(d.grid_charge_w < 1 for d in plan.dispatch)
+
+
+def test_battery_never_supplies_protected_load_or_exports():
+    prices = [0.40, 0.40]
+    plan = optimise(slots_from(prices, load=300, fixed=3000), spec(soc=100), 10000, 10000)
+    for d in plan.dispatch:
+        assert d.battery_w >= -300 - 1e-6  # only the normal load
+        assert d.grid_w >= 3000 - 1e-6
+
+
+def test_solar_surplus_is_stored_for_the_evening():
+    prices = [0.25, 0.25, 0.40]
+    plan = optimise(slots_from(prices, load=500, solar=[2500, 2500, 0], export=[0.05, 0.05, 0.05]), spec(), 10000, 10000)
+    assert "charge_solar" in [d.action for d in plan.dispatch[:2]]
+    assert plan.dispatch[2].action == "discharge" and abs(plan.dispatch[2].grid_w) < 1
+    assert all(d.grid_charge_w < 1 for d in plan.dispatch)
+
+
+def test_grid_charge_respects_connection_limit():
+    prices = [0.05, 0.50]
+    plan = optimise(slots_from(prices, load=2500), spec(max_charge_w=3000), 4000, 4000)
+    assert plan.dispatch[0].grid_w <= 4000 + 1e-6
+
+
+def test_no_grid_charge_when_disallowed():
+    plan = optimise(slots_from([0.1, 0.5]), spec(allow_grid_charge=False), 10000, 10000)
+    assert all(d.grid_charge_w < 1 for d in plan.dispatch)
+
+
+def test_pi_converges_to_zero_grid_and_respects_limits():
+    pi = ZeroGridController(PIConfig(kp=0.7, ki=0.09, max_step_w_per_s=1200, settle_s=0))
+    house = 800.0
+    setpoint = 0.0
+    for t in range(1, 200):
+        grid = house + setpoint  # battery + = charge adds to grid
+        setpoint = pi.step(float(t), grid, setpoint, 3000, 3000)
+    assert abs(house + setpoint) < 5
+    # empty battery: no discharge allowed -> setpoint 0, integral not wound up
+    for t in range(200, 210):
+        setpoint = pi.step(float(t), house + setpoint, setpoint, 3000, 0)
+    assert setpoint == 0.0
+    assert pi.state.integral == 0.0
+
+
+def test_pi_settling_freezes_integral_after_big_step():
+    pi = ZeroGridController(PIConfig(kp=0.5, ki=0.5, settle_s=5, settle_step_w=100, max_step_w_per_s=5000))
+    pi.reset(0.0, 0.0)
+    pi.state.settle_until = 0.0
+    out1 = pi.step(1.0, 2000, 0, 3000, 3000)
+    assert out1 < -100  # big step -> settling starts
+    integral_after = pi.state.integral
+    pi.step(2.0, 2000, out1, 3000, 3000)  # meter has not seen the step yet
+    assert pi.state.integral == integral_after
+
+
+def test_decide_modes():
+    base = dict(soc=50, min_soc=10, max_soc=100, max_charge_w=3000, max_discharge_w=3000, grid_headroom_w=2000)
+    assert decide(BatteryInputs(MODE_OFF, **base)).kind == "off"
+    d = decide(BatteryInputs(MODE_CHARGE, **base))
+    assert d.kind == "fixed" and d.setpoint_w == 2000
+    assert decide(BatteryInputs(MODE_HOLD, **base)).max_discharge_w == 0
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", **base))
+    assert d.kind == "pi" and d.max_discharge_w == 3000
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="hold", **base))
+    assert d.max_discharge_w == 0
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="charge_grid", plan_battery_w=2500, **base))
+    assert d.kind == "fixed" and d.setpoint_w == 2000  # limited by headroom
+    # economic gate: price 0.20 below stored cost 0.20/0.9
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", current_import_price=0.20,
+                             avg_charge_cost=0.20, **base))
+    assert d.max_discharge_w == 0 and d.reason == "economic_hold"
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", protected_load_w=3500, **base))
+    assert d.target_w == 3500
+
+
+def test_charge_cost_ledger():
+    led = ChargeCostLedger()
+    led.charge(2, 0.10)
+    led.charge(2, 0.30)
+    assert abs(led.average - 0.20) < 1e-9
+    led.discharge(1)
+    assert abs(led.average - 0.20) < 1e-9 and abs(led.energy_kwh - 3) < 1e-9
+    led.sync(1.5)
+    assert abs(led.average - 0.20) < 1e-9

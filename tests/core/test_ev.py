@@ -1,0 +1,141 @@
+from core.ev import (
+    ChargerLimits, CurrentControlConfig, CurrentController, EVPlanRequest, SocEstimator, plan_ev,
+)
+from core.timeline import Slot
+
+H = 3600.0
+
+
+def test_soc_estimate_from_energy_meter_between_readings():
+    est = SocEstimator(capacity_kwh=50, efficiency=0.9)
+    est.meter(100.0)
+    est.reading(0, 40)  # anchor at meter 100 kWh
+    est.meter(110.0)  # 10 kWh delivered, car does not report
+    assert abs(est.soc - (40 + 10 * 0.9 / 50 * 100)) < 1e-9  # 58 %
+    assert est.estimated
+    est.reading(3600, 58)  # same-ish value is not a new anchor... (diff 0)
+    assert abs(est.soc - 58) < 1e-6
+    est.reading(7200, 61)  # real new value -> re-anchor
+    est.meter(115.0)
+    assert abs(est.soc - (61 + 5 * 0.9 / 50 * 100)) < 1e-9
+
+
+def test_soc_estimate_integrates_power_without_meter():
+    est = SocEstimator(capacity_kwh=40, efficiency=1.0)
+    est.reading(0, 50)
+    est.power(0, 7200)
+    est.power(900, 7200)
+    est.power(1800, 7200)  # 30 min at 7.2 kW = 3.6 kWh
+    assert abs(est.soc - 59.0) < 1e-6
+
+
+def test_soc_estimate_handles_session_counter_reset():
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(5.0)
+    est.reading(0, 20)
+    est.meter(8.0)  # +3
+    est.meter(0.0)  # new session counter
+    est.meter(2.0)  # +2
+    assert abs(est.delivered_kwh - 5.0) < 1e-9
+    assert abs(est.soc - 30.0) < 1e-9
+
+
+def test_manual_soc_and_clamp():
+    est = SocEstimator(capacity_kwh=10, efficiency=1.0)
+    est.manual(0, 95)
+    for t in range(0, 3601, 600):
+        est.power(t, 3600)
+    assert est.soc == 100.0
+
+
+def _slots(prices, load=500.0, solar=None):
+    return [Slot(i * H, (i + 1) * H, p, 0.05, load_w=load, solar_w=(solar[i] if solar else 0.0)) for i, p in enumerate(prices)]
+
+
+def test_ev_plan_picks_cheapest_before_deadline():
+    slots = _slots([0.40, 0.10, 0.30, 0.05, 0.01])
+    plan = plan_ev(slots, EVPlanRequest(energy_kwh=10, deadline=4 * H, min_power_w=1400, max_power_w=7000), 20000)
+    assert plan.power_by_slot[4] == 0  # after departure
+    assert plan.power_by_slot[3] == 7000  # cheapest before deadline
+    assert abs(plan.power_by_slot[1] - 3000) < 1e-6
+    assert plan.shortfall_kwh == 0
+
+
+def test_ev_plan_respects_connection_and_reports_shortfall():
+    slots = _slots([0.1, 0.1], load=4000)
+    plan = plan_ev(slots, EVPlanRequest(energy_kwh=20, deadline=2 * H, min_power_w=1400, max_power_w=11000), 5750)
+    assert all(p <= 1750 + 1e-6 for p in plan.power_by_slot)
+    assert plan.shortfall_kwh > 15
+
+
+def test_ev_plan_solar_only():
+    slots = _slots([0.3, 0.3], load=500, solar=[4000, 0])
+    plan = plan_ev(slots, EVPlanRequest(energy_kwh=10, deadline=None, min_power_w=1400, max_power_w=7000, solar_only=True), 20000)
+    assert abs(plan.power_by_slot[0] - 3500) < 1e-6 and plan.power_by_slot[1] == 0
+
+
+def make_ctrl(**kw):
+    cfg = CurrentControlConfig(safety_band_a=2, upscale_delay_s=120, response_s=10, max_up_step_a=2,
+                               start_delay_s=0, stop_delay_s=300, **kw)
+    return CurrentController(ChargerLimits(phases=1, min_current_a=6, max_current_a=16), cfg)
+
+
+def test_current_controller_drops_immediately_and_waits_before_rising():
+    c = make_ctrl()
+    t = 0.0
+    # plenty of room: ramps up in steps
+    for _ in range(200):
+        t += 1
+        c.step(t, free_a=20, wanted_a=16)
+    assert c.current_a == 16
+    # induction hob: other load +8 A every 30 s on/off
+    seen = []
+    for k in range(630):  # ends with the hob switched on
+        t += 1
+        hob = 8 if (k // 30) % 2 == 0 else 0
+        seen.append(c.step(t, free_a=20 - hob, wanted_a=16))
+    # never above what was free at that moment
+    assert c.current_a <= 12
+    # after the first drop it does not ramp up again while the hob keeps cycling
+    after_first_drop = seen[1:]
+    assert max(after_first_drop) <= 12
+    # hob stops: current comes back only after the upscale delay
+    t_stop = t
+    for _ in range(115):
+        t += 1
+        c.step(t, free_a=20, wanted_a=16)
+    assert c.current_a <= 12
+    for _ in range(200):
+        t += 1
+        c.step(t, free_a=20, wanted_a=16)
+    assert c.current_a == 16
+    assert t - t_stop > 120
+
+
+def test_current_controller_pauses_below_minimum():
+    c = make_ctrl()
+    t = 0.0
+    for _ in range(100):
+        t += 1
+        c.step(t, free_a=20, wanted_a=8)
+    assert c.current_a == 8
+    # overload: free drops to 3 A -> stop immediately
+    t += 1
+    assert c.step(t, free_a=3, wanted_a=8) == 0.0
+
+
+def test_current_controller_solar_keeps_minimum_for_stop_delay():
+    c = make_ctrl()
+    t = 0.0
+    for _ in range(100):
+        t += 1
+        c.step(t, free_a=20, wanted_a=7)
+    assert c.current_a == 7
+    for _ in range(100):  # less sun: wants 3 A
+        t += 1
+        c.step(t, free_a=20, wanted_a=3)
+    assert c.current_a == 6  # minimum kept
+    for _ in range(250):
+        t += 1
+        c.step(t, free_a=20, wanted_a=3)
+    assert c.current_a == 0

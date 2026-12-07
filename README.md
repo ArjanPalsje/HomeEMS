@@ -129,7 +129,7 @@ The switch **Trading (sell to the grid)** on the battery device, also on the *De
 
 How much can be sold: the stored energy, minus the expected house use until the next charge, minus the buffer. Example: a 10 kWh battery that is full, 5 kWh expected house use until the next charge and a 20 % buffer: 3 kWh can be sold. After a sale the house does not use the buffer until the battery is charged again. When the house has used more than forecast in the last 3 hours, HomeEMS adds extra buffer on its own (the extra use times the forecast until the next charge, at most half the battery).
 
-The *battery budget* card (`custom:homeems-battery-budget-card`, also on the *Overview* tab) draws the battery as a picture with this split: the discharge limit, the house until the next charge, the buffer, the tradable part and the zone above the charge limit. Each part shows its share in % and kWh. The picture shows how the battery is divided, not how full it is now (that is the line below it). Hatched means not used: the tradable part while trading is off, and the zone above the charge limit.
+The *battery budget* card (`custom:homeems-battery-budget-card`, also on the *Overview* tab) draws the battery as a picture with this split: the discharge limit, the house until the next charge, the buffer, the tradable part and the zone above the charge limit. Each part shows its share in % and kWh. The picture shows how the battery is divided; the current charge level is the tick below it. Under the picture the card lists what is planned for the coming hours (`hours`, default 24): selling to the grid (energy, when, earnings), supplying the house, and charging with the share of solar and grid. Hatched means not used: the tradable part while trading is off, and the zone above the charge limit.
 
 The minimum profit and the reserve are also number entities on the battery, and can be changed on the *Devices* tab while trading is on. A change made there stays until you change the same setting in the form.
 
@@ -197,7 +197,8 @@ hours: 12                             #   energy, the coming hours (height = cha
 ```
 ```yaml
 type: custom:homeems-battery-budget-card  # the battery as a picture: discharge limit, house until the next charge, buffer,
-                                          #   tradable part and charge limit, in % and kWh (hatched = not used)
+hours: 24                                 #   tradable part and charge limit, in % and kWh (hatched = not used), the charge level
+                                          #   as a tick, and what is planned: selling, supplying the house, charging (% solar)
 ```
 ```yaml
 type: custom:homeems-price-card       # the price now (cheap / average / expensive), the coming hours from green to red,

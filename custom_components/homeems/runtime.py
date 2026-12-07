@@ -688,6 +688,21 @@ class HomeEMSRuntime:
         bat.buffer = (now, reserve, extra, trend)
         return reserve, extra, trend
 
+    def live_power(self) -> dict:
+        """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house."""
+        solar = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") if self.conf.get(CONF_SOLAR_POWER) else None
+        bat = None
+        if self.battery is not None:
+            bat = self.battery.adapter.reading().power_w
+        ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values())
+        apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
+        apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
+        grid = self.grid_w
+        house = None
+        if grid is not None:
+            house = max(0.0, grid + (solar or 0.0) - (bat or 0.0) - ev - apps)
+        return {"solar_w": solar, "grid_w": grid, "battery_w": bat, "ev_w": ev, "devices_w": apps, "house_w": house}
+
     def battery_budget(self, now: float) -> dict | None:
         """How the stored energy is divided: house until the next recharge, buffer, tradable."""
         bat = self.battery

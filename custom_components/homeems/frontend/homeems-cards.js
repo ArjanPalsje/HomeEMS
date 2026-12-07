@@ -22,6 +22,10 @@ const I18N = {
   en: {
     status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
     tab_overview: 'Overview', tab_planning: 'Planning', tab_devices: 'Devices', tab_charging: 'Charging sessions',
+    subtitle: 'Home energy management', live: 'Live', today_v: 'Today: {v}', today_imp: 'Today: {i} import', today_exp: ' · {e} export',
+    today_charged: 'Today: {v} charged', en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
+    en_total: 'Total: {g} generated · {u} used', en_expect: 'Expected: {g} generated · {u} used', en_solar: 'Solar', en_use: 'Use', en_bat: 'Battery (charging)',
+    en_measured: 'measured', en_expected: 'expected', en_now: 'Now',
     shadow: 'Shadow mode', shadow_long: 'Calculating only — devices are not controlled', active: 'Controlling', active_long: 'HomeEMS controls the devices',
     control_toggle: 'Control devices', starting: 'Starting', no_grid_measurement: 'No grid measurement', error: 'Error',
     price_now: 'Price now', grid: 'Grid', free: 'Free capacity', battery: 'Battery', savings: 'Saved so far',
@@ -69,6 +73,15 @@ const I18N = {
     m_auto: 'Automatic', m_zero_grid: 'Zero on the meter', m_charge: 'Charge', m_hold: 'Hold', m_off: 'Off',
     e_off: 'Off', e_solar: 'Solar', e_min_solar: 'Min + solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart',
     cheap_exp: 'cheap → expensive', measured_line: 'measured', expected_line: 'expected', off_scale: 'below the scale', trade_margin: 'Min. profit per kWh', trade_reserve: 'Buffer on top of house use',
+    fl_title: 'Right now', fl_solar: 'Solar', fl_grid: 'Grid', fl_bat: 'Battery', fl_house: 'House', fl_ev: 'Car', fl_charger: 'Charger', fl_dev: 'Appliances',
+    fl_import: 'import', fl_export: 'export', fl_charging: 'charging', fl_discharging: 'discharging', fl_idle: 'idle',
+    fl_from: 'Your use now comes from', fl_none: 'no use measured', fl_price: '{p} per kWh',
+    st_by_solar: 'Powered by solar', st_by_battery: 'Powered by the battery', st_by_grid: 'Powered by the grid', st_quiet: 'Little use right now',
+    nx_charge_grid: 'Charging from the grid at {t}', nx_charge_solar: 'Charging with solar at {t}', nx_discharge: 'Discharging at {t}', nx_export: 'Selling at {t}',
+    nxt_charge_grid: 'The battery charges from the grid around {t}, when power costs {p} per kWh.',
+    nxt_charge_solar: 'The battery stores the solar surplus from around {t}.',
+    nxt_discharge: 'The battery starts powering your home around {t} to avoid grid prices of {p} per kWh.',
+    nxt_export: 'The battery sells to the grid around {t}, for {p} per kWh.',
     bb_title: 'Battery budget', bb_limit: 'Discharge limit', bb_house: 'House until the next charge', bb_house_open: 'House, coming hours',
     bb_buffer: 'Buffer', bb_trade: 'Tradable', bb_top: 'Above the charge limit', bb_until: 'until {t}',
     bb_extra: '+{v} kWh extra: use is {p} above the forecast', bb_trade_now: 'can be sold right now: {v} kWh', bb_trade_off: 'trading is off',
@@ -107,6 +120,10 @@ const I18N = {
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
     tab_overview: 'Overzicht', tab_planning: 'Planning', tab_devices: 'Apparaten', tab_charging: 'Laadsessies',
+    subtitle: 'Energie Management Systeem', live: 'Live', today_v: 'Vandaag: {v}', today_imp: 'Vandaag: {i} afname', today_exp: ' · {e} terug',
+    today_charged: 'Vandaag: {v} geladen', en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
+    en_total: 'Totaal: {g} opgewekt · {u} verbruikt', en_expect: 'Verwacht: {g} opgewekt · {u} verbruik', en_solar: 'Zon', en_use: 'Verbruik', en_bat: 'Accu (laden)',
+    en_measured: 'gemeten', en_expected: 'verwacht', en_now: 'Nu',
     shadow: 'Schaduwmodus', shadow_long: 'Alleen berekenen — apparaten worden niet aangestuurd', active: 'Stuurt aan', active_long: 'HomeEMS stuurt de apparaten aan',
     control_toggle: 'Apparaten aansturen', starting: 'Opstarten', no_grid_measurement: 'Geen netmeting', error: 'Fout',
     price_now: 'Prijs nu', grid: 'Net', free: 'Vrije capaciteit', battery: 'Accu', savings: 'Tot nu bespaard',
@@ -151,6 +168,15 @@ const I18N = {
     m_auto: 'Automatisch', m_zero_grid: 'Nul op de meter', m_charge: 'Laden', m_hold: 'Vasthouden', m_off: 'Uit',
     e_off: 'Uit', e_solar: 'Zon', e_min_solar: 'Min + zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim',
     cheap_exp: 'goedkoop → duur', measured_line: 'gemeten', expected_line: 'verwacht', off_scale: 'onder de schaal', trade_margin: 'Min. winst per kWh', trade_reserve: 'Buffer bovenop huisverbruik',
+    fl_title: 'Nu', fl_solar: 'Zon', fl_grid: 'Net', fl_bat: 'Accu', fl_house: 'Huis', fl_ev: 'Auto', fl_charger: 'Laadpaal', fl_dev: 'Apparaten',
+    fl_import: 'afname', fl_export: 'teruglevering', fl_charging: 'laadt', fl_discharging: 'ontlaadt', fl_idle: 'rust',
+    fl_from: 'Je verbruik komt nu van', fl_none: 'geen verbruik gemeten', fl_price: '{p} per kWh',
+    st_by_solar: 'Gevoed door de zon', st_by_battery: 'Gevoed door de accu', st_by_grid: 'Gevoed door het net', st_quiet: 'Nu weinig verbruik',
+    nx_charge_grid: 'Laden van het net om {t}', nx_charge_solar: 'Laden met zon om {t}', nx_discharge: 'Ontladen om {t}', nx_export: 'Verkopen om {t}',
+    nxt_charge_grid: 'De accu laadt rond {t} van het net, als stroom {p} per kWh kost.',
+    nxt_charge_solar: 'De accu slaat vanaf ongeveer {t} het zonne-overschot op.',
+    nxt_discharge: 'De accu gaat rond {t} je huis voeden om netstroom van {p} per kWh te vermijden.',
+    nxt_export: 'De accu verkoopt rond {t} aan het net, voor {p} per kWh.',
     bb_title: 'Accuverdeling', bb_limit: 'Ontlaadlimiet', bb_house: 'Huis tot het volgende laden', bb_house_open: 'Huis, komende uren',
     bb_buffer: 'Buffer', bb_trade: 'Te handelen', bb_top: 'Boven de laadlimiet', bb_until: 'tot {t}',
     bb_extra: '+{v} kWh extra: verbruik ligt {p} boven de verwachting', bb_trade_now: 'nu direct te verkopen: {v} kWh', bb_trade_off: 'handelen staat uit',
@@ -194,6 +220,20 @@ const PALETTE = {
   dark: { house: '#338ced', devices: '#e76624', battery: '#00a888', solar: '#d28e05', discharge: '#9887ef',
           grid: '#303030', axis: '#474747', ink: '#efefef', ink2: '#9c9c9c', past: 'rgba(255,255,255,.04)' },
 };
+PALETTE.navy = { house: '#5b8def', devices: '#fb923c', battery: '#34d399', solar: '#fbbf24', discharge: '#a78bfa',
+  grid: 'rgba(255,255,255,.07)', axis: 'rgba(255,255,255,.24)', ink: '#eef1f6', ink2: '#94a0b4', past: 'rgba(255,255,255,.035)' };
+// line icons (24 x 24, stroked)
+const LINE_ICONS = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  battery: '<rect x="2.5" y="7" width="17" height="10" rx="2.2"/><path d="M21.5 10.5v3"/>',
+  home: '<path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5h4v5"/>',
+  grid: '<path d="M12 3L8 21M12 3l4 18M6.5 8h11M5.5 13h13M8.6 8l6.2 5M15.4 8l-6.2 5"/>',
+  car: '<path d="M4 15.5V12l2.1-4.6c.3-.6.8-.9 1.5-.9h8.8c.7 0 1.2.3 1.5.9L20 12v3.5"/><path d="M3.5 15.5h17v2.5h-17z"/><path d="M5 18v1.5h2.5V18M16.5 18v1.5H19V18M4.5 12h15"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+  plug: '<path d="M9 3v4.5M15 3v4.5"/><path d="M6.5 7.5h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.2V21"/>',
+};
+const lineIcon = (name, size = 24, color = 'currentColor', width = 1.7) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
 const PRICE_RAMP = { // cheap (green) -> expensive (red)
   light: ['#1a9850', '#91cf60', '#f6d860', '#fc8d59', '#d73027'],
   dark: ['#1f8a4c', '#7db356', '#d9bd4a', '#e07a4c', '#c9393a'],
@@ -289,6 +329,7 @@ class Fmt {
     this._time = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', timeZone: this.tz });
     this._day = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: this.tz });
     this._hm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: this.tz });
+    this._ymd = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: this.tz });
     this._hour = new Intl.DateTimeFormat(lang, { hour: '2-digit', hourCycle: 'h23', timeZone: this.tz });
     this._money = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 2, maximumFractionDigits: 2 });
     this._price = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 3, maximumFractionDigits: 3 });
@@ -307,6 +348,7 @@ class Fmt {
   price(v) { return v == null ? '—' : this._price.format(v); }
   kw(w) { return w == null ? '—' : this._n1.format(w / 1000) + ' kW'; }
   watt(w) { return w == null ? '—' : Math.abs(w) >= 1000 ? this.kw(w) : this._n0.format(w) + ' W'; }
+  ymd(ms) { return this._ymd.format(new Date(ms)); }
   pct(v) { return v == null ? '—' : this._n0.format(v) + '%'; }
   n1(v) { return v == null ? '—' : this._n1.format(v); }
   temp(v) { return v == null ? '—' : this._n1.format(v) + ' ' + this.tu; }
@@ -322,9 +364,9 @@ class Fmt {
 
 const BASE_CSS = `
   :host{display:block}
-  ha-card{padding:16px;overflow:hidden;height:100%;box-sizing:border-box}
-  .hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
-  .title{font-size:1.1em;font-weight:500;color:var(--primary-text-color);letter-spacing:.01em}
+  ha-card{padding:18px 20px;overflow:hidden;height:100%;box-sizing:border-box;border-radius:var(--ha-card-border-radius,16px)}
+  .hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+  .title{font-size:1.18em;font-weight:600;color:var(--primary-text-color);letter-spacing:.005em}
   .sub{font-size:.82em;color:var(--secondary-text-color)}
   .chip{display:inline-flex;align-items:center;gap:6px;font-size:.78em;padding:3px 10px;border-radius:999px;
         background:var(--secondary-background-color,rgba(127,127,127,.1));color:var(--primary-text-color);white-space:nowrap}
@@ -381,8 +423,8 @@ class HomeEMSBase extends HTMLElement {
     document.removeEventListener('visibilitychange', this._onVisible);
   }
   get data() { return Store.data[Store.key(this._config && this._config.entry_id)]; }
-  get dark() { return !!(this._hass && this._hass.themes && this._hass.themes.darkMode); }
-  get pal() { return PALETTE[this.dark ? 'dark' : 'light']; }
+  get dark() { return !!this._navy || !!(this._hass && this._hass.themes && this._hass.themes.darkMode); }
+  get pal() { return this._navy ? PALETTE.navy : PALETTE[this.dark ? 'dark' : 'light']; }
   get entryId() { return this._config && this._config.entry_id; }
   _render() {
     if (!this._hass || !this._config || !this.isConnected) return;
@@ -1560,51 +1602,503 @@ class HomeEMSApplianceCard extends HomeEMSSingleCard {
   }
 }
 
+
+/* ======================================================================= energy flow (summary) */
+// A house with what is configured around it; moving dashes show where the power goes. Below: where the use comes from now.
+const FLOW_CSS = `
+  .flow .scene{border-radius:14px;overflow:hidden;background:#22262e}
+  .flow .status:empty{display:none}
+  :host([hero]) ha-card{padding:0;overflow:hidden} :host([hero]) .flow .scene{border-radius:inherit}
+  .flow svg{width:100%;height:auto;display:block}
+  .flow .fl{animation:homeems-flow 1.2s linear infinite}
+  .flow .fl.rev{animation-direction:reverse}
+  @keyframes homeems-flow{to{stroke-dashoffset:-14}}
+  @media (prefers-reduced-motion:reduce){.flow .fl{animation:none}}
+  .flow .status{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+  .flow .si .sh{font-weight:600;font-size:1em;color:var(--primary-text-color)}
+  .flow .si .sp{color:var(--secondary-text-color);font-size:.92em;line-height:1.4;margin-top:2px}
+  .flow .si .sm{color:var(--secondary-text-color);font-size:.82em;margin-top:3px;font-variant-numeric:tabular-nums}
+`;
+class HomeEMSFlowCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }] }; }
+  get css() { return super.css + FLOW_CSS; }
+  // An isometric house at dusk: solar panels on the roof (when configured), a home battery on the front wall
+  // (when configured), a charger by the drive (when configured) with a car when one is plugged in, and the grid
+  // cable leaving under ground. The cables between them light up with moving dashes where power flows now.
+  body(d, f) {
+    const L = d.live || {}, b = d.battery;
+    const charger = (d.chargers || [])[0] || null;
+    const hasSolar = L.has_solar != null ? !!L.has_solar : L.solar_w != null;
+    const solar = hasSolar ? Math.max(0, L.solar_w || 0) : 0;
+    const grid = L.grid_w != null ? L.grid_w : d.grid_w;
+    const bat = b ? (L.battery_w != null ? L.battery_w : b.power_w) || 0 : 0;
+    const ev = L.ev_w || 0, dev = L.devices_w || 0;
+    const house = L.house_w != null ? L.house_w : grid != null ? Math.max(0, grid + solar - bat - ev - dev) : null;
+    const evW = charger ? Math.max(0, charger.power_w || ev) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
+
+    // ---- a low, almost frontal view of the long side: x to the right, y away from us (up-left), z up
+    const K = 16, uid = this._uid || (this._uid = Math.random().toString(36).slice(2, 8)), id = n => `hs-${n}-${uid}`;
+    const P = (x, y, z) => [x * K - y * K * 0.34, -y * K * 0.42 - z * K];
+    const pts = a => a.map(q => P(...q).map(v => v.toFixed(1)).join(',')).join(' ');
+    const poly = (a, fill, extra = '') => `<polygon points="${pts(a)}" fill="${fill}"${extra}/>`;
+    const path = a => a.map((q, i) => (i ? 'L' : 'M') + P(...q).map(v => v.toFixed(1)).join(' ')).join(' ');
+    // a run of cable on screen: points are [x, y] (screen) or [x, y, z] (scene); bends get a round corner
+    const rpath = (a, r = 6) => {
+      const q = a.map(v => v.length === 3 ? P(...v) : v), n = v => v.toFixed(1);
+      let d = `M${n(q[0][0])} ${n(q[0][1])}`;
+      for (let i = 1; i < q.length - 1; i++) {
+        const [px, py] = q[i - 1], [cx, cy] = q[i], [nx, ny] = q[i + 1];
+        const l1 = Math.hypot(cx - px, cy - py) || 1, l2 = Math.hypot(nx - cx, ny - cy) || 1, rr = Math.min(r, l1 / 2, l2 / 2);
+        d += ` L${n(cx - (cx - px) / l1 * rr)} ${n(cy - (cy - py) / l1 * rr)} Q${n(cx)} ${n(cy)} ${n(cx + (nx - cx) / l2 * rr)} ${n(cy + (ny - cy) / l2 * rr)}`;
+      }
+      const e = q[q.length - 1];
+      return d + ` L${n(e[0])} ${n(e[1])}`;
+    };
+    const box = (x0, x1, y0, y1, z0, z1, c) => // the faces we see: top, left end and front (towards us)
+      poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c.top)
+      + poly([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], c.side)
+      + poly([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c.front);
+    const VB = [-82, -182, 364, 252];
+
+    const W = 15, D = 6, h = 3.4, H = 6.3, o = 0.4, he = h - o * (H - h) / (D / 2);
+    const C = { wallTop: '#40454d', wallBot: '#2c2f35', end: '#25282d', roof: '#1a1c21', verge: '#3b4048', line: '#7ee396', idle: '#3c424c' };
+    const parts = [];
+    // sky, ground and a few trees in the dusk
+    const hz = -50;
+    parts.push(`<rect x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${hz - VB[1]}" fill="url(#${id('sky')})"/>`);
+    parts.push(`<rect x="${VB[0]}" y="${hz}" width="${VB[2]}" height="${VB[1] + VB[3] - hz}" fill="url(#${id('gnd')})"/>`);
+    const tree = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 1.3}" fill="#1a1f22" filter="blur(1.2px)"/>`;
+    parts.push(tree(-52, -66, 17), tree(-70, -52, 13), tree(-38, -50, 10), tree(250, -58, 15), tree(268, -46, 12), tree(236, -46, 9));
+    parts.push(`<ellipse cx="-20" cy="-2" rx="16" ry="6" fill="#192019"/><ellipse cx="226" cy="-1" rx="14" ry="5" fill="#192019"/>`);
+    parts.push(`<ellipse cx="${P(W / 2, 0, 0)[0]}" cy="2" rx="190" ry="9" fill="rgba(0,0,0,.45)" filter="blur(3px)"/>`);
+    // the driveway in front of the garage
+    parts.push(poly([[0.3, 0, 0], [5.8, 0, 0], [5.8, -7, 0], [0.3, -7, 0]], `url(#${id('drive')})`));
+    parts.push(`<path d="${path([[0.3, 0, 0], [0.3, -7, 0]])} ${path([[5.8, 0, 0], [5.8, -7, 0]])}" stroke="rgba(255,255,255,.07)" stroke-width="1"/>`);
+    // left gable end, front wall, roof
+    parts.push(poly([[0, 0, 0], [0, D, 0], [0, D, h], [0, D / 2, H], [0, 0, h]], C.end));
+    parts.push(poly([[0, 0, 0], [W, 0, 0], [W, 0, h], [0, 0, h]], `url(#${id('wall')})`));
+    // the garage on the left: open with its light on when a charger is configured, else a closed door
+    const gx0 = 0.5, gx1 = 5.6, gz = 2.95, gd = 5.4, opening = [[gx0, 0, 0], [gx1, 0, 0], [gx1, 0, gz], [gx0, 0, gz]];
+    let evAnchor = null, carSvg = '';
+    const afterWall = [];
+    if (charger) {
+      parts.push(`<clipPath id="${id('gar')}"><polygon points="${pts(opening)}"/></clipPath>`);
+      const inner = [poly([[gx0, gd, 0], [gx1, gd, 0], [gx1, gd, gz], [gx0, gd, gz]], '#191c21'),
+        poly([[gx0, 0, 0], [gx1, 0, 0], [gx1, gd, 0], [gx0, gd, 0]], '#202329'),
+        poly([[gx1, 0, 0], [gx1, gd, 0], [gx1, gd, gz], [gx1, 0, gz]], '#15171b'),
+        `<ellipse cx="${P(3, 2, gz)[0].toFixed(1)}" cy="${(P(3, 2, gz)[1] + 16).toFixed(1)}" rx="44" ry="24" fill="url(#${id('glow')})"/>`];
+      // the charger on the right-hand wall inside, its light green while it charges
+      const chY0 = 2.3, chY1 = 2.8, chX = gx1 - 0.16;
+      inner.push(box(chX, gx1, chY0, chY1, 1.0, 1.85, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
+      inner.push(poly([[chX - 0.01, chY0 + 0.15, 1.55], [chX - 0.01, chY0 + 0.35, 1.55], [chX - 0.01, chY0 + 0.35, 1.65], [chX - 0.01, chY0 + 0.15, 1.65]], charging ? '#7ee396' : '#8b929c'));
+      if (carHere) {
+        // the car on the driveway, nose to the street; its side profile runs along the depth
+        const cx0 = 2.0, cx1 = 3.95, yN = -4.75, sc = 0.9, Yc = u => yN + (4.8 - u) * sc;
+        const prof = [[0.3, 0.32], [4.75, 0.32], [4.8, 0.72], [4.35, 0.92], [3.35, 1.02], [2.75, 1.52], [1.45, 1.56], [0.75, 1.12], [0.3, 1.02]];
+        const glassEdges = new Set([4, 6]);
+        const car = [];
+        const cA = P(chX, chY0 + 0.25, 1.0), cT = P(cx1, -0.8, 0.85);
+        car.push(`<ellipse cx="${P((cx0 + cx1) / 2, yN + 2.05, 0)[0].toFixed(1)}" cy="${P(0, yN + 2.05, 0)[1].toFixed(1)}" rx="27" ry="12" fill="rgba(0,0,0,.5)" filter="blur(2px)"/>`);
+        car.push(`<path d="${rpath([cA, [cA[0], cT[1]], cT], 4)}" fill="none" stroke="${charging ? C.line : '#4a505a'}" stroke-width="1.3"${charging ? ` style="filter:drop-shadow(0 0 2px ${C.line})"` : ''}/>`);
+        const faces = [];
+        for (let i = 0; i < prof.length; i++) {
+          const [ua, za] = prof[i], [ub, zb] = prof[(i + 1) % prof.length];
+          const nu = zb - za, nz = -(ub - ua);
+          if (nu + 0.42 * nz <= 0.001) continue; // faces away from us
+          const fill = glassEdges.has(i) ? '#2a2e36' : nz > Math.abs(nu) ? '#f1f3f5' : '#d4d8dd';
+          faces.push([Math.min(Yc(ua), Yc(ub)), poly([[cx0, Yc(ua), za], [cx1, Yc(ua), za], [cx1, Yc(ub), zb], [cx0, Yc(ub), zb]], fill)]);
+        }
+        faces.sort((q, r) => r[0] - q[0]); // far ones first
+        car.push(...faces.map(q => q[1]));
+        car.push(poly(prof.map(([u, z]) => [cx0, Yc(u), z]), '#c3c8cf'));
+        car.push(poly([[cx0 - 0.01, Yc(1.55), 0.97], [cx0 - 0.01, Yc(2.62), 0.97], [cx0 - 0.01, Yc(2.62), 1.33], [cx0 - 0.01, Yc(1.6), 1.36], [cx0 - 0.01, Yc(1.05), 1.0]], '#2a2e36'));
+        car.push(poly([[cx0 - 0.01, Yc(2.72), 0.97], [cx0 - 0.01, Yc(3.25), 0.95], [cx0 - 0.01, Yc(2.72), 1.33]], '#2a2e36'));
+        // headlights and a dark lower grille on the nose
+        const yf = Yc(4.79) - 0.02;
+        car.push(poly([[cx0 + 0.08, yf, 0.6], [cx0 + 0.55, yf, 0.6], [cx0 + 0.55, yf, 0.68], [cx0 + 0.08, yf, 0.7]], '#fff4d6', ' style="filter:drop-shadow(0 0 2px #fff4d6)"'));
+        car.push(poly([[cx1 - 0.55, yf, 0.6], [cx1 - 0.08, yf, 0.6], [cx1 - 0.08, yf, 0.7], [cx1 - 0.55, yf, 0.68]], '#fff4d6', ' style="filter:drop-shadow(0 0 2px #fff4d6)"'));
+        car.push(poly([[cx0 + 0.5, yf, 0.36], [cx1 - 0.5, yf, 0.36], [cx1 - 0.5, yf, 0.46], [cx0 + 0.5, yf, 0.46]], '#3a3f47'));
+        const wheel = u => { const r = 0.34, a = [], hub = []; for (let i = 0; i < 20; i++) { const t = i / 20 * 2 * Math.PI; a.push([cx0 - 0.02, Yc(u) + r * Math.cos(t), 0.34 + r * Math.sin(t)]); hub.push([cx0 - 0.03, Yc(u) + r * 0.5 * Math.cos(t), 0.34 + r * 0.5 * Math.sin(t)]); } return poly(a, '#0c0d10') + poly(hub, '#9aa1ab'); };
+        car.push(wheel(1.2), wheel(3.85));
+        carSvg = car.join('');
+      }
+      parts.push(`<g clip-path="url(#${id('gar')})">${inner.join('')}</g>`);
+      afterWall.push(carSvg);
+      evAnchor = P(chX, (chY0 + chY1) / 2, 1.85);
+    } else {
+      parts.push(poly(opening, '#2b2f36'));
+      for (let k = 1; k < 7; k++) parts.push(`<path d="${path([[gx0, -0.01, gz * k / 7], [gx1, -0.01, gz * k / 7]])}" stroke="#1f2227" stroke-width="1"/>`);
+    }
+    parts.push(`<path d="${path([[gx0, -0.01, 0], [gx0, -0.01, gz], [gx1, -0.01, gz], [gx1, -0.01, 0]])}" fill="none" stroke="#3f444c" stroke-width="1.2"/>`);
+    parts.push(...afterWall);
+    // the big window on the right, warm when the house uses power
+    const lit = (house || 0) > 30, wx0 = 10.3, wx1 = 13.9, wz0 = 0.15, wz1 = 2.7;
+    parts.push(poly([[wx0, -0.01, wz0], [wx1, -0.01, wz0], [wx1, -0.01, wz1], [wx0, -0.01, wz1]], lit ? `url(#${id('win')})` : '#232a35'));
+    parts.push(`<path d="${path([[wx0, -0.02, wz0], [wx1, -0.02, wz0], [wx1, -0.02, wz1], [wx0, -0.02, wz1], [wx0, -0.02, wz0]])} ${path([[(wx0 + wx1) / 2 - 0.6, -0.02, wz0], [(wx0 + wx1) / 2 - 0.6, -0.02, wz1]])} ${path([[wx1 - 0.6, -0.02, wz0], [wx1 - 0.6, -0.02, wz1]])}" fill="none" stroke="#121418" stroke-width="2"/>`);
+    if (lit) parts.push(`<ellipse cx="${P((wx0 + wx1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="52" ry="8" fill="url(#${id('spill')})"/>`);
+    // roof: the front slope with its verge, the left verge over the gable
+    const slope = (x, v) => [x, -o + v * (D / 2 + o), he + v * (H - he)];
+    parts.push(poly([slope(-o, 0), slope(W + o, 0), slope(W + o, 1), slope(-o, 1)], C.roof));
+    parts.push(`<path d="${path([[-o, -o, he], [-o, D / 2, H], [-o, D + o, he]])}" fill="none" stroke="${C.verge}" stroke-width="3" stroke-linejoin="round"/>`);
+    parts.push(`<path d="${path([slope(-o, 0), slope(W + o, 0)])}" fill="none" stroke="${C.verge}" stroke-width="2.6"/>`);
+    parts.push(`<path d="${path([slope(W + o, 0), slope(W + o, 1)])} ${path([slope(-o, 1), slope(W + o, 1)])}" fill="none" stroke="#4a5059" stroke-width="1.4" stroke-linecap="round"/>`);
+    let solarAnchor = null;
+    if (hasSolar) {
+      const cols = 8, rows = 3, x0 = 5.4, x1 = W - 0.3, v0 = 0.12, v1 = 0.92, gx = 0.05, gv = 0.012;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
+        const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
+        parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
+        parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
+      }
+      solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
+    }
+    // light lines on the wall, all meeting at the box in the middle
+    const jx0 = 8.45, jx1 = 9.0, jxc = (jx0 + jx1) / 2, yw = -0.04;
+    const cable = (a, w, reverse, col = C.line) => {
+      const dd = rpath(a), on = Math.abs(w) >= 15;
+      return on ? `<path d="${dd}" fill="none" stroke="${col}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" style="filter:drop-shadow(0 0 2.5px ${col})"/>`
+          + `<path class="fl${reverse ? ' rev' : ''}" d="${dd}" fill="none" stroke="#fffbea" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2 12"/>`
+        : `<path d="${dd}" fill="none" stroke="${C.idle}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+    };
+    if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, '#f5c542'));
+    parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false));
+    const gY = P(0, -1.1, 0)[1], gEnd = [P(W + 1.3, 0, 0)[0], gY];
+    parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
+    if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, false));
+    let batAnchor = null;
+    if (b) {
+      parts.push(cable([[jx0, yw, 1.8], [7.45, yw, 1.8]], bat, bat < 0));
+      // a white wall battery with a light strip that shows its charge
+      parts.push(box(6.25, 7.45, -0.34, 0, 0.2, 2.45, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
+      const soc = clamp(b.soc || 0, 0, 100) / 100;
+      parts.push(poly([[6.38, -0.35, 0.4], [6.46, -0.35, 0.4], [6.46, -0.35, 0.4 + 1.85 * soc], [6.38, -0.35, 0.4 + 1.85 * soc]], C.line, ` style="filter:drop-shadow(0 0 2px ${C.line})"`));
+      batAnchor = P(6.85, -0.34, 0.2);
+    }
+    parts.push(box(jx0, jx1, -0.16, 0, 1.45, 2.15, { top: '#5d636c', side: '#3a3e45', front: '#4a4f57' }));
+    // labels with leader lines, like a product shot
+    const kw = w => f.watt(Math.abs(w || 0));
+    const chip = (anchor, cx, cy, iconName, cap, valueHtml, valueLen) => {
+      const w = Math.max(cap.length * 4.9, valueLen * 7.4) + 44, hgt = 34, x0 = clamp(cx - w / 2, VB[0] + 3, VB[0] + VB[2] - 3 - w), y0 = cy - hgt / 2;
+      const inside = anchor[0] >= x0 + 8 && anchor[0] <= x0 + w - 8;
+      const ly = anchor[1] < y0 ? y0 : y0 + hgt;
+      const line = inside ? `M${anchor[0].toFixed(1)} ${anchor[1].toFixed(1)} V${ly}`
+        : rpath([anchor, [anchor[0], cy], [anchor[0] < x0 ? x0 : x0 + w, cy]], 6);
+      return `<path d="${line}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1"/>
+        <circle cx="${anchor[0].toFixed(1)}" cy="${anchor[1].toFixed(1)}" r="2.3" fill="#fff"/>
+        <rect x="${x0}" y="${y0}" width="${w}" height="${hgt}" rx="8" fill="rgba(22,25,31,.88)" stroke="rgba(255,255,255,.2)"/>
+        <svg x="${x0 + 9}" y="${y0 + 8}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e7eaf0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${LINE_ICONS[iconName]}</svg>
+        <text x="${x0 + 34}" y="${y0 + 14}" font-size="8.5" fill="#c3c8d0">${esc(cap)}</text>
+        <text x="${x0 + 34}" y="${y0 + 27.5}" font-size="12.5" font-weight="500" fill="#f4f5f7">${valueHtml}</text>`;
+    };
+    const labels = [];
+    if (solarAnchor) labels.push(chip(solarAnchor, solarAnchor[0] - 20, -156, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length));
+    labels.push(chip(P((wx0 + wx1) / 2 + 0.3, 0, wz1 - 0.6), 248, -98, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length));
+    if (evAnchor) {
+      const v = charging ? kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
+      labels.push(chip(evAnchor, -30, -112, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="11" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7));
+    }
+    if (batAnchor) {
+      const v = Math.abs(bat) < 15 ? f.pct(b.soc) : `${f.pct(b.soc)} · ${kw(bat)}`;
+      labels.push(chip(batAnchor, batAnchor[0] - 34, 46, 'battery', f.s('fl_bat') + (Math.abs(bat) < 15 ? '' : ' · ' + f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')), esc(v), v.length));
+    }
+    if (grid != null) { const gA = gEnd; labels.push(chip(gA, 252, 46, 'grid', `${f.s('fl_grid')}${Math.abs(grid) < 15 ? '' : ' · ' + f.s(grid >= 0 ? 'fl_import' : 'fl_export')}`, esc(kw(grid)), kw(grid).length)); }
+    const svg = `<svg viewBox="${VB.join(' ')}" role="img" aria-label="${esc(f.s('fl_title'))}">
+      <defs><linearGradient id="${id('panel')}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d3856"/><stop offset=".55" stop-color="#1d2438"/><stop offset="1" stop-color="#262f49"/></linearGradient>
+        <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2029"/><stop offset="1" stop-color="#262c37"/></linearGradient>
+        <linearGradient id="${id('gnd')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262a31"/><stop offset="1" stop-color="#1b1e23"/></linearGradient>
+        <linearGradient id="${id('wall')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.wallTop}"/><stop offset="1" stop-color="${C.wallBot}"/></linearGradient>
+        <linearGradient id="${id('bat')}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e9ecf0"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+        <linearGradient id="${id('win')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7dca2"/><stop offset=".6" stop-color="#d9a964"/><stop offset="1" stop-color="#8a6236"/></linearGradient>
+        <linearGradient id="${id('drive')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d3138"/><stop offset="1" stop-color="#25282e"/></linearGradient>
+        <radialGradient id="${id('glow')}"><stop offset="0" stop-color="rgba(255,240,215,.22)"/><stop offset="1" stop-color="rgba(255,240,215,0)"/></radialGradient>
+        <radialGradient id="${id('spill')}"><stop offset="0" stop-color="rgba(247,206,140,.28)"/><stop offset="1" stop-color="rgba(247,206,140,0)"/></radialGradient></defs>
+      ${parts.join('')}${labels.join('')}</svg>`;
+
+    // ---- system status in words: what powers the house now, and the battery's next step
+    const use = (house || 0) + ev + dev;
+    const items = [];
+    if (use >= 15) {
+      const fromSolar = Math.min(solar, use), fromBat = Math.min(Math.max(0, -bat), use - fromSolar), fromGrid = Math.max(0, use - fromSolar - fromBat);
+      const src = [['solar', fromSolar], ['battery', fromBat], ['grid', fromGrid]].sort((a, c) => c[1] - a[1]);
+      const mix = [['fl_solar', fromSolar], ['fl_bat', fromBat], ['fl_grid', fromGrid]].filter(x => x[1] / use >= 0.005)
+        .map(([k, v]) => `${f.pct(v / use * 100)} ${f.s(k).toLowerCase()}`).join(' · ');
+      items.push([f.s('st_by_' + src[0][0]), b && b.reason ? f.s('r_' + b.reason) : '', mix]);
+    } else items.push([f.s('st_quiet'), b && b.reason ? f.s('r_' + b.reason) : '', '']);
+    if (b) {
+      const fut = (d.slots || []).filter(x => x.e > d.now && x.action);
+      const cur = fut[0] && fut[0].action;
+      const nx = fut.find(x => x.s > d.now && x.action !== cur && ['charge_grid', 'charge_solar', 'discharge', 'export'].includes(x.action));
+      if (nx) {
+        const price = nx.action === 'export' ? nx.ep : nx.ip;
+        const pr = price == null ? '—' : f.cur === 'EUR' ? f._n0.format(price * 100) + ' ct' : f.price(price);
+        items.push([f.s('nx_' + nx.action, { t: f.when(nx.s, d.now) }), f.s('nxt_' + nx.action, { t: f.time(nx.s), p: pr }), '']);
+      }
+    }
+    const status = this._config.status === false ? '' : items.map(([hd, txt, mix]) => `<div class="si"><div class="sh">${esc(hd)}</div>${txt ? `<div class="sp">${esc(txt)}</div>` : ''}${mix ? `<div class="sm">${esc(mix)}</div>` : ''}</div>`).join('');
+    return `${this._config.title ? this._head(this._config.title) : ''}<div class="flow"><div class="scene">${svg}</div><div class="status">${status}</div></div>`;
+  }
+  getCardSize() { return 6; }
+}
+
+
+/* ======================================================================= stats list (one tile per part) */
+const STATS_CSS = `
+  ha-card{background:none;border:none;padding:0;box-shadow:none}
+  .tiles{display:flex;flex-direction:column;gap:12px}
+  .tl{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:4px 14px;padding:16px 18px;
+      background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--ha-card-border-color,var(--divider-color));
+      border-radius:var(--ha-card-border-radius,16px);color:var(--primary-text-color);cursor:pointer;transition:border-color .15s}
+  .tl:hover{border-color:rgba(255,255,255,.18)}
+  .tl .ic{color:var(--secondary-text-color);display:flex;justify-content:center}
+  .tl .ln{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .tl .lb{font-size:1.05em;font-weight:600}
+  .tl .vl{font-size:1.35em;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tl .rt{font-size:.88em;color:var(--secondary-text-color);margin-top:2px}
+  .tl .pb{height:7px;border-radius:4px;background:rgba(127,127,127,.25);margin-top:9px;overflow:hidden}
+  .tl .pb i{display:block;height:100%;border-radius:4px}
+`;
+// kWh per part today (local day) from the measured quarters
+function todayTotals(d, f) {
+  const day = f.ymd(d.now), out = { solar: 0, use: 0, house: 0, imp: 0, exp: 0, charged: 0, ev: 0 };
+  const evIds = new Set((d.chargers || []).map(c => c.id));
+  for (const h of d.history || []) {
+    if (f.ymd(h.s) !== day) continue;
+    const k = (h.e - h.s) / 3600000 / 1000;
+    const loads = h.loads || {};
+    const ev = Object.entries(loads).filter(([id]) => evIds.has(id)).reduce((a, [, w]) => a + w, 0);
+    const other = Object.entries(loads).filter(([id]) => !evIds.has(id)).reduce((a, [, w]) => a + w, 0);
+    out.solar += (h.solar || 0) * k; out.house += ((h.house || 0) + other) * k; out.ev += ev * k;
+    out.imp += Math.max(0, h.grid || 0) * k; out.exp += Math.max(0, -(h.grid || 0)) * k; out.charged += Math.max(0, h.bat || 0) * k;
+  }
+  out.use = out.house + out.ev;
+  return out;
+}
+class HomeEMSStatsCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [] }; }
+  get css() { return super.css + STATS_CSS; }
+  body(d, f) {
+    const p = this.pal, L = d.live || {}, b = d.battery, charger = (d.chargers || [])[0] || null;
+    const hasSolar = L.has_solar != null ? !!L.has_solar : L.solar_w != null;
+    const T = todayTotals(d, f), kwh = v => `${f.n1(v)} kWh`, kw = w => f.kw(Math.abs(w || 0));
+    const bat = b ? (L.battery_w != null ? L.battery_w : b.power_w) || 0 : 0;
+    const tile = (tab, icon, label, value, right) => `<div class="tl" data-tab="${tab}" role="button" tabindex="0"><span class="ic">${lineIcon(icon, 30, 'currentColor', 1.5)}</span>
+      <span><div class="ln"><span class="lb">${esc(label)}</span><span class="vl">${value}</span></div><div class="rt">${right}</div></span></div>`;
+    const rows = [];
+    if (hasSolar) rows.push(tile('planning', 'sun', f.s('fl_solar'), esc(kw(L.solar_w)), esc(f.s('today_v', { v: kwh(T.solar) }))));
+    if (b) {
+      const st = Math.abs(bat) < 15 ? f.s('fl_idle') : `${f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(bat)}`;
+      rows.push(tile('devices', 'battery', f.s('fl_bat'), esc(f.pct(b.soc)),
+        `${esc(st)}<div class="pb"><i style="width:${clamp(b.soc || 0, 0, 100)}%;background:${p.battery}"></i></div>`));
+    }
+    rows.push(tile('planning', 'home', f.s('fl_house'), esc(kw((L.house_w || 0) + (L.devices_w || 0))), esc(f.s('today_v', { v: kwh(T.house) }))));
+    const g = L.grid_w != null ? L.grid_w : d.grid_w;
+    rows.push(tile('planning', 'grid', f.s('fl_grid'), esc((g != null && g < -15 ? '−' : '') + kw(g)),
+      esc(f.s('today_imp', { i: kwh(T.imp) }) + (T.exp >= 0.05 ? f.s('today_exp', { e: kwh(T.exp) }) : ''))));
+    if (charger) rows.push(tile('devices', 'plug', f.s('fl_charger'), esc(kw(charger.power_w)), esc(f.s('today_v', { v: kwh(T.ev) }))));
+    return `<div class="tiles">${rows.join('')}</div>`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    for (const t of this.shadowRoot.querySelectorAll('.tl')) {
+      const go = () => this.dispatchEvent(new CustomEvent('homeems-nav', { detail: { tab: t.dataset.tab }, bubbles: true, composed: true }));
+      t.addEventListener('click', go);
+      t.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
+    }
+  }
+}
+
+/* ======================================================================= energy of a day (area chart) */
+const ENERGY_CSS = `
+  .eh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .eh .sub{margin-top:3px;font-size:.88em}
+  .pills{display:inline-flex;background:rgba(127,127,127,.12);border-radius:12px;padding:3px;gap:2px}
+  .pills button{border:none;background:none;color:var(--secondary-text-color);font:inherit;font-size:.86em;padding:6px 14px;border-radius:9px;cursor:pointer}
+  .pills button.on{background:rgba(127,127,127,.22);color:var(--primary-text-color);font-weight:500}
+  .wrap{position:relative} svg.ec{display:block;width:100%}
+  .lg{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 22px;font-size:.86em;color:var(--primary-text-color);margin-top:6px}
+  .lg span{display:inline-flex;align-items:center;gap:7px} .lg i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .lg .ls{color:var(--secondary-text-color)}
+`;
+class HomeEMSEnergyCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }] }; }
+  get css() { return super.css + ENERGY_CSS; }
+  body(d, f) {
+    const day = this._day || 'today';
+    const T = todayTotals(d, f);
+    const m = this._series(d, f, day);
+    const gen = m.reduce((a, q) => a + (q.solar || 0) * (q.e - q.s) / 3.6e9, 0), use = m.reduce((a, q) => a + (q.use || 0) * (q.e - q.s) / 3.6e9, 0);
+    const sub = day === 'today' ? f.s('en_total', { g: `${f.n1(gen)} kWh`, u: `${f.n1(use)} kWh` }) : f.s('en_expect', { g: `${f.n1(gen)} kWh`, u: `${f.n1(use)} kWh` });
+    void T;
+    return `<div class="eh"><div><div class="title">${esc(this._config.title || f.s(day === 'today' ? 'en_today' : 'en_tomorrow'))}</div><div class="sub">${esc(sub)}</div></div>
+      <div class="pills">${['today', 'tomorrow'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('en_tab_' + k))}</button>`).join('')}</div></div>
+      <div class="wrap"><svg class="ec" id="svg"></svg><div class="tip" id="tip"></div></div><div class="lg" id="lg"></div>`;
+  }
+  // quarters of the chosen local day: measured where we have them, the plan for the rest
+  _series(d, f, day) {
+    const hm = f.hm(d.now).split(':').map(Number);
+    const midnight = d.now - ((hm[0] * 60 + hm[1]) * 60000) - (d.now % 60000);
+    const t0 = day === 'today' ? midnight : midnight + 86400000, t1 = t0 + 86400000;
+    const out = [], seen = new Set();
+    const loads = q => Object.values(q.loads || {}).reduce((a, w) => a + w, 0);
+    for (const h of d.history || []) {
+      if (h.s < t0 || h.s >= t1) continue;
+      seen.add(h.s);
+      out.push({ s: h.s, e: h.e, m: true, solar: h.solar || 0, use: (h.house || 0) + loads(h), bat: Math.max(0, h.bat || 0) });
+    }
+    for (const q of d.slots || []) {
+      if (q.s < t0 || q.s >= t1 || seen.has(q.s) || q.e <= d.now - 900000) continue;
+      out.push({ s: q.s, e: q.e, m: false, solar: q.solar || 0, use: (q.house || 0) + loads(q), bat: Math.max(0, q.bat || 0) });
+    }
+    out.sort((a, b) => a.s - b.s);
+    out.t0 = t0; out.t1 = t1;
+    return out;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    for (const btn of this.shadowRoot.querySelectorAll('.pills button')) btn.addEventListener('click', () => { this._day = btn.dataset.day; this.rerender(); });
+    const p = this.pal, svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
+    const day = this._day || 'today', q = this._series(d, f, day);
+    const W = Math.max(300, this.clientWidth - 40), H = W < 520 ? 210 : 250, L = 44, R = 10, T = 22, B = 26;
+    const iw = W - L - R, ih = H - T - B, t0 = q.t0, t1 = q.t1;
+    const X = t => L + (t - t0) / (t1 - t0) * iw;
+    const series = [['solar', '#f5c542', 'en_solar'], ['use', '#5b93f0', 'en_use'], ['bat', '#a585f5', 'en_bat']];
+    const peak = Math.max(1000, ...q.map(x => Math.max(x.solar, x.use, x.bat)));
+    const step = [500, 1000, 2000, 2500, 5000, 10000].find(st => peak / st <= 6) || 20000, top = Math.ceil(peak / step) * step;
+    const Y = w => T + ih - w / top * ih;
+    const parts = [];
+    for (let v = 0; v <= top + 1; v += step) {
+      parts.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${p.grid}" stroke-width="1"/>`);
+      parts.push(`<text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${p.ink2}">${esc(f.n1(v / 1000))} kW</text>`);
+    }
+    for (let hr = 0; hr < 24; hr += W < 520 ? 6 : 3) {
+      const t = t0 + hr * 3600000;
+      parts.push(`<text x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${hr ? 'middle' : 'start'}" font-size="11" fill="${p.ink2}">${String(hr).padStart(2, '0')}:00</text>`);
+    }
+    // smooth curves: a cubic segment between each pair of quarter midpoints
+    const curve = pts => pts.map((pt, i) => i === 0 ? `M${pt[0].toFixed(1)} ${pt[1].toFixed(1)}` : (() => { const pr = pts[i - 1], xm = (pr[0] + pt[0]) / 2; return `C${xm.toFixed(1)} ${pr[1].toFixed(1)} ${xm.toFixed(1)} ${pt[1].toFixed(1)} ${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`; })()).join(' ');
+    const defs = [];
+    for (const [k, c] of series) {
+      defs.push(`<linearGradient id="eg-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset="1" stop-color="${c}" stop-opacity=".02"/></linearGradient>`);
+      for (const measured of [true, false]) {
+        // the measured part and the planned part, joined at the last measured quarter
+        let part = q.filter(x => x.m === measured);
+        if (!measured) { const lastM = q.filter(x => x.m).slice(-1); part = lastM.concat(part); }
+        if (part.length < 2) continue;
+        const pts = part.map(x => [X((x.s + x.e) / 2), Y(x[k])]);
+        const line = curve(pts), area = `${line} L${pts[pts.length - 1][0].toFixed(1)} ${Y(0).toFixed(1)} L${pts[0][0].toFixed(1)} ${Y(0).toFixed(1)} Z`;
+        parts.push(`<path d="${area}" fill="url(#eg-${k})" opacity="${measured ? 1 : 0.45}"/>`);
+        parts.push(`<path d="${line}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"${measured ? '' : ' stroke-dasharray="5 4" opacity=".85"'}/>`);
+      }
+    }
+    if (day === 'today' && d.now > t0 && d.now < t1) {
+      const xn = X(d.now);
+      parts.push(`<line x1="${xn}" x2="${xn}" y1="${T - 4}" y2="${T + ih}" stroke="${p.ink2}" stroke-dasharray="3 3"/>`);
+      const lbl = f.s('en_now'), lw = lbl.length * 6.5 + 16;
+      parts.push(`<rect x="${xn - lw / 2}" y="${T - 20}" width="${lw}" height="18" rx="9" fill="${p.ink}" fill-opacity=".1" stroke="${p.axis}"/><text x="${xn}" y="${T - 7}" text-anchor="middle" font-size="11" fill="${p.ink}">${esc(lbl)}</text>`);
+    }
+    parts.push(`<line id="cross" y1="${T}" y2="${T + ih}" stroke="${p.ink2}" visibility="hidden"/><g id="dots"></g><rect id="hit" x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>`);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+    svg.innerHTML = `<defs>${defs.join('')}</defs>${parts.join('')}`;
+    this.shadowRoot.getElementById('lg').innerHTML = series.map(([, c, k]) => `<span><i style="background:${c}"></i>${esc(f.s(k))}</span>`).join('')
+      + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2"/></svg>${esc(f.s('en_measured'))}</span>`
+      + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>${esc(f.s('en_expected'))}</span>`;
+    // hover: a line and a dot per series, with the values of that quarter
+    const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), dots = svg.querySelector('#dots');
+    const hide = () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dots.innerHTML = ''; this.hover(false); };
+    hit.addEventListener('pointermove', ev => {
+      this.hover(true);
+      const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width, t = t0 + (mx - L) / iw * (t1 - t0);
+      const x = q.find(z => z.s <= t && t < z.e);
+      if (!x) { hide(); return; }
+      const cx = X((x.s + x.e) / 2);
+      cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+      dots.innerHTML = series.map(([k, c]) => `<circle cx="${cx}" cy="${Y(x[k])}" r="4" fill="${c}" stroke="var(--card-background-color)" stroke-width="2"/>`).join('');
+      tip.innerHTML = `<div><b>${esc(f.time(x.s))}–${esc(f.time(x.e))}</b><span class="tag">${esc(f.s(x.m ? 'en_measured' : 'en_expected'))}</span></div>`
+        + series.map(([k, c, lk]) => `<div class="row"><span class="k"><i class="sw" style="background:${c}"></i>${esc(f.s(lk))}</span><b>${esc(f.watt(x[k]))}</b></div>`).join('');
+      tip.style.display = 'block';
+      const px = cx * r.width / W, tw = tip.offsetWidth;
+      tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px'; tip.style.top = '10px';
+    });
+    hit.addEventListener('pointerleave', hide);
+  }
+  getCardSize() { return 5; }
+}
+
 /* ======================================================================= dashboard panel (sidebar, with tabs) */
 // Registered by the integration as a sidebar page: no YAML, no resources to add.
 const TABS = ['overview', 'planning', 'devices', 'charging'];
 class HomeEMSPanel extends HTMLElement {
-  constructor() { super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update(); }
+  constructor() {
+    super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
+    this._onNav = ev => { if (ev.detail && TABS.includes(ev.detail.tab)) this._go(ev.detail.tab); };
+  }
   set hass(h) { this._hass = h; if (!this._built) this._build(); for (const c of this._cards) c.hass = h; this._update(); }
   set narrow(n) { this._narrow = n; this._update(); }
   set panel(p) { this._panel = p; }
   set route(_r) {}
-  connectedCallback() { Store.listeners.add(this._onStore); }
-  disconnectedCallback() { Store.listeners.delete(this._onStore); }
+  connectedCallback() {
+    Store.listeners.add(this._onStore);
+    this.addEventListener('homeems-nav', this._onNav);
+    this._clock = setInterval(() => this._tick(), 5000);
+  }
+  disconnectedCallback() { Store.listeners.delete(this._onStore); this.removeEventListener('homeems-nav', this._onNav); clearInterval(this._clock); }
   get _entry() { return (this._panel && this._panel.config && this._panel.config.entry_id) || undefined; }
   get _tab() { const t = (location.hash || '').replace('#', ''); return TABS.includes(t) ? t : (localStorage.getItem('homeems-tab') || 'overview'); }
+  _go(tab) {
+    localStorage.setItem('homeems-tab', tab);
+    window.history.replaceState(window.history.state, '', '#' + tab);
+    this._update();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
   _build() {
     this._built = true;
+    // HomeEMS has its own look: dark navy, whatever the Home Assistant theme. The cards inherit these variables.
     this.shadowRoot.innerHTML = `<style>
-      :host{display:block;min-height:100vh;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,inherit)}
-      header{position:sticky;top:0;z-index:3;background:var(--app-header-background-color,var(--primary-background-color));
-             color:var(--app-header-text-color,var(--primary-text-color));border-bottom:1px solid var(--divider-color,rgba(0,0,0,.1))}
-      .bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px 0 4px;box-sizing:border-box;max-width:1800px;margin:0 auto}
-      .logo{width:30px;height:30px;border-radius:7px;flex:none;margin-left:4px}
-      .ttl{font-size:20px;font-weight:400;flex:1;padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .ctl{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(127,127,127,.14);cursor:pointer;border:none;color:inherit;font-family:inherit}
-      .ctl .dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.6}
-      .ctl.on .dot{background:var(--success-color,#0aac23);opacity:1}
-      .ctl .tg{position:relative;width:34px;height:20px;border-radius:10px;background:rgba(127,127,127,.45);flex:none}
-      .ctl .tg::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
-      .ctl.on .tg{background:var(--primary-color)} .ctl.on .tg::after{left:17px}
-      nav{display:flex;gap:4px;max-width:1800px;margin:0 auto;padding:0 12px;overflow-x:auto;scrollbar-width:none}
-      nav button{border:none;background:none;color:inherit;opacity:.72;font:inherit;font-size:14px;font-weight:500;padding:12px 14px 10px;cursor:pointer;
-                 border-bottom:2px solid transparent;white-space:nowrap;letter-spacing:.02em}
-      nav button.on{opacity:1;border-bottom-color:var(--primary-color);color:var(--primary-color)}
-      nav button:hover{opacity:1}
-      main{max-width:1800px;margin:0 auto;padding:16px}
-      .pane{display:none;gap:16px} .pane.on{display:grid}
-      .two{grid-template-columns:minmax(300px,360px) minmax(0,1fr);align-items:start}
+      :host{display:block;min-height:100vh;color-scheme:dark;
+        --primary-background-color:#0e131d;--secondary-background-color:rgba(255,255,255,.05);--card-background-color:#161d2b;--ha-card-background:#161d2b;
+        --primary-text-color:#eef1f6;--secondary-text-color:#94a0b4;--divider-color:rgba(255,255,255,.08);--primary-color:#4f8cff;--text-primary-color:#fff;
+        --success-color:#34d399;--warning-color:#fbbf24;--error-color:#f87171;--disabled-text-color:#5b6475;
+        --ha-card-border-radius:18px;--ha-card-border-color:rgba(255,255,255,.07);--ha-card-border-width:1px;--ha-card-box-shadow:none;
+        background:radial-gradient(1100px 520px at 15% -8%,#1b2742 0%,rgba(27,39,66,0) 60%),#0e131d;color:var(--primary-text-color);
+        font-family:var(--paper-font-body1_-_font-family,inherit)}
+      header{position:sticky;top:0;z-index:3;background:rgba(14,19,29,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+             border-bottom:1px solid rgba(255,255,255,.06)}
+      .bar{display:flex;align-items:center;gap:12px;padding:14px 20px 10px;max-width:1600px;margin:0 auto;box-sizing:border-box}
+      .logo{width:34px;height:34px;border-radius:9px;flex:none}
+      .tt{flex:1;min-width:0}
+      h1{font-size:26px;font-weight:600;margin:0;letter-spacing:.005em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .st{font-size:14px;color:var(--secondary-text-color);margin-top:2px}
+      .live{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:500;color:inherit;padding:8px 14px;border-radius:999px;
+            background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.06);cursor:pointer}
+      .live .dt{width:9px;height:9px;border-radius:50%;background:#6b7280}
+      .live.on .dt{background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.18)}
+      .clock{font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
+      nav{display:flex;gap:4px;max-width:1600px;margin:0 auto;padding:0 20px 12px;overflow-x:auto;scrollbar-width:none;box-sizing:border-box}
+      nav .pl{display:inline-flex;gap:2px;padding:4px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.05)}
+      nav button{border:none;background:none;color:var(--secondary-text-color);font:inherit;font-size:14px;font-weight:500;padding:8px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
+      nav button.on{background:rgba(255,255,255,.1);color:var(--primary-text-color)}
+      nav button:hover{color:var(--primary-text-color)}
+      main{max-width:1600px;margin:0 auto;padding:20px;box-sizing:border-box}
+      .pane{display:none;gap:18px} .pane.on{display:grid}
+      .ov{grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr);align-items:start}
+      .ov .full{grid-column:1/-1}
+      .tri{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:18px;align-items:start}
       .one{grid-template-columns:minmax(0,1fr)}
-      .col{display:flex;flex-direction:column;gap:16px;min-width:0}
-      @media (max-width:870px){.two{grid-template-columns:minmax(0,1fr)} main{padding:8px} .pane{gap:8px} .ctl .lbl{display:none}}
+      @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px} .tri{gap:12px}
+        .bar{padding:10px 12px 8px} nav{padding:0 12px 10px} h1{font-size:22px} .st{display:none}}
+      @media (max-width:520px){.live .lb{display:none} .logo{display:none}}
     </style>
-    <header><div class="bar"><span id="menu"></span><img class="logo" src="${ASSET_BASE}homeems-logo.png" alt=""><span class="ttl" id="ttl">HomeEMS</span>
-      <button class="ctl" id="ctl" title=""><span class="dot"></span><span class="lbl" id="ctl-l"></span><span class="tg"></span></button></div>
-      <nav id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</nav></header>
+    <header><div class="bar"><span id="menu"></span><img class="logo" src="${ASSET_BASE}homeems-logo.png" alt="">
+      <div class="tt"><h1 id="ttl">HomeEMS</h1><div class="st" id="sub"></div></div>
+      <button class="live" id="ctl" title=""><span class="dt"></span><span class="lb" id="ctl-l"></span></button><span class="clock" id="clock"></span></div>
+      <nav><div class="pl" id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</div></nav></header>
     <main>
-      <section class="pane two" id="p-overview"><div class="col" id="ov-l"></div><div class="col" id="ov-r"></div></section>
+      <section class="pane ov" id="p-overview">
+        <div id="ov-hero"></div><div id="ov-side"></div>
+        <div class="full" id="ov-chart"></div>
+        <div class="full tri" id="ov-more"></div>
+      </section>
       <section class="pane one" id="p-planning"></section>
       <section class="pane one" id="p-devices"></section>
       <section class="pane one" id="p-charging"></section>
@@ -1612,27 +2106,31 @@ class HomeEMSPanel extends HTMLElement {
     const cfg = this._entry ? { entry_id: this._entry } : {};
     const add = (tag, conf, where) => {
       const el = document.createElement(tag);
+      el._navy = true;
       el.setConfig(Object.assign({}, cfg, conf));
       this.shadowRoot.getElementById(where).appendChild(el);
       this._cards.push(el);
       return el;
     };
-    add('homeems-status-card', {}, 'ov-l');
-    add('homeems-battery-budget-card', { hide_missing: true }, 'ov-l');
-    add('homeems-price-card', { hours: 24 }, 'ov-l');
-    add('homeems-plan-card', { hours: 12 }, 'ov-r');
+    add('homeems-flow-card', { status: false }, 'ov-hero').setAttribute('hero', '');
+    add('homeems-stats-card', {}, 'ov-side');
+    add('homeems-energy-card', {}, 'ov-chart');
+    add('homeems-status-card', {}, 'ov-more');
+    add('homeems-price-card', { hours: 24 }, 'ov-more');
+    add('homeems-battery-budget-card', { hide_missing: true }, 'ov-more');
     add('homeems-plan-card', { hours: 24 }, 'p-planning');
     add('homeems-schedule-card', { hours: 24 }, 'p-planning');
     add('homeems-devices-card', {}, 'p-devices');
-    this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
-      localStorage.setItem('homeems-tab', b.dataset.tab);
-      window.history.replaceState(window.history.state, '', '#' + b.dataset.tab);
-      this._update();
-    }));
+    this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => this._go(b.dataset.tab)));
     this.shadowRoot.getElementById('ctl').addEventListener('click', () => {
       const d = Store.data[Store.key(this._entry)], id = d && d.entities && d.entities.hub && d.entities.hub.control_active;
       if (id) Store.act(this._hass, this._entry, 'switch', d.active ? 'turn_off' : 'turn_on', { entity_id: id });
     });
+  }
+  _tick() {
+    if (!this._hass || !this._built) return;
+    const f = new Fmt(this._hass, Store.data[Store.key(this._entry)]);
+    this.shadowRoot.getElementById('clock').textContent = f.time(Date.now());
   }
   _update() {
     if (!this._built || !this._hass) return;
@@ -1643,12 +2141,13 @@ class HomeEMSPanel extends HTMLElement {
       if (!this._menu) { this._menu = document.createElement('ha-menu-button'); this.shadowRoot.getElementById('menu').appendChild(this._menu); }
       this._menu.hass = this._hass; this._menu.narrow = this._narrow;
     }
-    this.shadowRoot.getElementById('ttl').textContent = (ok && d.title) || 'HomeEMS';
+    this._tick();
+    this.shadowRoot.getElementById('sub').textContent = ok && d.title && d.title !== 'HomeEMS' ? d.title : '';
     const ctl = this.shadowRoot.getElementById('ctl');
     ctl.classList.toggle('on', !!(ok && d.active));
     ctl.style.display = ok && d.entities && d.entities.hub && d.entities.hub.control_active ? '' : 'none';
     ctl.title = f.s(ok && d.active ? 'active_long' : 'shadow_long');
-    this.shadowRoot.getElementById('ctl-l').textContent = f.s(ok && d.active ? 'active' : 'shadow');
+    this.shadowRoot.getElementById('ctl-l').textContent = f.s(ok && d.active ? 'live' : 'shadow');
     // the charging tab only with a charger and the report card loaded
     const hasEV = ok && d.chargers.length && customElements.get('homeems-ev-report-card');
     if (hasEV && !this._ev) {
@@ -1658,6 +2157,7 @@ class HomeEMSPanel extends HTMLElement {
     }
     let tab = this._tab;
     if (tab === 'charging' && !this._ev) tab = 'overview';
+    this.shadowRoot.getElementById('ttl').textContent = f.s('tab_' + tab);
     for (const t of TABS) {
       const b = this.shadowRoot.getElementById('t-' + t);
       b.textContent = f.s('tab_' + t);
@@ -1678,6 +2178,9 @@ const CARDS = [
   ['homeems-devices-card', HomeEMSDevicesCard, 'HomeEMS devices', 'Every device with its controls.'],
   ['homeems-charger-card', HomeEMSChargerCard, 'HomeEMS EV charger', 'One charger: car charge, plan for the coming hours and its controls.'],
   ['homeems-battery-card', HomeEMSBatteryCard, 'HomeEMS home battery', 'The home battery: charge, what it does next, savings and its controls.'],
+  ['homeems-stats-card', HomeEMSStatsCard, 'HomeEMS stats', 'Solar, battery, house, grid and charger now, with today\'s totals.'],
+  ['homeems-energy-card', HomeEMSEnergyCard, 'HomeEMS energy today', 'Solar, use and battery charging over today (measured) and the rest of the day or tomorrow (expected).'],
+  ['homeems-flow-card', HomeEMSFlowCard, 'HomeEMS right now', 'Solar, grid, battery, house and car at a glance, with where your use comes from now.'],
   ['homeems-battery-budget-card', HomeEMSBatteryBudgetCard, 'HomeEMS battery budget', 'The battery as a picture: discharge limit, house use until the next charge, buffer and tradable energy.'],
   ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
   ['homeems-appliance-card', HomeEMSApplianceCard, 'HomeEMS appliance', 'One appliance: planned start, cost and plan / cancel.'],

@@ -464,13 +464,13 @@
               "data": {
                 "allow_export": "Handelen: verkopen aan het net als dat loont",
                 "trade_min_margin": "Minimale winst per verkochte kWh",
-                "trade_reserve_soc": "Bewaren voor het huis",
+                "trade_reserve_soc": "Buffer bovenop huisverbruik",
                 "trade_max_export_w": "Maximaal vermogen naar het net"
               },
               "data_description": {
                 "allow_export": "De accu mag ook naar het net ontladen als de planning verwacht dat het huis minder nodig heeft dan er opgeslagen is en de terugleverprijs dat (na verliezen en slijtage) waard maakt. Nooit bij een negatieve terugleverprijs. Ook aan/uit te zetten op het dashboard.",
                 "trade_min_margin": "Verkopen moet per kWh minstens dit opleveren bovenop wat de energie kostte (laden, verliezen, slijtage). Hoger = verkoopt minder vaak, alleen bij echte pieken.",
-                "trade_reserve_soc": "Verkoopt nooit onder deze laadtoestand; de rest blijft voor eigen gebruik (bijvoorbeeld de avond).",
+                "trade_reserve_soc": "Alleen energie boven het verwachte huisverbruik tot het volgende laden plus deze buffer wordt verkocht. Na een verkoop gebruikt het huis deze buffer niet tot de accu weer geladen is. Verbruikt het huis meer dan verwacht, dan neemt HomeEMS vanzelf extra buffer.",
                 "trade_max_export_w": "Hoeveel de accu maximaal aan het net levert tijdens verkopen. 0 = het maximum van de accu."
               }
             },
@@ -1284,7 +1284,7 @@
         "name": "Handelen: minimale winst per kWh"
       },
       "battery_trade_reserve": {
-        "name": "Handelen: bewaren voor het huis"
+        "name": "Handelen: buffer bovenop huisverbruik"
       }
     },
     "time": {

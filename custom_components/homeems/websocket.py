@@ -23,6 +23,14 @@ def _ms(ts: float | None) -> int | None:
     return int(ts * 1000) if ts else None
 
 
+def _budget(b: dict | None) -> dict | None:
+    if b is None:
+        return None
+    out = {k: (_r(v, 2) if isinstance(v, float) else v) for k, v in b.items() if k != "recharge"}
+    out["recharge"] = _ms(b["recharge"])
+    return out
+
+
 def _r(value: float | None, digits: int = 0) -> float | None:
     return None if value is None else round(value, digits)
 
@@ -59,6 +67,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "capacity_kwh": _r(r.capacity_kwh, 2), "min_soc": r.min_soc, "max_soc": r.max_soc,
             "power_w": _r(r.power_w), "setpoint_w": _r(b.setpoint_w),
             "reason": b.decision.reason if b.decision else None,
+            "budget": _budget(rt.battery_budget(time.time())),
             "charge_cost": _r(b.ledger.average, 4),
             "cost": _r(bat_plan.cost, 2) if bat_plan else None,
             "cost_without": _r(bat_plan.cost_without_battery, 2) if bat_plan else None,

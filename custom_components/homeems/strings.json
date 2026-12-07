@@ -464,13 +464,13 @@
               "data": {
                 "allow_export": "Trading: sell to the grid when it pays",
                 "trade_min_margin": "Minimum profit per kWh sold",
-                "trade_reserve_soc": "Keep for the house",
+                "trade_reserve_soc": "Buffer on top of house use",
                 "trade_max_export_w": "Maximum power to the grid"
               },
               "data_description": {
                 "allow_export": "The battery may also discharge to the grid when the plan expects the house to need less than is stored and the export price pays for it (after losses and wear). Never at a negative export price. Can also be switched on the dashboard.",
                 "trade_min_margin": "Selling must earn at least this much per kWh on top of what the energy cost (charging, losses, wear). Higher = sells less often, only at real peaks.",
-                "trade_reserve_soc": "Never sell below this state of charge; the rest stays for your own use (e.g. the evening).",
+                "trade_reserve_soc": "Only energy beyond the expected house use until the next charge plus this buffer is sold. After a sale the house does not use this buffer until the battery is charged again. When the house uses more than expected, HomeEMS adds extra buffer on its own.",
                 "trade_max_export_w": "Most power the battery delivers to the grid while selling. 0 = the battery's maximum."
               }
             },
@@ -1284,7 +1284,7 @@
         "name": "Trading: minimum profit per kWh"
       },
       "battery_trade_reserve": {
-        "name": "Trading: keep for the house"
+        "name": "Trading: buffer on top of house use"
       }
     },
     "time": {

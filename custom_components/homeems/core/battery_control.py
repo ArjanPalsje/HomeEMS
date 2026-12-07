@@ -125,6 +125,7 @@ class BatteryInputs:
     economic_gate: bool = True
     protected_load_w: float = 0.0  # load the battery may not supply (EV, protected appliances)
     trade_reserve_soc: float = 0.0  # never sell to the grid below this state of charge
+    keep_reserve_soc: float = 0.0  # after a sale: the house may not use the battery below this until it is recharged
 
 
 @dataclass(slots=True)
@@ -144,6 +145,9 @@ def decide(i: BatteryInputs) -> BatteryDecision:
     can_discharge = i.soc > i.min_soc
     max_ch = i.max_charge_w if can_charge else 0.0
     max_dis = i.max_discharge_w if can_discharge else 0.0
+    buffer_hold = i.keep_reserve_soc > 0 and i.soc <= i.keep_reserve_soc
+    if buffer_hold:
+        max_dis = 0.0  # energy was sold: the last part stays as a buffer until the next charge
     target = i.protected_load_w  # import the protected load from the grid, cover the rest
 
     if i.mode == MODE_OFF:
@@ -163,9 +167,11 @@ def decide(i: BatteryInputs) -> BatteryDecision:
 
     if i.mode == MODE_ZERO_GRID or not i.plan_valid:
         reason = "zero_grid" if i.mode == MODE_ZERO_GRID else "no_plan"
+        if buffer_hold:
+            reason = "trade_buffer"
         return BatteryDecision(
             "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,
-            target_w=target, reason="economic_hold" if gate_blocked else reason,
+            target_w=target, reason="economic_hold" if gate_blocked and not buffer_hold else reason,
         )
 
     # MODE_AUTO with a valid plan
@@ -178,12 +184,14 @@ def decide(i: BatteryInputs) -> BatteryDecision:
         if i.current_export_price is not None and i.current_export_price <= 0:
             # the export price turned negative: never pay to deliver, just cover the house
             return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target, reason="export_price_negative")
-        if i.soc <= i.trade_reserve_soc:
+        if i.soc <= max(i.trade_reserve_soc, i.keep_reserve_soc):
             # reached the trading reserve: keep the rest for the house
             return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target, reason="trade_reserve")
         sp = -min(i.max_discharge_w, abs(i.plan_battery_w or 0.0))
         return BatteryDecision("fixed", sp, reason="plan_export")
     if action == "discharge":
+        if buffer_hold:
+            return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="trade_buffer")
         return BatteryDecision(
             "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,
             target_w=target, reason="economic_hold" if gate_blocked else "plan_discharge",

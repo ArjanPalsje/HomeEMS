@@ -1,5 +1,7 @@
+import pytest
+
 from core.battery_control import (
-    MODE_AUTO, MODE_CHARGE, MODE_HOLD, MODE_OFF, BatteryInputs, ChargeCostLedger, PIConfig,
+    MODE_AUTO, MODE_CHARGE, MODE_HOLD, MODE_OFF, MODE_ZERO_GRID, BatteryInputs, ChargeCostLedger, PIConfig,
     ZeroGridController, decide,
 )
 from core.battery_plan import BatterySpec, optimise
@@ -196,3 +198,38 @@ def test_decide_export_stops_at_the_reserve():
     assert decide(BatteryInputs(MODE_AUTO, soc=60, **base)).reason == "plan_export"
     d = decide(BatteryInputs(MODE_AUTO, soc=40, **base))
     assert d.kind == "pi" and d.reason == "trade_reserve"
+
+
+def test_trading_reserve_is_a_buffer_on_top_of_the_house():
+    # 10 kWh full; a high export price now; then 5 h of 1 kW house use at a lower import price; then cheap charging.
+    # The house's 5 kWh + the 20 % buffer stay in the battery: at most 3 kWh is sold.
+    prices = [0.40] + [0.45] * 5 + [0.10] * 2
+    export = [0.30] + [0.05] * 7  # sale beats the cheap refill (0.10) but not the house price (0.45)
+    load = [0.0] + [1000.0] * 5 + [0.0] * 2
+    slots = [Slot(i * H, (i + 1) * H, p, export[i], load_w=load[i], fixed_load_w=0.0, solar_w=0.0) for i, p in enumerate(prices)]
+    plan = optimise(slots, spec(capacity_kwh=10.0, soc=100, max_discharge_w=10000, allow_export=True,
+                                trade_reserve_soc=20), 10000, 10000)
+    assert plan.dispatch[0].action == "export"
+    assert plan.dispatch[0].soc == pytest.approx(70, abs=1.5)  # 3 kWh sold
+    assert all(d.grid_w <= 1 for d in plan.dispatch[1:6])  # the house is covered by the battery
+    assert min(d.soc for d in plan.dispatch[:6]) >= 20 - 1
+
+
+def test_buffer_holds_after_an_earlier_sale():
+    # already sold before this plan: the house may not use the last 20 % until the battery is charged again
+    slots = [Slot(i * H, (i + 1) * H, 0.45, 0.05, load_w=1000.0, fixed_load_w=0.0, solar_w=0.0) for i in range(4)]
+    plan = optimise(slots, spec(capacity_kwh=10.0, soc=30, allow_export=True, trade_reserve_soc=20,
+                                sold_since_charge=True), 10000, 10000)
+    assert min(d.soc for d in plan.dispatch) >= 20 - 0.5
+
+
+def test_decide_keeps_the_buffer_after_a_sale():
+    base = dict(min_soc=10, max_soc=100, max_charge_w=3000, max_discharge_w=2500, grid_headroom_w=2000,
+                plan_valid=True, plan_action="discharge", plan_battery_w=-800, keep_reserve_soc=30)
+    d = decide(BatteryInputs(MODE_AUTO, soc=29, **base))
+    assert d.reason == "trade_buffer" and d.max_discharge_w == 0
+    assert decide(BatteryInputs(MODE_AUTO, soc=50, **base)).reason == "plan_discharge"
+    d = decide(BatteryInputs(MODE_ZERO_GRID, soc=29, **base))
+    assert d.reason == "trade_buffer" and d.max_discharge_w == 0
+    # without a sale the house may use the battery down to the minimum
+    assert decide(BatteryInputs(MODE_AUTO, soc=29, **{**base, "keep_reserve_soc": 0})).reason == "plan_discharge"

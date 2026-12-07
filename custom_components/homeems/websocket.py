@@ -15,7 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_EV_CAPACITY_KWH, DOMAIN
+from .const import CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
 
 
@@ -136,6 +136,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2),
         "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads,
         "slots": slots, "history": history, "tuning": rt.tuning_info(),
+        "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},
     }
 
 

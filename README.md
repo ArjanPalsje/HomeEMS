@@ -196,6 +196,21 @@ type: custom:homeems-battery-card     # the home battery: charge, power, why, wh
 hours: 12                             #   energy, the coming hours (height = charge, colour = charging / discharging), mode, trading
 ```
 ```yaml
+type: custom:homeems-flow-card           # right now as a picture: a house at dusk seen from the front, solar panels on the roof, the
+                                         #   home battery on the wall, a garage with the charger and the car on the driveway in front
+                                         #   (each only when configured); the cables light up where power flows (solar yellow). Below it: what
+                                         #   powers the house now and the battery's next step (for example "Discharging at 17:45")
+status: false                            #   optional: only the picture
+```
+```yaml
+type: custom:homeems-stats-card          # one tile per part (solar, battery, house, grid, charger): power now and today's energy;
+                                         #   a tap opens the matching tab of the HomeEMS page
+```
+```yaml
+type: custom:homeems-energy-card         # energy today (or tomorrow, expected): solar, house use and battery charging as areas,
+                                         #   measured solid and expected dashed, with a "now" line and the value under the pointer
+```
+```yaml
 type: custom:homeems-battery-budget-card  # the battery as a picture: discharge limit, house until the next charge, buffer,
 hours: 24                                 #   tradable part and charge limit, in % and kWh (hatched = not used), the charge level
                                           #   as a tick, and what is planned: selling, supplying the house, charging (% solar)

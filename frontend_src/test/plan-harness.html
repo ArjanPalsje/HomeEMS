@@ -64,6 +64,7 @@ const nextAt = (pred) => (slots.find(s => s.s >= now && pred(s)) || {}).s || nul
 const plan = {
   entry_id: 'x', title: 'HomeEMS', now, currency: 'EUR', status: 'shadow', active: false, valid: true, reason: null,
   created: now - 4 * 60000, horizon_end: slots[slots.length - 1].e, import_price: slots[0].ip, export_price: slots[0].ep,
+  live: { solar_w: 2140, grid_w: 412, battery_w: -650, ev_w: 0, devices_w: 320, house_w: 2882, has_solar: true },
   grid_w: 412, free_current_a: 14.6, max_import_w: 17250, savings_total: 12.34,
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
     reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
@@ -119,6 +120,12 @@ const add = (tag, cfg, where) => { const el = document.createElement(tag); el.se
 const s = document.createElement('script');
 s.src = '../../custom_components/homeems/frontend/homeems-cards.js';
 s.onload = () => {
+  const q = location.search;
+  if (q.includes('nosolar')) { plan.live.has_solar = false; plan.live.solar_w = null; }
+  if (q.includes('nobat')) plan.battery = null;
+  if (q.includes('nocharger')) plan.chargers = [];
+  if (q.includes('unplugged')) plan.chargers[0].connected = false;
+  if (q.includes('charging')) { plan.chargers[0].power_w = 7200; plan.live.ev_w = 7200; plan.live.grid_w = 7612; }
   if (location.search.includes('notrade')) { plan.battery.trading = false; plan.battery.budget.soc = 88; plan.battery.soc = 88; }
   if (location.search.includes('panel')) {
     document.body.style.padding = '0'; document.querySelector('.grid').remove(); document.querySelector('.bar').style.margin = '0';
@@ -126,7 +133,7 @@ s.onload = () => {
     return;
   }
   if (location.search.includes('cards')) {
-    add('homeems-battery-budget-card', {}, 'left'); add('homeems-charger-card', {}, 'left'); add('homeems-battery-card', {}, 'left');
+    add('homeems-flow-card', {}, 'left'); add('homeems-battery-budget-card', {}, 'left'); add('homeems-charger-card', {}, 'left'); add('homeems-battery-card', {}, 'left');
     add('homeems-price-card', {}, 'right'); add('homeems-appliance-card', { device: 'Dishwasher' }, 'right'); add('homeems-appliance-card', { device: 'app2' }, 'right');
     return;
   }

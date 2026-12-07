@@ -93,6 +93,8 @@ const plan = {
   },
   slots: location.search.includes('short') ? slots.slice(0, 48) : slots,
 };
+// ?lag=1: the plan started a while ago and the last measurements are not in yet (as in Home Assistant)
+if (location.search.includes("lag")) plan.now += 40 * 60000;
 const hass = {
   language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },
   themes: { darkMode: false }, states: {}, entities: {},

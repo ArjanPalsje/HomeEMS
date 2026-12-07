@@ -15,7 +15,12 @@
 <div class="bar"><button id="dark">Toggle dark</button><button id="lang">Toggle nl/en</button></div>
 <div class="grid"><div class="col" id="left"></div><div class="col" id="right"></div></div>
 <script>
-customElements.define('ha-card', class extends HTMLElement {});
+// like Home Assistant's ha-card (a Lit element): it draws its slot a moment after it is created,
+// so its content has no height until then
+customElements.define('ha-card', class extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: 'open' }); }
+  connectedCallback() { if (!this._drawn) { this._drawn = true; queueMicrotask(() => { this.shadowRoot.innerHTML = '<style>:host{display:block}</style><slot></slot>'; }); } }
+});
 const Q = 900000, now = Math.floor(Date.now() / Q) * Q + 7 * 60000;
 const t0 = Math.floor(now / Q) * Q, slots = [];
 const hourOf = t => new Date(t).getHours() + new Date(t).getMinutes() / 60;

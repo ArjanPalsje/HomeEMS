@@ -208,8 +208,8 @@ const EV_MODES = ['off', 'solar', 'min_solar', 'smart', 'normal', 'fast'];
 
 /* ------------------------------------------------------------------ shared data store */
 const Store = {
-  data: {}, pending: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
-  LIVE_MS: 5000,
+  data: {}, sig: {}, pending: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
+  LIVE_MS: 1000,
   key(entryId) { return entryId || '_'; },
   fetch(hass, entryId) {
     const k = this.key(entryId);
@@ -217,7 +217,12 @@ const Store = {
     this.lastFetch[k] = Date.now();
     const msg = { type: 'homeems/plan' };
     if (entryId) msg.entry_id = entryId;
-    this.pending[k] = hass.callWS(msg).then(d => { this.data[k] = d; this.emit(); return d; })
+    this.pending[k] = hass.callWS(msg).then(d => {
+      const old = this.data[k];
+      const sig = JSON.stringify(Object.assign({}, d, { now: 0 }));
+      if (old && !old.error && sig === this.sig[k]) { old.now = d.now; return old; } // nothing new: no redraw
+      this.sig[k] = sig; this.data[k] = d; this.emit(); return d;
+    })
       .catch(e => { this.data[k] = { error: (e && (e.code || e.message)) || 'error' }; this.emit(); })
       .finally(() => { delete this.pending[k]; });
     return this.pending[k];
@@ -227,7 +232,7 @@ const Store = {
     const k = this.key(entryId);
     const ent = Object.keys(hass.entities || {}).find(i => hass.entities[i].platform === 'homeems' && hass.entities[i].translation_key === 'plan');
     const created = ent && hass.states[ent] ? hass.states[ent].attributes.created + '|' + hass.states[ent].state : null;
-    const stale = Date.now() - (this.lastFetch[k] || 0) > this.LIVE_MS && document.visibilityState !== 'hidden';
+    const stale = Date.now() - (this.lastFetch[k] || 0) > this.LIVE_MS - 250 && document.visibilityState !== 'hidden';
     if (!this.data[k] || created !== this.lastCreated[k] || stale) {
       this.lastCreated[k] = created;
       this.fetch(hass, entryId);
@@ -363,7 +368,7 @@ class HomeEMSBase extends HTMLElement {
   connectedCallback() {
     Store.listeners.add(this._onStore);
     // live values (price, grid, SOC) change between plans: refresh while the page is visible
-    this._timer = setInterval(() => { if (this._hass && document.visibilityState !== 'hidden') Store.check(this._hass, this._config && this._config.entry_id); }, 10000);
+    this._timer = setInterval(() => { if (this._hass && document.visibilityState !== 'hidden') Store.check(this._hass, this._config && this._config.entry_id); }, Store.LIVE_MS);
     this._onVisible = () => { if (document.visibilityState === 'visible' && this._hass) Store.check(this._hass, this.entryId); };
     document.addEventListener('visibilitychange', this._onVisible);
     if (!this._ro) this._ro = new ResizeObserver(() => this._render());
@@ -1192,6 +1197,12 @@ const SINGLE_CSS = `
   .strip .c{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;position:relative}
   .strip .c b{display:block;border-radius:2px 2px 0 0;min-height:0}
   .strip .c u{display:block;height:6px;margin-top:2px;border-radius:1px}
+  .strip .cells{touch-action:pan-y;cursor:crosshair}
+  .strip .c.hv b,.strip .c.hv u{filter:brightness(1.12) saturate(1.1);outline:1.5px solid var(--primary-text-color);outline-offset:0}
+  .strip .stip{display:none;position:absolute;bottom:calc(100% + 6px);z-index:3;pointer-events:none;white-space:nowrap;
+    background:var(--card-background-color,#fff);color:var(--primary-text-color);border:1px solid var(--divider-color,rgba(127,127,127,.3));
+    border-radius:8px;padding:5px 9px;box-shadow:0 2px 8px rgba(0,0,0,.18);font-size:.8em;line-height:1.35}
+  .strip .stip .th{color:var(--secondary-text-color)} .strip .stip .tv{font-weight:600;font-variant-numeric:tabular-nums}
   .strip .c.mk::before{content:'';position:absolute;left:-1px;top:0;bottom:0;border-left:2px solid var(--primary-text-color)}
   .strip .ticks{position:relative;height:1.4em;font-size:.72em;color:var(--secondary-text-color);margin-top:4px}
   .strip .ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
@@ -1213,14 +1224,15 @@ class HomeEMSSingleCard extends HomeEMSDevicesCard {
   }
   _missing(f) { return `<div class="empty">${esc(f.s('no_device'))}</div>`; }
   // the coming hours as small columns: a bar per quarter (value 0..1) on top of a price stripe (green -> red)
-  _strip(d, f, slots, { val, color, stripe = true, mark = null, key = [] }) {
+  _strip(d, f, slots, { val, color, stripe = true, mark = null, key = [], tip = null }) {
     if (!slots.length) return '';
     const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(slots.map(s => s.ip));
     const cells = slots.map(s => {
       const v = val ? val(s) : null, c = color ? color(s) : null, l = lvl(s.ip);
       const h = v == null ? 0 : clamp(v, 0, 1) * 100;
-      const tip = `${f.when(s.s, d.now)}–${f.time(s.e)} · ${f.price(s.ip)}`;
-      return `<span class="c${mark && s.s <= mark && mark < s.e ? ' mk' : ''}" title="${esc(tip)}"><b style="height:${h}%;background:${c || 'transparent'}"></b>${stripe ? `<u style="background:${l == null ? 'transparent' : ramp[l]}"></u>` : ''}</span>`;
+      const lines = tip ? tip(s) : [f.price(s.ip) + '/kWh'];
+      const label = [`${f.when(s.s, d.now)}–${f.time(s.e)}`, ...lines].join('\n');
+      return `<span class="c${mark && s.s <= mark && mark < s.e ? ' mk' : ''}" data-tip="${esc(label)}"><b style="height:${h}%;background:${c || 'transparent'}"></b>${stripe ? `<u style="background:${l == null ? 'transparent' : ramp[l]}"></u>` : ''}</span>`;
     }).join('');
     // hour labels at whole hours, as many as fit (every 1, 2, 3 or 6 hours), the weekday at midnight
     const t0 = slots[0].s, t1 = slots[slots.length - 1].e, span = (t1 - t0) / 3600000;
@@ -1238,11 +1250,40 @@ class HomeEMSSingleCard extends HomeEMSDevicesCard {
         : `<span style="left:${x.toFixed(2)}%">${esc(f.hour(t))}:00</span>`);
     }
     const keys = [...key, stripe ? `<span>${ramp.map(c => `<i class="sw" style="background:${c};width:8px;height:8px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>` : ''];
-    return `<div class="strip"><div class="cells">${lines.join('')}${cells}</div>
+    return `<div class="strip"><div class="cells">${lines.join('')}${cells}<div class="stip"></div></div>
       <div class="ticks">${ticks.join('')}</div>
       <div class="key">${keys.join('')}</div></div>`;
   }
   _row(label, value) { return `<div class="row"><span class="l">${esc(label)}</span><span>${value}</span></div>`; }
+  afterRender(d, f) {
+    if (super.afterRender) super.afterRender(d, f);
+    // hover (or touch) a quarter: show its time and price above it
+    for (const cells of this.shadowRoot.querySelectorAll('.strip .cells')) {
+      const tipEl = cells.querySelector('.stip');
+      let cur = null;
+      const show = ev => {
+        const r = cells.getBoundingClientRect();
+        const x = clamp(ev.clientX - r.left, 0, r.width - 1);
+        const list = cells.querySelectorAll('.c'), c = list[Math.floor(x / r.width * list.length)];
+        if (!c) return;
+        if (cur !== c) {
+          if (cur) cur.classList.remove('hv');
+          cur = c; c.classList.add('hv');
+          const [head, ...rest] = (c.dataset.tip || '').split('\n');
+          tipEl.innerHTML = `<div class="th">${esc(head)}</div>${rest.map(l => `<div class="tv">${esc(l)}</div>`).join('')}`;
+          tipEl.style.display = 'block';
+        }
+        const cx = c.offsetLeft + c.offsetWidth / 2, tw = tipEl.offsetWidth;
+        tipEl.style.left = clamp(cx - tw / 2, 0, Math.max(0, r.width - tw)) + 'px';
+      };
+      const hide = () => { tipEl.style.display = 'none'; if (cur) cur.classList.remove('hv'); cur = null; this.hover(false); };
+      cells.addEventListener('pointerenter', () => this.hover(true));
+      cells.addEventListener('pointerdown', ev => { this.hover(true); show(ev); });
+      cells.addEventListener('pointermove', show);
+      cells.addEventListener('pointerleave', hide);
+      cells.addEventListener('pointercancel', hide);
+    }
+  }
   getCardSize() { return 5; }
 }
 
@@ -1461,6 +1502,7 @@ class HomeEMSPriceCard extends HomeEMSSingleCard {
     const slots = this._future(d).filter(s => s.ip != null), ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
     if (!slots.length) return this._head(f.s('price_title')) + `<div class="empty">${esc(f.s('no_prices'))}</div>`;
     const ct = v => v == null ? '—' : f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v);
+    const ct1 = v => v == null ? '—' : f.cur === 'EUR' ? f._n1.format(v * 100) + ' ct' : f.price(v);
     const lvl = priceLevel(slots.map(s => s.ip)), now = d.import_price != null ? d.import_price : slots[0].ip;
     const ln = lvl(now), word = ln == null ? '' : ln <= 1 ? f.s('cheap') : ln >= 3 ? f.s('expensive') : f.s('normal');
     const lo = slots.reduce((a, s) => s.ip < a.ip ? s : a), hi = slots.reduce((a, s) => s.ip > a.ip ? s : a);
@@ -1479,6 +1521,7 @@ class HomeEMSPriceCard extends HomeEMSSingleCard {
     return `${this._head(f.s('price_title'), chip)}<div class="one">
       <div class="big"><span class="v">${esc(ct(now))}</span><span class="s">${esc(f.s('per_kwh_now'))}${d.export_price != null ? ' · ' + esc(f.s('export_short')) + ' ' + esc(ct(d.export_price)) : ''}</span></div>
       ${this._strip(d, f, slots, { stripe: false, val: s => 0.12 + 0.88 * (mx > mn ? (s.ip - mn) / (mx - mn) : 0.5), color: s => ramp[lvl(s.ip)],
+        tip: s => [`${ct1(s.ip)}/kWh`, ...(s.ep != null ? [`${f.s('export_short')} ${ct1(s.ep)}`] : [])],
         key: [`<span>${ramp.map(c => `<i class="sw" style="background:${c};width:8px;height:8px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>`] })}
       ${this._row(f.s('cheapest'), esc(`${ct(lo.ip)} · ${f.when(lo.s, d.now)}`))}
       ${this._row(f.s('dearest'), esc(`${ct(hi.ip)} · ${f.when(hi.s, d.now)}`))}

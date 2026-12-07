@@ -1,0 +1,150 @@
+"""Combine everything into one plan.
+
+Order (each step sees the loads of the previous steps):
+
+1. price slots with the household forecast and the solar forecast;
+2. loads that are already fixed (running appliances, locked starts);
+3. EV charging (cheapest slots before the departure time);
+4. waiting appliance jobs (cheapest start before their deadline);
+5. the home battery schedule (dynamic programming) on top of all of that.
+
+Loads marked ``protected`` (not to be supplied by the home battery) are put
+in ``fixed_load_w``; the others in ``load_w``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from .appliance import Job, RunProfile, StartOption, best_start
+from .battery_plan import BatteryPlan, BatterySpec, optimise
+from .consumption import ConsumptionForecast
+from .ev import EVPlan, EVPlanRequest, plan_ev
+from .grid import GridConnection
+from .solar import SolarForecast
+from .tariff import Tariff
+from .timeline import Slot, build_grid, overlap
+
+
+@dataclass(slots=True)
+class EVInput:
+    key: str
+    request: EVPlanRequest
+    protected: bool = True
+
+
+@dataclass(slots=True)
+class ApplianceInput:
+    key: str
+    job: Job
+    profile: RunProfile
+    protected: bool = False
+    locked: bool = False  # keep ``job.planned_start`` (start is imminent or running)
+
+
+@dataclass
+class PlanResult:
+    valid: bool
+    reason: str | None
+    created: float
+    slots: list[Slot] = field(default_factory=list)
+    battery: BatteryPlan | None = None
+    ev: dict[str, EVPlan] = field(default_factory=dict)
+    appliances: dict[str, tuple[StartOption | None, StartOption | None]] = field(default_factory=dict)
+    horizon_end: float = 0.0
+
+    def slot_at(self, ts: float) -> Slot | None:
+        for s in self.slots:
+            if s.start <= ts < s.end:
+                return s
+        return None
+
+    @property
+    def energy_cost(self) -> float | None:
+        return None if self.battery is None or not self.battery.valid else self.battery.cost
+
+
+@dataclass
+class PlannerConfig:
+    slot_s: float = 900.0
+    max_horizon_s: float = 48 * 3600.0
+    appliance_step_s: float = 300.0
+
+
+def _add_run(slots: Sequence[Slot], key: str, profile: RunProfile, start: float, protected: bool) -> None:
+    end = start + profile.duration_s
+    for s in slots:
+        ov = overlap(s.start, s.end, start, end)
+        if ov <= 0:
+            continue
+        w = profile.power_between(start, s.start, s.end)
+        if w <= 0:
+            continue
+        if protected:
+            s.fixed_load_w += w
+        else:
+            s.load_w += w
+        s.loads[key] = s.loads.get(key, 0.0) + w
+
+
+def make_plan(
+    now: float,
+    tariff: Tariff,
+    consumption: ConsumptionForecast,
+    solar: SolarForecast | None,
+    grid: GridConnection,
+    battery: BatterySpec | None,
+    evs: Sequence[EVInput] = (),
+    appliances: Sequence[ApplianceInput] = (),
+    config: PlannerConfig | None = None,
+) -> PlanResult:
+    cfg = config or PlannerConfig()
+    horizon = min(tariff.horizon_end(now), now + cfg.max_horizon_s)
+    if horizon - now < 60:
+        return PlanResult(False, "no_prices", now)
+    slots: list[Slot] = []
+    for b0, b1, imp, exp in tariff.blocks(now, horizon):
+        for s0, s1 in build_grid(b0, b1, cfg.slot_s):
+            house = consumption.mean_power(s0, s1)
+            sun = solar.mean_power(s0, s1) if solar else 0.0
+            slots.append(Slot(s0, s1, imp, exp, load_w=house, solar_w=sun, loads={"house": house}))
+    if not slots:
+        return PlanResult(False, "no_prices", now)
+    # continuity check: the battery optimiser needs contiguous slots
+    contiguous = [slots[0]]
+    for s in slots[1:]:
+        if abs(s.start - contiguous[-1].end) > 1:
+            break
+        contiguous.append(s)
+    slots = contiguous
+    result = PlanResult(True, None, now, slots, horizon_end=slots[-1].end)
+
+    max_import = grid.max_import_w
+    # 2. locked / running appliance jobs first
+    for a in appliances:
+        if a.locked and a.job.planned_start is not None:
+            _add_run(slots, a.key, a.profile, a.job.planned_start, a.protected)
+    # 3. EVs
+    for ev in evs:
+        plan = plan_ev(slots, ev.request, max_import)
+        result.ev[ev.key] = plan
+        for s, w in zip(slots, plan.power_by_slot):
+            if w <= 0:
+                continue
+            if ev.protected:
+                s.fixed_load_w += w
+            else:
+                s.load_w += w
+            s.loads[ev.key] = s.loads.get(ev.key, 0.0) + w
+    # 4. waiting appliance jobs, earliest deadline first
+    for a in sorted((a for a in appliances if not a.locked), key=lambda x: x.job.finish_by):
+        earliest = max(now, a.job.earliest_start)
+        best, first = best_start(slots, a.profile, earliest, a.job.finish_by, max_import, cfg.appliance_step_s)
+        result.appliances[a.key] = (best, first)
+        if best is not None:
+            _add_run(slots, a.key, a.profile, best.start, a.protected)
+    # 5. battery
+    if battery is not None:
+        result.battery = optimise(slots, battery, max_import, grid.max_export_w)
+    return result

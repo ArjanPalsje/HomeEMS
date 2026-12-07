@@ -1,0 +1,98 @@
+"""Time-slot helpers shared by the planners."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+import math
+
+HOUR = 3600.0
+
+
+@dataclass(slots=True)
+class Slot:
+    """One planning interval with every known input for that interval.
+
+    Powers are averages over the slot in W, prices in currency per kWh.
+    ``fixed_load_w`` is load the home battery may not supply (for example an
+    EV that must charge from the grid); ``load_w`` is load it may supply.
+    """
+
+    start: float
+    end: float
+    import_price: float
+    export_price: float
+    load_w: float = 0.0
+    fixed_load_w: float = 0.0
+    solar_w: float = 0.0
+    loads: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def hours(self) -> float:
+        return (self.end - self.start) / HOUR
+
+
+def floor_to(ts: float, step: float) -> float:
+    """Round ``ts`` down to a multiple of ``step`` seconds (UTC based)."""
+    return math.floor(ts / step) * step
+
+
+def overlap(a0: float, a1: float, b0: float, b1: float) -> float:
+    """Length of the overlap of [a0, a1) and [b0, b1)."""
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def build_grid(start: float, end: float, step: float) -> list[tuple[float, float]]:
+    """Slots from ``start`` to ``end``; the first is shortened to align to ``step``."""
+    out: list[tuple[float, float]] = []
+    t = start
+    while t < end - 1e-6:
+        nxt = min(end, floor_to(t, step) + step)
+        if nxt - t < 1e-6:
+            nxt = min(end, t + step)
+        out.append((t, nxt))
+        t = nxt
+    return out
+
+
+def average_over(
+    points: Sequence[tuple[float, float, float]], start: float, end: float
+) -> float | None:
+    """Time-weighted mean of piecewise-constant ``(start, end, value)`` blocks."""
+    total = 0.0
+    covered = 0.0
+    for p0, p1, value in points:
+        ov = overlap(start, end, p0, p1)
+        if ov > 0:
+            total += value * ov
+            covered += ov
+    if covered <= 0:
+        return None
+    return total / covered
+
+
+def sum_by_key(slots: Iterable[Slot]) -> dict[str, float]:
+    """Planned energy per named load in kWh."""
+    out: dict[str, float] = {}
+    for s in slots:
+        for key, watts in s.loads.items():
+            out[key] = out.get(key, 0.0) + watts * s.hours / 1000.0
+    return out
+
+
+def interp_curve(points: Sequence[tuple[float, float]], x: float) -> float:
+    """Linear interpolation in a sorted ``(x, y)`` table, clamped at the ends."""
+    if not points:
+        raise ValueError("empty curve")
+    pts = sorted(points)
+    if x <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1:
+            if x1 == x0:
+                return y1
+            return y0 + (x - x0) / (x1 - x0) * (y1 - y0)
+    return pts[-1][1]
+
+
+Clock = Callable[[], float]

@@ -1,0 +1,75 @@
+schedule_appliance:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: homeems
+    finish_by:
+      selector:
+        datetime:
+    earliest_start:
+      selector:
+        datetime:
+    duration:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    energy_kwh:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.01
+          unit_of_measurement: kWh
+          mode: box
+
+cancel_appliance:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: homeems
+
+set_ev_target:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: homeems
+    target_soc:
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    departure:
+      selector:
+        time:
+    mode:
+      selector:
+        select:
+          translation_key: ev_mode
+          options: ["off", "solar", "min_solar", "normal", "fast", "smart"]
+
+set_ev_soc:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: homeems
+    soc:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+
+replan:

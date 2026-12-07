@@ -1,0 +1,155 @@
+"""HomeEMS: home energy management for Home Assistant.
+
+Plans a home battery, EV chargers and deferrable appliances against
+(dynamic or fixed) electricity prices, solar forecast and the expected house
+consumption, and keeps the grid connection within its limits.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_DEVICE_ID
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.typing import ConfigType
+
+from .const import (
+    ATTR_DEPARTURE, ATTR_DURATION, ATTR_EARLIEST_START, ATTR_ENERGY, ATTR_FINISH_BY, ATTR_SOC, ATTR_TARGET_SOC,
+    DOMAIN, NAME, PLATFORMS, SERVICE_CANCEL, SERVICE_REPLAN, SERVICE_SCHEDULE, SERVICE_SET_EV_SOC,
+    SERVICE_SET_EV_TARGET, VERSION,
+)
+from .core.ev import EV_MODES
+from .runtime import HomeEMSRuntime
+
+type HomeEMSConfigEntry = ConfigEntry[HomeEMSRuntime]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+_DEVICE = vol.Required(ATTR_DEVICE_ID)
+
+SCHEDULE_SCHEMA = vol.Schema({
+    _DEVICE: cv.string,
+    vol.Optional(ATTR_FINISH_BY): cv.datetime,
+    vol.Optional(ATTR_EARLIEST_START): cv.datetime,
+    vol.Optional(ATTR_DURATION): vol.All(vol.Coerce(float), vol.Range(min=1, max=1440)),
+    vol.Optional(ATTR_ENERGY): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+})
+CANCEL_SCHEMA = vol.Schema({_DEVICE: cv.string})
+EV_TARGET_SCHEMA = vol.Schema({
+    _DEVICE: cv.string,
+    vol.Optional(ATTR_TARGET_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+    vol.Optional(ATTR_DEPARTURE): cv.time,
+    vol.Optional("mode"): vol.In(EV_MODES),
+})
+EV_SOC_SCHEMA = vol.Schema({_DEVICE: cv.string, vol.Required(ATTR_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))})
+REPLAN_SCHEMA = vol.Schema({})
+
+
+def _resolve(hass: HomeAssistant, device_id: str) -> tuple[HomeEMSRuntime, str]:
+    """Map a HomeEMS device to (runtime, subentry_id)."""
+    device = dr.async_get(hass).async_get(device_id)
+    if device is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_device")
+    for domain, ident in device.identifiers:
+        if domain != DOMAIN:
+            continue
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            if ident in entry.subentries:
+                return entry.runtime_data, ident
+    raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_device")
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the services (once, for all entries)."""
+
+    async def schedule(call: ServiceCall) -> ServiceResponse:
+        runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        if sub not in runtime.appliances:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_appliance")
+        job = await runtime.async_schedule(
+            sub, finish_by=call.data.get(ATTR_FINISH_BY), earliest=call.data.get(ATTR_EARLIEST_START),
+            duration_min=call.data.get(ATTR_DURATION), energy_kwh=call.data.get(ATTR_ENERGY),
+        )
+        return job.to_dict()
+
+    async def cancel(call: ServiceCall) -> None:
+        runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        if sub not in runtime.appliances:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_appliance")
+        await runtime.async_cancel(sub)
+
+    async def set_ev_target(call: ServiceCall) -> None:
+        runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        if sub not in runtime.chargers:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_a_charger")
+        values: dict[str, Any] = {}
+        if ATTR_TARGET_SOC in call.data:
+            values["target_soc"] = call.data[ATTR_TARGET_SOC]
+        if ATTR_DEPARTURE in call.data:
+            values["departure"] = call.data[ATTR_DEPARTURE]
+        if "mode" in call.data:
+            values["mode"] = call.data["mode"]
+        runtime.update_charger(sub, **values)
+
+    async def set_ev_soc(call: ServiceCall) -> None:
+        runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        if sub not in runtime.chargers:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_a_charger")
+        runtime.update_charger(sub, manual_soc=call.data[ATTR_SOC])
+
+    async def replan(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            entry.runtime_data.request_replan()
+            await entry.runtime_data.async_plan()
+
+    hass.services.async_register(DOMAIN, SERVICE_SCHEDULE, schedule, SCHEDULE_SCHEMA,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, SERVICE_CANCEL, cancel, CANCEL_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_SET_EV_TARGET, set_ev_target, EV_TARGET_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_SET_EV_SOC, set_ev_soc, EV_SOC_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_REPLAN, replan, REPLAN_SCHEMA)
+
+    if "frontend" in hass.config.components:
+        # The bundled cards; skipped in setups without a frontend (e.g. tests).
+        from .frontend import async_register_card  # noqa: PLC0415
+
+        await async_register_card(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> bool:
+    runtime = HomeEMSRuntime(hass, entry)
+    entry.runtime_data = runtime
+    # the hub device; battery, chargers and appliances are linked to it
+    hub = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, entry.entry_id)}, name=entry.title or NAME,
+        manufacturer=NAME, model="Energy management", sw_version=VERSION,
+    )
+    runtime.hub_device_id = hub.id
+    await runtime.async_start()
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    return True
+
+
+async def _async_reload(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
+    """Options or subentries changed: rebuild everything."""
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        await entry.runtime_data.async_stop()
+    return ok
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: HomeEMSConfigEntry, device: dr.DeviceEntry) -> bool:
+    """Allow removing stale sub-devices whose subentry no longer exists."""
+    return not any(ident in entry.subentries or ident == entry.entry_id for d, ident in device.identifiers if d == DOMAIN)

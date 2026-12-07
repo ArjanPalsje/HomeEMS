@@ -1,0 +1,61 @@
+{
+  "entity": {
+    "sensor": {
+      "status": { "default": "mdi:home-lightning-bolt" },
+      "plan": { "default": "mdi:calendar-clock" },
+      "import_price": { "default": "mdi:cash-plus" },
+      "export_price": { "default": "mdi:cash-minus" },
+      "grid_power": { "default": "mdi:transmission-tower" },
+      "free_current": { "default": "mdi:current-ac" },
+      "savings_total": { "default": "mdi:piggy-bank" },
+      "consumption_forecast_today": { "default": "mdi:home-analytics" },
+      "next_charge_window_start": { "default": "mdi:battery-clock" },
+      "next_charge_window_end": { "default": "mdi:battery-clock-outline" },
+      "battery_setpoint": { "default": "mdi:battery-sync" },
+      "battery_reason": { "default": "mdi:information-outline" },
+      "battery_charge_cost": { "default": "mdi:battery-heart-variant" },
+      "ev_soc": { "default": "mdi:car-battery" },
+      "ev_current_setpoint": { "default": "mdi:ev-station" },
+      "ev_energy_needed": { "default": "mdi:car-electric" },
+      "ev_planned_energy": { "default": "mdi:calendar-check" },
+      "ev_next_charge": { "default": "mdi:clock-start" },
+      "appliance_status": { "default": "mdi:washing-machine" },
+      "appliance_planned_start": { "default": "mdi:clock-start" },
+      "appliance_expected_energy": { "default": "mdi:lightning-bolt" }
+    },
+    "select": {
+      "battery_mode": { "default": "mdi:home-battery" },
+      "ev_mode": { "default": "mdi:ev-plug-type2" }
+    },
+    "number": {
+      "ev_target_soc": { "default": "mdi:battery-arrow-up" },
+      "ev_min_soc": { "default": "mdi:battery-alert" },
+      "ev_energy_target": { "default": "mdi:lightning-bolt" },
+      "ev_manual_soc": { "default": "mdi:car-battery" }
+    },
+    "time": { "ev_departure": { "default": "mdi:car-clock" } },
+    "datetime": { "appliance_finish_by": { "default": "mdi:timer-check" } },
+    "switch": {
+      "control_active": { "default": "mdi:robot", "state": { "off": "mdi:robot-off" } },
+      "appliance_auto_schedule": { "default": "mdi:calendar-sync" }
+    },
+    "button": {
+      "replan": { "default": "mdi:refresh" },
+      "appliance_schedule": { "default": "mdi:calendar-plus" },
+      "appliance_cancel": { "default": "mdi:calendar-remove" }
+    },
+    "binary_sensor": {
+      "plan_valid": { "default": "mdi:check-decagram" },
+      "grid_measurement_ok": { "default": "mdi:meter-electric" },
+      "charge_window_active": { "default": "mdi:battery-charging" },
+      "ev_connected": { "default": "mdi:ev-plug-type2" }
+    }
+  },
+  "services": {
+    "schedule_appliance": { "service": "mdi:calendar-plus" },
+    "cancel_appliance": { "service": "mdi:calendar-remove" },
+    "set_ev_target": { "service": "mdi:car-cog" },
+    "set_ev_soc": { "service": "mdi:car-battery" },
+    "replan": { "service": "mdi:refresh" }
+  }
+}

@@ -451,14 +451,14 @@
                 "max_soc": "Hoogste laadtoestand",
                 "max_soc_entity": "Hoogste laadtoestand uit de accu",
                 "allow_grid_charge": "Laden van het net als het goedkoop is",
-                "allow_export": "Ontladen naar het net als het duur is"
+                "allow_export": "Handelen: verkopen aan het net als dat loont"
               },
               "data_description": {
                 "min_soc": "HomeEMS ontlaadt de accu nooit verder dan dit.",
                 "min_soc_entity": "Optioneel: volg de ontlaadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
                 "max_soc": "HomeEMS laadt de accu nooit verder dan dit.",
                 "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
-                "allow_export": "Alleen zinvol als teruglevering goed betaald wordt."
+                "allow_export": "De accu mag ook naar het net ontladen als de planning verwacht dat het huis minder nodig heeft dan er opgeslagen is en de terugleverprijs dat (na verliezen en slijtage) waard maakt. Nooit bij een negatieve terugleverprijs. Ook aan/uit te zetten op het dashboard."
               }
             },
             "measurement": {
@@ -1284,6 +1284,9 @@
       },
       "self_tuning": {
         "name": "Zelflerend afstellen"
+      },
+      "battery_trading": {
+        "name": "Handelen (verkopen aan het net)"
       },
       "appliance_auto_schedule": {
         "name": "Automatisch plannen"

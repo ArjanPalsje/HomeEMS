@@ -27,7 +27,7 @@ const I18N = {
     house: 'House', devices: 'Car & appliances', battery_series: 'Battery (+ charge / − discharge)', bat_charge: 'Battery charging', bat_discharge: 'Battery discharging', solar: 'Solar',
     now: 'now', min: 'min', table: 'Table', chart: 'Chart', time: 'Time', grid_flow: 'Grid',
     measured: 'Measured', expected: 'Planned', measured_tag: 'measured', no_history: 'measurements appear here',
-    a_charge_grid: 'charge from grid', a_charge_solar: 'charge from solar', a_discharge: 'discharge', a_hold: 'hold', a_idle: 'idle',
+    a_charge_grid: 'charge from grid', a_charge_solar: 'charge from solar', a_discharge: 'discharge', a_export: 'sell to the grid', a_hold: 'hold', a_idle: 'idle',
     departure: 'departure', ready_by: 'ready by', planned: 'planned', cost_now: 'now: {v}', cost_planned: 'planned: {v}',
     ev_charge_at: 'charges from {t}', ev_need: '{v} kWh needed', ev_short: '{v} kWh short before departure',
     soc_est: 'estimated', target: 'target {v}%', comfort: 'Comfort', temp_now: 'Now', target_temp: 'Target',
@@ -36,7 +36,8 @@ const I18N = {
     extra: 'extra', eco: 'saving', on_lbl: 'on',
     grid_series: 'Grid (+ import / − export)', saves_short: 'Saves over the next {h} h:', why_solar: 'with solar surplus',
     why_price: 'power is {l} then ({p})', st_charge_grid: '{n} charges from the grid', st_charge_solar: '{n} stores solar power',
-    st_discharge: '{n} supplies the house', st_ev: '{n} charges', st_none: 'Nothing special planned: the battery keeps the grid at zero.',
+    st_discharge: '{n} supplies the house', st_export: '{n} sells to the grid', why_sell: 'the grid pays {p}',
+    band_export: 'sell', trading: 'Trading (sell to the grid)', st_ev: '{n} charges', st_none: 'Nothing special planned: the battery keeps the grid at zero.',
     st_none_nobat: 'Nothing planned.', band_charge: 'charge', band_discharge: 'discharge', lowest: 'lowest {p} · {t}',
     highest: 'highest {p} · {t}', import_hint: 'from grid', export_hint: 'to grid',
     // battery reasons
@@ -44,6 +45,8 @@ const I18N = {
     r_plan_discharge: 'Supplying the house: the price is high now, so the stored energy is worth most now.',
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
+    r_plan_export: 'Selling to the grid: the house needs little and the export price is high now.',
+    r_export_price_negative: 'The export price is negative: only supplying the house, nothing to the grid.',
     r_zero_grid: 'Keeping the grid at zero: charging with surplus, supplying the house when needed.',
     r_no_plan: 'No plan yet: keeping the grid at zero.', r_full: 'Battery is full.', r_manual_charge: 'Charging (manual mode).',
     r_hold: 'Holding (manual mode).', r_mode_off: 'Battery control is off.', r_soc_unknown: 'Battery charge unknown: standing by.',
@@ -92,7 +95,7 @@ const I18N = {
     house: 'Huis', devices: 'Auto & apparaten', battery_series: 'Accu (+ laden / − ontladen)', bat_charge: 'Accu laden', bat_discharge: 'Accu ontladen', solar: 'Zon',
     now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', time: 'Tijd', grid_flow: 'Net',
     measured: 'Gemeten', expected: 'Planning', measured_tag: 'gemeten', no_history: 'hier verschijnen de metingen',
-    a_charge_grid: 'laden van net', a_charge_solar: 'laden met zon', a_discharge: 'ontladen', a_hold: 'vasthouden', a_idle: 'rust',
+    a_charge_grid: 'laden van net', a_charge_solar: 'laden met zon', a_discharge: 'ontladen', a_export: 'verkopen aan het net', a_hold: 'vasthouden', a_idle: 'rust',
     departure: 'vertrek', ready_by: 'klaar om', planned: 'gepland', cost_now: 'nu: {v}', cost_planned: 'gepland: {v}',
     ev_charge_at: 'laadt vanaf {t}', ev_need: '{v} kWh nodig', ev_short: '{v} kWh tekort voor vertrek',
     soc_est: 'geschat', target: 'doel {v}%', comfort: 'Comfort', temp_now: 'Nu', target_temp: 'Doel',
@@ -101,13 +104,16 @@ const I18N = {
     extra: 'extra', eco: 'zuinig', on_lbl: 'aan',
     grid_series: 'Net (+ afname / − teruglevering)', saves_short: 'Bespaart de komende {h} uur:', why_solar: 'met zonne-overschot',
     why_price: 'stroom is dan {l} ({p})', st_charge_grid: '{n} laadt van het net', st_charge_solar: '{n} slaat zonnestroom op',
-    st_discharge: '{n} levert aan het huis', st_ev: '{n} laadt', st_none: 'Niets bijzonders gepland: de accu houdt het net op nul.',
+    st_discharge: '{n} levert aan het huis', st_export: '{n} verkoopt aan het net', why_sell: 'het net betaalt {p}',
+    band_export: 'verkopen', trading: 'Handelen (verkopen aan het net)', st_ev: '{n} laadt', st_none: 'Niets bijzonders gepland: de accu houdt het net op nul.',
     st_none_nobat: 'Niets gepland.', band_charge: 'laden', band_discharge: 'ontladen', lowest: 'laagst {p} · {t}',
     highest: 'hoogst {p} · {t}', import_hint: 'van het net', export_hint: 'naar het net',
     r_plan_grid_charge: 'Laden van het net: een van de goedkoopste momenten in de planning.',
     r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu het meest waard.',
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
+    r_plan_export: 'Verkoopt aan het net: het huis heeft weinig nodig en de terugleverprijs is nu hoog.',
+    r_export_price_negative: 'De terugleverprijs is negatief: levert alleen aan het huis, niets aan het net.',
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
     r_no_plan: 'Nog geen planning: houdt het net op nul.', r_full: 'Accu is vol.', r_manual_charge: 'Laadt (handmatige modus).',
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
@@ -542,10 +548,14 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const level = v => { if (v == null || all.length < 4) return ''; const q = all.filter(x => x < v - 1e-9).length / all.length; return q < 0.33 ? f.s('cheap') : q > 0.67 ? f.s('expensive') : f.s('normal'); };
     const ct = v => v == null ? '' : f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v);
     if (d.battery) {
-      for (const r of runs(s => ['charge_grid', 'charge_solar', 'discharge'].includes(s.action) ? s.action : null)) {
+      for (const r of runs(s => ['charge_grid', 'charge_solar', 'discharge', 'export'].includes(s.action) ? s.action : null)) {
         const a = avg(r);
-        const why = r.v === 'charge_solar' ? f.s('why_solar') : f.s('why_price', { l: level(a), p: ct(a) });
-        rows.push({ t: r.s, icon: r.v === 'discharge' ? '↓' : r.v === 'charge_solar' ? '☀' : '↑', color: r.v === 'discharge' ? p.discharge : p.battery,
+        const eps = fut.filter(s => s.s >= r.s && s.e <= r.e && s.ep != null).map(s => s.ep);
+        const why = r.v === 'charge_solar' ? f.s('why_solar')
+          : r.v === 'export' ? f.s('why_sell', { p: ct(eps.length ? eps.reduce((x, y) => x + y, 0) / eps.length : null) })
+          : f.s('why_price', { l: level(a), p: ct(a) });
+        const out = ['discharge', 'export'].includes(r.v);
+        rows.push({ t: r.s, icon: r.v === 'export' ? '€' : r.v === 'discharge' ? '↓' : r.v === 'charge_solar' ? '☀' : '↑', color: out ? p.discharge : p.battery,
           text: f.s('st_' + r.v, { n: d.battery.name }), when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why });
       }
     }
@@ -582,7 +592,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     if (!svg) return;
     const p = this.pal, W = Math.max(280, this.clientWidth - 32), narrow = W < 520;
     const hasBat = !!d.battery;
-    const L = 46, R = 12, gap = 34, hP = narrow ? 64 : 76, hW = Math.round(clamp(W * 0.4, 200, 420)), hS = hasBat ? (narrow ? 52 : 60) : 0, axisH = 20;
+    const L = 46, R = 12, gap = 34, hP = narrow ? 70 : 92, hW = Math.round(clamp(W * 0.4, 200, 420)), hS = hasBat ? (narrow ? 52 : 60) : 0, axisH = 20;
     const top = 56, yP0 = top, yW0 = yP0 + hP + gap, yS0 = yW0 + hW + gap, H = (hasBat ? yS0 + hS : yW0 + hW) + axisH;
     const iw = W - L - R, X = t => L + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
     const bottom = H - axisH + 2, parts = [];
@@ -598,7 +608,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     if (hasBat) {
       const bands = [];
       for (const s of slots) {
-        const a = ['charge_grid', 'charge_solar'].includes(s.action) ? 'charge' : s.action === 'discharge' ? 'discharge' : null;
+        const a = ['charge_grid', 'charge_solar'].includes(s.action) ? 'charge' : ['discharge', 'export'].includes(s.action) ? s.action : null;
         const last = bands[bands.length - 1];
         if (!a) continue;
         if (last && last.a === a && Math.abs(last.e - s.s) < 1000) last.e = s.e;
@@ -609,21 +619,27 @@ class HomeEMSPlanCard extends HomeEMSBase {
         if (bw < 2) continue;
         const bc = b.a === 'charge' ? p.battery : p.discharge;
         parts.push(`<rect x="${bx}" y="${top - 18}" width="${bw}" height="${bottom - top + 18}" fill="${bc}" fill-opacity="${this.dark ? 0.13 : 0.09}"/>`);
-        if (bw > 46) parts.push(text(bx + 4, top - 6, (b.a === 'charge' ? '↑ ' : '↓ ') + f.s(b.a === 'charge' ? 'band_charge' : 'band_discharge'), 'start', bc, 'font-weight="600"'));
+        if (bw > 46) parts.push(text(bx + 4, top - 6, ({ charge: '↑ ', discharge: '↓ ', export: '€ ' })[b.a] + f.s('band_' + b.a), 'start', bc, 'font-weight="600"'));
       }
     }
 
     // ---- price panel (block prices: stepped)
     const prices = slots.flatMap(s => [s.ip, s.ep]).filter(v => v != null);
     const eur = f.cur === 'EUR';
-    const pt = niceTicks(Math.min(0, ...prices), Math.max(0.1, ...prices), 3);
-    const YP = v => yP0 + hP - (v - pt[0]) / (pt[pt.length - 1] - pt[0]) * hP;
+    const pMin = Math.min(...prices), pMax = Math.max(...prices), pad = Math.max(0.01, (pMax - pMin) * 0.12);
+    // the axis follows the prices (not from 0), so the difference between cheap and expensive is visible
+    const pLo = pMin >= 0 ? Math.max(0, pMin - pad) : pMin - pad, pHi = pMax + pad;
+    const pt = niceTicks(pLo, pHi, 4).filter(v => v >= pLo - 1e-9 && v <= pHi + 1e-9);
+    const YP = v => yP0 + hP - (v - pLo) / (pHi - pLo) * hP;
     const pTitle = f.s('price') + (eur ? ' (ct/kWh)' : ' (/kWh)'), ty = yP0 - 28;
     parts.push(title(ty, pTitle));
     { // the price legend sits next to the panel title, away from the power lines
       let lx = L + pTitle.length * 6.6 + 18;
-      for (const [lbl, c, dash] of [[f.s('import_price'), p.ink, ''], [f.s('export_price'), p.ink2, '5 3']]) {
-        parts.push(`<line x1="${lx}" x2="${lx + 16}" y1="${ty - 4}" y2="${ty - 4}" stroke="${c}" stroke-width="2" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`);
+      const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
+      parts.push(`<defs><linearGradient id="pg"><stop offset="0" stop-color="${ramp[0]}"/><stop offset=".5" stop-color="${ramp[2]}"/><stop offset="1" stop-color="${ramp[4]}"/></linearGradient></defs>`);
+      for (const [lbl, c, dash] of [[f.s('import_price'), 'url(#pg)', ''], [f.s('export_price'), p.ink2, '5 3']]) {
+        parts.push(dash ? `<line x1="${lx}" x2="${lx + 16}" y1="${ty - 4}" y2="${ty - 4}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/>`
+          : `<rect x="${lx}" y="${ty - 5.5}" width="16" height="3" rx="1.5" fill="${c}"/>`);
         parts.push(text(lx + 21, ty, lbl, 'start'));
         lx += 21 + lbl.length * 6.2 + 16;
       }
@@ -631,7 +647,18 @@ class HomeEMSPlanCard extends HomeEMSBase {
     for (const v of pt) { parts.push(hline(YP(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YP(v) + 4, eur ? f._n0.format(v * 100) : f.n1(v))); }
     const step = key => { let dd = ''; for (const s of slots) if (s[key] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(s[key]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(s[key]).toFixed(1)}`; return dd; };
     parts.push(`<path d="${step('ep')}" fill="none" stroke="${p.ink2}" stroke-width="1.5" stroke-dasharray="5 3"/>`);
-    parts.push(`<path d="${step('ip')}" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linejoin="round"/>`);
+    { // import price: stepped line coloured by price level (same green -> red scale as the schedule)
+      const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], sorted = slots.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
+      const lvl = v => Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / Math.max(1, sorted.length) * 5));
+      let prev = null;
+      for (const s of slots) {
+        if (s.ip == null) { prev = null; continue; }
+        const y = YP(s.ip), xs = X(s.s).toFixed(1);
+        const start = prev != null ? `M${xs},${prev.toFixed(1)}L${xs},${y.toFixed(1)}` : `M${xs},${y.toFixed(1)}`;
+        parts.push(`<path d="${start}L${X(s.e).toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${ramp[lvl(s.ip)]}" stroke-width="3" stroke-linecap="round"/>`);
+        prev = y;
+      }
+    }
     // lowest and highest upcoming price, labelled
     const fut = slots.filter(s => !s.m && s.e > d.now && s.ip != null);
     if (fut.length > 3) {
@@ -823,10 +850,10 @@ class HomeEMSScheduleCard extends HomeEMSBase {
       const runs = runsOf(s => s.action && !['idle', 'hold'].includes(s.action) ? s.action : null);
       rows.push({ label: d.battery.name, draw: y => runs.map(r => {
         const x = X(r.s), w = X(r.e) - x - 2;
-        const icon = r.v === 'charge_grid' ? '↑' : r.v === 'charge_solar' ? '☀' : '↓';
+        const icon = r.v === 'charge_grid' ? '↑' : r.v === 'charge_solar' ? '☀' : r.v === 'export' ? '€' : '↓';
         items.push({ x, w, y, html: `<b>${esc(d.battery.name)}: ${esc(f.s('a_' + r.v))}</b>${r.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}<br>${span(r, ' · ' + f.watt(r.w / r.n))}` });
-        return bar(x, w, y, r.v === 'discharge' ? p.discharge : p.battery)
-          + (w > 18 ? `<text x="${x + w / 2}" y="${y + rowH / 2 + 4}" font-size="11" text-anchor="middle" fill="${r.v === 'discharge' ? '#fff' : p.ink}">${icon}</text>` : '');
+        return bar(x, w, y, ['discharge', 'export'].includes(r.v) ? p.discharge : p.battery)
+          + (w > 18 ? `<text x="${x + w / 2}" y="${y + rowH / 2 + 4}" font-size="11" text-anchor="middle" fill="${['discharge', 'export'].includes(r.v) ? '#fff' : p.ink}">${icon}</text>` : '');
       }).join('') });
     }
     for (const c of d.chargers) {
@@ -940,7 +967,8 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         <div class="big"><span class="v">${esc(f.pct(b.soc))}</span><span class="s">${b.power_w ? esc(f.watt(b.power_w)) : ''}</span></div>
         ${this._bar(b.soc, null, p.battery)}
         <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
-        ${e.battery_mode ? this._seg(BATTERY_MODES.map(m => [m, f.s('m_' + m)]), b.mode, `select|${e.battery_mode}`) : ''}</div>`);
+        ${e.battery_mode ? this._seg(BATTERY_MODES.map(m => [m, f.s('m_' + m)]), b.mode, `select|${e.battery_mode}`) : ''}
+        ${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}</div>`);
     }
     for (const c of d.chargers) {
       const e = ent(c.id);

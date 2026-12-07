@@ -10,7 +10,7 @@ Everything is set up from the UI. Nothing in the integration is tied to one bran
 |---|---|
 | **Prices** | Four ways to enter the price: **current price** (one sensor with the price now; the rest of the horizon is learned from that sensor's history, or kept flat), **price blocks** (24 or 96 values for today in a sensor attribute, optionally a second sensor or attribute for tomorrow; also lists of `start`/`value` objects such as Nord Pool and ENTSO-e), **one fixed price**, and **day/night tariff**. Taxes, markup and VAT can be added. Export compensation can be fixed, **a number of cents below the import price**, the market price, the import price or read from a sensor. **Net metering** can be switched on, with an end date: after that date the export compensation applies. |
 | **Forecasts** | House consumption is learned from the recorder history, with weekday and recent days weighted more. Solar forecast can come from **several sources at once**: integrations that feed the Energy dashboard (Forecast.Solar, Open-Meteo Solar, …) and sensors with forecast attributes (e.g. Solcast). They are combined by mean, median, min, max or first available. |
-| **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. |
+| **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. Optionally the battery **trades**: it sells to the grid when that pays (see below). It never feeds in at a negative export price. |
 | **EV charging** | Modes: *off*, *solar*, *minimum + solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The charging current always stays within the free capacity of the grid connection. |
 | **Appliances** | Plans the cheapest start so the run is finished by a chosen time, starts the appliance remotely, and learns the power profile from earlier runs. Appliances can be added by hand, as many as you like. |
 | **Heating, cooling, hot water** | Thermostats (climate / water heater) get a higher setpoint when power is cheap or the sun shines and a lower one when it is expensive, always within your limits. Devices on a plain switch are switched with hysteresis, minimum on/off times and hard temperature limits. |
@@ -97,7 +97,7 @@ Only one system should write to a device at a time.
 | Device | Entities |
 |---|---|
 | HomeEMS | status, plan, import/export price, savings, expected consumption today, next charge window, *control devices*, *plan now*, *self-tuning* (switch, status, *reset what was learned*); disabled by default: grid power, free current |
-| Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), setpoint, reason, cost of stored energy |
+| Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), *trading*, setpoint, reason, cost of stored energy |
 | EV charger | mode, target SOC, minimum SOC, departure, energy to charge, car SOC (estimated), charging current setpoint, energy needed / planned, next charge, car connected |
 | Appliance | status, ready by, planned start, expected energy, *plan run*, *cancel*, *plan automatically* |
 | Heating / cooling / hot water / switched load | status (*extra*, *normal*, *saving*, *on*, *off*), target temperature, running time, comfort temperature, hours per day, *controlled by HomeEMS* |
@@ -113,6 +113,19 @@ Only one system should write to a device at a time.
 | `homeems.replan` | Recalculate now. |
 
 Events are fired as `homeems_event` (for example appliance status changes), so you can build notifications on them.
+
+## Trading and negative export prices
+
+The switch **Trading (sell to the grid)** on the battery device, also on the *Devices* tab, is off by default. You can also set it under **Reconfigure** on the battery.
+
+* **Off:** the battery discharges only to cover the house.
+* **On:** the optimiser may also discharge to the grid when the house needs little and the export price is high enough to pay for charging, conversion losses and battery wear. The plan shows those hours as *sell* (€).
+
+When the export price is **zero or negative**, HomeEMS never sells, even with trading on. The battery then only covers the house and stores solar surplus instead of exporting it. If the export price turns negative while a sale is running, the controller drops back to "zero on the meter" at once.
+
+HomeEMS cannot curtail the solar inverter. When the battery is full and the export price is negative, surplus solar is still exported.
+
+The price chart's scale runs from the lowest to the highest visible price, not from zero, so cheap and expensive hours stand out. The import price line is coloured from green (cheap) to red (expensive), the same scale as the schedule.
 
 ## Self-tuning
 
@@ -132,7 +145,7 @@ The integration adds a **HomeEMS** page to the sidebar (no YAML, no resources):
 |---|---|
 | Overview | what HomeEMS does now and why, prices, coming up; the energy plan for the next 12 hours |
 | Planning | the energy plan and the schedule per device over the next 24 hours |
-| Devices | every device with its controls: battery mode, charging mode, target and departure, comfort temperature, hours per day, plan / cancel; and what self-tuning has learned |
+| Devices | every device with its controls: battery mode and trading, charging mode, target and departure, comfort temperature, hours per day, plan / cancel; and what self-tuning has learned |
 | Charging sessions | the EV charging report (only with a charger) |
 
 The switch in the header turns **Control devices** on and off. In the charts the left part shows what was **measured** (kept for 48 hours) and the right part the **plan**. The time window follows the data: it ends where the plan ends (often midnight, until the prices for tomorrow are known) and looks back half as far, as far as there are measurements.

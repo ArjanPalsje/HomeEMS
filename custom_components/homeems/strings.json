@@ -451,14 +451,14 @@
                 "max_soc": "Highest state of charge",
                 "max_soc_entity": "Highest state of charge from the battery",
                 "allow_grid_charge": "Charge from the grid when cheap",
-                "allow_export": "Discharge to the grid when expensive"
+                "allow_export": "Trading: sell to the grid when it pays"
               },
               "data_description": {
                 "min_soc": "HomeEMS never discharges below this.",
                 "min_soc_entity": "Optional: follow the discharge limit set in the battery itself. Overrides the value above.",
                 "max_soc": "HomeEMS never charges above this.",
                 "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above.",
-                "allow_export": "Only useful when exported energy is paid well."
+                "allow_export": "The battery may also discharge to the grid when the plan expects the house to need less than is stored and the export price pays for it (after losses and wear). Never at a negative export price. Can also be switched on the dashboard."
               }
             },
             "measurement": {
@@ -1284,6 +1284,9 @@
       },
       "self_tuning": {
         "name": "Self-tuning"
+      },
+      "battery_trading": {
+        "name": "Trading (sell to the grid)"
       },
       "appliance_auto_schedule": {
         "name": "Plan automatically"

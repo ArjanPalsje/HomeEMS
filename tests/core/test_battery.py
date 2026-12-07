@@ -124,3 +124,43 @@ def test_charge_cost_ledger():
     assert abs(led.average - 0.20) < 1e-9 and abs(led.energy_kwh - 3) < 1e-9
     led.sync(1.5)
     assert abs(led.average - 0.20) < 1e-9
+
+
+def test_trading_sells_when_house_needs_little():
+    # full battery, low house load, a high export price now and nothing expensive later: sell
+    prices = [0.40, 0.20, 0.20]
+    export = [0.30, 0.05, 0.05]
+    plan = optimise(slots_from(prices, load=200, export=export), spec(soc=100, allow_export=True), 10000, 10000)
+    assert plan.dispatch[0].action == "export"
+    assert plan.dispatch[0].grid_w < -1500  # sells well beyond the 200 W house load
+    without = optimise(slots_from(prices, load=200, export=export), spec(soc=100), 10000, 10000)
+    assert all(d.grid_w >= -1e-6 for d in without.dispatch)  # trading off: never to the grid
+    assert plan.cost < without.cost
+
+
+def test_trading_never_sells_at_negative_export_price():
+    prices = [0.40, 0.40]
+    plan = optimise(slots_from(prices, load=200, export=[-0.05, -0.02]), spec(soc=100, allow_export=True), 10000, 10000)
+    assert all(d.grid_w >= -1e-6 for d in plan.dispatch)
+    assert all(d.action != "export" for d in plan.dispatch)
+
+
+def test_negative_export_price_stores_solar_instead_of_exporting():
+    # surplus at a negative export price: fill the battery rather than pay to deliver
+    prices = [0.10, 0.10, 0.10]
+    plan = optimise(slots_from(prices, load=500, solar=[2500, 2500, 0], export=[-0.05, -0.05, 0.0]),
+                    spec(soc=0), 10000, 10000)
+    assert plan.dispatch[0].action == "charge_solar" and plan.dispatch[0].grid_w > -1
+
+
+def test_decide_export():
+    base = dict(soc=80, min_soc=10, max_soc=100, max_charge_w=3000, max_discharge_w=2500, grid_headroom_w=2000)
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="export", plan_battery_w=-3000,
+                             current_export_price=0.25, **base))
+    assert d.kind == "fixed" and d.setpoint_w == -2500 and d.reason == "plan_export"
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="export", plan_battery_w=-3000,
+                             current_export_price=-0.01, **base))
+    assert d.kind == "pi" and d.reason == "export_price_negative"  # cover the house only, no delivery
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="export", plan_battery_w=-3000,
+                             current_export_price=0.25, **dict(base, soc=10)))
+    assert d.kind == "pi"  # empty: nothing to sell

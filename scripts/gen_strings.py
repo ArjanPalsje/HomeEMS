@@ -28,7 +28,13 @@ F = {
     "voltage_entity": ("Voltage sensor", "Spanningssensor", None, None),
     "tariff_type": ("Tariff type", "Soort tarief", None, None),
     "price_entities": ("Price sensors", "Prijssensoren", "Sensors with the price forecast in their attributes (Nord Pool, ENTSO-e, energy suppliers, …). Several sensors are merged, e.g. today and tomorrow.", "Sensoren met de prijsverwachting in hun attributen (Nord Pool, ENTSO-e, energieleveranciers, …). Meerdere sensoren worden samengevoegd, bijv. vandaag en morgen."),
-    "price_attribute": ("Forecast attribute", "Attribuut met verwachting", "Leave empty for automatic detection.", "Leeg laten voor automatische herkenning."),
+    "price_entity": ("Price sensor", "Prijssensor", None, None),
+    "price_attribute": ("Attribute with today's prices", "Attribuut met prijzen van vandaag", "A list of 24 or 96 prices (hour / quarter), or a list with times. Leave empty to detect lists with times automatically.", "Een lijst met 24 of 96 prijzen (uur / kwartier), of een lijst met tijden. Leeg laten om lijsten met tijden automatisch te vinden."),
+    "price_tomorrow_entity": ("Sensor with tomorrow's prices", "Sensor met prijzen van morgen", "Only needed when tomorrow's prices are on another sensor.", "Alleen nodig als de prijzen van morgen op een andere sensor staan."),
+    "price_tomorrow_attribute": ("Attribute with tomorrow's prices", "Attribuut met prijzen van morgen", "E.g. 'tomorrow'. Leave empty when there is no separate list for tomorrow.", "Bijv. 'tomorrow'. Leeg laten als er geen aparte lijst voor morgen is."),
+    "price_forecast": ("Prices for the coming hours", "Prijzen voor de komende uren", None, None),
+    "price_history_days": ("Learn from the last", "Leren van de laatste", "Days of price history used for the expected daily pattern.", "Dagen prijshistorie voor het verwachte dagpatroon."),
+    "export_below_import": ("Below the import price, per kWh", "Onder de afnameprijs, per kWh", "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.", "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt."),
     "price_value_key": ("Price field", "Prijsveld", "Field within each forecast item. Leave empty for automatic detection.", "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning."),
     "price_scale": ("Price scale factor", "Schaalfactor prijs", "E.g. 0.001 for prices per MWh, 0.01 for cents.", "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen."),
     "price_all_in": ("Prices are all-in", "Prijzen zijn all-in", "On: the sensor already includes tax, VAT and markup.", "Aan: de sensor bevat al belasting, btw en opslag."),
@@ -162,11 +168,15 @@ L = {"en": 0, "nl": 1}
 GRID = ["phases", "fuse_a", "voltage", "safety_margin_a", "grid_power_entity", "grid_power_invert", "export_limit_w"]
 METERS = ["grid_delay_s", "grid_max_age_s", "grid_fast_power_entity", "grid_fast_delay_s", "phase_current_entities",
           "phase_current_fast_entities", "voltage_entity"]
-DYN = ["price_entities", "price_attribute", "price_value_key", "price_scale", "price_all_in", "markup_pct", "markup_fixed",
-       "energy_tax", "vat_pct", "export_mode", "export_entities", "export_value_key", "market_value_key", "export_fixed_price",
-       "export_adjust", "export_include_vat", "export_floor_zero", "net_metering", "net_metering_end"]
-FIX = ["fixed_normal_price", "fixed_dual", "fixed_low_price", "low_start", "low_end", "weekend_low", "export_fixed_price",
-       "net_metering", "net_metering_end"]
+COMPOSITION = ["price_scale", "price_all_in", "markup_pct", "markup_fixed", "energy_tax", "vat_pct"]
+CURRENT = ["price_entity", "price_forecast", "price_history_days"] + COMPOSITION
+BLOCKS = ["price_entity", "price_attribute", "price_tomorrow_entity", "price_tomorrow_attribute", "price_value_key",
+          "market_value_key"] + COMPOSITION
+EXPORT = ["export_mode", "export_fixed_price", "export_below_import", "export_adjust", "export_entities", "export_value_key",
+          "export_include_vat", "export_floor_zero", "net_metering", "net_metering_end"]
+FIXED_EXPORT = ["export_mode", "export_fixed_price", "export_below_import", "export_floor_zero", "net_metering", "net_metering_end"]
+FIX = ["fixed_normal_price"] + FIXED_EXPORT
+DAY_NIGHT = ["fixed_normal_price", "fixed_low_price", "low_start", "low_end", "weekend_low"] + FIXED_EXPORT
 FC = ["house_source", "house_entity", "house_exclude_planned", "history_days", "weekday_weight", "recent_weight", "extra_pct",
       "fallback_w", "solar_power_entity", "solar_forecast_entries", "solar_forecast_entities", "solar_combine", "solar_scale"]
 CTRL = ["control_interval_s", "plan_interval_s", "slot_minutes", "horizon_h", "pi_kp", "pi_ki", "pi_max_step_w_per_s",
@@ -196,10 +206,17 @@ SEL = {
     "phases": {"1": T("1 phase", "1 fase"), "3": T("3 phases", "3 fasen")},
     "charger_phase": {"1": T("L1", "L1"), "2": T("L2", "L2"), "3": T("L3", "L3")},
     "slot_minutes": {"15": T("15 minutes", "15 minuten"), "30": T("30 minutes", "30 minuten"), "60": T("1 hour", "1 uur")},
-    "tariff_type": {"dynamic": T("Dynamic (hourly / quarter-hourly prices)", "Dynamisch (uur- of kwartierprijzen)"),
-                    "fixed": T("Fixed (single or dual rate)", "Vast (enkel- of dubbeltarief)")},
-    "export_mode": {"fixed": T("Fixed price", "Vaste prijs"), "market": T("Market price", "Marktprijs"),
-                    "entity": T("From price sensor", "Uit prijssensor"), "import": T("Same as import price", "Gelijk aan afnameprijs")},
+    "tariff_type": {"current": T("Current price (a sensor with only the price right now)", "Huidige prijs (een sensor met alleen de prijs van nu)"),
+                    "blocks": T("Price blocks (24 / 96 prices for today, optionally tomorrow)", "Prijsblokken (24 / 96 prijzen voor vandaag, eventueel morgen)"),
+                    "fixed": T("One price", "Eén prijs"),
+                    "day_night": T("Day / night rate", "Dag- / nachttarief")},
+    "export_mode": {"fixed": T("Fixed price", "Vaste prijs"),
+                    "import_minus": T("Import price minus an amount", "Afnameprijs min een bedrag"),
+                    "import": T("Same as import price", "Gelijk aan afnameprijs"),
+                    "market": T("Market price", "Marktprijs"),
+                    "entity": T("From price sensor", "Uit prijssensor")},
+    "price_forecast": {"history": T("Expected from the price history", "Verwacht uit de prijshistorie"),
+                       "flat": T("Same as the current price", "Gelijk aan de huidige prijs")},
     "house_source": {"derived": T("Calculated from grid, solar and battery", "Berekend uit net, zon en accu"),
                      "sensor": T("From a sensor", "Uit een sensor")},
     "solar_combine": {"mean": T("Average", "Gemiddelde"), "median": T("Median", "Mediaan"), "min": T("Lowest (cautious)", "Laagste (voorzichtig)"),
@@ -281,6 +298,8 @@ SERV = {
     "replan": (T("Plan now", "Nu plannen"), T("Recalculates the plan.", "Berekent de planning opnieuw."), {}),
 }
 ERR = {
+    "price_not_numeric": T("This sensor has no numeric price right now.", "Deze sensor heeft nu geen prijs als getal."),
+    "no_prices_found": T("No prices found for today. Attributes with lists on this sensor: {attributes}.", "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}."),
     "house_entity_required": T("Choose a house consumption sensor.", "Kies een sensor voor het huisverbruik."),
     "capacity_required": T("Enter a capacity or a capacity sensor.", "Vul een capaciteit of een capaciteitssensor in."),
     "direction_required": T("A direction select with both options is required.", "Een keuzelijst voor de richting met beide opties is nodig."),
@@ -312,8 +331,15 @@ def build(lang):
                      ("Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page.",
                       "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina.")),
         "tariff_type": step(["tariff_type"], lang, ("Electricity price", "Stroomprijs")),
-        "tariff_dynamic": step(DYN, lang, ("Dynamic tariff", "Dynamisch tarief")),
-        "tariff_fixed": step(FIX, lang, ("Fixed tariff", "Vast tarief")),
+        "tariff_current": step(CURRENT, lang, ("Current price", "Huidige prijs"),
+                               ("The sensor only shows the price of this moment. For planning, HomeEMS expects the coming hours from the price pattern of the last days, or keeps the current price.",
+                                "De sensor toont alleen de prijs van dit moment. Voor de planning verwacht HomeEMS de komende uren uit het prijspatroon van de laatste dagen, of houdt de huidige prijs aan.")),
+        "tariff_blocks": step(BLOCKS, lang, ("Price blocks", "Prijsblokken"),
+                              ("Prices per hour or quarter for today and, when published, tomorrow. A list of plain numbers is read in order from midnight (24 = hours, 96 = quarters).",
+                               "Prijzen per uur of kwartier voor vandaag en, zodra bekend, morgen. Een lijst met alleen getallen wordt op volgorde vanaf middernacht gelezen (24 = uren, 96 = kwartieren).")),
+        "tariff_export": step(EXPORT, lang, ("Export compensation", "Terugleververgoeding")),
+        "tariff_fixed": step(FIX, lang, ("One price", "Eén prijs")),
+        "tariff_day_night": step(DAY_NIGHT, lang, ("Day / night rate", "Dag- / nachttarief")),
         "forecast": step(FC, lang, ("Consumption and solar forecast", "Verbruik en zonnevoorspelling")),
     }
     opt_steps = {
@@ -326,8 +352,8 @@ def build(lang):
         "meters": step(METERS, lang, ("Meters and delays", "Meters en vertragingen"),
                        ("Optionally add a fast meter next to the accurate one. HomeEMS uses the fast meter to detect changes and the accurate meter for precise control.",
                         "Voeg eventueel een snelle meter toe naast de geijkte meter. HomeEMS gebruikt de snelle meter om veranderingen te zien en de geijkte meter om precies te regelen.")),
-        "tariff_type": cfg_steps["tariff_type"], "tariff_dynamic": cfg_steps["tariff_dynamic"],
-        "tariff_fixed": cfg_steps["tariff_fixed"], "forecast": cfg_steps["forecast"],
+        **{k: cfg_steps[k] for k in ("tariff_type", "tariff_current", "tariff_blocks", "tariff_export", "tariff_fixed",
+                                     "tariff_day_night", "forecast")},
         "control": step(CTRL, lang, ("Control and planning", "Regeling en planning")),
     }
     errors = {k: t(v) for k, v in ERR.items()}

@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from ..const import DOMAIN
 
 URL_BASE = f"/{DOMAIN}_frontend"
-CARDS = ["homeems-ev-report-card.js"]
+CARDS = ["homeems-ev-report-card.js", "homeems-cards.js"]
 _REGISTERED = f"{DOMAIN}_frontend_registered"
 
 

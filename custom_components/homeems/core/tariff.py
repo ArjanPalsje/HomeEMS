@@ -1,4 +1,4 @@
-"""Electricity tariffs: dynamic (price blocks) and fixed (single/dual rate).
+"""Electricity tariffs: dynamic (price blocks) and fixed (single / day-night rate).
 
 A tariff answers two questions for any moment: what does importing one kWh
 cost, and what does exporting one kWh earn. Net metering ("salderen") is a
@@ -42,7 +42,8 @@ class ExportRule:
     """How export is paid when no separate export price source is used.
 
     ``mode``: ``fixed`` (``fixed_price``), ``market`` (raw market price plus
-    ``adjust``, optionally with VAT) or ``import`` (same as the import price).
+    ``adjust``, optionally with VAT), ``import`` (same as the import price) or
+    ``import_minus`` (the import price minus ``below``, e.g. 0.02 for 2 ct).
     """
 
     mode: str = "fixed"
@@ -51,10 +52,13 @@ class ExportRule:
     include_vat: bool = False
     vat_pct: float = 0.0
     floor_zero: bool = False
+    below: float = 0.0
 
     def apply(self, raw: float | None, import_price: float) -> float:
         if self.mode == "import":
             value = import_price
+        elif self.mode == "import_minus":
+            value = import_price - self.below
         elif self.mode == "market" and raw is not None:
             value = raw + self.adjust
             if self.include_vat:
@@ -180,6 +184,10 @@ class FixedTariff(Tariff):
     export_price: float = 0.0
     net_metering: NetMetering = field(default_factory=NetMetering)
     timezone: str = "UTC"
+    # export: ``fixed`` (export_price) or ``import_minus`` (import price minus ``export_below``)
+    export_mode: str = "fixed"
+    export_below: float = 0.0
+    export_floor_zero: bool = False
     kind = "fixed"
 
     def _is_low(self, ts: float) -> bool:
@@ -197,8 +205,10 @@ class FixedTariff(Tariff):
 
     def prices(self, ts: float) -> tuple[float, float]:
         imp = self.low_price if self._is_low(ts) and self.low_price is not None else self.normal_price
-        exp = imp if self.net_metering.active(ts) else self.export_price
-        return imp, exp
+        if self.net_metering.active(ts):
+            return imp, imp
+        exp = imp - self.export_below if self.export_mode == "import_minus" else self.export_price
+        return imp, max(0.0, exp) if self.export_floor_zero else exp
 
     def horizon_end(self, now: float) -> float:
         return now + 48 * HOUR

@@ -35,7 +35,9 @@ from .adapters import read, reported_at
 from .adapters.appliance import ApplianceAdapter
 from .adapters.battery import BatteryAdapter
 from .adapters.charger import ChargerAdapter
-from .adapters.sources import build_solar, build_tariff, hourly_means, price_signature
+from .adapters.sources import (
+    build_solar, build_tariff, hourly_means, price_entity_ids, price_profile, price_signature, tariff_type,
+)
 from .const import (
     CONF_ALLOW_EXPORT, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
     CONF_CHARGE_EFF, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
@@ -47,7 +49,7 @@ from .const import (
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
     CONF_MIN_A, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND, CONF_PI_KI,
-    CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY, CONF_PRICE_ENTITIES,
+    CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_HISTORY_DAYS, TARIFF_CURRENT,
     CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST,
@@ -236,6 +238,8 @@ class HomeEMSRuntime:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._listeners: list[Callable[[], None]] = []
         self._history_day: str | None = None
+        self._price_ids = set(price_entity_ids(self.conf))
+        self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
         self._tick_lock = asyncio.Lock()
 
     # ------------------------------------------------------------- construction
@@ -312,7 +316,7 @@ class HomeEMSRuntime:
     def _watched_entities(self) -> list[str]:
         ids = [self.conf.get(CONF_GRID_POWER), self.conf.get(CONF_GRID_FAST_POWER)]
         ids += list(self.conf.get(CONF_PHASE_CURRENTS) or []) + list(self.conf.get(CONF_PHASE_CURRENTS_FAST) or [])
-        ids += list(self.conf.get(CONF_PRICE_ENTITIES) or [])
+        ids += price_entity_ids(self.conf)
         for ch in self.chargers.values():
             ids += [ch.conf.get(CONF_CHARGER_POWER)]
         return sorted({i for i in ids if i})
@@ -337,7 +341,7 @@ class HomeEMSRuntime:
     def _on_state(self, event: Event[EventStateChangedData]) -> None:
         """Feed fast-changing meters between ticks; detect new prices."""
         entity_id = event.data["entity_id"]
-        if entity_id in (self.conf.get(CONF_PRICE_ENTITIES) or []):
+        if entity_id in self._price_ids:
             sig = price_signature(self.hass, self.conf)
             if sig != self._price_sig:
                 self._price_sig = sig
@@ -679,7 +683,12 @@ class HomeEMSRuntime:
 
     # ------------------------------------------------------------- history
     async def async_refresh_history(self) -> None:
+        """Daily: learned price pattern (current-price tariff) and the consumption profile."""
+        if tariff_type(self.conf) == TARIFF_CURRENT:
+            self.price_profile = await price_profile(
+                self.hass, self.conf.get(CONF_PRICE_ENTITY), int(_f(self.conf, CONF_PRICE_HISTORY_DAYS)))
         tz_now = dt_util.now()
+        self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
         days = int(_f(self.conf, CONF_HISTORY_DAYS))
         end = dt_util.start_of_local_day(tz_now)
         start = end - timedelta(days=days)
@@ -799,7 +808,8 @@ class HomeEMSRuntime:
             now = time.time()
             if self._history_day != dt_util.now().date().isoformat():
                 await self.async_refresh_history()
-            self.tariff = build_tariff(self.hass, self.conf)
+                self._history_day = dt_util.now().date().isoformat()
+            self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             self._price_sig = price_signature(self.hass, self.conf)
             solar = await build_solar(self.hass, self.conf)
             for ch in self.chargers.values():

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time as dtime
+from datetime import date, datetime, time as dtime, timedelta
 import logging
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -19,9 +20,11 @@ from ..const import (
     CONF_NET_METERING, CONF_NET_METERING_END, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_ENTITIES,
     CONF_PRICE_SCALE, CONF_PRICE_VALUE_KEY, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES,
     CONF_SOLAR_SCALE, CONF_TARIFF_TYPE, CONF_VAT_PCT, CONF_WEEKEND_LOW, EXPORT_ENTITY, EXPORT_FIXED,
-    TARIFF_FIXED,
+    TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_TOMORROW_ATTRIBUTE,
+    CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT,
+    TARIFF_DAY_NIGHT, TARIFF_DYNAMIC,
 )
-from ..core.prices import merge_blocks, parse_forecast
+from ..core.prices import blocks_from_profile, merge_blocks, parse_day, parse_forecast, profile_from_history
 from ..core.solar import SolarForecast, blocks_from_attributes, blocks_from_energy_platform
 from ..core.tariff import DynamicTariff, ExportRule, FixedTariff, NetMetering, PriceComposition, Tariff
 from . import as_float
@@ -51,30 +54,145 @@ def _blocks(hass: HomeAssistant, entities: list[str], attribute: str | None, val
     return merge_blocks(*parsed)
 
 
-def build_tariff(hass: HomeAssistant, conf: dict[str, Any]) -> Tariff:
+def tariff_type(conf: dict[str, Any]) -> str:
+    """The tariff type, with older names mapped to the current ones."""
+    kind = conf.get(CONF_TARIFF_TYPE) or TARIFF_BLOCKS
+    if kind == TARIFF_DYNAMIC:
+        return TARIFF_BLOCKS
+    if kind == TARIFF_FIXED and conf.get(CONF_FIXED_DUAL):
+        return TARIFF_DAY_NIGHT
+    return kind
+
+
+def _day_bounds(hass: HomeAssistant, now: float, offset_days: int) -> tuple[float, float]:
+    tz = ZoneInfo(hass.config.time_zone)
+    day = datetime.fromtimestamp(now, tz).date() + timedelta(days=offset_days)
+    start = datetime.combine(day, dtime(0, 0), tz)
+    end = datetime.combine(day + timedelta(days=1), dtime(0, 0), tz)
+    return start.timestamp(), end.timestamp()
+
+
+def day_blocks(
+    hass: HomeAssistant, now: float, today_entity: str | None, today_attr: str | None,
+    tomorrow_entity: str | None, tomorrow_attr: str | None, value_key: str | None, scale: float,
+) -> list:
+    """Blocks from a 'today' source and an optional 'tomorrow' source."""
+    parts = []
+    sources = [(today_entity, today_attr, 0)]
+    if tomorrow_attr or tomorrow_entity:
+        sources.append((tomorrow_entity or today_entity, tomorrow_attr, 1))
+    for entity_id, attr, offset in sources:
+        state = hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            continue
+        d0, d1 = _day_bounds(hass, now, offset)
+        parts.append(parse_day(state.attributes, attr or None, d0, d1, value_key or None, scale))
+    return merge_blocks(*parts)
+
+
+def offset_fn(hass: HomeAssistant):
+    """Seconds since local midnight for a timestamp."""
+    tz = ZoneInfo(hass.config.time_zone)
+
+    def offset(ts: float) -> float:
+        local = datetime.fromtimestamp(ts, tz)
+        return local.hour * 3600 + local.minute * 60 + local.second + local.microsecond / 1e6
+
+    return offset
+
+
+PROFILE_SLOT_S = 900.0
+CURRENT_HORIZON_S = 48 * 3600.0
+
+
+def _current_blocks(
+    hass: HomeAssistant, entity_id: str | None, scale: float, now: float, profile: dict[int, float] | None,
+) -> list:
+    """Current price for the running quarter; then the history profile (or the same price)."""
+    state = hass.states.get(entity_id) if entity_id else None
+    value = as_float(state.state) if state is not None else None
+    if value is None:
+        return []
+    value *= scale
+    slot_start = now // PROFILE_SLOT_S * PROFILE_SLOT_S
+    slot_end = slot_start + PROFILE_SLOT_S
+    out = [(slot_start, slot_end, value)]
+    if profile:
+        scaled = {k: v * scale for k, v in profile.items()}
+        out += blocks_from_profile(scaled, slot_end, now + CURRENT_HORIZON_S, PROFILE_SLOT_S, offset_fn(hass), value)
+    else:
+        out.append((slot_end, now + CURRENT_HORIZON_S, value))
+    return out
+
+
+def _export_rule(conf: dict[str, Any], mode: str) -> ExportRule:
+    return ExportRule(
+        mode="fixed" if mode == EXPORT_ENTITY else mode,
+        fixed_price=float(conf.get(CONF_EXPORT_FIXED) or 0),
+        adjust=float(conf.get(CONF_EXPORT_ADJUST) or 0),
+        include_vat=bool(conf.get(CONF_EXPORT_INCLUDE_VAT)),
+        vat_pct=float(conf.get(CONF_VAT_PCT) or 0),
+        floor_zero=bool(conf.get(CONF_EXPORT_FLOOR_ZERO)),
+        below=float(conf.get(CONF_EXPORT_BELOW) or 0),
+    )
+
+
+def build_tariff(
+    hass: HomeAssistant, conf: dict[str, Any], now: float | None = None, profile: dict[int, float] | None = None,
+) -> Tariff:
+    """Build the tariff for the configured price type.
+
+    ``profile`` is the price per quarter of the day learned from history; it
+    is only used for the "current price" type.
+    """
+    now = time.time() if now is None else now
     nm = _net_metering(hass, conf)
-    if conf.get(CONF_TARIFF_TYPE) == TARIFF_FIXED:
+    kind = tariff_type(conf)
+    mode = conf.get(CONF_EXPORT_MODE) or EXPORT_FIXED
+    if kind in (TARIFF_FIXED, TARIFF_DAY_NIGHT):
+        dual = kind == TARIFF_DAY_NIGHT and conf.get(CONF_FIXED_LOW) is not None
         return FixedTariff(
             normal_price=float(conf.get(CONF_FIXED_NORMAL) or 0),
-            low_price=float(conf[CONF_FIXED_LOW]) if conf.get(CONF_FIXED_DUAL) and conf.get(CONF_FIXED_LOW) is not None else None,
+            low_price=float(conf[CONF_FIXED_LOW]) if dual else None,
             low_start=str(conf.get(CONF_LOW_START) or "23:00")[:5],
             low_end=str(conf.get(CONF_LOW_END) or "07:00")[:5],
             weekend_low=bool(conf.get(CONF_WEEKEND_LOW)),
             export_price=float(conf.get(CONF_EXPORT_FIXED) or 0),
             net_metering=nm,
             timezone=hass.config.time_zone,
+            export_mode=EXPORT_IMPORT_MINUS if mode == EXPORT_IMPORT_MINUS else EXPORT_FIXED,
+            export_below=float(conf.get(CONF_EXPORT_BELOW) or 0),
+            export_floor_zero=bool(conf.get(CONF_EXPORT_FLOOR_ZERO)),
         )
     scale = float(conf.get(CONF_PRICE_SCALE) or 1.0)
-    entities = conf.get(CONF_PRICE_ENTITIES) or []
-    attribute = conf.get(CONF_PRICE_ATTRIBUTE)
-    imp = _blocks(hass, entities, attribute, conf.get(CONF_PRICE_VALUE_KEY), scale)
+    value_key = conf.get(CONF_PRICE_VALUE_KEY)
     market = None
-    if conf.get(CONF_MARKET_VALUE_KEY):
-        market = _blocks(hass, entities, attribute, conf.get(CONF_MARKET_VALUE_KEY), scale)
     export_blocks = None
-    mode = conf.get(CONF_EXPORT_MODE) or EXPORT_FIXED
-    if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
-        export_blocks = _blocks(hass, conf[CONF_EXPORT_ENTITIES], attribute, conf.get(CONF_EXPORT_VALUE_KEY), scale)
+    if kind == TARIFF_CURRENT:
+        forecast = conf.get(CONF_PRICE_FORECAST, PRICE_FORECAST_HISTORY)
+        use_profile = profile if forecast == PRICE_FORECAST_HISTORY else None
+        imp = _current_blocks(hass, conf.get(CONF_PRICE_ENTITY), scale, now, use_profile)
+        if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
+            export_blocks = merge_blocks(*(_current_blocks(hass, e, scale, now, None) for e in conf[CONF_EXPORT_ENTITIES]))
+    elif conf.get(CONF_PRICE_ENTITY):
+        args = (conf.get(CONF_PRICE_ENTITY), conf.get(CONF_PRICE_ATTRIBUTE),
+                conf.get(CONF_PRICE_TOMORROW_ENTITY), conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE))
+        imp = day_blocks(hass, now, *args, value_key, scale)
+        if conf.get(CONF_MARKET_VALUE_KEY):
+            market = day_blocks(hass, now, *args, conf.get(CONF_MARKET_VALUE_KEY), scale)
+        if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
+            export_blocks = merge_blocks(*(
+                day_blocks(hass, now, e, conf.get(CONF_PRICE_ATTRIBUTE), None, conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE),
+                           conf.get(CONF_EXPORT_VALUE_KEY), scale)
+                for e in conf[CONF_EXPORT_ENTITIES]))
+    else:  # older configuration: a list of forecast sensors
+        entities = conf.get(CONF_PRICE_ENTITIES) or []
+        attribute = conf.get(CONF_PRICE_ATTRIBUTE)
+        imp = _blocks(hass, entities, attribute, value_key, scale)
+        if conf.get(CONF_MARKET_VALUE_KEY):
+            market = _blocks(hass, entities, attribute, conf.get(CONF_MARKET_VALUE_KEY), scale)
+        if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
+            export_blocks = _blocks(hass, conf[CONF_EXPORT_ENTITIES], attribute, conf.get(CONF_EXPORT_VALUE_KEY), scale)
     return DynamicTariff(
         import_blocks=imp,
         export_blocks=export_blocks,
@@ -86,28 +204,57 @@ def build_tariff(hass: HomeAssistant, conf: dict[str, Any]) -> Tariff:
             energy_tax=float(conf.get(CONF_ENERGY_TAX) or 0),
             vat_pct=float(conf.get(CONF_VAT_PCT) or 0),
         ),
-        export_rule=ExportRule(
-            mode="fixed" if mode == EXPORT_ENTITY else mode,
-            fixed_price=float(conf.get(CONF_EXPORT_FIXED) or 0),
-            adjust=float(conf.get(CONF_EXPORT_ADJUST) or 0),
-            include_vat=bool(conf.get(CONF_EXPORT_INCLUDE_VAT)),
-            vat_pct=float(conf.get(CONF_VAT_PCT) or 0),
-            floor_zero=bool(conf.get(CONF_EXPORT_FLOOR_ZERO)),
-        ),
+        export_rule=_export_rule(conf, mode),
         net_metering=nm,
     )
 
 
+def price_entity_ids(conf: dict[str, Any]) -> list[str]:
+    """All sensors the tariff reads."""
+    if tariff_type(conf) in (TARIFF_FIXED, TARIFF_DAY_NIGHT):
+        return []
+    ids = [conf.get(CONF_PRICE_ENTITY), conf.get(CONF_PRICE_TOMORROW_ENTITY)]
+    ids += list(conf.get(CONF_PRICE_ENTITIES) or []) + list(conf.get(CONF_EXPORT_ENTITIES) or [])
+    return sorted({i for i in ids if i})
+
+
 def price_signature(hass: HomeAssistant, conf: dict[str, Any]) -> tuple:
-    """Changes when the price forecast changes (used to trigger a new plan)."""
+    """Changes when the prices change (used to trigger a new plan)."""
     sig = []
-    for entity_id in (conf.get(CONF_PRICE_ENTITIES) or []) + (conf.get(CONF_EXPORT_ENTITIES) or []):
+    current = tariff_type(conf) == TARIFF_CURRENT
+    for entity_id in price_entity_ids(conf):
         state = hass.states.get(entity_id)
         if state is not None:
             attrs = state.attributes
             size = sum(len(v) for v in attrs.values() if isinstance(v, (list, dict)))
-            sig.append((entity_id, size, str(state.last_updated.date())))
+            sig.append((entity_id, size, str(state.last_updated.date()), state.state if current else None))
     return tuple(sig)
+
+
+async def price_profile(hass: HomeAssistant, entity_id: str | None, days: int) -> dict[int, float]:
+    """Mean price per quarter of the day over the last ``days`` (from the recorder)."""
+    if not entity_id or "recorder" not in hass.config.components:
+        return {}
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.history import state_changes_during_period
+
+    end = dt_util.utcnow()
+    start = end - timedelta(days=days)
+
+    def _query() -> dict:
+        return state_changes_during_period(hass, start, end, entity_id, include_start_time_state=True)
+
+    try:
+        raw = await get_instance(hass).async_add_executor_job(_query)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Reading price history failed: %s", err)
+        return {}
+    points = []
+    for st in raw.get(entity_id, []):
+        value = as_float(st.state)
+        if value is not None:
+            points.append((max(st.last_changed.timestamp(), start.timestamp()), value))
+    return profile_from_history(points, PROFILE_SLOT_S, offset_fn(hass), end.timestamp(), days)
 
 
 # --------------------------------------------------------------------- solar

@@ -8,7 +8,7 @@ Everything is set up from the UI. Nothing in the integration is tied to one bran
 
 | Area | What HomeEMS does |
 |---|---|
-| **Prices** | Dynamic tariffs, read from the attributes of any price sensor (Nord Pool, ENTSO-e, energy suppliers, template sensors). Also fixed tariffs, single or dual rate (low-rate hours, weekends). Taxes, markup and VAT can be added. Export compensation can be fixed, the market price, the import price or read from a sensor. **Net metering** can be switched on, with an end date: after that date the export compensation applies. |
+| **Prices** | Four ways to enter the price: **current price** (one sensor with the price now; the rest of the horizon is learned from that sensor's history, or kept flat), **price blocks** (24 or 96 values for today in a sensor attribute, optionally a second sensor or attribute for tomorrow; also lists of `start`/`value` objects such as Nord Pool and ENTSO-e), **one fixed price**, and **day/night tariff**. Taxes, markup and VAT can be added. Export compensation can be fixed, **a number of cents below the import price**, the market price, the import price or read from a sensor. **Net metering** can be switched on, with an end date: after that date the export compensation applies. |
 | **Forecasts** | House consumption is learned from the recorder history, with weekday and recent days weighted more. Solar forecast can come from **several sources at once**: integrations that feed the Energy dashboard (Forecast.Solar, Open-Meteo Solar, …) and sensors with forecast attributes (e.g. Solcast). They are combined by mean, median, min, max or first available. |
 | **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. |
 | **EV charging** | Modes: *off*, *solar*, *minimum + solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The charging current always stays within the free capacity of the grid connection. |
@@ -53,7 +53,7 @@ Copy `custom_components/homeems` to `<config>/custom_components/homeems` and res
 *Settings → Devices & services → Add integration → HomeEMS*
 
 1. **Grid connection**: number of phases, main fuse, safety margin, and the grid power sensor (positive = import).
-2. **Electricity price**: dynamic or fixed, with net metering and its end date.
+2. **Electricity price**: current price, price blocks (today and optionally tomorrow), one fixed price or day/night tariff; then the export compensation, net metering and its end date. The wizard checks that the sensor delivers prices and, if not, shows which attributes contain lists.
 3. **Consumption and solar forecast**: how the house consumption is determined, and the solar forecast sources.
 
 Then add devices on the integration page with **Add home battery**, **Add EV charger** and **Add appliance**. Pick a known device to have the entities filled in, or choose *Other / manual*.
@@ -98,6 +98,24 @@ Only one system should write to a device at a time.
 | `homeems.replan` | Recalculate now. |
 
 Events are fired as `homeems_event` (for example appliance status changes), so you can build notifications on them.
+
+## Planning cards
+
+Three cards show what HomeEMS does and why. They are loaded automatically:
+
+```yaml
+type: custom:homeems-status-card      # what HomeEMS does now, in plain language, with prices and what comes next
+```
+```yaml
+type: custom:homeems-plan-card        # price, power (house, car & appliances, battery, solar) and battery charge over the horizon
+hours: 24                             # optional, default 24
+```
+```yaml
+type: custom:homeems-schedule-card    # one row per device: when the battery, chargers and appliances are planned, over a price strip
+hours: 24
+```
+
+All three take an optional `title` and, with more than one HomeEMS entry, `entry_id`. Hover a chart for the details of a time slot; the plan card also has a table view. They follow the Home Assistant language (English/Dutch), currency, time zone and dark mode. The data comes from the websocket command `homeems/plan` (optional `entry_id`), which you can also use in your own cards.
 
 ## EV charging report card
 

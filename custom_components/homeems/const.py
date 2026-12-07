@@ -44,9 +44,20 @@ CONF_VOLTAGE_ENTITY = "voltage_entity"
 
 # ---------------------------------------------------------------- tariff
 CONF_TARIFF_TYPE = "tariff_type"
-TARIFF_DYNAMIC = "dynamic"
-TARIFF_FIXED = "fixed"
-CONF_PRICE_ENTITIES = "price_entities"
+TARIFF_CURRENT = "current"  # sensor with only the current price
+TARIFF_BLOCKS = "blocks"  # price blocks for today (+ tomorrow): 24 / 96 values or timestamped
+TARIFF_FIXED = "fixed"  # one price
+TARIFF_DAY_NIGHT = "day_night"  # normal and low rate
+TARIFF_DYNAMIC = "dynamic"  # legacy name of TARIFF_BLOCKS
+TARIFF_TYPES = [TARIFF_CURRENT, TARIFF_BLOCKS, TARIFF_FIXED, TARIFF_DAY_NIGHT]
+CONF_PRICE_ENTITY = "price_entity"
+CONF_PRICE_TOMORROW_ENTITY = "price_tomorrow_entity"
+CONF_PRICE_TOMORROW_ATTRIBUTE = "price_tomorrow_attribute"
+CONF_PRICE_FORECAST = "price_forecast"
+PRICE_FORECAST_HISTORY = "history"
+PRICE_FORECAST_FLAT = "flat"
+CONF_PRICE_HISTORY_DAYS = "price_history_days"
+CONF_PRICE_ENTITIES = "price_entities"  # legacy: list of forecast sensors
 CONF_PRICE_ATTRIBUTE = "price_attribute"
 CONF_PRICE_VALUE_KEY = "price_value_key"
 CONF_PRICE_SCALE = "price_scale"
@@ -60,6 +71,8 @@ EXPORT_ENTITY = "entity"
 EXPORT_MARKET = "market"
 EXPORT_FIXED = "fixed"
 EXPORT_IMPORT = "import"
+EXPORT_IMPORT_MINUS = "import_minus"
+CONF_EXPORT_BELOW = "export_below_import"
 CONF_EXPORT_ENTITIES = "export_entities"
 CONF_EXPORT_VALUE_KEY = "export_value_key"
 CONF_MARKET_VALUE_KEY = "market_value_key"
@@ -213,7 +226,10 @@ DEFAULTS: dict[str, object] = {
     CONF_GRID_MAX_AGE_S: 40.0,
     CONF_GRID_FAST_DELAY_S: 0.2,
     CONF_GRID_POWER_INVERT: False,
-    CONF_TARIFF_TYPE: TARIFF_DYNAMIC,
+    CONF_TARIFF_TYPE: TARIFF_BLOCKS,
+    CONF_PRICE_FORECAST: PRICE_FORECAST_HISTORY,
+    CONF_PRICE_HISTORY_DAYS: 7,
+    CONF_EXPORT_BELOW: 0.0,
     CONF_PRICE_SCALE: 1.0,
     CONF_PRICE_ALL_IN: True,
     CONF_MARKUP_PCT: 0.0,

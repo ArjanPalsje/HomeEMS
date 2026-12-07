@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeEMS plan cards harness</title>
+<style>
+  :root{--primary-color:#03a9f4;--primary-text-color:#212121;--secondary-text-color:#727272;--card-background-color:#fff;--secondary-background-color:#f2f4f5;--divider-color:rgba(0,0,0,.12);--warning-color:#ffa600;--success-color:#43a047}
+  body.dark{--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--card-background-color:#1c1c1c;--secondary-background-color:#282828;--divider-color:rgba(225,225,225,.12)}
+  body{margin:0;padding:16px;background:#fafafa;font-family:Roboto,"Segoe UI",system-ui,sans-serif}
+  body.dark{background:#111}
+  ha-card{display:block;background:var(--card-background-color);border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+  .grid{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:16px;max-width:1300px;margin:0 auto;align-items:start}
+  .col{display:flex;flex-direction:column;gap:16px}
+  .bar{max-width:1300px;margin:0 auto 12px;display:flex;gap:8px;font-size:13px;color:#888}
+</style></head>
+<body>
+<div class="bar"><button id="dark">Toggle dark</button><button id="lang">Toggle nl/en</button></div>
+<div class="grid"><div class="col" id="left"></div><div class="col" id="right"></div></div>
+<script>
+customElements.define('ha-card', class extends HTMLElement {});
+const Q = 900000, now = Math.floor(Date.now() / Q) * Q + 7 * 60000;
+const t0 = Math.floor(now / Q) * Q, slots = [];
+const hourOf = t => new Date(t).getHours() + new Date(t).getMinutes() / 60;
+let soc = 46;
+for (let t = t0; t < t0 + 40 * 3600000; t += Q) {
+  const h = hourOf(t);
+  const ip = 0.20 + 0.09 * Math.exp(-((h - 18.5) ** 2) / 4) + 0.05 * Math.exp(-((h - 8) ** 2) / 2) - 0.08 * Math.exp(-((h - 13.5) ** 2) / 5) - 0.04 * Math.exp(-((h - 3.5) ** 2) / 4);
+  const solar = Math.max(0, 4200 * Math.sin(Math.PI * (h - 7.5) / 10)) * (h > 7.5 && h < 17.5 ? 1 : 0);
+  const house = 350 + 900 * Math.exp(-((h - 18.5) ** 2) / 2) + 300 * Math.exp(-((h - 7.5) ** 2) / 1);
+  const loads = {};
+  if (h >= 1 && h < 5 && t < t0 + 20 * 3600000) loads.ev1 = 7400;
+  if (h >= 12.75 && h < 14.25) loads.app1 = 1900;
+  let bat = 0, action = 'idle';
+  if (h >= 2.5 && h < 5 && soc < 90) { bat = 2500; action = 'charge_grid'; }
+  else if (solar > house + 300 && soc < 100) { bat = Math.min(2500, solar - house); action = 'charge_solar'; }
+  else if ((h >= 17 && h < 22) && soc > 12) { bat = -Math.min(2500, house); action = 'discharge'; }
+  else if (h >= 22 || h < 2.5) action = 'hold';
+  soc = Math.max(10, Math.min(100, soc + bat * 0.25 / 10000 * 100 * (bat > 0 ? 0.95 : 1.05)));
+  const grid = Math.round(house + Object.values(loads).reduce((a, b) => a + b, 0) + bat - solar);
+  slots.push({ s: t, e: t + Q, ip: +ip.toFixed(4), ep: +(ip - 0.03).toFixed(4), house: Math.round(house), solar: Math.round(solar), loads, bat: Math.round(bat), grid, soc: +soc.toFixed(1), action });
+}
+const nextAt = (pred) => (slots.find(s => s.s >= now && pred(s)) || {}).s || null;
+const plan = {
+  entry_id: 'x', title: 'HomeEMS', now, currency: 'EUR', status: 'shadow', active: false, valid: true, reason: null,
+  created: now - 4 * 60000, horizon_end: slots[slots.length - 1].e, import_price: slots[0].ip, export_price: slots[0].ep,
+  grid_w: 412, free_current_a: 14.6, max_import_w: 17250, savings_total: 12.34,
+  battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
+    reason: 'plan_hold', charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
+    windows: [{ s: nextAt(s => s.action === 'charge_grid'), e: nextAt(s => s.action === 'charge_grid') + 2.5 * 3600000, kwh: 6.2 }] },
+  chargers: [{ id: 'ev1', name: 'Car', mode: 'smart', connected: true, soc: 38, soc_estimated: true, target_soc: 80, min_soc: 20,
+    departure: nextAt(s => hourOf(s.s) === 7.5), capacity_kwh: 60, current_a: 0, wanted_a: 0, reason: 'waiting_for_cheap_slot', power_w: 0,
+    needed_kwh: 25.2, planned_kwh: 25.2, shortfall_kwh: 0, next_start: nextAt(s => s.loads.ev1) }],
+  appliances: [{ id: 'app1', name: 'Dishwasher', status: 'waiting', planned_start: nextAt(s => s.loads.app1), finish_by: nextAt(s => hourOf(s.s) === 17),
+    duration_s: 5400, energy_kwh: 1.2, planned_cost: 0.16, cost_if_now: 0.27, started: null, message: null },
+    { id: 'app2', name: 'Washing machine', status: 'idle', planned_start: null, finish_by: null, duration_s: 7200, energy_kwh: 0.9, planned_cost: null, cost_if_now: null, started: null, message: null }],
+  slots,
+};
+const hass = {
+  language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },
+  themes: { darkMode: false }, states: {}, entities: {},
+  callWS: async msg => { if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; return plan; },
+};
+const cards = [];
+const add = (tag, cfg, where) => { const el = document.createElement(tag); el.setConfig(cfg); document.getElementById(where).appendChild(el); el.hass = hass; cards.push(el); };
+const s = document.createElement('script');
+s.src = '../../custom_components/homeems/frontend/homeems-cards.js';
+s.onload = () => {
+  add('homeems-status-card', {}, 'left');
+  add('homeems-plan-card', { hours: 36 }, 'right');
+  add('homeems-schedule-card', { hours: 36 }, 'right');
+};
+document.head.appendChild(s);
+const push = () => { const h = Object.assign({}, hass); cards.forEach(c => c.hass = h); };
+document.getElementById('dark').onclick = () => { document.body.classList.toggle('dark'); hass.themes = { darkMode: document.body.classList.contains('dark') }; push(); };
+document.getElementById('lang').onclick = () => { const l = hass.language === 'en' ? 'nl' : 'en'; hass.language = l; hass.locale = { language: l }; push(); };
+</script>
+</body></html>

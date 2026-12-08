@@ -70,7 +70,7 @@ from .core.battery_control import (
 )
 from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner
 from .core.battery_plan import BatterySpec
-from .core.consumption import ConsumptionForecast
+from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings
 from .core.flexload import (
     LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
     SwitchState, ThermalSettings, switch_decision, target_temperature,
@@ -293,7 +293,10 @@ class HomeEMSRuntime:
             recent_weight=_f(self.conf, CONF_RECENT_WEIGHT),
             extra_pct=_f(self.conf, CONF_EXTRA_PCT),
             fallback_w=_f(self.conf, CONF_FALLBACK_W),
+            window_days=int(_f(self.conf, CONF_HISTORY_DAYS)),
         )
+        # what the consumption forecast learned from this household's history: (settings, info)
+        self._cons_learned: tuple[ConsumptionSettings, dict] | None = None
         self.battery: BatteryRuntime | None = None
         self.chargers: dict[str, ChargerRuntime] = {}
         self.appliances: dict[str, ApplianceRuntime] = {}
@@ -1076,13 +1079,22 @@ class HomeEMSRuntime:
         soc = None
         if self.battery is not None:
             soc = self.battery.adapter.reading().soc
+        # the house as the consumption forecast sees it: without the loads HomeEMS plans itself
+        planned = set()
+        if self.conf.get(CONF_HOUSE_EXCLUDE_PLANNED, True):
+            planned = {*self.chargers, *self.appliances, *(k for k, fl in self.loads.items() if fl.daily)}
+        fc_meas = max(0.0, grid + solar - bat - sum(w for k, w in loads.items() if k in planned))
+        expected = self.consumption.base_power_at(h["s"] + 450) if self.consumption.days else None
         self.history.append({
             "s": h["s"], "e": h["s"] + 900, "ip": h["ip"], "ep": h["ep"], "grid": round(grid), "bat": round(bat),
             "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat - sum(loads.values()))),
             "soc": round(soc, 1) if soc is not None else None,
+            "fc": round(expected) if expected is not None else None, "fc_meas": round(fc_meas),
         })
         cutoff = h["s"] - 48 * 3600
         self.history = [x for x in self.history if x["s"] >= cutoff]
+        # the next hours follow what the house uses right now (when learning found that this helps)
+        self.consumption.observe(h["s"], h["s"] + 900, fc_meas)
 
     # ------------------------------------------------------------- history
     async def async_refresh_history(self) -> None:
@@ -1092,7 +1104,7 @@ class HomeEMSRuntime:
                 self.hass, self.conf.get(CONF_PRICE_ENTITY), int(_f(self.conf, CONF_PRICE_HISTORY_DAYS)))
         tz_now = dt_util.now()
         self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
-        days = int(_f(self.conf, CONF_HISTORY_DAYS))
+        days = max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
         end = dt_util.start_of_local_day(tz_now)
         start = end - timedelta(days=days)
         add: list[str] = []
@@ -1141,6 +1153,39 @@ class HomeEMSRuntime:
         self.consumption.load_history(rows)
         self._history_day = end.date().isoformat()
         _LOGGER.debug("Loaded %s hourly history rows for the consumption forecast", len(rows))
+        # learn from the configured starting point, so every day starts from the same place
+        self.consumption.apply(self._configured_consumption())
+        self._cons_learned = await self.hass.async_add_executor_job(self.consumption.learn)
+        if self._cons_learned:
+            _LOGGER.debug("Consumption forecast learned: %s", self._cons_learned[1])
+        self._apply_consumption()
+
+    def _configured_consumption(self) -> ConsumptionSettings:
+        return ConsumptionSettings(
+            window_days=int(_f(self.conf, CONF_HISTORY_DAYS)), group="weekday",
+            group_weight=_f(self.conf, CONF_WEEKDAY_WEIGHT), recent_weight=_f(self.conf, CONF_RECENT_WEIGHT),
+        )
+
+    def _apply_consumption(self) -> None:
+        """Learned weighting when self-tuning is on and there is enough history, else the options."""
+        learned = self._cons_learned[0] if self._cons_learned and self.self_tuning else None
+        self.consumption.apply(learned or self._configured_consumption())
+
+    def consumption_check(self, hours: float = 24.0) -> dict | None:
+        """How well the expectation matched what the house really used, over the last ``hours``."""
+        now = time.time()
+        rows = [h for h in self.history if h.get("fc") is not None and h.get("fc_meas") is not None
+                and h["s"] >= now - hours * 3600]
+        if len(rows) < 8:
+            return None
+        exp = sum(h["fc"] for h in rows) / 4000
+        meas = sum(h["fc_meas"] for h in rows) / 4000
+        hourly: dict[int, list[float]] = {}
+        for h in rows:
+            hourly.setdefault(int(h["s"] // 3600), []).append(h["fc"] - h["fc_meas"])
+        mae = sum(abs(sum(v) / len(v)) for v in hourly.values()) / len(hourly)
+        return {"hours": round(len(rows) / 4, 1), "expected_kwh": round(exp, 2), "measured_kwh": round(meas, 2),
+                "diff_pct": round((exp - meas) / meas * 100) if meas > 0.05 else None, "hourly_mae_w": round(mae)}
 
     # ------------------------------------------------------------- planning
     def _battery_spec(self) -> BatterySpec | None:
@@ -1236,7 +1281,12 @@ class HomeEMSRuntime:
             sid: {"power_w": round(fl.power.value) if fl.power.value is not None else None, "ready": fl.power.ready}
             for sid, fl in self.loads.items()
         }
-        learned = (bool(bat and bat.tuner and bat.tuner.fits)
+        if self._cons_learned:
+            out["consumption"] = {**self._cons_learned[1], "used": self.self_tuning}
+        check = self.consumption_check()
+        if check:
+            out.setdefault("consumption", {})["check"] = check
+        learned = (bool(bat and bat.tuner and bat.tuner.fits) or bool(self._cons_learned)
                    or any(c.power_ratio.ready for c in self.chargers.values())
                    or any(fl.power.ready for fl in self.loads.values()))
         out["state"] = "off" if not self.self_tuning else ("tuned" if learned else "learning")
@@ -1245,6 +1295,7 @@ class HomeEMSRuntime:
     async def async_set_self_tuning(self, on: bool) -> None:
         self.self_tuning = on
         self._apply_gains()
+        self._apply_consumption()
         self.request_replan()
         self._schedule_save()
         self._notify()
@@ -1356,6 +1407,7 @@ class HomeEMSRuntime:
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
         tune = data.get("tuning") or {}
         self.self_tuning = bool(tune.get("enabled", True))
+        self._apply_consumption()
         if self.battery is not None and self.battery.tuner is not None:
             self.battery.tuner.restore(tune.get("loop") or {})
             self.battery.energy.restore(tune.get("battery_energy") or {})

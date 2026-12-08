@@ -58,7 +58,8 @@ for (let t = t0 - 14 * 3600000; t < t0; t += Q) {
   hsoc = Math.max(10, Math.min(100, hsoc + bat * 0.25 / 100));
   const loads = h >= 11 && h < 12.5 ? { app2: 2000 } : {};
   hist.push({ s: t, e: t + Q, ip: +ip.toFixed(4), ep: +(ip - 0.03).toFixed(4), house: Math.round(house), solar: Math.round(solar), loads,
-    bat: Math.round(bat), grid: Math.round(house + bat - solar + (loads.app2 || 0)), soc: +hsoc.toFixed(1) });
+    bat: Math.round(bat), grid: Math.round(house + bat - solar + (loads.app2 || 0)), soc: +hsoc.toFixed(1),
+    fc: Math.round(Math.max(150, 380 + 820 * Math.exp(-((h - 18) ** 2) / 2.5))), fc_meas: Math.round(house) });
 }
 const nextAt = (pred) => (slots.find(s => s.s >= now && pred(s)) || {}).s || null;
 const plan = {
@@ -88,6 +89,9 @@ const plan = {
   tuning: { enabled: true, state: 'tuned',
     battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
       charge_efficiency: 0.948, discharge_efficiency: 0.931, charge_runs: 4, discharge_runs: 3 },
+    consumption: { days: 119, tested_days: 28, window_days: 56, half_life_days: 14, group: 'weekday', group_weight: 4, persist_half_life_h: 0.5,
+      mae_w: 176, mae_start_w: 195, next3h_wh: 557, next3h_start_wh: 601, used: true,
+      check: { hours: 14, expected_kwh: 9.8, measured_kwh: 10.4, diff_pct: -6, hourly_mae_w: 190 } },
     chargers: { ev1: { ratio: 0.33, ready: true } }, loads: { hp1: { power_w: 1430, ready: true }, pump1: { power_w: null, ready: false } } },
   history: location.search.includes('short') ? hist.slice(-2) : hist,
   entities: {

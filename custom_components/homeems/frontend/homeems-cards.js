@@ -25,6 +25,7 @@ const I18N = {
     subtitle: 'Home energy management', live: 'Live', today_v: 'Today: {v}', today_imp: 'Today: {i} import', today_exp: ' · {e} export',
     today_charged: 'Today: {v} charged', en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
     en_total: 'Total: {g} generated · {u} used', en_expect: 'Expected: {g} generated · {u} used', en_solar: 'Solar', en_use: 'Use', en_bat: 'Battery (charging)',
+    en_sofar: 'So far: {g} generated · {u} used', en_sofar_u: 'So far: {u} used', en_day_u: ' · expected for the whole day: {u}', en_expect_u: 'Expected: {u} used',
     en_measured: 'measured', en_expected: 'expected', en_now: 'Now',
     shadow: 'Shadow mode', shadow_long: 'Calculating only — devices are not controlled', active: 'Controlling', active_long: 'HomeEMS controls the devices',
     control_toggle: 'Control devices', starting: 'Starting', no_grid_measurement: 'No grid measurement', error: 'Error',
@@ -108,6 +109,10 @@ const I18N = {
     t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_phases: '{n}: charges at {v} of nominal',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
+    t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
+    t_cons_how: 'Learned: {g}, {w} days of history{h}{c}.', t_g_weekday: 'same weekday counts most', t_g_kind: 'workdays and weekends apart', t_g_none: 'every day alike',
+    t_cons_hl: ', older days count less', t_cons_live: ', follows the use of the last quarter',
+    t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand',
     no_device: 'Device not found. Check "device" in the card settings.', k_charger: 'EV charger', k_appliance: 'Appliance',
     connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', planned_e: 'Planned', from_t: 'from {t}',
     exp_cost: 'Expected cost', next_hours: 'Next {h} hours', charging: 'charging', discharging: 'discharging', min_soc: 'Minimum',
@@ -123,6 +128,7 @@ const I18N = {
     subtitle: 'Energie Management Systeem', live: 'Live', today_v: 'Vandaag: {v}', today_imp: 'Vandaag: {i} afname', today_exp: ' · {e} terug',
     today_charged: 'Vandaag: {v} geladen', en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
     en_total: 'Totaal: {g} opgewekt · {u} verbruikt', en_expect: 'Verwacht: {g} opgewekt · {u} verbruik', en_solar: 'Zon', en_use: 'Verbruik', en_bat: 'Accu (laden)',
+    en_sofar: 'Tot nu: {g} opgewekt · {u} verbruikt', en_sofar_u: 'Tot nu: {u} verbruikt', en_day_u: ' · verwacht hele dag: {u}', en_expect_u: 'Verwacht: {u} verbruik',
     en_measured: 'gemeten', en_expected: 'verwacht', en_now: 'Nu',
     shadow: 'Schaduwmodus', shadow_long: 'Alleen berekenen — apparaten worden niet aangestuurd', active: 'Stuurt aan', active_long: 'HomeEMS stuurt de apparaten aan',
     control_toggle: 'Apparaten aansturen', starting: 'Opstarten', no_grid_measurement: 'Geen netmeting', error: 'Fout',
@@ -201,6 +207,10 @@ const I18N = {
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
     t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
+    t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
+    t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{c}.', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
+    t_cons_hl: ', oudere dagen tellen minder', t_cons_live: ', volgt het verbruik van het laatste kwartier',
+    t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
     no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
     connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', planned_e: 'Gepland', from_t: 'vanaf {t}',
@@ -1164,6 +1174,19 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       notes.push(c.ratio < 0.45 ? f.s('t_one_phase', { n: names[id] || id }) : f.s('t_phases', { n: names[id] || id, v: pc(c.ratio) }));
     for (const [id, l] of Object.entries(t.loads || {})) if (l.ready && l.power_w != null) notes.push(f.s('t_power', { n: names[id] || id, v: f.watt(l.power_w) }));
     if (t.battery && t.battery.oscillations) notes.push(f.s('t_osc', { v: t.battery.oscillations }));
+    // the consumption forecast: what it learned from this home's history, and how it matched reality
+    const cn = t.consumption;
+    if (cn && cn.mae_w != null) {
+      const gain = cn.mae_start_w > 0 ? 1 - cn.mae_w / cn.mae_start_w : 0;
+      rows.push([f.s('t_cons'), gain >= 0.01 ? f.s('t_cons_v', { p: pc(gain), d: cn.days }) : f.s('t_cons_same', { d: cn.days })]);
+      notes.push(f.s('t_cons_how', { g: f.s('t_g_' + cn.group), w: cn.window_days, h: cn.half_life_days > 0 ? f.s('t_cons_hl') : '',
+        c: cn.persist_half_life_h > 0 ? f.s('t_cons_live') : '' }));
+    }
+    if (cn && cn.check) {
+      const k = cn.check, kwh = v => `${f.n1(v)} kWh`;
+      rows.push([f.s('t_check', { h: Math.round(k.hours) }), f.s('t_check_v', { e: kwh(k.expected_kwh), m: kwh(k.measured_kwh),
+        p: k.diff_pct == null ? '–' : (k.diff_pct > 0 ? '+' : '') + k.diff_pct + '%' })]);
+    }
     return `<div class="dv"><div class="top"><span class="sw" style="background:var(--primary-color)"></span><span class="n">${esc(f.s('tuning'))}</span>
         <span class="k">${esc(f.s('t_' + t.state))}</span></div>
       <div class="why">${esc(f.s('t_intro'))}</div>
@@ -2344,13 +2367,21 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
     const day = this._day || 'today';
     const T = todayTotals(d, f);
     const m = this._series(d, f, day);
-    const gen = m.reduce((a, q) => a + (q.solar || 0) * (q.e - q.s) / 3.6e9, 0), use = m.reduce((a, q) => a + (q.use || 0) * (q.e - q.s) / 3.6e9, 0);
-    const sub = day === 'today' ? f.s('en_total', { g: `${f.n1(gen)} kWh`, u: `${f.n1(use)} kWh` }) : f.s('en_expect', { g: `${f.n1(gen)} kWh`, u: `${f.n1(use)} kWh` });
+    // today: what was measured so far, plus the expected total of the whole day; tomorrow: the plan
+    const hasSolar = this._hasSolar(d);
+    const kwh = (arr, k) => `${f.n1(arr.reduce((a, q) => a + (q[k] || 0) * (q.e - q.s) / 3.6e9, 0))} kWh`;
+    const done = m.filter(q => q.m);
+    let sub;
+    if (day === 'today') sub = (hasSolar ? f.s('en_sofar', { g: kwh(done, 'solar'), u: kwh(done, 'use') }) : f.s('en_sofar_u', { u: kwh(done, 'use') }))
+      + f.s('en_day_u', { u: kwh(m, 'use') });
+    else sub = hasSolar ? f.s('en_expect', { g: kwh(m, 'solar'), u: kwh(m, 'use') }) : f.s('en_expect_u', { u: kwh(m, 'use') });
     void T;
     return `<div class="eh"><div><div class="title">${esc(this._config.title || f.s(day === 'today' ? 'en_today' : 'en_tomorrow'))}</div><div class="sub">${esc(sub)}</div></div>
       <div class="pills">${['today', 'tomorrow'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('en_tab_' + k))}</button>`).join('')}</div></div>
       <div class="wrap"><svg class="ec" id="svg"></svg><div class="tip" id="tip"></div></div><div class="lg" id="lg"></div>`;
   }
+  // solar only counts when a solar meter is configured; a forecast alone (no panels) is ignored here
+  _hasSolar(d) { const L = d.live || {}; return L.has_solar != null ? !!L.has_solar : L.solar_w != null; }
   // quarters of the chosen local day: measured where we have them, the plan for the rest
   _series(d, f, day) {
     const hm = f.hm(d.now).split(':').map(Number);
@@ -2361,7 +2392,9 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
     for (const h of d.history || []) {
       if (h.s < t0 || h.s >= t1) continue;
       seen.add(h.s);
-      out.push({ s: h.s, e: h.e, m: true, solar: h.solar || 0, use: (h.house || 0) + loads(h), bat: Math.max(0, h.bat || 0) });
+      out.push({ s: h.s, e: h.e, m: true, solar: h.solar || 0, use: (h.house || 0) + loads(h), bat: Math.max(0, h.bat || 0),
+        // what was expected for this quarter beforehand (house as the forecast sees it, plus what really ran on top)
+        exp: h.fc != null && h.fc_meas != null ? Math.max(0, h.fc + ((h.house || 0) + loads(h) - h.fc_meas)) : null });
     }
     for (const q of d.slots || []) {
       if (q.s < t0 || q.s >= t1 || seen.has(q.s) || q.e <= d.now - 900000) continue;
@@ -2379,8 +2412,8 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
     const W = Math.max(300, this.clientWidth - 40), H = W < 520 ? 210 : 250, L = 44, R = 10, T = 22, B = 26;
     const iw = W - L - R, ih = H - T - B, t0 = q.t0, t1 = q.t1;
     const X = t => L + (t - t0) / (t1 - t0) * iw;
-    const series = [['solar', '#f5c542', 'en_solar'], ['use', '#5b93f0', 'en_use'], ['bat', '#a585f5', 'en_bat']];
-    const peak = Math.max(1000, ...q.map(x => Math.max(x.solar, x.use, x.bat)));
+    const series = [['solar', '#f5c542', 'en_solar'], ['use', '#5b93f0', 'en_use'], ['bat', '#a585f5', 'en_bat']].filter(([k]) => k !== 'solar' || this._hasSolar(d));
+    const peak = Math.max(1000, ...q.map(x => Math.max(...series.map(([k]) => x[k]))));
     const step = [500, 1000, 2000, 2500, 5000, 10000].find(st => peak / st <= 6) || 20000, top = Math.ceil(peak / step) * step;
     const Y = w => T + ih - w / top * ih;
     const parts = [];
@@ -2425,12 +2458,16 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       const lbl = f.s('en_now'), lw = lbl.length * 6.5 + 16;
       parts.push(`<rect x="${xn - lw / 2}" y="${T - 20}" width="${lw}" height="18" rx="9" fill="${p.ink}" fill-opacity=".1" stroke="${p.axis}"/><text x="${xn}" y="${T - 7}" text-anchor="middle" font-size="11" fill="${p.ink}">${esc(lbl)}</text>`);
     }
+    // the check: what was expected beforehand for the quarters that are measured now
+    const expPts = q.filter(x => x.m && x.exp != null).map(x => [X((x.s + x.e) / 2), Y(x.exp)]);
+    if (expPts.length >= 2) parts.push(`<path d="${curve(expPts)}" fill="none" stroke="#5b93f0" stroke-width="1.5" stroke-dasharray="2 3" opacity=".75"/>`);
     parts.push(`<line id="cross" y1="${T}" y2="${T + ih}" stroke="${p.ink2}" visibility="hidden"/><g id="dots"></g><rect id="hit" x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>`);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
     svg.innerHTML = `<defs>${defs.join('')}</defs>${parts.join('')}`;
     this.shadowRoot.getElementById('lg').innerHTML = series.map(([, c, k]) => `<span><i style="background:${c}"></i>${esc(f.s(k))}</span>`).join('')
       + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2"/></svg>${esc(f.s('en_measured'))}</span>`
-      + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>${esc(f.s('en_expected'))}</span>`;
+      + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>${esc(f.s('en_expected'))}</span>`
+      + (expPts.length >= 2 ? `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="#5b93f0" stroke-width="1.5" stroke-dasharray="2 3"/></svg>${esc(f.s('en_expect_line'))}</span>` : '');
     // hover: a line and a dot per series, with the values of that quarter
     const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), dots = svg.querySelector('#dots');
     const hide = () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dots.innerHTML = ''; this.hover(false); };
@@ -2443,7 +2480,8 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
       dots.innerHTML = series.map(([k, c]) => `<circle cx="${cx}" cy="${Y(x[k])}" r="4" fill="${c}" stroke="var(--card-background-color)" stroke-width="2"/>`).join('');
       tip.innerHTML = `<div><b>${esc(f.time(x.s))}–${esc(f.time(x.e))}</b><span class="tag">${esc(f.s(x.m ? 'en_measured' : 'en_expected'))}</span></div>`
-        + series.map(([k, c, lk]) => `<div class="row"><span class="k"><i class="sw" style="background:${c}"></i>${esc(f.s(lk))}</span><b>${esc(f.watt(x[k]))}</b></div>`).join('');
+        + series.map(([k, c, lk]) => `<div class="row"><span class="k"><i class="sw" style="background:${c}"></i>${esc(f.s(lk))}</span><b>${esc(f.watt(x[k]))}</b></div>`).join('')
+        + (x.m && x.exp != null ? `<div class="row"><span class="k">${esc(f.s('en_expect_line'))}</span><b>${esc(f.watt(x.exp))}</b></div>` : '');
       tip.style.display = 'block';
       const px = cx * r.width / W, tw = tip.offsetWidth;
       tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px'; tip.style.top = '10px';

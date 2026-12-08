@@ -98,6 +98,84 @@ def test_consumption_forecast_weights():
     assert fc.power_at(monday + 3 * H) == 111
 
 
+def test_consumption_forecast_older_days_weigh_less():
+    fc = ConsumptionForecast(timezone="UTC", group="none", recent_weight=1, extra_pct=0, half_life_days=7,
+                             window_days=28)
+    monday = datetime.fromisoformat("2026-12-07T00:00:00+00:00").timestamp()
+    # 7 days ago: 1000 W (weight 0.5); 14 days ago: 0 W (weight 0.25)
+    fc.load_history([(monday - 7 * 86400 + 12 * H, 1000.0), (monday - 14 * 86400 + 12 * H, 0.0)])
+    assert abs(fc.profile("2026-12-07")[12] - 1000 * 0.5 / 0.75) < 1e-9
+
+
+def test_consumption_forecast_follows_live_use():
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0, fallback_w=300, persist_half_life_h=1)
+    t = datetime.fromisoformat("2026-12-07T17:00:00+00:00").timestamp()
+    assert fc.power_at(t + 900) == 300
+    # the last quarter used 1300 W instead of 300: the next hours follow, halving every hour
+    fc.observe(t, t + 900, 1300)
+    assert abs(fc.power_at(t + 900) - 1300) < 1e-9
+    assert abs(fc.power_at(t + 900 + H) - 800) < 1e-9
+    assert abs(fc.power_at(t + 900 + 2 * H) - 550) < 1e-9
+    assert fc.power_at(t + 900 + 12 * H) == 300
+    assert fc.power_at(t - H) == 300  # the past is not changed
+    fc.observe(t, t + 900, 0)  # less than expected never goes below zero
+    assert fc.power_at(t + 900) == 0
+    fc.persist_half_life_h = 0  # not learned: no live correction
+    fc.observe(t, t + 900, 1300)
+    assert fc.power_at(t + 900) == 300
+
+
+def _household(days: int, weekend_morning: bool, events: bool, seed: int = 1):
+    """Synthetic hourly history: base load, a morning peak at 7 on workdays and at 10 at weekends,
+    a level that steps up halfway, and (optionally) random blocks of 2 kW lasting 3 hours."""
+    import random
+
+    rnd = random.Random(seed)
+    start = datetime.fromisoformat("2026-09-01T00:00:00+00:00").timestamp()
+    rows = []
+    for d in range(days):
+        day = start + d * 86400
+        weekend = datetime.fromtimestamp(day).weekday() >= 5
+        level = 1.0 if d < days // 2 else 1.6
+        event = rnd.randrange(8, 20) if events and rnd.random() < 0.6 else None
+        for h in range(24):
+            w = 200.0 * level + rnd.uniform(-30, 30)
+            peak = 10 if (weekend and weekend_morning) else 7
+            if h == peak:
+                w += 900
+            if event is not None and event <= h < event + 3:
+                w += 2000
+            rows.append((day + h * H, w))
+    return rows
+
+
+def test_consumption_forecast_learns_weekend_and_trend():
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    fc.load_history(_household(70, weekend_morning=True, events=False))
+    settings, info = fc.learn()
+    assert settings.group in ("kind", "weekday") and settings.group_weight > 1
+    assert settings.half_life_days > 0 or settings.window_days < 56  # the level stepped up: recent days count most
+    assert info["mae_w"] < info["mae_start_w"]
+    assert info["tested_days"] == 28
+
+
+def test_consumption_forecast_learns_live_correction_from_events():
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    fc.load_history(_household(70, weekend_morning=False, events=True))
+    settings, info = fc.learn()
+    assert settings.persist_half_life_h > 0  # a block of extra use keeps going for a while
+    assert info["next3h_wh"] < info["next3h_start_wh"]
+    quiet = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    quiet.load_history(_household(70, weekend_morning=False, events=False))
+    assert quiet.learn()[0].persist_half_life_h <= 0.5  # only noise: little or nothing to follow
+
+
+def test_consumption_forecast_needs_history_to_learn():
+    fc = ConsumptionForecast(timezone="UTC")
+    fc.load_history(_household(10, weekend_morning=True, events=False))
+    assert fc.learn() is None
+
+
 def test_solar_sources_and_combination():
     a = blocks_from_energy_platform({"wh_hours": {"2026-06-01T12:00:00+00:00": 3000, "2026-06-01T13:00:00+00:00": 2000}})
     b = blocks_from_attributes({"detailedForecast": [

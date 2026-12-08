@@ -30,6 +30,13 @@ factor that covers a chosen share ``reserve_q`` of those blocks. That share
 comes from the prices: the dearer running empty in the peak is compared with
 keeping a little too much, the more reserve (see :func:`reserve_quantile`).
 The expectation itself (:meth:`expected_power_at`) never includes a margin.
+
+Devices that are only measured (not planned) can be given with their own
+history (``parts``). Learning then also tries a split forecast: the rest of
+the house and every device each with their own best weighting, added up. It
+is used only when it would have forecast the recent days better than the
+house as a whole: a device with its own rhythm (a heat pump, a sauna on
+Saturdays) then no longer blurs the profile of the rest.
 """
 
 from __future__ import annotations
@@ -52,6 +59,8 @@ class ConsumptionSettings:
     persist_half_life_h: float = 0.0
     # real use divided by the forecast, per block of RESERVE_BLOCK_H hours on the tested days (sorted)
     reserve_ratios: tuple[float, ...] = ()
+    # split forecast: (device id, its own weighting) per separately learned device; the fields above weigh the rest
+    parts: tuple = ()
 
 
 RESERVE_BLOCK_H = 6
@@ -90,12 +99,13 @@ def quantile(values: tuple[float, ...] | list[float], q: float) -> float:
 # what ConsumptionForecast.learn tries
 LEARN_WINDOWS = (14, 28, 56, 112)
 LEARN_HALF_LIVES = (0.0, 7.0, 14.0)
-LEARN_GROUPS = (("none", 1.0), ("kind", 2.0), ("kind", 4.0), ("weekday", 2.0), ("weekday", 4.0))
+LEARN_GROUPS = (("none", 1.0), ("kind", 2.0), ("kind", 4.0), ("weekday", 2.0), ("weekday", 4.0), ("weekday", 100.0))
 LEARN_PERSIST = (0.0, 0.5, 1.0, 2.0)
 LEARN_TEST_DAYS = 28
 LEARN_BLOCK_H = 4  # judged on the energy per block of hours: timing within a block matters less
 LEARN_MIN_DAYS = 14  # history needed before a day can be used as a test day
 LEARN_HISTORY_DAYS = max(LEARN_WINDOWS) + LEARN_TEST_DAYS
+SPLIT_MIN_GAIN = 0.02  # the split forecast must be this much better (share of the error) to be used
 
 
 def _same_group(group: str, a: Date, b: Date) -> bool:
@@ -141,6 +151,9 @@ class ConsumptionForecast:
     reserve_q: float | None = None  # share of blocks to cover, set before each plan (None: use extra_pct)
     # (local date, hour) -> mean W
     _hours: dict[tuple[str, int], float] = field(default_factory=dict)
+    # separately measured devices: id -> (local date, hour) -> mean W; and their weighting when the split is used
+    _parts: dict[str, dict[tuple[str, int], float]] = field(default_factory=dict)
+    part_settings: dict[str, ConsumptionSettings] = field(default_factory=dict)
     _cache: dict[str, list[float | None]] = field(default_factory=dict)
     # (end of the last measured period, measured minus forecast in W)
     _deviation: tuple[float, float] | None = None
@@ -149,13 +162,16 @@ class ConsumptionForecast:
     @property
     def settings(self) -> ConsumptionSettings:
         return ConsumptionSettings(self.window_days, self.half_life_days, self.group, self.weekday_weight,
-                                   self.recent_weight, self.persist_half_life_h, self.reserve_ratios)
+                                   self.recent_weight, self.persist_half_life_h, self.reserve_ratios,
+                                   tuple(self.part_settings.items()))
 
     def apply(self, s: ConsumptionSettings) -> None:
         self.window_days, self.half_life_days, self.group = s.window_days, s.half_life_days, s.group
         self.weekday_weight, self.recent_weight = s.group_weight, s.recent_weight
         self.persist_half_life_h = s.persist_half_life_h
         self.reserve_ratios = s.reserve_ratios
+        # a split only for devices that still have history
+        self.part_settings = {k: v for k, v in s.parts if k in self._parts}
         self._cache.clear()
 
     @property
@@ -166,31 +182,59 @@ class ConsumptionForecast:
         return 1 + self.extra_pct / 100
 
     # ------------------------------------------------------------- history
-    def load_history(self, rows: Iterable[tuple[float, float | None]]) -> None:
-        """Hourly ``(start_ts, mean_w)`` rows."""
+    def load_history(self, rows: Iterable[tuple[float, float | None]],
+                     parts: dict[str, Iterable[tuple[float, float | None]]] | None = None) -> None:
+        """Hourly ``(start_ts, mean_w)`` rows of the house, and of separately measured devices (part of it)."""
         tz = ZoneInfo(self.timezone)
-        self._hours.clear()
+
+        def hours(src: Iterable[tuple[float, float | None]]) -> dict[tuple[str, int], float]:
+            out = {}
+            for ts, value in src:
+                if value is None:
+                    continue
+                local = datetime.fromtimestamp(ts, tz)
+                out[(local.date().isoformat(), local.hour)] = max(0.0, float(value))
+            return out
+
+        self._hours = hours(rows)
+        self._parts = {k: hours(v) for k, v in (parts or {}).items()}
+        self.part_settings = {k: v for k, v in self.part_settings.items() if k in self._parts}
         self._cache.clear()
-        for ts, value in rows:
-            if value is None:
-                continue
-            local = datetime.fromtimestamp(ts, tz)
-            self._hours[(local.date().isoformat(), local.hour)] = max(0.0, float(value))
 
     @property
     def days(self) -> int:
         return len({d for d, _ in self._hours})
 
-    def _days(self) -> list[tuple[Date, list[float | None]]]:
+    @staticmethod
+    def _days_of(hours: dict[tuple[str, int], float]) -> list[tuple[Date, list[float | None]]]:
         out: dict[str, list[float | None]] = {}
-        for (d, hour), watts in self._hours.items():
+        for (d, hour), watts in hours.items():
             out.setdefault(d, [None] * 24)[hour] = watts
         return sorted((datetime.fromisoformat(d).date(), v) for d, v in out.items())
+
+    def _days(self) -> list[tuple[Date, list[float | None]]]:
+        return self._days_of(self._hours)
+
+    def _rest_hours(self, ids: Iterable[str]) -> dict[tuple[str, int], float]:
+        """The house without the given devices, for the hours all of them were measured."""
+        ids = list(ids)
+        out = {}
+        for key, total in self._hours.items():
+            vals = [self._parts[i].get(key) for i in ids]
+            if all(v is not None for v in vals):
+                out[key] = max(0.0, total - sum(vals))
+        return out
 
     def profile(self, day: str) -> list[float | None]:
         """24 hourly values (W, without margin or live correction) for local date ``day``."""
         if day not in self._cache:
-            self._cache[day] = _profile(self._days(), datetime.fromisoformat(day).date(), self.settings)
+            target = datetime.fromisoformat(day).date()
+            if self.part_settings:
+                rest = _profile(self._days_of(self._rest_hours(self.part_settings)), target, replace(self.settings, parts=()))
+                parts = [_profile(self._days_of(self._parts[i]), target, ps) for i, ps in self.part_settings.items()]
+                self._cache[day] = [None if rest[h] is None else rest[h] + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
+            else:
+                self._cache[day] = _profile(self._days(), target, self.settings)
         return self._cache[day]
 
     # ------------------------------------------------------------- forecast
@@ -261,37 +305,76 @@ class ConsumptionForecast:
         this history. ``None`` while there is too little history.
         Pure computation on the loaded history: safe to run in an executor.
         """
-        days = [(d, v) for d, v in self._days() if sum(x is not None for x in v) >= 20]
+        def usable(hours: dict[tuple[str, int], float]) -> list[tuple[Date, list[float | None]]]:
+            return [(d, v) for d, v in self._days_of(hours) if sum(x is not None for x in v) >= 20]
+
+        days = usable(self._hours)
         if len(days) < LEARN_MIN_DAYS + 3:
             return None
         first = days[0][0]
         tests = [(d, v) for d, v in days if (d - first).days >= LEARN_MIN_DAYS][-LEARN_TEST_DAYS:]
 
-        def score(s: ConsumptionSettings) -> tuple[float, dict[Date, list[float | None]]]:
-            err, n, fc = 0.0, 0, {}
-            for d, actual in tests:
-                prof = fc[d] = _profile(days, d, s)
+        def block_err(fc: dict[Date, list[float | None]], test: list[tuple[Date, list[float | None]]],
+                      fallback: float) -> float:
+            err, n = 0.0, 0
+            for d, actual in test:
+                prof = fc[d]
                 for b0 in range(0, 24, LEARN_BLOCK_H):
                     diff, k = 0.0, 0
                     for h in range(b0, b0 + LEARN_BLOCK_H):
                         if actual[h] is not None:
-                            diff += (prof[h] if prof[h] is not None else self.fallback_w) - actual[h]
+                            diff += (prof[h] if prof[h] is not None else fallback) - actual[h]
                             k += 1
                     if k:
                         err += abs(diff) / k
                         n += 1
-            return (err / n if n else float("inf")), fc
+            return err / n if n else float("inf")
 
-        start = replace(self.settings, persist_half_life_h=0.0)
-        start_err, best_fc = score(start)
-        best, best_err = start, start_err
-        for window in LEARN_WINDOWS:
-            for half_life in LEARN_HALF_LIVES:
-                for group, weight in LEARN_GROUPS:
-                    s = ConsumptionSettings(window, half_life, group, weight, 1.0, 0.0)
-                    err, fc = score(s)
-                    if err < best_err - 1e-9:
-                        best, best_err, best_fc = s, err, fc
+        def search(series, test, start: ConsumptionSettings, fallback: float):
+            """The weighting that forecasts ``test`` best from ``series``: (settings, error, forecasts)."""
+            def score(s):
+                fc = {d: _profile(series, d, s) for d, _ in test}
+                return block_err(fc, test, fallback), fc
+            best_err, best_fc = score(start)
+            best, start_err = start, best_err
+            for window in LEARN_WINDOWS:
+                for half_life in LEARN_HALF_LIVES:
+                    for group, weight in LEARN_GROUPS:
+                        s = ConsumptionSettings(window, half_life, group, weight, 1.0, 0.0)
+                        err, fc = score(s)
+                        if err < best_err - 1e-9:
+                            best, best_err, best_fc = s, err, fc
+            return best, best_err, best_fc, start_err
+
+        start = replace(self.settings, persist_half_life_h=0.0, parts=())
+        best, best_err, best_fc, start_err = search(days, tests, start, self.fallback_w)
+        whole_err = best_err
+
+        # split: the rest of the house and every measured device with its own weighting, added up
+        split_info = None
+        ids = [i for i, hours in self._parts.items() if len(usable(hours)) >= LEARN_MIN_DAYS + 3]
+        if ids:
+            rest_series = usable(self._rest_hours(ids))
+            if len(rest_series) >= LEARN_MIN_DAYS + 3:
+                rest_tests = [(d, v) for d, v in rest_series if d in {t for t, _ in tests}]
+                rest_s, _e, _f, _s = search(rest_series, rest_tests or tests, start, self.fallback_w)
+                found = {}
+                for i in ids:
+                    series = usable(self._parts[i])
+                    own = [(d, v) for d, v in series if (d - series[0][0]).days >= LEARN_MIN_DAYS][-LEARN_TEST_DAYS:]
+                    ps, perr, _f, _s = search(series, own, ConsumptionSettings(), 0.0)
+                    found[i] = (ps, series, perr)
+                split_fc = {}
+                for d, _ in tests:
+                    rest = _profile(rest_series, d, rest_s)
+                    parts = [_profile(series, d, ps) for ps, series, _ in found.values()]
+                    split_fc[d] = [None if rest[h] is None else rest[h] + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
+                split_err = block_err(split_fc, tests, self.fallback_w)
+                used = split_err < whole_err * (1 - SPLIT_MIN_GAIN)
+                split_info = {"used": used, "mae_w": round(split_err), "devices": {i: round(e) for i, (_p, _s, e) in found.items()}}
+                if used:
+                    best = replace(rest_s, parts=tuple((i, ps) for i, (ps, _s, _e) in found.items()))
+                    best_err, best_fc = split_err, split_fc
 
         def persist_err(half_life_h: float) -> float:
             """Mean absolute error (Wh) of the energy over hours h..h+2, corrected from hour h-1."""
@@ -334,5 +417,6 @@ class ConsumptionForecast:
             "next3h_wh": round(persist[best_p]), "next3h_start_wh": round(persist[0.0]),
             "reserve_blocks": len(ratios),
             "reserve": {f"q{int(q * 100)}": round(quantile(ratios, q), 2) for q in (0.5, 0.7, 0.8, 0.9)} if ratios else None,
+            "mae_whole_w": round(whole_err), "split": split_info,
         }
         return best, info

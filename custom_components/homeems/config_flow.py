@@ -40,7 +40,7 @@ from .const import (
     CONF_HOUSE_EXCLUDE_PLANNED, CONF_HOUSE_SOURCE, CONF_LEARN, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY,
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
-    CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING,
+    CONF_LEARN_SEPARATE, KIND_MONITOR, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING,
     CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
@@ -779,7 +779,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
     @property
     def name_fallback(self) -> str:  # type: ignore[override]
         return {KIND_PROGRAM: "Appliance", KIND_HEATING: "Heating", KIND_COOLING: "Air conditioning",
-                KIND_HOT_WATER: "Boiler", KIND_SWITCHED: "Switched load"}[self._kind]
+                KIND_HOT_WATER: "Boiler", KIND_SWITCHED: "Switched load", KIND_MONITOR: "Measured device"}[self._kind]
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         if user_input is not None:
@@ -812,6 +812,9 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
     async def async_step_switched(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         return await self.async_step_details(user_input)
 
+    async def async_step_monitor(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self.async_step_details(user_input)
+
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         self._data = {CONF_KIND: KIND_PROGRAM, **self._get_reconfigure_subentry().data}
         return await self.async_step_details()
@@ -821,6 +824,12 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             return self._program_schema(c, name)
         if self._kind == KIND_SWITCHED:
             return self._switched_schema(c, name)
+        if self._kind == KIND_MONITOR:
+            return _layout({
+                vol.Required(CONF_NAME, default=name): TEXT,
+                vol.Required(CONF_POWER_ENTITY): POWER,
+                _req(CONF_LEARN_SEPARATE, c): BOOL,
+            })
         return self._thermal_schema(c, name)
 
     def _program_schema(self, c: dict[str, Any], name: str) -> vol.Schema:

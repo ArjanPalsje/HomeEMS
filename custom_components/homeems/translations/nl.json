@@ -1000,6 +1000,19 @@
             }
           },
           "description": "Voor een pomp, een boiler op een slimme stekker, een ontvochtiger, … HomeEMS plant de draaitijd per dag in de goedkoopste uren en kan extra draaien op zonne-overschot."
+        },
+        "monitor": {
+          "title": "Meetapparaat",
+          "description": "HomeEMS schakelt dit apparaat nooit. Het verbruik wordt apart getoond en de verwachting kan het apart leren.",
+          "data": {
+            "name": "Naam",
+            "power_entity": "Vermogen",
+            "learn_separately": "Patroon apart leren"
+          },
+          "data_description": {
+            "power_entity": "Gemeten vermogen van dit apparaat (slimme stekker of tussenmeter). Het hoort bij het huisverbruik.",
+            "learn_separately": "De verwachting leert dit apparaat en de rest van het huis elk apart, en gebruikt dat alleen als het de afgelopen dagen beter had voorspeld."
+          }
         }
       },
       "error": {
@@ -1133,7 +1146,8 @@
         "heating": "Verwarming of warmtepomp",
         "cooling": "Airco of koeling",
         "hot_water": "Boiler of warm water",
-        "switched": "Schakelbare verbruiker: pomp, slimme stekker, ontvochtiger"
+        "switched": "Schakelbare verbruiker: pomp, slimme stekker, ontvochtiger",
+        "monitor": "Alleen meten: zien wat een apparaat verbruikt, zonder dat HomeEMS het schakelt"
       }
     },
     "flex_control": {
@@ -1150,7 +1164,8 @@
         "heating": "Verwarming",
         "cooling": "Airco",
         "hot_water": "Boiler",
-        "switched": "Schakelbare verbruiker"
+        "switched": "Schakelbare verbruiker",
+        "monitor": "Meetapparaat"
       }
     },
     "house_style": {

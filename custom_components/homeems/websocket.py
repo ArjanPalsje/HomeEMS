@@ -119,6 +119,13 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "period_end": _ms(fl.period_end),
         })
 
+    monitors = []
+    day0 = dt_util.start_of_local_day().timestamp()
+    for m in rt.monitors.values():
+        kwh = sum(h["loads"].get(m.subentry_id, 0) / 4000 for h in rt.history if h["s"] >= day0)
+        monitors.append({"id": m.subentry_id, "name": m.name, "power_w": _r(rt.monitor_power(m)), "today_kwh": _r(kwh, 2),
+                         "apart": m.subentry_id in rt.consumption.part_settings})
+
     # entity ids per device (subentry id, or "hub"), keyed by translation key: the cards use them for controls
     entities: dict[str, dict[str, str]] = {}
     for ent in er.async_entries_for_config_entry(er.async_get(rt.hass), rt.entry.entry_id):
@@ -137,7 +144,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
         "grid_w": _r(rt.grid_w), "free_current_a": _r(rt.free_current_a, 1),
         "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2),
-        "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads,
+        "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads, "monitors": monitors,
         "slots": slots, "history": history, "tuning": rt.tuning_info(),
         "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},
     }

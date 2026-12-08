@@ -1000,6 +1000,19 @@
             }
           },
           "description": "For a pump, a boiler on a smart plug, a dehumidifier, … HomeEMS plans the running time per day in the cheapest hours and can run it extra on solar surplus."
+        },
+        "monitor": {
+          "title": "Measured device",
+          "description": "HomeEMS never switches this device. Its use is shown apart, and the forecast can learn it apart.",
+          "data": {
+            "name": "Name",
+            "power_entity": "Power",
+            "learn_separately": "Learn its pattern apart"
+          },
+          "data_description": {
+            "power_entity": "Measured power of this device (a smart plug or sub-meter). It is part of the house use.",
+            "learn_separately": "The forecast learns this device and the rest of the house each on their own, and uses that only when it would have forecast the recent days better."
+          }
         }
       },
       "error": {
@@ -1133,7 +1146,8 @@
         "heating": "Heating or heat pump",
         "cooling": "Air conditioning or cooling",
         "hot_water": "Boiler or hot water",
-        "switched": "Switchable load: pump, smart plug, dehumidifier"
+        "switched": "Switchable load: pump, smart plug, dehumidifier",
+        "monitor": "Measure only: see what a device uses, without HomeEMS switching it"
       }
     },
     "flex_control": {
@@ -1150,7 +1164,8 @@
         "heating": "Heating",
         "cooling": "Air conditioning",
         "hot_water": "Boiler",
-        "switched": "Switched load"
+        "switched": "Switched load",
+        "monitor": "Measured device"
       }
     },
     "house_style": {

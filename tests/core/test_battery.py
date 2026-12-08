@@ -233,3 +233,16 @@ def test_decide_keeps_the_buffer_after_a_sale():
     assert d.reason == "trade_buffer" and d.max_discharge_w == 0
     # without a sale the house may use the battery down to the minimum
     assert decide(BatteryInputs(MODE_AUTO, soc=29, **{**base, "keep_reserve_soc": 0})).reason == "plan_discharge"
+
+
+def test_short_battery_covers_the_peak_with_a_power_dependent_efficiency():
+    """Too little energy for the whole evening: the most expensive hours are covered in full, the grid fills the
+    cheapest. With trading on, covering the house exactly must not count as selling a few watts."""
+    prices = [0.56, 0.56, 0.50, 0.45, 0.40]
+    s = spec(capacity_kwh=3.0, soc=100, max_discharge_w=3500, discharge_efficiency=((700, 0.82), (3500, 0.87)),
+             allow_export=True, trade_reserve_soc=20, trade_min_margin=0.02, energy_step_kwh=0.0)
+    plan = optimise(slots_from(prices, load=1000, export=[0.3] * 5), s, 10000, 10000)
+    grid = [round(d.grid_w) for d in plan.dispatch]
+    assert grid[0] == 0 and grid[1] == 0, grid
+    assert grid[-1] > 0
+    assert all(g >= -1 for g in grid)

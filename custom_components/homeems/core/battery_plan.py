@@ -163,8 +163,17 @@ def optimise(
     eta_c = min(1.0, max(0.01, b.charge_efficiency))
     curve = list(b.discharge_efficiency) or [(0.0, 0.95)]
 
-    def eta_d(dc_w: float) -> float:
-        return min(1.0, max(0.01, interp_curve(curve, dc_w)))
+    def eta_d(ac_w: float) -> float:
+        """Discharge efficiency at an AC power."""
+        return min(1.0, max(0.01, interp_curve(curve, ac_w)))
+
+    def ac_from_dc(dc_w: float) -> float:
+        """The AC power a DC power gives: ac = dc * eta(ac). Taking eta at the DC power instead would give a
+        few watts too much, and a plan that covers the house exactly would look like selling those watts."""
+        ac = dc_w * eta_d(dc_w)
+        for _ in range(3):
+            ac = dc_w * eta_d(ac)
+        return ac
 
     terminal_price = max(0.0, min(s.import_price for s in slots)) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
 
@@ -228,8 +237,7 @@ def optimise(
             if delta >= 0:
                 bw = delta / (h / 1000) / eta_c
             else:
-                dc_w = -delta / (h / 1000)
-                bw = -dc_w * eta_d(dc_w)
+                bw = -ac_from_dc(-delta / (h / 1000))
                 selling = -bw > max(0.0, net) + 1
                 if (selling or sold) and end < reserve - 1e-9:
                     continue  # the reserve is a buffer once energy is sold: not for selling, not for the house

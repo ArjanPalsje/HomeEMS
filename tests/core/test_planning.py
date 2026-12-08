@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from core.appliance import (
     JOB_DONE, JOB_EXPIRED, JOB_RUNNING, JOB_STARTING, JOB_UNCERTAIN, PROFILE_HEAT_FIRST, Job, JobTracker,
@@ -245,3 +245,26 @@ def test_make_plan_end_to_end():
     assert any(a == "charge_grid" for t, a in acts.items() if 2 * H <= t < 5 * H)
     assert any(a == "discharge" for t, a in acts.items() if t >= 5 * H)
     assert plan.battery.cost < plan.battery.cost_without_battery
+
+
+def test_consumption_learns_a_measured_device_apart_when_that_forecasts_better():
+    """A sauna on Saturday evenings inside a house whose level steps up: the house wants recent days, the sauna
+    wants the same weekday. Learnt apart and added up, both fit; the whole house as one cannot."""
+    house = _household(84, weekend_morning=False, events=False)
+    sauna = []
+    for ts, _w in house:
+        t = datetime.fromtimestamp(ts, timezone.utc)
+        sauna.append((ts, 3000.0 if t.weekday() == 5 and 18 <= t.hour < 21 else 0.0))
+    total = [(ts, w + s) for (ts, w), (_t, s) in zip(house, sauna)]
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    fc.load_history(total, parts={"sauna": sauna})
+    settings, info = fc.learn()
+    assert info["split"]["used"] and info["mae_w"] <= info["mae_whole_w"]
+    assert dict(settings.parts)["sauna"].group == "weekday"
+    fc.apply(settings)
+    sat = next(ts for ts, _ in total[-8 * 24:] if datetime.fromtimestamp(ts, timezone.utc).weekday() == 5) + 7 * 86400
+    assert fc.base_power_at(sat + 19 * H) > fc.base_power_at(sat + 15 * H) + 2000
+    # without the device history the split cannot be used, and the settings fall back to the whole house
+    fc.load_history(total)
+    fc.apply(settings)
+    assert fc.part_settings == {}

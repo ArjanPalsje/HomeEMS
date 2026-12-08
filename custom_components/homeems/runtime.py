@@ -55,7 +55,7 @@ from .const import (
     CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST,
-    CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY,
+    CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, CONF_LEARN_SEPARATE,
     SUBENTRY_CHARGER, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
@@ -170,6 +170,19 @@ class ChargerRuntime:
         if soc is None or cap <= 0:
             return max(0.0, self.energy_target_kwh)
         return max(0.0, (self.target_soc - soc) / 100 * cap / eff)
+
+
+@dataclass
+class MonitorRuntime:
+    """A device that is only measured: shown apart, and learned apart in the forecast when that helps."""
+
+    subentry_id: str
+    name: str
+    conf: dict
+
+    @property
+    def learn_separately(self) -> bool:
+        return bool(self.conf.get(CONF_LEARN_SEPARATE, True))
 
 
 @dataclass
@@ -301,6 +314,7 @@ class HomeEMSRuntime:
         self.chargers: dict[str, ChargerRuntime] = {}
         self.appliances: dict[str, ApplianceRuntime] = {}
         self.loads: dict[str, FlexRuntime] = {}
+        self.monitors: dict[str, MonitorRuntime] = {}
         self._build_devices()
 
         self.hub_device_id: str | None = None  # set by async_setup_entry
@@ -340,6 +354,8 @@ class HomeEMSRuntime:
                 self.battery = self._battery_runtime(sub)
             elif sub.subentry_type == SUBENTRY_CHARGER:
                 self.chargers[sub.subentry_id] = self._charger_runtime(sub)
+            elif sub.subentry_type == SUBENTRY_APPLIANCE and sub.data.get(CONF_KIND) == KIND_MONITOR:
+                self.monitors[sub.subentry_id] = MonitorRuntime(sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, dict(sub.data))
             elif sub.subentry_type == SUBENTRY_APPLIANCE:
                 if sub.data.get(CONF_KIND, KIND_PROGRAM) == KIND_PROGRAM:
                     self.appliances[sub.subentry_id] = self._appliance_runtime(sub)
@@ -699,6 +715,9 @@ class HomeEMSRuntime:
         reserve = min(r.max_soc, base + (extra / cap * 100 if cap else 0.0))
         bat.buffer = (now, reserve, extra, trend)
         return reserve, extra, trend
+
+    def monitor_power(self, m: MonitorRuntime) -> float | None:
+        return read(self.hass, m.conf.get(CONF_POWER_ENTITY), "power")
 
     def live_power(self) -> dict:
         """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house."""
@@ -1069,6 +1088,7 @@ class HomeEMSRuntime:
         devices = [(c.subentry_id, c.adapter.power_w()) for c in self.chargers.values()]
         devices += [(a.subentry_id, a.adapter.power_w()) for a in self.appliances.values()]
         devices += [(f.subentry_id, f.adapter.power_w()) for f in self.loads.values()]
+        devices += [(m.subentry_id, self.monitor_power(m)) for m in self.monitors.values()]
         for sid, w in devices:
             if w:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
@@ -1138,7 +1158,10 @@ class HomeEMSRuntime:
             sub += [fl.conf[CONF_POWER_ENTITY] for fl in self.loads.values() if fl.daily and fl.conf.get(CONF_POWER_ENTITY)]
         if not add:
             return
-        stats = await hourly_means(self.hass, list({*add, *sub}), start, end)
+        # measured-only devices with their own history: learned apart when that forecasts better
+        apart = {m.subentry_id: m.conf[CONF_POWER_ENTITY] for m in self.monitors.values()
+                 if m.learn_separately and m.conf.get(CONF_POWER_ENTITY)}
+        stats = await hourly_means(self.hass, list({*add, *sub, *apart.values()}), start, end)
         base = stats.get(add[0], {})
         rows = []
         for ts in base:
@@ -1155,7 +1178,8 @@ class HomeEMSRuntime:
             for ent in sub:
                 total -= stats.get(ent, {}).get(ts, 0.0)
             rows.append((ts, max(0.0, total)))
-        self.consumption.load_history(rows)
+        parts = {sid: sorted(stats.get(ent, {}).items()) for sid, ent in apart.items() if stats.get(ent)}
+        self.consumption.load_history(rows, parts)
         self._history_day = end.date().isoformat()
         _LOGGER.debug("Loaded %s hourly history rows for the consumption forecast", len(rows))
         # learn from the configured starting point, so every day starts from the same place

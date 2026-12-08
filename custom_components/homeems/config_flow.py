@@ -937,6 +937,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             if data.get(CONF_ACTUATOR) != ACTUATOR_NONE and not data.get(CONF_START_ENTITY):
                 return {CONF_START_ENTITY: "start_entity_required"}
             return {}
+        if kind == KIND_MONITOR:  # only measured: nothing to control
+            return {}
         errors: dict[str, str] = {}
         entity = data.get(CONF_CONTROL_ENTITY) or ""
         domain = entity.split(".")[0]

@@ -285,3 +285,17 @@ async def test_subentry_heating_and_switched_load(recorder_mock, hass: HomeAssis
     with _no_setup():
         result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, flat))
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_subentry_measured_device_needs_no_control(recorder_mock, hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "appliance"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"kind": "monitor"})
+    assert result["step_id"] == "monitor"
+    flat = {"name": "Washing machine", "power_entity": "sensor.washer_power", "learn_separately": True}
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, flat))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "appliance")
+    assert sub.data["kind"] == "monitor" and sub.data["power_entity"] == "sensor.washer_power"

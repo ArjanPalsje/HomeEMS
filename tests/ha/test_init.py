@@ -42,6 +42,8 @@ APPLIANCE = {
     "duration_min": 120, "energy_kwh": 1.2,
 }
 
+MONITOR = {"kind": "monitor", "name": "Washer", "power_entity": "sensor.washer_power", "learn_separately": True}
+
 
 def _prices(now) -> list[dict]:
     start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
@@ -64,6 +66,7 @@ def _set_states(hass: HomeAssistant, grid_w: float = 500) -> None:
     hass.states.async_set("sensor.charger_power", "0", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.charger_energy", "1000", {"unit_of_measurement": "kWh"})
     hass.states.async_set("button.dw_start", "unknown")
+    hass.states.async_set("sensor.washer_power", "120", {"unit_of_measurement": "W", "device_class": "power"})
 
 
 @pytest.fixture
@@ -74,6 +77,7 @@ def entry(hass: HomeAssistant) -> MockConfigEntry:
             ConfigSubentryData(subentry_type="battery", title="Battery", data=BATTERY, unique_id=None),
             ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
             ConfigSubentryData(subentry_type="appliance", title="Dishwasher", data=APPLIANCE, unique_id=None),
+            ConfigSubentryData(subentry_type="appliance", title="Washer", data=MONITOR, unique_id=None),
         ],
     )
     e.add_to_hass(hass)
@@ -263,6 +267,9 @@ async def test_websocket_plan(hass: HomeAssistant, entry: MockConfigEntry, freez
     assert len(data["slots"]) > 40 and data["slots"][0]["s"] <= data["now"]
     assert data["battery"]["name"] == "Battery" and data["battery"]["soc"] == 50
     assert data["chargers"][0]["name"] == "Driveway"
+    # a measured device: shown with its power, never planned or controlled
+    assert [m["name"] for m in data["monitors"]] == ["Washer"] and data["monitors"][0]["power_w"] == 120
+    assert [a["name"] for a in data["appliances"]] == ["Dishwasher"]
     app = data["appliances"][0]
     assert app["status"] == "waiting" and app["planned_start"]
     # the planned run shows up as a load in the slots

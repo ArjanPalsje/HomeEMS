@@ -70,7 +70,7 @@ from .core.battery_control import (
 )
 from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner
 from .core.battery_plan import BatterySpec
-from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings
+from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
 from .core.flexload import (
     LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
     SwitchState, ThermalSettings, switch_decision, target_temperature,
@@ -326,6 +326,9 @@ class HomeEMSRuntime:
         self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
         self._tick_lock = asyncio.Lock()
         self.history: list[dict] = []  # measured values per quarter hour (last 48 h)
+        # what was planned per quarter (start ts): the first plan that covered it, and the last one before it began
+        self._plan_first: dict[int, dict] = {}
+        self._plan_last: dict[int, dict] = {}
         self.self_tuning = True  # learn control gains, efficiencies and device power
         self._plan_without_battery = False
         self._hist: dict | None = None
@@ -1090,6 +1093,8 @@ class HomeEMSRuntime:
             "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat - sum(loads.values()))),
             "soc": round(soc, 1) if soc is not None else None,
             "fc": round(expected) if expected is not None else None, "fc_meas": round(fc_meas),
+            # what was planned for this quarter: first (usually the day ahead) and just before it began
+            "plan0": self._plan_first.get(int(h["s"])), "plan1": self._plan_last.get(int(h["s"])),
         })
         cutoff = h["s"] - 48 * 3600
         self.history = [x for x in self.history if x["s"] >= cutoff]
@@ -1170,6 +1175,14 @@ class HomeEMSRuntime:
         """Learned weighting when self-tuning is on and there is enough history, else the options."""
         learned = self._cons_learned[0] if self._cons_learned and self.self_tuning else None
         self.consumption.apply(learned or self._configured_consumption())
+
+    def _reserve_quantile(self, now: float) -> float | None:
+        """Share of blocks the planning reserve should cover, from the coming day's prices."""
+        if self.battery is None or self.tariff is None:
+            return None
+        prices = [imp for _b0, _b1, imp, _exp in self.tariff.blocks(now, now + 24 * 3600)]
+        ch, _lo, hi = self.battery_efficiencies()
+        return reserve_quantile(prices, ch * hi, _f(self.battery.conf, CONF_WEAR_COST))
 
     def consumption_check(self, hours: float = 24.0) -> dict | None:
         """How well the expectation matched what the house really used, over the last ``hours``."""
@@ -1283,6 +1296,9 @@ class HomeEMSRuntime:
         }
         if self._cons_learned:
             out["consumption"] = {**self._cons_learned[1], "used": self.self_tuning}
+            if self.consumption.reserve_q is not None:
+                out["consumption"]["reserve_q"] = round(self.consumption.reserve_q, 2)
+                out["consumption"]["margin_factor"] = round(self.consumption.margin_factor, 2)
         check = self.consumption_check()
         if check:
             out.setdefault("consumption", {})["check"] = check
@@ -1350,6 +1366,8 @@ class HomeEMSRuntime:
                 slot_s=_f(self.conf, CONF_SLOT_MINUTES) * 60, max_horizon_s=_f(self.conf, CONF_HORIZON_H) * 3600,
             )
             spec = self._battery_spec()
+            # how much reserve to plan with: from the prices ahead (only matters with a battery)
+            self.consumption.reserve_q = self._reserve_quantile(now) if spec is not None else None
             # the battery has not reported yet (e.g. right after a restart): plan again as soon as it does
             self._plan_without_battery = self.battery is not None and spec is None
             args = (now, self.tariff, self.consumption, solar, self.grid, spec,
@@ -1365,8 +1383,37 @@ class HomeEMSRuntime:
             self.last_plan_t = time.time()
         self.plan = result
         self.plan_error = None if result.valid else result.reason
+        self._remember_plan(result, time.time())
         self._apply_plan(result)
         self._notify()
+
+    def _remember_plan(self, plan: PlanResult, now: float) -> None:
+        """Keep, per coming quarter, what this plan intends: for the look-back of plan against reality."""
+        if not plan.valid:
+            return
+        bat = plan.battery if plan.battery and plan.battery.valid else None
+        disp = {d.start: d for d in (bat.dispatch if bat else [])}
+        for sl in plan.slots:
+            key = int(sl.start)
+            if key % 900 or sl.start < now:
+                continue  # only whole quarters that have not begun
+            d = disp.get(sl.start)
+            snap = {
+                "h": round(sl.expected_w if sl.expected_w is not None else sl.loads.get("house", 0.0)),
+                "ip": round(sl.import_price, 5),
+                "g": round(d.grid_w) if d else round(sl.load_w + sl.fixed_load_w - sl.solar_w),
+            }
+            if d:
+                snap.update({"b": round(d.battery_w), "soc": round(d.soc, 1), "a": d.action})
+            self._plan_first.setdefault(key, {**snap, "t": int(now)})
+            self._plan_last[key] = snap
+        self._prune_plans(now)
+
+    def _prune_plans(self, now: float) -> None:
+        cutoff = now - 48 * 3600
+        for store in (self._plan_first, self._plan_last):
+            for k in [k for k in store if k < cutoff]:
+                del store[k]
 
     def _apply_plan(self, plan: PlanResult) -> None:
         for load in self.loads.values():
@@ -1405,6 +1452,10 @@ class HomeEMSRuntime:
         self.active = bool(data.get("active", False))
         self.savings_total = float(data.get("savings_total", 0.0))
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
+        plans = data.get("plans") or {}
+        self._plan_first = {int(k): v for k, v in (plans.get("first") or {}).items()}
+        self._plan_last = {int(k): v for k, v in (plans.get("last") or {}).items()}
+        self._prune_plans(time.time())
         tune = data.get("tuning") or {}
         self.self_tuning = bool(tune.get("enabled", True))
         self._apply_consumption()
@@ -1461,6 +1512,8 @@ class HomeEMSRuntime:
             "active": self.active,
             "savings_total": self.savings_total,
             "history": self.history,
+            "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
+                      "last": {str(k): v for k, v in self._plan_last.items()}},
             "tuning": {
                 "enabled": self.self_tuning,
                 "loop": self.battery.tuner.to_dict() if self.battery and self.battery.tuner else {},

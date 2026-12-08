@@ -50,7 +50,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         slots.append({
             "s": _ms(s.start), "e": _ms(s.end),
             "ip": _r(s.import_price, 5), "ep": _r(s.export_price, 5),
-            "house": _r(s.loads.get("house", 0.0)), "solar": _r(s.solar_w),
+            "house": _r(s.expected_w if s.expected_w is not None else s.loads.get("house", 0.0)),
+            "house_plan": _r(s.loads.get("house", 0.0)), "solar": _r(s.solar_w),
             "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5},
             "bat": _r(d.battery_w) if d else None, "grid": _r(d.grid_w) if d else None,
             "soc": _r(d.soc, 1) if d else None, "action": d.action if d else None,

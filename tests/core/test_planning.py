@@ -170,6 +170,34 @@ def test_consumption_forecast_learns_live_correction_from_events():
     assert quiet.learn()[0].persist_half_life_h <= 0.5  # only noise: little or nothing to follow
 
 
+def test_consumption_reserve_follows_prices_and_learned_spread():
+    from core.consumption import ConsumptionSettings, reserve_quantile
+
+    # a big gap between cheap and expensive hours: running short is costly, cover most blocks
+    spread = reserve_quantile([0.30] * 8 + [0.45] * 8 + [0.65] * 8, 0.88)
+    flat = reserve_quantile([0.30] * 24, 0.88)
+    assert spread > 0.8 and flat == 0.5
+    assert reserve_quantile([0.3, 0.4], 0.9) is None  # too few prices
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=10, fallback_w=1000)
+    t = datetime.fromisoformat("2026-12-07T17:00:00+00:00").timestamp()
+    assert abs(fc.power_at(t) - 1100) < 1e-9  # not learned: the configured margin
+    fc.apply(ConsumptionSettings(reserve_ratios=(0.8, 0.9, 1.0, 1.0, 1.1, 1.2, 1.3, 1.5, 1.7)))
+    fc.reserve_q = 0.25
+    assert fc.power_at(t) == 1000  # a low share needs no extra (never below the expectation)
+    fc.reserve_q = 0.875
+    assert abs(fc.margin_factor - 1.5) < 1e-9 and abs(fc.power_at(t) - 1500) < 1e-9
+    assert fc.expected_power_at(t) == 1000  # the expectation itself has no margin
+    assert fc.mean_power(t, t + 3600, margin=False) == 1000
+
+
+def test_consumption_learn_measures_block_spread():
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    fc.load_history(_household(70, weekend_morning=False, events=True))
+    settings, info = fc.learn()
+    assert info["reserve_blocks"] > 50 and settings.reserve_ratios == tuple(sorted(settings.reserve_ratios))
+    assert info["reserve"]["q90"] > info["reserve"]["q50"]
+
+
 def test_consumption_forecast_needs_history_to_learn():
     fc = ConsumptionForecast(timezone="UTC")
     fc.load_history(_household(10, weekend_morning=True, events=False))

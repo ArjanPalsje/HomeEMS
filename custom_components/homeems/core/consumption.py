@@ -23,7 +23,13 @@ this household's own recent days best (each day forecast only from the days
 before it) and returns them. Every installation learns from its own history
 in the same way; nothing about a particular household is built in.
 
-A safety margin ``extra_pct`` is added on top.
+Planning adds a margin on top. Without learning that is ``extra_pct``.
+Learning also measures how far real use ran above the forecast in blocks of
+``RESERVE_BLOCK_H`` hours (``reserve_ratios``); the planner then asks for the
+factor that covers a chosen share ``reserve_q`` of those blocks. That share
+comes from the prices: the dearer running empty in the peak is compared with
+keeping a little too much, the more reserve (see :func:`reserve_quantile`).
+The expectation itself (:meth:`expected_power_at`) never includes a margin.
 """
 
 from __future__ import annotations
@@ -44,6 +50,41 @@ class ConsumptionSettings:
     group_weight: float = 2.0
     recent_weight: float = 2.0
     persist_half_life_h: float = 0.0
+    # real use divided by the forecast, per block of RESERVE_BLOCK_H hours on the tested days (sorted)
+    reserve_ratios: tuple[float, ...] = ()
+
+
+RESERVE_BLOCK_H = 6
+RESERVE_Q_MIN, RESERVE_Q_MAX = 0.5, 0.9
+RESERVE_FACTOR_MAX = 2.0
+
+
+def reserve_quantile(prices: list[float], roundtrip_efficiency: float, wear_cost: float = 0.0) -> float | None:
+    """Share of blocks the planning margin should cover, from the prices ahead.
+
+    Running short in an expensive slot costs about the expensive price minus
+    what the energy would have cost when stored cheaply; keeping a kWh too
+    many costs only its losses (and wear) before it is used another day. The
+    best share to cover is shortage / (shortage + surplus).
+    """
+    if len(prices) < 4:
+        return None
+    ordered = sorted(prices)
+    low, high = ordered[0], ordered[int(0.8 * (len(ordered) - 1))]
+    eff = max(0.3, min(1.0, roundtrip_efficiency))
+    shortage = max(0.0, high - low / eff)
+    surplus = max(1e-3, max(0.0, low) * (1 / eff - 1) + max(0.0, wear_cost))
+    return max(RESERVE_Q_MIN, min(RESERVE_Q_MAX, shortage / (shortage + surplus)))
+
+
+def quantile(values: tuple[float, ...] | list[float], q: float) -> float:
+    """Linear-interpolated quantile of sorted ``values``."""
+    if not values:
+        raise ValueError("no values")
+    pos = q * (len(values) - 1)
+    i = int(pos)
+    j = min(i + 1, len(values) - 1)
+    return values[i] + (values[j] - values[i]) * (pos - i)
 
 
 # what ConsumptionForecast.learn tries
@@ -96,6 +137,8 @@ class ConsumptionForecast:
     group: str = "weekday"
     persist_half_life_h: float = 0.0
     max_deviation_w: float = 3000.0
+    reserve_ratios: tuple[float, ...] = ()
+    reserve_q: float | None = None  # share of blocks to cover, set before each plan (None: use extra_pct)
     # (local date, hour) -> mean W
     _hours: dict[tuple[str, int], float] = field(default_factory=dict)
     _cache: dict[str, list[float | None]] = field(default_factory=dict)
@@ -106,13 +149,21 @@ class ConsumptionForecast:
     @property
     def settings(self) -> ConsumptionSettings:
         return ConsumptionSettings(self.window_days, self.half_life_days, self.group, self.weekday_weight,
-                                   self.recent_weight, self.persist_half_life_h)
+                                   self.recent_weight, self.persist_half_life_h, self.reserve_ratios)
 
     def apply(self, s: ConsumptionSettings) -> None:
         self.window_days, self.half_life_days, self.group = s.window_days, s.half_life_days, s.group
         self.weekday_weight, self.recent_weight = s.group_weight, s.recent_weight
         self.persist_half_life_h = s.persist_half_life_h
+        self.reserve_ratios = s.reserve_ratios
         self._cache.clear()
+
+    @property
+    def margin_factor(self) -> float:
+        """What planning multiplies the expectation by: the learned reserve, else ``extra_pct``."""
+        if self.reserve_ratios and self.reserve_q is not None:
+            return max(1.0, min(RESERVE_FACTOR_MAX, quantile(self.reserve_ratios, self.reserve_q)))
+        return 1 + self.extra_pct / 100
 
     # ------------------------------------------------------------- history
     def load_history(self, rows: Iterable[tuple[float, float | None]]) -> None:
@@ -174,20 +225,24 @@ class ConsumptionForecast:
             return 0.0
         return dev * 0.5 ** (hours / self.persist_half_life_h)
 
-    def power_at(self, ts: float) -> float:
-        """Forecast mean power (W, incl. live correction and margin) at ``ts``."""
-        value = max(0.0, self.base_power_at(ts) + self.correction_at(ts))
-        return value * (1 + self.extra_pct / 100)
+    def expected_power_at(self, ts: float) -> float:
+        """Expected mean power (W, incl. live correction, without any margin) at ``ts``."""
+        return max(0.0, self.base_power_at(ts) + self.correction_at(ts))
 
-    def mean_power(self, start: float, end: float) -> float:
-        """Mean forecast power over [start, end), in quarter-hour steps."""
+    def power_at(self, ts: float) -> float:
+        """Power to plan with (W): the expectation times the margin."""
+        return self.expected_power_at(ts) * self.margin_factor
+
+    def mean_power(self, start: float, end: float, margin: bool = True) -> float:
+        """Mean power over [start, end) in quarter-hour steps: to plan with, or (``margin=False``) expected."""
+        at = self.power_at if margin else self.expected_power_at
         if end <= start:
-            return self.power_at(start)
+            return at(start)
         total = 0.0
         t = start
         while t < end:
             nxt = min(end, (t // 900) * 900 + 900)
-            total += self.power_at((t + nxt) / 2) * (nxt - t)
+            total += at((t + nxt) / 2) * (nxt - t)
             t = nxt
         return total / (end - start)
 
@@ -257,12 +312,27 @@ class ConsumptionForecast:
 
         persist = {p: persist_err(p) for p in LEARN_PERSIST}
         best_p = min(persist, key=lambda p: (round(persist[p], 6), p))
-        best = replace(best, persist_half_life_h=best_p)
+
+        # how far real use ran above (or below) the forecast, per block of hours: the planning reserve
+        ratios = []
+        for d, actual in tests:
+            prof = best_fc[d]
+            for b0 in range(0, 24, RESERVE_BLOCK_H):
+                hours = range(b0, b0 + RESERVE_BLOCK_H)
+                if any(actual[h] is None or prof[h] is None for h in hours):
+                    continue
+                expected = sum(prof[h] for h in hours)
+                if expected > 0:
+                    ratios.append(sum(actual[h] for h in hours) / expected)
+        ratios.sort()
+        best = replace(best, persist_half_life_h=best_p, reserve_ratios=tuple(round(r, 4) for r in ratios))
         info = {
             "days": len(days), "tested_days": len(tests),
             "window_days": best.window_days, "half_life_days": best.half_life_days, "group": best.group,
             "group_weight": best.group_weight, "persist_half_life_h": best.persist_half_life_h,
             "mae_w": round(best_err), "mae_start_w": round(start_err),
             "next3h_wh": round(persist[best_p]), "next3h_start_wh": round(persist[0.0]),
+            "reserve_blocks": len(ratios),
+            "reserve": {f"q{int(q * 100)}": round(quantile(ratios, q), 2) for q in (0.5, 0.7, 0.8, 0.9)} if ratios else None,
         }
         return best, info

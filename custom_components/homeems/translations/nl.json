@@ -507,7 +507,8 @@
                 "direction_entity": "Richting (keuzelijst)",
                 "direction_charge_option": "Keuze voor laden",
                 "direction_discharge_option": "Keuze voor ontladen",
-                "mode_entity": "Bedrijfsmodus (keuzelijst)",
+                "discharge_setpoint_entity": "Aparte instelling voor ontladen",
+                "mode_entity": "Bedrijfsmodus (keuzelijst of schakelaar)",
                 "mode_option": "Modus voor sturing door HomeEMS",
                 "mode_restore_s": "Modus controleren elke",
                 "stall_kick_option": "Wisselmodus als de accu stilstaat",
@@ -515,7 +516,8 @@
               },
               "data_description": {
                 "direction_entity": "Alleen bij aansturing met een instelling plus een richting.",
-                "mode_entity": "Modus waarin de accu instellingen van HomeEMS accepteert.",
+                "discharge_setpoint_entity": "Alleen voor apparaten met een getal voor laden en een ander voor ontladen. Laat anders leeg.",
+                "mode_entity": "Modus waarin de accu instellingen van HomeEMS accepteert. Bij een schakelaar is de modus on of off.",
                 "stall_kick_option": "Blijft de accu op 0 W terwijl HomeEMS vermogen vraagt, dan kiest HomeEMS kort deze modus en daarna weer de modus voor sturing. Anker SOLIX: custom_mode. Leeg laten om dit uit te zetten."
               }
             },
@@ -1090,7 +1092,15 @@
         "generic": "Overig / handmatig",
         "anker_solix_official": "Anker SOLIX",
         "goecharger_api2": "go-e Charger",
-        "miele_lan": "Miele"
+        "miele_lan": "Miele",
+        "marstek_modbus": "Marstek Venus (Modbus)",
+        "sessy": "Sessy",
+        "zendure_ha": "Zendure",
+        "solaredge_modbus_multi": "SolarEdge (Modbus, opslagsturing)",
+        "wallbox": "Wallbox",
+        "zaptec": "Zaptec",
+        "peblar": "Peblar",
+        "ocpp": "OCPP-laadpaal"
       }
     },
     "actuator": {
@@ -1147,6 +1157,7 @@
       "options": {
         "detached": "Vrijstaand huis met garage",
         "semi_detached": "Twee-onder-een-kap met garage",
+        "semi_detached_front": "Twee-onder-een-kap met garage (vooraanzicht)",
         "terraced": "Rijtjeshuis (tussenwoning)"
       }
     }

@@ -26,6 +26,14 @@ const I18N = {
     today_charged: 'Today: {v} charged', en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
     en_total: 'Total: {g} generated · {u} used', en_expect: 'Expected: {g} generated · {u} used', en_solar: 'Solar', en_use: 'Use', en_bat: 'Battery (charging)',
     en_sofar: 'So far: {g} generated · {u} used', en_sofar_u: 'So far: {u} used', en_day_u: ' · expected for the whole day: {u}', en_expect_u: 'Expected: {u} used',
+    rv_title: 'Look-back: plan vs reality', rv_today: 'Today', rv_yesterday: 'Yesterday', rv_none: 'Nothing to look back on yet: HomeEMS keeps the plan of each quarter from now on.',
+    rv_charge: 'Battery charged', rv_discharge: 'Battery discharged', rv_use: 'House use', rv_cost: 'Grid cost',
+    rv_pm: 'planned {p} · done {m}', rv_pm_cost: 'planned {p} · real {m}', rv_pm_use: 'expected {p} · measured {m}', rv_soc_plan: 'charge as planned beforehand', rv_soc_real: 'charge measured',
+    rv_ok: 'Everything went as planned.', rv_empty: 'Battery at its minimum at {t}; the plan still had {v} left then.',
+    rv_extra_charge: '{a}–{b}: charged {v} that was not planned (manual, or the battery itself).',
+    rv_missed_charge: '{a}–{b}: planned charging of {v} did not happen.', rv_more_use: '{a}–{b}: the house used {v} more than expected.',
+    rv_less_use: '{a}–{b}: the house used {v} less than expected.', rv_cov: 'Compared over {h} h with a plan.',
+    fl_today: 'Today {v}', fl_grid_today: '{i} in · {e} out', fl_bat_today: '{c} in · {d} out',
     en_measured: 'measured', en_expected: 'expected', en_now: 'Now',
     shadow: 'Shadow mode', shadow_long: 'Calculating only — devices are not controlled', active: 'Controlling', active_long: 'HomeEMS controls the devices',
     control_toggle: 'Control devices', starting: 'Starting', no_grid_measurement: 'No grid measurement', error: 'Error',
@@ -112,7 +120,7 @@ const I18N = {
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
     t_cons_how: 'Learned: {g}, {w} days of history{h}{c}.', t_g_weekday: 'same weekday counts most', t_g_kind: 'workdays and weekends apart', t_g_none: 'every day alike',
     t_cons_hl: ', older days count less', t_cons_live: ', follows the use of the last quarter',
-    t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand',
+    t_reserve: 'Planning reserve', t_reserve_v: '{f}× expected use (covers {q} of the time blocks)', t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand',
     no_device: 'Device not found. Check "device" in the card settings.', k_charger: 'EV charger', k_appliance: 'Appliance',
     connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', planned_e: 'Planned', from_t: 'from {t}',
     exp_cost: 'Expected cost', next_hours: 'Next {h} hours', charging: 'charging', discharging: 'discharging', min_soc: 'Minimum',
@@ -129,6 +137,14 @@ const I18N = {
     today_charged: 'Vandaag: {v} geladen', en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
     en_total: 'Totaal: {g} opgewekt · {u} verbruikt', en_expect: 'Verwacht: {g} opgewekt · {u} verbruik', en_solar: 'Zon', en_use: 'Verbruik', en_bat: 'Accu (laden)',
     en_sofar: 'Tot nu: {g} opgewekt · {u} verbruikt', en_sofar_u: 'Tot nu: {u} verbruikt', en_day_u: ' · verwacht hele dag: {u}', en_expect_u: 'Verwacht: {u} verbruik',
+    rv_title: 'Terugblik: plan tegen werkelijkheid', rv_today: 'Vandaag', rv_yesterday: 'Gisteren', rv_none: 'Nog niets om op terug te kijken: HomeEMS bewaart vanaf nu het plan van elk kwartier.',
+    rv_charge: 'Accu geladen', rv_discharge: 'Accu ontladen', rv_use: 'Huisverbruik', rv_cost: 'Netkosten',
+    rv_pm: 'gepland {p} · gedaan {m}', rv_pm_cost: 'gepland {p} · werkelijk {m}', rv_pm_use: 'verwacht {p} · gemeten {m}', rv_soc_plan: 'lading zoals vooraf gepland', rv_soc_real: 'lading gemeten',
+    rv_ok: 'Alles ging volgens plan.', rv_empty: 'Accu op zijn minimum om {t}; volgens het plan zat er toen nog {v} in.',
+    rv_extra_charge: '{a}–{b}: {v} geladen zonder plan (handmatig, of de accu zelf).',
+    rv_missed_charge: '{a}–{b}: gepland laden van {v} is niet gebeurd.', rv_more_use: '{a}–{b}: het huis gebruikte {v} meer dan verwacht.',
+    rv_less_use: '{a}–{b}: het huis gebruikte {v} minder dan verwacht.', rv_cov: 'Vergeleken over {h} u met een plan.',
+    fl_today: 'Vandaag {v}', fl_grid_today: 'afname {i} · terug {e}', fl_bat_today: 'in {c} · uit {d}',
     en_measured: 'gemeten', en_expected: 'verwacht', en_now: 'Nu',
     shadow: 'Schaduwmodus', shadow_long: 'Alleen berekenen — apparaten worden niet aangestuurd', active: 'Stuurt aan', active_long: 'HomeEMS stuurt de apparaten aan',
     control_toggle: 'Apparaten aansturen', starting: 'Opstarten', no_grid_measurement: 'Geen netmeting', error: 'Fout',
@@ -210,7 +226,7 @@ const I18N = {
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{c}.', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
     t_cons_hl: ', oudere dagen tellen minder', t_cons_live: ', volgt het verbruik van het laatste kwartier',
-    t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht',
+    t_reserve: 'Planningsreserve', t_reserve_v: '{f}× verwacht verbruik (dekt {q} van de tijdblokken)', t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
     no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
     connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', planned_e: 'Gepland', from_t: 'vanaf {t}',
@@ -1182,6 +1198,8 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       notes.push(f.s('t_cons_how', { g: f.s('t_g_' + cn.group), w: cn.window_days, h: cn.half_life_days > 0 ? f.s('t_cons_hl') : '',
         c: cn.persist_half_life_h > 0 ? f.s('t_cons_live') : '' }));
     }
+    if (cn && cn.margin_factor != null && cn.reserve_q != null)
+      rows.push([f.s('t_reserve'), f.s('t_reserve_v', { f: f.n1(cn.margin_factor), q: pc(cn.reserve_q) })]);
     if (cn && cn.check) {
       const k = cn.check, kwh = v => `${f.n1(v)} kWh`;
       rows.push([f.s('t_check', { h: Math.round(k.hours) }), f.s('t_check_v', { e: kwh(k.expected_kwh), m: kwh(k.measured_kwh),
@@ -1629,6 +1647,9 @@ class HomeEMSApplianceCard extends HomeEMSSingleCard {
 /* ======================================================================= energy flow (summary) */
 // A house with what is configured around it; moving dashes show where the power goes. Below: where the use comes from now.
 const FLOW_CSS = `
+  .breathe{animation:breathe 4.8s cubic-bezier(.45,0,.55,1) infinite;will-change:opacity}
+  @keyframes breathe{0%,100%{opacity:.32}50%{opacity:.72}}
+  @media (prefers-reduced-motion:reduce){.breathe{animation:none;opacity:.5}}
   .flow .scene{border-radius:14px;overflow:hidden;background:#22262e}
   .flow .status:empty{display:none}
   :host([hero]) ha-card{padding:0;overflow:hidden} :host([hero]) .flow .scene{border-radius:inherit}
@@ -1754,13 +1775,15 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const house = L.house_w != null ? L.house_w : grid != null ? Math.max(0, grid + solar - bat - ev - dev) : null;
     const evW = charger ? Math.max(0, charger.power_w || ev) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
     // the house: the card's own `house`, else the one chosen in the integration (Display)
-    const style = this._config.house || d.house_style, semi = style === 'semi_detached', terraced = style === 'terraced';
+    const style = this._config.house || d.house_style, front = style === 'semi_detached_front';
+    const semi = style === 'semi_detached' || front, terraced = style === 'terraced';
     const row = semi || terraced; // seen a little from the right, two storeys
 
     // ---- a low, almost frontal view of the long side: x to the right, y away from us, z up. The detached house
     // is seen a little from the left (its left end shows), the semi-detached pair a little from the right.
     const K = terraced ? 13 : semi ? 17.5 : 16, SX = row ? 1 : -1, uid = this._uid || (this._uid = Math.random().toString(36).slice(2, 8)), id = n => `hs-${n}-${uid}`;
-    const OX = semi ? 0.36 : 0.34, DX = semi ? -62 : 0;
+    // the front view looks straight at the front (no side faces); depth only lifts things up the picture
+    const OX = front ? 0 : semi ? 0.36 : 0.34, DX = semi ? -62 : 0;
     const P = (x, y, z) => [x * K + SX * y * K * OX + DX, -y * K * 0.42 - z * K];
     const pts = a => a.map(q => P(...q).map(v => v.toFixed(1)).join(',')).join(' ');
     const poly = (a, fill, extra = '') => `<polygon points="${pts(a)}" fill="${fill}"${extra}/>`;
@@ -1850,7 +1873,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       car.push(`<ellipse cx="${P((cx0 + cx1) / 2, yN + 2.05, 0)[0].toFixed(1)}" cy="${P(0, yN + 2.05, 0)[1].toFixed(1)}" rx="27" ry="12" fill="rgba(0,0,0,.5)" filter="blur(2px)"/>`);
       // while it charges a soft green glow on the ground in the shape of the car, slowly breathing
       if (charging) car.push(poly([[cx0 - 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(0.1), 0], [cx0 - 0.3, Yc(0.1), 0]], C.line,
-        ' opacity=".5" filter="blur(4px)"').replace('/>', '><animate attributeName="opacity" values=".38;.66;.38" dur="3.2s" repeatCount="indefinite"/></polygon>'));
+        // a CSS animation with a negative delay from the clock: a redraw continues the breath instead of restarting it
+        ` class="breathe" filter="blur(4px)" style="animation-delay:-${((Date.now() % 4800) / 1000).toFixed(2)}s"`));
       car.push(`<path d="${rpath([from, [from[0], cT[1]], cT], 4)}" fill="none" stroke="${charging ? C.line : '#4a505a'}" stroke-width="1.3"${charging ? ` style="filter:drop-shadow(0 0 2px ${C.line})"` : ''}/>`);
       const faces = [];
       for (let i = 0; i < prof.length; i++) {
@@ -1960,8 +1984,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       parts.push(poly([[Xr, 0, 0], [Xa, 0, 0], [Xa, D, 0], [Xr, D, 0]], '#25282d'));
       parts.push(poly([[Xr, cb, 0], [Xa, cb, 0], [Xa, cb, cz], [Xr, cb, cz]], '#2d3036'));
       const fd0 = 0.7, fd1 = 2.3, sx = Xr + 0.01;
-      parts.push(poly([[sx, fd0, 0], [sx, fd1, 0], [sx, fd1, 2.2], [sx, fd0, 2.2]], '#1a1c21', ' stroke="#9aa0a8" stroke-width=".8"'));
-      parts.push(poly([[sx + 0.01, fd0 + 0.45, 0.5], [sx + 0.01, fd0 + 0.75, 0.5], [sx + 0.01, fd0 + 0.75, 1.9], [sx + 0.01, fd0 + 0.45, 1.9]], '#d9b27a', ' opacity=".8"'));
+      if (!front) parts.push(poly([[sx, fd0, 0], [sx, fd1, 0], [sx, fd1, 2.2], [sx, fd0, 2.2]], '#1a1c21', ' stroke="#9aa0a8" stroke-width=".8"'));
+      if (!front) parts.push(poly([[sx + 0.01, fd0 + 0.45, 0.5], [sx + 0.01, fd0 + 0.75, 0.5], [sx + 0.01, fd0 + 0.75, 1.9], [sx + 0.01, fd0 + 0.45, 1.9]], '#d9b27a', ' opacity=".8"'));
       const gdoor = (x0, x1) => poly([[x0, cb - 0.01, 0], [x1, cb - 0.01, 0], [x1, cb - 0.01, 2.15], [x0, cb - 0.01, 2.15]], '#80868f')
         + `<path d="${[1, 2, 3, 4, 5].map(k => path([[x0, cb - 0.02, 2.15 * k / 6], [x1, cb - 0.02, 2.15 * k / 6]])).join(' ')}" stroke="rgba(0,0,0,.18)" stroke-width=".6"/>`;
       parts.push(gdoor(11.9, 13.9), gdoor(15.25, 16.55));
@@ -1985,7 +2009,9 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         // low down: out of the bottom of the meter cupboard (right of the grid line), along the foot of the wall,
         // the carport floor by the house and the foot of the back wall to the battery (which hides the last bit)
         const fz = 0.1, fy = cb - 0.08;
-        parts.push(cable([[mx1 - 0.2, yw, mz0], [mx1 - 0.2, yw, fz], [Xr + 0.1, yw, fz], [Xr + 0.1, fy, fz], [bx0 + 0.3, fy, fz]], bat, bat < 0));
+        // seen from the front: straight out of the side of the meter cupboard, across to the carport and back to the battery
+        if (front) parts.push(cable([[mx1, yw, 1.2], [Xr + 0.25, yw, 1.2], [Xr + 0.25, fy, 1.2], [bx0 + 0.3, fy, 1.2]], bat, bat < 0));
+        else parts.push(cable([[mx1 - 0.2, yw, mz0], [mx1 - 0.2, yw, fz], [Xr + 0.1, yw, fz], [Xr + 0.1, fy, fz], [bx0 + 0.3, fy, fz]], bat, bat < 0));
       }
       // the charger low on the wall right of the big window, the car on the drive beside it while it is plugged in
       let carSvg = '';
@@ -2017,7 +2043,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       parts.push(carSvg);
       if (solarAnchor) lay.solar = [solarAnchor, solarAnchor[0], -165];
       lay.house = [P(6.0, 0, 1.9), -30, -66];
-      lay.grid = [P(gdx, gyL, 0), 190, P(gdx, gyL, 0)[1]];
+      lay.grid = [P(gdx, gyL, 0), 214, P(gdx, gyL, 0)[1] - 18];
     } else if (terraced) {
       // a row of terraced houses as seen from the street: ours in the middle, the neighbours on both sides
       // (mirrored, plain and a little darker) and the row running on out of the picture
@@ -2193,8 +2219,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const kw = w => f.watt(Math.abs(w || 0));
     const cw = Math.max(280, this.clientWidth || 600), u = VB[2] / cw; // scene units per screen pixel
     const fV = clamp(cw * 0.025, 14, 20) * u, fC = clamp(cw * 0.016, 10.5, 13) * u, ic = fV * 1.25, pad = fV * 0.62;
-    const chip = (anchor, cx, cy, iconName, cap, valueHtml, valueLen) => {
-      const w = Math.max(cap.length * fC * 0.56, valueLen * fV * 0.6) + ic + pad * 3, hgt = fV * 2.55, x0 = clamp(cx - w / 2, VB[0] + 3, VB[0] + VB[2] - 3 - w), y0 = cy - hgt / 2;
+    const chip = (anchor, cx, cy, iconName, cap, valueHtml, valueLen, sub) => {
+      const w = Math.max(cap.length * fC * 0.56, valueLen * fV * 0.6, sub ? sub.length * fC * 0.55 : 0) + ic + pad * 3;
+      const hgt = fV * (sub ? 3.4 : 2.55), x0 = clamp(cx - w / 2, VB[0] + 3, VB[0] + VB[2] - 3 - w), y0 = cy - hgt / 2;
+      const r1 = sub ? 0.31 : 0.42, r2 = sub ? 0.6 : 0.8;
       const inside = anchor[0] >= x0 + 8 && anchor[0] <= x0 + w - 8;
       const ly = anchor[1] < y0 ? y0 : y0 + hgt;
       const line = inside ? `M${anchor[0].toFixed(1)} ${anchor[1].toFixed(1)} V${ly}`
@@ -2203,21 +2231,27 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         <circle cx="${anchor[0].toFixed(1)}" cy="${anchor[1].toFixed(1)}" r="${(3 * u).toFixed(2)}" fill="#fff"/>
         <rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${hgt.toFixed(1)}" rx="${(10 * u).toFixed(1)}" fill="rgba(22,25,31,.88)" stroke="rgba(255,255,255,.2)" stroke-width="${u.toFixed(2)}"/>
         <svg x="${(x0 + pad).toFixed(1)}" y="${(y0 + (hgt - ic) / 2).toFixed(1)}" width="${ic.toFixed(1)}" height="${ic.toFixed(1)}" viewBox="0 0 24 24" fill="none" stroke="#e7eaf0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${LINE_ICONS[iconName]}</svg>
-        <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * 0.42).toFixed(1)}" font-size="${fC.toFixed(2)}" fill="#c3c8d0">${esc(cap)}</text>
-        <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * 0.8).toFixed(1)}" font-size="${fV.toFixed(2)}" font-weight="500" fill="#f4f5f7">${valueHtml}</text>`;
+        <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * r1).toFixed(1)}" font-size="${fC.toFixed(2)}" fill="#c3c8d0">${esc(cap)}</text>
+        <text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * r2).toFixed(1)}" font-size="${fV.toFixed(2)}" font-weight="500" fill="#f4f5f7">${valueHtml}</text>
+        ${sub ? `<text x="${(x0 + pad * 2 + ic).toFixed(1)}" y="${(y0 + hgt * 0.86).toFixed(1)}" font-size="${(fC * 0.95).toFixed(2)}" fill="#9aa3b1">${esc(sub)}</text>` : ''}`;
     };
     const labels = [];
-    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length));
-    labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length));
+    // under each live value: today's energy (from the measured quarters)
+    const T = todayTotals(d, f), kwhT = v => `${f.n1(v)} kWh`, n1 = v => f.n1(v);
+    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length, f.s('fl_today', { v: kwhT(T.solar) })));
+    labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length, f.s('fl_today', { v: kwhT(T.house) })));
     if (lay.ev) {
       const v = charging ? kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
-      labels.push(chip(...lay.ev, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7));
+      labels.push(chip(...lay.ev, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7,
+        f.s('fl_today', { v: kwhT(T.ev) })));
     }
     if (lay.bat) {
       const v = Math.abs(bat) < 15 ? f.pct(b.soc) : `${f.pct(b.soc)} · ${kw(bat)}`;
-      labels.push(chip(...lay.bat, 'battery', f.s('fl_bat') + (Math.abs(bat) < 15 ? '' : ' · ' + f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')), esc(v), v.length));
+      labels.push(chip(...lay.bat, 'battery', f.s('fl_bat') + (Math.abs(bat) < 15 ? '' : ' · ' + f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')), esc(v), v.length,
+        f.s('fl_bat_today', { c: n1(T.charged), d: kwhT(T.discharged) })));
     }
-    if (grid != null) labels.push(chip(...lay.grid, 'grid', `${f.s('fl_grid')}${Math.abs(grid) < 15 ? '' : ' · ' + f.s(grid >= 0 ? 'fl_import' : 'fl_export')}`, esc(kw(grid)), kw(grid).length));
+    if (grid != null) labels.push(chip(...lay.grid, 'grid', `${f.s('fl_grid')}${Math.abs(grid) < 15 ? '' : ' · ' + f.s(grid >= 0 ? 'fl_import' : 'fl_export')}`, esc(kw(grid)), kw(grid).length,
+      f.s('fl_grid_today', { i: n1(T.imp), e: kwhT(T.exp) })));
     const svg = `<svg viewBox="${VB.join(' ')}" role="img" aria-label="${esc(f.s('fl_title') + (wx ? ' · ' + wx.text : ''))}">
       <defs><linearGradient id="${id('panel')}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d3856"/><stop offset=".55" stop-color="#1d2438"/><stop offset="1" stop-color="#262f49"/></linearGradient>
         <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
@@ -2300,7 +2334,7 @@ const STATS_CSS = `
 `;
 // kWh per part today (local day) from the measured quarters
 function todayTotals(d, f) {
-  const day = f.ymd(d.now), out = { solar: 0, use: 0, house: 0, imp: 0, exp: 0, charged: 0, ev: 0 };
+  const day = f.ymd(d.now), out = { solar: 0, use: 0, house: 0, imp: 0, exp: 0, charged: 0, discharged: 0, ev: 0 };
   const evIds = new Set((d.chargers || []).map(c => c.id));
   for (const h of d.history || []) {
     if (f.ymd(h.s) !== day) continue;
@@ -2309,7 +2343,7 @@ function todayTotals(d, f) {
     const ev = Object.entries(loads).filter(([id]) => evIds.has(id)).reduce((a, [, w]) => a + w, 0);
     const other = Object.entries(loads).filter(([id]) => !evIds.has(id)).reduce((a, [, w]) => a + w, 0);
     out.solar += (h.solar || 0) * k; out.house += ((h.house || 0) + other) * k; out.ev += ev * k;
-    out.imp += Math.max(0, h.grid || 0) * k; out.exp += Math.max(0, -(h.grid || 0)) * k; out.charged += Math.max(0, h.bat || 0) * k;
+    out.imp += Math.max(0, h.grid || 0) * k; out.exp += Math.max(0, -(h.grid || 0)) * k; out.charged += Math.max(0, h.bat || 0) * k; out.discharged += Math.max(0, -(h.bat || 0)) * k;
   }
   out.use = out.house + out.ev;
   return out;
@@ -2585,6 +2619,7 @@ class HomeEMSPanel extends HTMLElement {
     add('homeems-price-card', { hours: 24 }, 'ov-more');
     add('homeems-battery-budget-card', { hide_missing: true }, 'ov-more');
     add('homeems-plan-card', { hours: 24 }, 'p-planning');
+    add('homeems-review-card', {}, 'p-planning');
     add('homeems-schedule-card', { hours: 24 }, 'p-planning');
     add('homeems-devices-card', {}, 'p-devices');
     this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => this._go(b.dataset.tab)));
@@ -2637,6 +2672,95 @@ class HomeEMSPanel extends HTMLElement {
 if (!customElements.get('homeems-panel')) customElements.define('homeems-panel', HomeEMSPanel);
 
 /* ------------------------------------------------------------------ register */
+
+/* ======================================================================= look-back: plan against reality */
+const REVIEW_CSS = `
+  .rv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:6px 0 12px}
+  .rv div{background:rgba(127,127,127,.08);border-radius:12px;padding:10px 12px}
+  .rv .k{font-size:.84em;color:var(--secondary-text-color)} .rv .v{font-size:1.02em;margin-top:3px;font-variant-numeric:tabular-nums}
+  .ev{margin:10px 0 0;padding:0;list-style:none;font-size:.92em} .ev li{padding:6px 0;border-top:1px solid var(--divider-color)}
+  .ev li.ok{color:var(--secondary-text-color)} .cov{font-size:.8em;color:var(--secondary-text-color);margin-top:8px}
+`;
+class HomeEMSReviewCard extends HomeEMSSingleCard {
+  static getConfigForm() { return { schema: [{ name: 'title', selector: { text: {} } }] }; }
+  get css() { return super.css + ENERGY_CSS + REVIEW_CSS; }
+  // the quarters of the chosen local day that have a plan to compare with
+  _quarters(d, f) {
+    const day = this._day || 'today', ref = day === 'today' ? d.now : d.now - 86400000, ymd = f.ymd(ref);
+    return (d.history || []).filter(h => f.ymd(h.s) === ymd && (h.plan0 || h.plan1)).sort((a, b) => a.s - b.s);
+  }
+  // runs of consecutive quarters where test(h) holds, with the summed value(h) in kWh
+  _runs(q, test, value) {
+    const out = [];
+    for (const h of q) {
+      if (!test(h)) continue;
+      const last = out[out.length - 1], kwh = value(h) * (h.e - h.s) / 3.6e9;
+      if (last && Math.abs(last.e - h.s) < 1000) { last.e = h.e; last.kwh += kwh; } else out.push({ s: h.s, e: h.e, kwh });
+    }
+    return out;
+  }
+  body(d, f) {
+    const day = this._day || 'today', q = this._quarters(d, f), b = d.battery;
+    const pills = `<div class="pills">${['today', 'yesterday'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('rv_' + k))}</button>`).join('')}</div>`;
+    const head = `<div class="eh"><div class="title">${esc(this._config.title || f.s('rv_title'))}</div>${pills}</div>`;
+    if (q.length < 4) return `${head}<div class="empty">${esc(f.s('rv_none'))}</div>`;
+    const kwh = v => `${f.n1(v)} kWh`, k = h => (h.e - h.s) / 3.6e9;
+    const sum = fn => q.reduce((a, h) => a + fn(h) * k(h), 0);
+    const pl = h => h.plan1 || h.plan0;
+    const tiles = [];
+    if (b) {
+      tiles.push([f.s('rv_charge'), f.s('rv_pm', { p: kwh(sum(h => Math.max(0, pl(h).b || 0))), m: kwh(sum(h => Math.max(0, h.bat || 0))) })]);
+      tiles.push([f.s('rv_discharge'), f.s('rv_pm', { p: kwh(sum(h => Math.max(0, -(pl(h).b || 0)))), m: kwh(sum(h => Math.max(0, -(h.bat || 0)))) })]);
+    }
+    const withFc = q.filter(h => h.fc_meas != null && pl(h).h != null);
+    if (withFc.length) {
+      const e = withFc.reduce((a, h) => a + pl(h).h * k(h), 0), m = withFc.reduce((a, h) => a + h.fc_meas * k(h), 0);
+      tiles.push([f.s('rv_use'), f.s('rv_pm_use', { p: kwh(e), m: kwh(m) })]);
+    }
+    const cost = (g, ip, ep) => g >= 0 ? g * ip : g * (ep != null ? ep : 0);
+    tiles.push([f.s('rv_cost'), f.s('rv_pm_cost', { p: f.money(sum(h => cost(pl(h).g || 0, pl(h).ip != null ? pl(h).ip : h.ip, h.ep))),
+      m: f.money(sum(h => cost(h.grid || 0, h.ip, h.ep))) })]);
+    // what stood out: each with the time span it happened
+    const ev = [], span = r => ({ a: f.time(r.s), b: f.time(r.e) });
+    if (b) {
+      const minSoc = (b.min_soc || 0) + 1;
+      const empty = q.find(h => h.soc != null && h.soc <= minSoc && h.plan0 && h.plan0.soc != null && h.plan0.soc > minSoc + 4);
+      if (empty) ev.push(f.s('rv_empty', { t: f.time(empty.s), v: f.pct(empty.plan0.soc) }));
+      for (const r of this._runs(q, h => (h.bat || 0) > 300 && (pl(h).b || 0) < 100, h => h.bat)) if (r.kwh >= 0.1) ev.push(f.s('rv_extra_charge', { ...span(r), v: kwh(r.kwh) }));
+      for (const r of this._runs(q, h => (pl(h).b || 0) > 300 && (h.bat || 0) < 100, h => pl(h).b)) if (r.kwh >= 0.1) ev.push(f.s('rv_missed_charge', { ...span(r), v: kwh(r.kwh) }));
+    }
+    for (const r of this._runs(withFc, h => h.fc_meas - pl(h).h > 700, h => h.fc_meas - pl(h).h)) if (r.kwh >= 0.4) ev.push(f.s('rv_more_use', { ...span(r), v: kwh(r.kwh) }));
+    for (const r of this._runs(withFc, h => pl(h).h - h.fc_meas > 500, h => pl(h).h - h.fc_meas)) if (r.kwh >= 0.4) ev.push(f.s('rv_less_use', { ...span(r), v: kwh(r.kwh) }));
+    const list = ev.length ? ev.map(t => `<li>${esc(t)}</li>`).join('') : `<li class="ok">${esc(f.s('rv_ok'))}</li>`;
+    return `${head}<div class="rv">${tiles.map(([kk, v]) => `<div><div class="k">${esc(kk)}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
+      ${b ? `<div class="wrap"><svg class="ec" id="svg"></svg></div><div class="lg" id="lg"></div>` : ''}
+      <ul class="ev">${list}</ul><div class="cov">${esc(f.s('rv_cov', { h: f.n1(q.length / 4) }))}</div>`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    for (const btn of this.shadowRoot.querySelectorAll('.pills button')) btn.addEventListener('click', () => { this._day = btn.dataset.day; this.rerender(); });
+    const svg = this.shadowRoot.getElementById('svg');
+    if (!svg) return;
+    // the battery's charge over the day: planned beforehand (dashed) and measured (solid)
+    const p = this.pal, q = this._quarters(d, f);
+    const t0 = new Date(q[0].s).setHours(0, 0, 0, 0), t1 = t0 + 86400000;
+    const W = Math.max(300, this.clientWidth - 40), H = 170, L = 38, R = 10, T = 10, B = 24, iw = W - L - R, ih = H - T - B;
+    const X = t => L + (t - t0) / (t1 - t0) * iw, Y = v => T + ih - clamp(v, 0, 100) / 100 * ih;
+    const parts = [];
+    for (const v of [0, 50, 100]) parts.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${p.grid}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="${p.ink2}">${v}%</text>`);
+    for (let hr = 0; hr <= 24; hr += W < 520 ? 6 : 3) parts.push(`<text x="${X(t0 + hr * 3600000).toFixed(1)}" y="${H - 6}" text-anchor="${hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle'}" font-size="11" fill="${p.ink2}">${String(hr % 24).padStart(2, '0')}:00</text>`);
+    const line = (pts, extra) => pts.length >= 2 ? `<path d="${pts.map((pt, i) => `${i ? 'L' : 'M'}${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`).join(' ')}" fill="none" stroke-width="2" ${extra}/>` : '';
+    const mid = h => (h.s + h.e) / 2;
+    parts.push(line(q.filter(h => h.plan0 && h.plan0.soc != null).map(h => [X(mid(h)), Y(h.plan0.soc)]), `stroke="#a585f5" stroke-dasharray="5 4" opacity=".8"`));
+    parts.push(line(q.filter(h => h.soc != null).map(h => [X(mid(h)), Y(h.soc)]), `stroke="#a585f5"`));
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+    svg.innerHTML = parts.join('');
+    this.shadowRoot.getElementById('lg').innerHTML =
+      `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="#a585f5" stroke-width="2"/></svg>${esc(f.s('rv_soc_real'))}</span>`
+      + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="#a585f5" stroke-width="2" stroke-dasharray="4 3"/></svg>${esc(f.s('rv_soc_plan'))}</span>`;
+  }
+}
+
 const CARDS = [
   ['homeems-status-card', HomeEMSStatusCard, 'HomeEMS status', 'What HomeEMS does now, and why.'],
   ['homeems-plan-card', HomeEMSPlanCard, 'HomeEMS plan', 'Price, power and battery: measured and planned.'],
@@ -2649,6 +2773,7 @@ const CARDS = [
   ['homeems-flow-card', HomeEMSFlowCard, 'HomeEMS right now', 'Solar, grid, battery, house and car at a glance, with where your use comes from now.'],
   ['homeems-battery-budget-card', HomeEMSBatteryBudgetCard, 'HomeEMS battery budget', 'The battery as a picture: discharge limit, house use until the next charge, buffer and tradable energy.'],
   ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
+  ['homeems-review-card', HomeEMSReviewCard, 'HomeEMS look-back', 'Plan against reality: what the battery and the house did compared with the plan, and what stood out.'],
   ['homeems-appliance-card', HomeEMSApplianceCard, 'HomeEMS appliance', 'One appliance: planned start, cost and plan / cancel.'],
 ];
 window.customCards = window.customCards || [];

@@ -119,7 +119,8 @@ def make_plan(
         for s0, s1 in build_grid(b0, b1, cfg.slot_s):
             house = consumption.mean_power(s0, s1)
             sun = solar.mean_power(s0, s1) if solar else 0.0
-            slots.append(Slot(s0, s1, imp, exp, load_w=house, solar_w=sun, loads={"house": house}))
+            slots.append(Slot(s0, s1, imp, exp, load_w=house, solar_w=sun, loads={"house": house},
+                              expected_w=consumption.mean_power(s0, s1, margin=False)))
     if not slots:
         return PlanResult(False, "no_prices", now)
     # continuity check: the battery optimiser needs contiguous slots

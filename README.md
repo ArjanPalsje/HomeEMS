@@ -79,6 +79,13 @@ The forms are split into sections; the advanced settings are folded away and hav
 | Anker SOLIX | `anker_solix_official` | Setpoint + direction select; keeps the battery in third-party-control mode, and selects that mode again when the battery stands still. |
 | go-e Charger | `goecharger_api2` | Mapped by entity suffix (`_amp`, `_frc`, `_car_value`, `_nrg_11`, `_eto`). **Not yet verified on a real charger**: check the suggested entities before saving. |
 | Miele | `miele_lan` | Remote start button, "ready" and "running" states; heating-first power profile. |
+| Marstek Venus | `marstek_modbus` | Separate charge and discharge power plus the force-mode select; keeps *RS485 control mode* switched on. Its controls are disabled by default in that integration: enable them first. |
+| Sessy | `sessy` | One power setpoint (positive = discharging) and the `api` strategy. |
+| Zendure | `zendure_ha` | `manual_power` (positive = discharging) and the `manual` operation, found on the integration's manager device. |
+| SolarEdge | `solaredge_modbus_multi` | Needs *storage control* enabled in that integration. Charge/discharge limits with the storage command mode, in `Remote Control`; mind its command timeout. |
+| Wallbox, Zaptec, Peblar, OCPP | `wallbox`, `zaptec`, `peblar`, `ocpp` | Charging current, on/off switch, plug status (with the states that mean a car is connected), power and session energy. |
+
+The new presets were mapped from each integration's source code, not tested on the devices: check the suggested entities and the sign settings before saving. Not covered, because their integrations have no power setting HomeEMS can write: Growatt (only percentage limits and time slots), Huawei (forced charging only through services), Easee (current only through services), EcoFlow.
 
 Everything can be changed later under **Configure** (grid & meters, tariff, forecasts, control tuning) or **Reconfigure** on each device.
 

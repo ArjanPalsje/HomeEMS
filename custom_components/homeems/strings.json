@@ -507,7 +507,8 @@
                 "direction_entity": "Direction (select)",
                 "direction_charge_option": "Option for charging",
                 "direction_discharge_option": "Option for discharging",
-                "mode_entity": "Operating mode (select)",
+                "discharge_setpoint_entity": "Separate setting for discharging",
+                "mode_entity": "Operating mode (select or switch)",
                 "mode_option": "Mode for control by HomeEMS",
                 "mode_restore_s": "Check the mode every",
                 "stall_kick_option": "Kick option when the battery stands still",
@@ -515,7 +516,8 @@
               },
               "data_description": {
                 "direction_entity": "Only for control with a setting plus a direction.",
-                "mode_entity": "Mode the battery must be in to accept settings from HomeEMS.",
+                "discharge_setpoint_entity": "Only for devices with one number for charging and another for discharging. Leave empty otherwise.",
+                "mode_entity": "Mode the battery must be in to accept settings from HomeEMS. For a switch the mode is on or off.",
                 "stall_kick_option": "When the battery stays at 0 W although HomeEMS asks for power, HomeEMS briefly selects this option and then the control mode again. Anker SOLIX: custom_mode. Leave empty to switch this off."
               }
             },
@@ -1090,7 +1092,15 @@
         "generic": "Other / manual",
         "anker_solix_official": "Anker SOLIX",
         "goecharger_api2": "go-e Charger",
-        "miele_lan": "Miele"
+        "miele_lan": "Miele",
+        "marstek_modbus": "Marstek Venus (Modbus)",
+        "sessy": "Sessy",
+        "zendure_ha": "Zendure",
+        "solaredge_modbus_multi": "SolarEdge (Modbus, storage control)",
+        "wallbox": "Wallbox",
+        "zaptec": "Zaptec",
+        "peblar": "Peblar",
+        "ocpp": "OCPP charger"
       }
     },
     "actuator": {
@@ -1147,6 +1157,7 @@
       "options": {
         "detached": "Detached house with garage",
         "semi_detached": "Semi-detached house with garage",
+        "semi_detached_front": "Semi-detached house with garage (front view)",
         "terraced": "Terraced house (mid-terrace)"
       }
     }

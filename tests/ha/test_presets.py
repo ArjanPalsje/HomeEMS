@@ -1,0 +1,104 @@
+"""Device presets and the battery controls they rely on: a separate discharge setting and a switch as mode."""
+
+from __future__ import annotations
+
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.homeems.adapters.battery import BatteryAdapter
+from custom_components.homeems.presets import suggestions
+
+
+def _device(hass: HomeAssistant, entry: MockConfigEntry, name: str) -> str:
+    return dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("x", name)}, name=name).id
+
+
+def _entity(hass, entry, device_id, platform, uid, key=None, object_id=None):
+    return er.async_get(hass).async_get_or_create(
+        platform, "vendor", uid, config_entry=entry, device_id=device_id, translation_key=key,
+        suggested_object_id=object_id).entity_id
+
+
+async def test_marstek_preset(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain="marstek_modbus")
+    entry.add_to_hass(hass)
+    dev = _device(hass, entry, "venus")
+    ids = {k: _entity(hass, entry, dev, p, f"e_{k}", k) for p, k in (
+        ("sensor", "battery_soc"), ("sensor", "battery_total_energy"), ("number", "set_charge_power"),
+        ("number", "set_discharge_power"), ("select", "force_mode"), ("switch", "rs485_control_mode"),
+        ("sensor", "battery_power"), ("number", "charging_cutoff_capacity"), ("number", "discharging_cutoff_capacity"))}
+    hass.states.async_set(ids["set_charge_power"], "0", {"max": 2500})
+    hass.states.async_set(ids["set_discharge_power"], "0", {"max": 2200})
+    out = suggestions(hass, "marstek_modbus", dev)
+    assert out["setpoint_entity"] == ids["set_charge_power"]
+    assert out["discharge_setpoint_entity"] == ids["set_discharge_power"]
+    assert out["mode_entity"] == ids["rs485_control_mode"] and out["mode_option"] == "on"
+    assert out["direction_entity"] == ids["force_mode"]
+    assert out["max_soc_entity"] == ids["charging_cutoff_capacity"]
+    assert (out["max_charge_w"], out["max_discharge_w"]) == (2500, 2200)
+
+
+async def test_controls_on_another_device(hass: HomeAssistant) -> None:
+    """Zendure keeps the setpoint on a manager device: found next to the battery the user picked."""
+    entry = MockConfigEntry(domain="zendure_ha")
+    entry.add_to_hass(hass)
+    bat, mgr = _device(hass, entry, "hyper"), _device(hass, entry, "manager")
+    soc = _entity(hass, entry, bat, "sensor", "hyper_electric_level", "electric_level")
+    sp = _entity(hass, entry, mgr, "number", "mgr_manual_power", "manual_power")
+    mode = _entity(hass, entry, mgr, "select", "mgr_operation", "operation")
+    out = suggestions(hass, "zendure_ha", bat)
+    assert (out["soc_entity"], out["setpoint_entity"], out["mode_entity"]) == (soc, sp, mode)
+    assert out["setpoint_invert"] is True and out["mode_option"] == "manual"
+
+
+async def test_suffix_and_platform(hass: HomeAssistant) -> None:
+    """Suffix patterns look at the unique id too, and a platform prefix keeps same-named entities apart."""
+    entry = MockConfigEntry(domain="zaptec")
+    entry.add_to_hass(hass)
+    dev = _device(hass, entry, "go")
+    sw = _entity(hass, entry, dev, "switch", "abc_charger_operation_mode")
+    st = _entity(hass, entry, dev, "sensor", "abc_charger_operation_mode")
+    pw = _entity(hass, entry, dev, "sensor", "abc_total_charge_power")
+    en = _entity(hass, entry, dev, "sensor", "abc_total_charge_power_session")
+    out = suggestions(hass, "zaptec", dev)
+    assert (out["enable_entity"], out["connected_entity"]) == (sw, st)
+    assert (out["charger_power_entity"], out["charger_energy_entity"]) == (pw, en)
+    assert "connected_charging" in out["connected_states"]
+
+
+async def test_separate_discharge_setting_and_switch_mode(hass: HomeAssistant) -> None:
+    calls: list[tuple[str, dict]] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append((f"{call.domain}.{call.service}", dict(call.data)))
+
+    for domain, service in (("select", "select_option"), ("number", "set_value"), ("switch", "turn_on")):
+        hass.services.async_register(domain, service, record)
+    hass.states.async_set("select.force", "charge")
+    hass.states.async_set("number.ch", "800", {"max": 2500})
+    hass.states.async_set("number.dis", "0", {"max": 2000})
+    hass.states.async_set("switch.rs485", "off")
+    ad = BatteryAdapter(hass, {
+        "control_type": "number_direction", "setpoint_entity": "number.ch", "discharge_setpoint_entity": "number.dis",
+        "direction_entity": "select.force", "direction_charge_option": "charge", "direction_discharge_option": "discharge",
+        "mode_entity": "switch.rs485", "mode_option": "on", "mode_restore_s": 10,
+        "write_min_delta_w": 0, "write_min_interval_s": 0, "max_charge_w": 3000, "max_discharge_w": 3000})
+    assert ad.current_setpoint() == 800
+    r = ad.reading()
+    assert (r.max_charge_w, r.max_discharge_w) == (2500, 2000)
+    assert await ad.async_set(-1500)
+    assert calls == [("number.set_value", {"entity_id": "number.ch", "value": 0}),
+                     ("select.select_option", {"entity_id": "select.force", "option": "discharge"}),
+                     ("number.set_value", {"entity_id": "number.dis", "value": 1500})]
+    hass.states.async_set("select.force", "discharge")
+    hass.states.async_set("number.dis", "1500", {"max": 2000})
+    assert ad.current_setpoint() == -1500
+    hass.states.async_set("select.force", "standby")
+    assert ad.current_setpoint() == 0
+    # the mode is a switch: turned on again when it stays off
+    calls.clear()
+    assert await ad.async_watchdog(1000) is None
+    assert await ad.async_watchdog(1020)
+    assert calls == [("switch.turn_on", {"entity_id": "switch.rs485"})]

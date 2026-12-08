@@ -34,7 +34,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from ..const import (
     CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
-    CONF_CONTROL_TYPE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY, CONF_DISCHARGE_POWER,
+    CONF_CONTROL_TYPE, CONF_DIRECTION_CHARGE, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY, CONF_DISCHARGE_POWER,
     CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MIN_SOC, CONF_MIN_SOC_ENTITY,
     CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT,
     CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_STALL_S, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
@@ -77,7 +77,8 @@ class BatteryAdapter:
     # ----------------------------------------------------------------- read
     def entities(self) -> list[str]:
         keys = (CONF_SOC_ENTITY, CONF_CAPACITY_ENTITY, CONF_MIN_SOC_ENTITY, CONF_MAX_SOC_ENTITY, CONF_BATTERY_POWER,
-                CONF_CHARGE_POWER, CONF_DISCHARGE_POWER, CONF_SETPOINT_ENTITY, CONF_DIRECTION_ENTITY, CONF_MODE_ENTITY)
+                CONF_CHARGE_POWER, CONF_DISCHARGE_POWER, CONF_SETPOINT_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY,
+                CONF_DIRECTION_ENTITY, CONF_MODE_ENTITY)
         return [self.conf[k] for k in keys if self.conf.get(k)]
 
     def measured_power(self) -> float | None:
@@ -90,17 +91,29 @@ class BatteryAdapter:
             return None
         return (ch or 0.0) - (dis or 0.0)
 
+    def _setpoint_entity(self, discharge: bool) -> str | None:
+        """The number written for this direction: some devices have a separate one for discharging."""
+        if discharge and self._c(CONF_CONTROL_TYPE) == CONTROL_DIRECTION and self._c(CONF_DISCHARGE_SETPOINT_ENTITY):
+            return self._c(CONF_DISCHARGE_SETPOINT_ENTITY)
+        return self._c(CONF_SETPOINT_ENTITY)
+
     def current_setpoint(self) -> float | None:
-        value = read(self.hass, self._c(CONF_SETPOINT_ENTITY), "power")
-        if value is None:
-            return None
         if self._c(CONF_CONTROL_TYPE) == CONTROL_DIRECTION:
             direction = self.hass.states.get(self._c(CONF_DIRECTION_ENTITY) or "")
             if direction is None:
                 return None
-            if direction.state == self._c(CONF_DIRECTION_DISCHARGE):
+            discharge = direction.state == self._c(CONF_DIRECTION_DISCHARGE)
+            value = read(self.hass, self._setpoint_entity(discharge), "power")
+            if value is None:
+                return None
+            if discharge:
                 return -abs(value)
+            if direction.state != self._c(CONF_DIRECTION_CHARGE) and self._c(CONF_DISCHARGE_SETPOINT_ENTITY):
+                return 0.0  # neither direction (standby): nothing flows
             return abs(value)
+        value = read(self.hass, self._c(CONF_SETPOINT_ENTITY), "power")
+        if value is None:
+            return None
         return -value if self._c(CONF_SETPOINT_INVERT) else value
 
     def reading(self) -> BatteryReading:
@@ -112,12 +125,13 @@ class BatteryAdapter:
         max_soc = min(as_float(self._c(CONF_MAX_SOC)) or 100.0, max_soc if max_soc is not None else 100.0)
         max_ch = as_float(self._c(CONF_MAX_CHARGE_W)) or 0.0
         max_dis = as_float(self._c(CONF_MAX_DISCHARGE_W)) or 0.0
-        sp = self.hass.states.get(self._c(CONF_SETPOINT_ENTITY) or "")
-        if sp is not None:
-            attr_max = as_float(sp.attributes.get("max"))
-            if attr_max:
-                max_ch = min(max_ch, attr_max)
+        for discharge in (False, True):
+            sp = self.hass.states.get(self._setpoint_entity(discharge) or "")
+            attr_max = as_float(sp.attributes.get("max")) if sp is not None else None
+            if attr_max and discharge:
                 max_dis = min(max_dis, attr_max)
+            elif attr_max:
+                max_ch = min(max_ch, attr_max)
         return BatteryReading(
             soc=read(self.hass, self._c(CONF_SOC_ENTITY)),
             capacity_kwh=cap,
@@ -133,8 +147,8 @@ class BatteryAdapter:
     async def _call(self, domain: str, service: str, data: dict) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
 
-    async def _write_number(self, value: float) -> None:
-        entity = self._c(CONF_SETPOINT_ENTITY)
+    async def _write_number(self, value: float, entity: str | None = None) -> None:
+        entity = entity or self._c(CONF_SETPOINT_ENTITY)
         domain = entity.split(".", 1)[0]
         await self._call(domain, "set_value", {"entity_id": entity, "value": round(value)})
 
@@ -175,9 +189,17 @@ class BatteryAdapter:
         state = self.hass.states.get(dir_entity) if dir_entity else None
         if watts != 0 and state is not None and state.state != want:
             if current is not None and current != 0:
-                await self._write_number(0)  # direction change: first 0 W
+                await self._write_number(0, self._setpoint_entity(current < 0))  # direction change: first 0 W
             await self._call("select", "select_option", {"entity_id": dir_entity, "option": want})
-        await self._write_number(abs(watts))
+        await self._write_number(abs(watts), self._setpoint_entity(watts < 0))
+
+    async def _select_mode(self, entity: str, option: str) -> None:
+        """Put the mode entity on ``option``: a select, or a switch with on / off."""
+        domain = entity.split(".", 1)[0]
+        if domain in ("switch", "input_boolean"):
+            await self._call(domain, "turn_on" if option == "on" else "turn_off", {"entity_id": entity})
+        else:
+            await self._call(domain, "select_option", {"entity_id": entity, "option": option})
 
     async def async_stop(self) -> None:
         await self.async_set(0.0, force=True)
@@ -201,7 +223,7 @@ class BatteryAdapter:
             return None
         self._last_restore_t = now
         try:
-            await self._call("select", "select_option", {"entity_id": entity, "option": option})
+            await self._select_mode(entity, option)
         except HomeAssistantError as err:
             return f"restore_failed: {err}"
         return f"restored {entity} from {state.state} to {option}"
@@ -242,9 +264,9 @@ class BatteryAdapter:
         self._last_kick_t = now
         self._stall_since = now
         try:
-            await self._call("select", "select_option", {"entity_id": entity, "option": kick})
+            await self._select_mode(entity, kick)
             await asyncio.sleep(2)
-            await self._call("select", "select_option", {"entity_id": entity, "option": option})
+            await self._select_mode(entity, option)
         except HomeAssistantError as err:
             return f"stall_kick_failed: {err}"
         self._custom_since = None

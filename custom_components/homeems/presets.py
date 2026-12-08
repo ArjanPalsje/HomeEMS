@@ -1,9 +1,17 @@
 """Device presets: pre-fill entity choices for known integrations.
 
 A preset only *suggests* entities; the user always sees and confirms the
-full form, so wrong guesses are harmless. Matching is done on the entity
-registry ``translation_key`` (stable across languages) and, as a fallback,
-on the end of the entity id / unique id.
+full form, so wrong guesses are harmless. A preset is named after the
+integration's domain. Each role lists patterns, tried in order:
+
+* ``key``: the entity registry ``translation_key`` (stable across languages);
+* ``_suffix`` / ``-suffix``: the end of the entity id or the unique id;
+* either may start with ``platform:`` (``number:``, ``select:``, ...) to only
+  look at entities of that platform.
+
+The chosen device is searched first, then the other devices of the same
+integration entry: some integrations keep the controls on a separate device
+(a "manager" or the inverter) next to the battery.
 """
 
 from __future__ import annotations
@@ -11,43 +19,119 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
-    ACTUATOR_BUTTON, CONF_ACTUATOR, CONF_CAPACITY_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_ENERGY,
-    CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY, CONF_DIRECTION_CHARGE,
-    CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY, CONF_DISCHARGE_POWER, CONF_ENABLE_ENTITY, CONF_MAX_SOC_ENTITY,
-    CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_STALL_OPTION, CONF_PROFILE_SHAPE, CONF_READY_ENTITY,
-    CONF_READY_STATES, CONF_RUNNING_STATES, CONF_SETPOINT_ENTITY, CONF_SOC_ENTITY, CONF_START_ENTITY,
-    CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONTROL_DIRECTION, PRESET_ANKER, PRESET_GOE, PRESET_MIELE,
+    ACTUATOR_BUTTON, CONF_ACTUATOR, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY,
+    CONF_CHARGE_POWER, CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES,
+    CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
+    CONF_DISCHARGE_POWER, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_ENABLE_ENTITY, CONF_MAX_SOC_ENTITY, CONF_MIN_SOC_ENTITY,
+    CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_PROFILE_SHAPE, CONF_READY_ENTITY, CONF_READY_STATES, CONF_RUNNING_STATES,
+    CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_START_ENTITY,
+    CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONTROL_DIRECTION, CONTROL_SIGNED, PRESET_ANKER, PRESET_GOE, PRESET_MARSTEK,
+    PRESET_MIELE, PRESET_OCPP, PRESET_PEBLAR, PRESET_SESSY, PRESET_SOLAREDGE, PRESET_WALLBOX, PRESET_ZAPTEC,
+    PRESET_ZENDURE,
 )
 
-# translation_key (or id suffix) -> config key, per preset
-_MAPS: dict[str, dict[str, str]] = {
+# config key -> patterns, per preset
+_MAPS: dict[str, dict[str, tuple[str, ...]]] = {
+    # ---- home batteries
     PRESET_ANKER: {
-        "battery_soc": CONF_SOC_ENTITY,
-        "rated_energy": CONF_CAPACITY_ENTITY,
-        "battery_charging_power": CONF_CHARGE_POWER,
-        "battery_discharging_power": CONF_DISCHARGE_POWER,
-        "battery_power_setpoint": CONF_SETPOINT_ENTITY,
-        "battery_power_direction": CONF_DIRECTION_ENTITY,
-        "discharge_limit_soc": CONF_MIN_SOC_ENTITY,
-        "charging_limit_soc": CONF_MAX_SOC_ENTITY,
-        "operating_mode": CONF_MODE_ENTITY,
+        CONF_SOC_ENTITY: ("battery_soc",),
+        CONF_CAPACITY_ENTITY: ("rated_energy",),
+        CONF_CHARGE_POWER: ("battery_charging_power",),
+        CONF_DISCHARGE_POWER: ("battery_discharging_power",),
+        CONF_SETPOINT_ENTITY: ("battery_power_setpoint",),
+        CONF_DIRECTION_ENTITY: ("battery_power_direction",),
+        CONF_MIN_SOC_ENTITY: ("discharge_limit_soc",),
+        CONF_MAX_SOC_ENTITY: ("charging_limit_soc",),
+        CONF_MODE_ENTITY: ("operating_mode",),
     },
+    # Marstek Venus over Modbus (ViperRNMC/marstek_venus_modbus): a charge and a discharge power, a force mode,
+    # and RS485 control mode must be on for the device to accept them
+    PRESET_MARSTEK: {
+        CONF_SOC_ENTITY: ("sensor:battery_soc",),
+        CONF_CAPACITY_ENTITY: ("sensor:battery_total_energy",),
+        CONF_SETPOINT_ENTITY: ("number:set_charge_power",),
+        CONF_DISCHARGE_SETPOINT_ENTITY: ("number:set_discharge_power",),
+        CONF_DIRECTION_ENTITY: ("select:force_mode",),
+        CONF_MODE_ENTITY: ("switch:rs485_control_mode",),
+        CONF_BATTERY_POWER: ("sensor:battery_power",),
+        CONF_MIN_SOC_ENTITY: ("discharging_cutoff_capacity",),
+        CONF_MAX_SOC_ENTITY: ("charging_cutoff_capacity",),
+    },
+    # Sessy (PimDoos/ha-sessy): one signed power setpoint and the "api" strategy
+    PRESET_SESSY: {
+        CONF_SOC_ENTITY: ("sensor:-stateofcharge",),
+        CONF_SETPOINT_ENTITY: ("number:-powersetpoint",),
+        CONF_MODE_ENTITY: ("select:battery_strategy", "select:-powerstrategy"),
+        CONF_BATTERY_POWER: ("sensor:-sensor-power",),
+    },
+    # Zendure (zendure_ha): the setpoint and the operation mode are on the "manager" device
+    PRESET_ZENDURE: {
+        CONF_SOC_ENTITY: ("sensor:electric_level",),
+        CONF_CAPACITY_ENTITY: ("sensor:total_kwh",),
+        CONF_SETPOINT_ENTITY: ("number:manual_power",),
+        CONF_MODE_ENTITY: ("select:operation",),
+        CONF_BATTERY_POWER: ("sensor:bat_in_out",),
+        CONF_MIN_SOC_ENTITY: ("min_soc",),
+        CONF_MAX_SOC_ENTITY: ("soc_set",),
+    },
+    # SolarEdge over Modbus (solaredge_modbus_multi), with storage control enabled in its options: the controls
+    # are on the inverter, the battery's own values on the battery device
+    PRESET_SOLAREDGE: {
+        CONF_SOC_ENTITY: ("sensor:_battery_soe", "sensor:_soe"),
+        CONF_CAPACITY_ENTITY: ("sensor:_avail_energy",),
+        CONF_SETPOINT_ENTITY: ("number:_storage_charge_limit",),
+        CONF_DISCHARGE_SETPOINT_ENTITY: ("number:_storage_discharge_limit",),
+        CONF_DIRECTION_ENTITY: ("select:_storage_command_mode",),
+        CONF_MODE_ENTITY: ("select:_storage_control_mode",),
+        CONF_MIN_SOC_ENTITY: ("number:_storage_backup_reserve",),
+    },
+    # ---- appliances
     PRESET_MIELE: {
-        "start_process": CONF_START_ENTITY,
-        "stop_process": CONF_STOP_ENTITY,
-        "mobile_start": CONF_READY_ENTITY,
-        "running": CONF_STATE_ENTITY,
+        CONF_START_ENTITY: ("start_process",),
+        CONF_STOP_ENTITY: ("stop_process",),
+        CONF_READY_ENTITY: ("mobile_start",),
+        CONF_STATE_ENTITY: ("running",),
     },
+    # ---- EV chargers
     # go-e Charger (API v2 integration): matched on id suffix; please verify after setup
     PRESET_GOE: {
-        "_amp": CONF_CURRENT_ENTITY,
-        "_frc": CONF_ENABLE_ENTITY,
-        "_car_value": CONF_CONNECTED_ENTITY,
-        "_nrg_11": CONF_CHARGER_POWER,
-        "_eto": CONF_CHARGER_ENERGY,
+        CONF_CURRENT_ENTITY: ("_amp",),
+        CONF_ENABLE_ENTITY: ("_frc",),
+        CONF_CONNECTED_ENTITY: ("_car_value",),
+        CONF_CHARGER_POWER: ("_nrg_11",),
+        CONF_CHARGER_ENERGY: ("_eto",),
+    },
+    PRESET_WALLBOX: {
+        CONF_CURRENT_ENTITY: ("number:maximum_charging_current",),
+        CONF_ENABLE_ENTITY: ("switch:pause_resume",),
+        CONF_CONNECTED_ENTITY: ("sensor:status_description",),
+        CONF_CHARGER_POWER: ("sensor:charging_power",),
+        CONF_CHARGER_ENERGY: ("sensor:added_energy",),
+    },
+    PRESET_ZAPTEC: {
+        CONF_CURRENT_ENTITY: ("number:_charger_max_current",),
+        CONF_ENABLE_ENTITY: ("switch:_charger_operation_mode",),
+        CONF_CONNECTED_ENTITY: ("sensor:_charger_operation_mode",),
+        CONF_CHARGER_POWER: ("sensor:_total_charge_power",),
+        CONF_CHARGER_ENERGY: ("sensor:_total_charge_power_session",),
+    },
+    PRESET_PEBLAR: {
+        CONF_CURRENT_ENTITY: ("number:charge_current_limit",),
+        CONF_ENABLE_ENTITY: ("switch:charge",),
+        CONF_CONNECTED_ENTITY: ("sensor:cp_state",),
+        CONF_CHARGER_POWER: ("sensor:_power_total",),
+        CONF_CHARGER_ENERGY: ("sensor:energy_session",),
+    },
+    PRESET_OCPP: {
+        CONF_CURRENT_ENTITY: ("number:_maximum_current",),
+        CONF_ENABLE_ENTITY: ("switch:_charge_control",),
+        CONF_CONNECTED_ENTITY: ("sensor:_status_connector",),
+        CONF_CHARGER_POWER: ("sensor:_power_active_import",),
+        CONF_CHARGER_ENERGY: ("sensor:_energy_session", "sensor:_energy_active_import_register"),
     },
 }
 
@@ -59,6 +143,31 @@ _FIXED: dict[str, dict[str, Any]] = {
         CONF_MODE_OPTION: "third_party_control",
         CONF_STALL_OPTION: "custom_mode",
     },
+    PRESET_MARSTEK: {
+        CONF_CONTROL_TYPE: CONTROL_DIRECTION,
+        CONF_DIRECTION_CHARGE: "charge",
+        CONF_DIRECTION_DISCHARGE: "discharge",
+        CONF_MODE_OPTION: "on",
+    },
+    # positive = discharging, both for the setpoint and the measured power
+    PRESET_SESSY: {
+        CONF_CONTROL_TYPE: CONTROL_SIGNED,
+        CONF_SETPOINT_INVERT: True,
+        CONF_BATTERY_POWER_INVERT: True,
+        CONF_MODE_OPTION: "api",
+    },
+    PRESET_ZENDURE: {
+        CONF_CONTROL_TYPE: CONTROL_SIGNED,
+        CONF_SETPOINT_INVERT: True,
+        CONF_BATTERY_POWER_INVERT: True,
+        CONF_MODE_OPTION: "manual",
+    },
+    PRESET_SOLAREDGE: {
+        CONF_CONTROL_TYPE: CONTROL_DIRECTION,
+        CONF_DIRECTION_CHARGE: "Charge from Solar Power and Grid",
+        CONF_DIRECTION_DISCHARGE: "Discharge to Maximize Export",
+        CONF_MODE_OPTION: "Remote Control",
+    },
     PRESET_MIELE: {
         CONF_ACTUATOR: ACTUATOR_BUTTON,
         CONF_READY_STATES: ["on"],
@@ -66,7 +175,41 @@ _FIXED: dict[str, dict[str, Any]] = {
         CONF_PROFILE_SHAPE: "heat_first",
     },
     PRESET_GOE: {},
+    # the states that mean a car is plugged in
+    PRESET_WALLBOX: {
+        CONF_CONNECTED_STATES: ["Charging", "Paused", "Waiting for car demand", "Locked, car connected", "Scheduled",
+                                "Waiting for next schedule", "Discharging", "Waiting in queue by Power Boost",
+                                "Waiting in queue by Power Sharing", "Waiting MID safety margin exceeded",
+                                "Waiting in queue by Eco-Smart"],
+    },
+    PRESET_ZAPTEC: {CONF_CONNECTED_STATES: ["connected_requesting", "connected_charging", "connected_finished"]},
+    PRESET_PEBLAR: {CONF_CONNECTED_STATES: ["suspended", "charging"]},
+    PRESET_OCPP: {CONF_CONNECTED_STATES: ["Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing"]},
 }
+
+
+def _matches(entry: er.RegistryEntry, pattern: str) -> bool:
+    platform, _, key = pattern.rpartition(":")
+    if platform and entry.domain != platform:
+        return False
+    if key[:1] in ("_", "-"):
+        return entry.entity_id.endswith(key) or (entry.unique_id or "").lower().endswith(key)
+    return entry.translation_key == key
+
+
+def _entries(hass: HomeAssistant, device_id: str) -> list[er.RegistryEntry]:
+    """The device's entities, then those of the other devices of the same integration entry."""
+    registry = er.async_get(hass)
+    own = er.async_entries_for_device(registry, device_id)
+    device = dr.async_get(hass).async_get(device_id)
+    others: list[er.RegistryEntry] = []
+    # newer Home Assistant: one entry per device (config_entry_id); older: a set (config_entries)
+    entry_ids = ([device.config_entry_id] if getattr(device, "config_entry_id", None)
+                 else list(getattr(device, "config_entries", ()))) if device else []
+    for entry_id in entry_ids:
+        others += [e for e in er.async_entries_for_config_entry(registry, entry_id)
+                   if e.device_id != device_id and e not in others]
+    return [e for e in own if not e.disabled_by] + [e for e in own if e.disabled_by] + others
 
 
 def suggestions(hass: HomeAssistant, preset: str, device_id: str | None) -> dict[str, Any]:
@@ -75,23 +218,19 @@ def suggestions(hass: HomeAssistant, preset: str, device_id: str | None) -> dict
     mapping = _MAPS.get(preset)
     if not mapping or not device_id:
         return out
-    registry = er.async_get(hass)
-    for entry in er.async_entries_for_device(registry, device_id):
-        for key, conf_key in mapping.items():
-            if conf_key in out:
-                continue
-            if key.startswith("_"):
-                if entry.entity_id.endswith(key) or (entry.unique_id or "").endswith(key):
-                    out[conf_key] = entry.entity_id
-            elif entry.translation_key == key:
-                out[conf_key] = entry.entity_id
-    # derived settings
-    setpoint = out.get(CONF_SETPOINT_ENTITY)
-    if setpoint:
-        state = hass.states.get(setpoint)
+    entries = _entries(hass, device_id)
+    for conf_key, patterns in mapping.items():
+        for pattern in patterns:
+            hit = next((e for e in entries if _matches(e, pattern)), None)
+            if hit is not None:
+                out[conf_key] = hit.entity_id
+                break
+    # derived settings: the setpoint's own maximum
+    for entity, key in ((out.get(CONF_SETPOINT_ENTITY), "max_charge_w"),
+                        (out.get(CONF_DISCHARGE_SETPOINT_ENTITY) or out.get(CONF_SETPOINT_ENTITY), "max_discharge_w")):
+        state = hass.states.get(entity) if entity else None
         if state is not None and state.attributes.get("max"):
-            out.setdefault("max_charge_w", float(state.attributes["max"]))
-            out.setdefault("max_discharge_w", float(state.attributes["max"]))
+            out.setdefault(key, float(state.attributes["max"]))
     goe_enable = out.get(CONF_ENABLE_ENTITY) if preset == PRESET_GOE else None
     if goe_enable:
         state = hass.states.get(goe_enable)

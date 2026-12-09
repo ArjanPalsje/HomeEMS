@@ -12,7 +12,13 @@ hour on earlier days within ``window_days``:
   (``"kind"``), or nothing (``"none"``);
 * days of the last week weigh ``recent_weight`` more;
 * with ``half_life_days`` > 0 every day weighs half as much per half-life of
-  age, so the profile follows the seasons.
+  age, so the profile follows the seasons;
+* with ``year_weight`` > 0 the same time of year in earlier years counts too
+  (``year_weight`` times as much as a day of now, less the further from the
+  date it lies): last winter tells how use goes on into the winter, and the
+  holidays. Those days are scaled first by how this year's recent use relates
+  to that of the same weeks back then, so a changed level (a new heat pump,
+  a new household) does not come back with them.
 
 Within the day the forecast also follows what is measured now: when the last
 quarter used more (or less) than expected, the next hours move by that
@@ -61,6 +67,8 @@ class ConsumptionSettings:
     reserve_ratios: tuple[float, ...] = ()
     # split forecast: (device id, its own weighting) per separately learned device; the fields above weigh the rest
     parts: tuple = ()
+    # the same time of year in earlier years (0 = not used)
+    year_weight: float = 0.0
 
 
 RESERVE_BLOCK_H = 6
@@ -104,7 +112,13 @@ LEARN_PERSIST = (0.0, 0.5, 1.0, 2.0)
 LEARN_TEST_DAYS = 28
 LEARN_BLOCK_H = 4  # judged on the energy per block of hours: timing within a block matters less
 LEARN_MIN_DAYS = 14  # history needed before a day can be used as a test day
-LEARN_HISTORY_DAYS = max(LEARN_WINDOWS) + LEARN_TEST_DAYS
+LEARN_YEAR_WEIGHTS = (0.5, 1.0, 2.0, 4.0)  # tried on top of the best weighting, once there is a year of history
+YEAR_DAYS = 365.25
+YEARS_BACK = 2
+YEAR_SPAN_DAYS = 14  # days on either side of the date a year back that count
+YEAR_HALF_DAYS = 3.0  # ... weighing half as much per this many days from the date: the date itself tells most
+YEAR_LEVEL_DAYS = 28  # recent days compared with the same days a year back, to scale that year to now
+LEARN_HISTORY_DAYS = int(YEARS_BACK * YEAR_DAYS) + YEAR_SPAN_DAYS + LEARN_TEST_DAYS + 1
 SPLIT_MIN_GAIN = 0.02  # the split forecast must be this much better (share of the error) to be used
 
 
@@ -116,21 +130,54 @@ def _same_group(group: str, a: Date, b: Date) -> bool:
     return False
 
 
+def _year_levels(days: list[tuple[Date, list[float | None]]], target: Date) -> dict[int, float]:
+    """Per year back: this year's use in the weeks before ``target`` over the use in the same weeks back then."""
+    def mean(a: int, b: int) -> float | None:  # mean W of the days with an age in [a, b)
+        tot, n = 0.0, 0
+        for day, values in days:
+            if a <= (target - day).days < b:
+                for v in values:
+                    if v is not None:
+                        tot += v
+                        n += 1
+        return tot / n if n >= 24 * 7 else None
+
+    now = mean(1, YEAR_LEVEL_DAYS + 1)
+    out = {}
+    for k in range(1, YEARS_BACK + 1):
+        off = round(k * YEAR_DAYS)
+        then = mean(off + 1, off + YEAR_LEVEL_DAYS + 1)
+        if now is not None and then:
+            out[k] = max(0.5, min(2.0, now / then))
+    return out
+
+
 def _profile(days: list[tuple[Date, list[float | None]]], target: Date, s: ConsumptionSettings) -> list[float | None]:
     sums = [0.0] * 24
     weights = [0.0] * 24
+    levels = _year_levels(days, target) if s.year_weight > 0 else {}
     for day, values in days:
         age = (target - day).days
-        if age <= 0 or age > s.window_days:
+        if age <= 0:
             continue
-        w = 0.5 ** (age / s.half_life_days) if s.half_life_days > 0 else 1.0
+        scale = 1.0
+        if age <= s.window_days:
+            w = 0.5 ** (age / s.half_life_days) if s.half_life_days > 0 else 1.0
+            if age <= 7:
+                w *= s.recent_weight
+        else:
+            # the same time of year, a year or two back: around the date, before and after it
+            k = round(age / YEAR_DAYS)
+            dist = abs(age - k * YEAR_DAYS)
+            if k not in levels or dist > YEAR_SPAN_DAYS:
+                continue
+            w = s.year_weight * 0.5 ** (k - 1) * 0.5 ** (dist / YEAR_HALF_DAYS)
+            scale = levels[k]
         if s.group != "none" and _same_group(s.group, day, target):
             w *= s.group_weight
-        if age <= 7:
-            w *= s.recent_weight
         for hour, watts in enumerate(values):
             if watts is not None:
-                sums[hour] += watts * w
+                sums[hour] += watts * scale * w
                 weights[hour] += w
     return [sums[h] / weights[h] if weights[h] > 0 else None for h in range(24)]
 
@@ -146,6 +193,7 @@ class ConsumptionForecast:
     half_life_days: float = 0.0
     group: str = "weekday"
     persist_half_life_h: float = 0.0
+    year_weight: float = 0.0
     max_deviation_w: float = 3000.0
     reserve_ratios: tuple[float, ...] = ()
     reserve_q: float | None = None  # share of blocks to cover, set before each plan (None: use extra_pct)
@@ -163,12 +211,13 @@ class ConsumptionForecast:
     def settings(self) -> ConsumptionSettings:
         return ConsumptionSettings(self.window_days, self.half_life_days, self.group, self.weekday_weight,
                                    self.recent_weight, self.persist_half_life_h, self.reserve_ratios,
-                                   tuple(self.part_settings.items()))
+                                   tuple(self.part_settings.items()), self.year_weight)
 
     def apply(self, s: ConsumptionSettings) -> None:
         self.window_days, self.half_life_days, self.group = s.window_days, s.half_life_days, s.group
         self.weekday_weight, self.recent_weight = s.group_weight, s.recent_weight
         self.persist_half_life_h = s.persist_half_life_h
+        self.year_weight = s.year_weight
         self.reserve_ratios = s.reserve_ratios
         # a split only for devices that still have history
         self.part_settings = {k: v for k, v in s.parts if k in self._parts}
@@ -332,8 +381,12 @@ class ConsumptionForecast:
 
         def search(series, test, start: ConsumptionSettings, fallback: float):
             """The weighting that forecasts ``test`` best from ``series``: (settings, error, forecasts)."""
+            # without the years back only the days within the longest window matter: skip the rest
+            recent = [(d, v) for d, v in series if test and (test[0][0] - d).days <= max(*LEARN_WINDOWS, start.window_days)]
+
             def score(s):
-                fc = {d: _profile(series, d, s) for d, _ in test}
+                src = series if s.year_weight > 0 else recent
+                fc = {d: _profile(src, d, s) for d, _ in test}
                 return block_err(fc, test, fallback), fc
             best_err, best_fc = score(start)
             best, start_err = start, best_err
@@ -344,6 +397,15 @@ class ConsumptionForecast:
                         err, fc = score(s)
                         if err < best_err - 1e-9:
                             best, best_err, best_fc = s, err, fc
+            # the same season in earlier years, on top of the best weighting: only with a year of history
+            # before the first test day, and only when it forecasts better
+            if test and series and (test[0][0] - series[0][0]).days > YEAR_DAYS:
+                base = replace(best, year_weight=0.0)
+                for yw in LEARN_YEAR_WEIGHTS:
+                    s = replace(base, year_weight=yw)
+                    err, fc = score(s)
+                    if err < best_err - 1e-9:
+                        best, best_err, best_fc = s, err, fc
             return best, best_err, best_fc, start_err
 
         start = replace(self.settings, persist_half_life_h=0.0, parts=())
@@ -413,6 +475,7 @@ class ConsumptionForecast:
             "days": len(days), "tested_days": len(tests),
             "window_days": best.window_days, "half_life_days": best.half_life_days, "group": best.group,
             "group_weight": best.group_weight, "persist_half_life_h": best.persist_half_life_h,
+            "year_weight": best.year_weight,
             "mae_w": round(best_err), "mae_start_w": round(start_err),
             "next3h_wh": round(persist[best_p]), "next3h_start_wh": round(persist[0.0]),
             "reserve_blocks": len(ratios),

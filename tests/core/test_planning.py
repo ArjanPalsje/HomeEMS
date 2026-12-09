@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from core.appliance import (
@@ -268,3 +269,46 @@ def test_consumption_learns_a_measured_device_apart_when_that_forecasts_better()
     fc.load_history(total)
     fc.apply(settings)
     assert fc.part_settings == {}
+
+
+def _seasons(years: float, level2: float = 1.3, seed: int = 2):
+    """Two-plus years: more use in winter, and two holiday weeks at the end of every year with much more use;
+    from the second year on everything is ``level2`` times higher."""
+    import math
+    import random
+
+    rnd = random.Random(seed)
+    start = datetime.fromisoformat("2024-01-04T00:00:00+00:00")
+    rows = []
+    for d in range(int(years * 365)):
+        day = start.timestamp() + d * 86400
+        doy = datetime.fromtimestamp(day, timezone.utc).timetuple().tm_yday
+        level = 1.0 if d < 365 else level2
+        holiday = doy >= 352 or doy <= 2
+        for h in range(24):
+            w = (300 + 150 * math.cos(2 * math.pi * doy / 365)) * level + rnd.uniform(-30, 30)
+            if holiday and 9 <= h < 22:
+                w += 1200 * level
+            rows.append((day + h * H, w))
+    return rows
+
+
+def test_consumption_learns_the_season_from_earlier_years():
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    fc.load_history(_seasons(2.0))  # ends early January: the last test days are the holidays
+    settings, info = fc.learn()
+    assert settings.year_weight > 0 and info["year_weight"] == settings.year_weight
+    without = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    without.load_history(_seasons(2.0))
+    fc.apply(settings)
+    # the first holiday: the days before were ordinary, but last year's holidays began on this date
+    day = datetime.fromisoformat("2025-12-19").date().isoformat()
+    without.apply(replace(settings, year_weight=0.0))
+    assert fc.profile(day)[14] > without.profile(day)[14] + 200
+
+
+def test_consumption_without_a_year_of_history_ignores_the_years():
+    fc = ConsumptionForecast(timezone="UTC", extra_pct=0)
+    fc.load_history(_seasons(0.9))
+    settings, _info = fc.learn()
+    assert settings.year_weight == 0

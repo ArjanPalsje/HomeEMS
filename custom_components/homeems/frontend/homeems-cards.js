@@ -51,7 +51,7 @@ const I18N = {
     next: 'Coming up', nothing_next: 'Nothing planned', plan_saves: 'The plan saves {v} over the next {h} h compared to no battery.',
     import_price: 'Import price', export_price: 'Export price', price: 'Price', power: 'Power', soc: 'Battery charge',
     house: 'House', devices: 'Car & appliances', battery_series: 'Battery (+ charge / − discharge)', bat_charge: 'Battery charging', bat_discharge: 'Battery discharging', solar: 'Solar',
-    now: 'now', min: 'min', table: 'Table', chart: 'Chart', time: 'Time', grid_flow: 'Grid',
+    now: 'now', min: 'min', table: 'Table', chart: 'Chart', pan_back: 'Earlier', pan_fwd: 'Later', pan_now: 'Now', time: 'Time', grid_flow: 'Grid',
     measured: 'Measured', expected: 'Planned', measured_tag: 'measured', no_history: 'measurements appear here',
     a_charge_grid: 'charge from grid', a_charge_solar: 'charge from solar', a_discharge: 'discharge', a_export: 'sell to the grid', a_hold: 'hold', a_idle: 'idle',
     departure: 'departure', ready_by: 'ready by', planned: 'planned', cost_now: 'now: {v}', cost_planned: 'planned: {v}',
@@ -126,7 +126,7 @@ const I18N = {
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
-    t_cons_how: 'Learned: {g}, {w} days of history{h}{c}.', t_g_weekday: 'same weekday counts most', t_g_kind: 'workdays and weekends apart', t_g_none: 'every day alike',
+    t_cons_how: 'Learned: {g}, {w} days of history{h}{y}{c}.', t_cons_year: ', the same season in earlier years counts too', t_g_weekday: 'same weekday counts most', t_g_kind: 'workdays and weekends apart', t_g_none: 'every day alike',
     t_cons_hl: ', older days count less', t_cons_live: ', follows the use of the last quarter',
     t_reserve: 'Planning reserve', t_reserve_v: '{f}× expected use (covers {q} of the time blocks)', t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand', en_dev: 'devices (part of use)', en_price: 'price',
     no_device: 'Device not found. Check "device" in the card settings.', k_charger: 'EV charger', k_appliance: 'Appliance',
@@ -168,7 +168,7 @@ const I18N = {
     next: 'Wat komt er', nothing_next: 'Niets gepland', plan_saves: 'De planning bespaart {v} over de komende {h} uur ten opzichte van geen accu.',
     import_price: 'Afnameprijs', export_price: 'Terugleverprijs', price: 'Prijs', power: 'Vermogen', soc: 'Lading accu',
     house: 'Huis', devices: 'Auto & apparaten', battery_series: 'Accu (+ laden / − ontladen)', bat_charge: 'Accu laden', bat_discharge: 'Accu ontladen', solar: 'Zon',
-    now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', time: 'Tijd', grid_flow: 'Net',
+    now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', pan_back: 'Eerder', pan_fwd: 'Later', pan_now: 'Nu', time: 'Tijd', grid_flow: 'Net',
     measured: 'Gemeten', expected: 'Planning', measured_tag: 'gemeten', no_history: 'hier verschijnen de metingen',
     a_charge_grid: 'laden van net', a_charge_solar: 'laden met zon', a_discharge: 'ontladen', a_export: 'verkopen aan het net', a_hold: 'vasthouden', a_idle: 'rust',
     departure: 'vertrek', ready_by: 'klaar om', planned: 'gepland', cost_now: 'nu: {v}', cost_planned: 'gepland: {v}',
@@ -238,7 +238,7 @@ const I18N = {
     t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
-    t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{c}.', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
+    t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{y}{c}.', t_cons_year: ', dezelfde tijd van het jaar telt ook mee', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
     t_cons_hl: ', oudere dagen tellen minder', t_cons_live: ', volgt het verbruik van het laatste kwartier',
     t_reserve: 'Planningsreserve', t_reserve_v: '{f}× verwacht verbruik (dekt {q} van de tijdblokken)', t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht', en_dev: 'apparaten (deel van verbruik)', en_price: 'prijs',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
@@ -345,19 +345,30 @@ function niceTicks(min, max, count = 4) {
 
 /** Measured quarters (left of now) followed by the plan (right of now).
  *  The window follows the data: at most ``hours`` ahead and never past the end of the plan,
- *  half of that back (now at 1/3), but not further back than there are measurements. */
-function timeline(d, hours) {
+ *  half of that back (now at 1/3), but not further back than there are measurements.
+ *  ``pan`` (ms) scrolls the window: back through the measurements, forward to the end of the plan
+ *  (the end of tomorrow once its prices are known). */
+function timeline(d, hours, pan = 0) {
   const HOUR = 3600000, planEnd = d.slots.length ? d.slots[d.slots.length - 1].e : d.now + hours * HOUR;
-  const x1 = Math.max(d.now + 2 * HOUR, Math.min(d.now + hours * HOUR, planEnd));
+  let x1 = Math.max(d.now + 2 * HOUR, Math.min(d.now + hours * HOUR, planEnd));
   const hist = d.history || [], first = hist.length ? hist[0].s : d.now;
-  const x0 = Math.min(d.now - HOUR, Math.max(d.now - (x1 - d.now) / 2, first));
+  let x0 = Math.min(d.now - HOUR, Math.max(d.now - (x1 - d.now) / 2, first));
+  const back = Math.max(0, x0 - first), fwd = Math.max(0, planEnd - x1), shift = clamp(pan || 0, -back, fwd);
+  x0 += shift; x1 += shift;
   const planStart = d.slots.length ? d.slots[0].s : d.now;
   const past = (d.history || []).filter(h => h.e > x0 && h.e <= planStart + 1000).map(h => Object.assign({}, h, {
     m: true, action: h.bat > 50 ? (h.grid > 50 ? 'charge_grid' : 'charge_solar') : h.bat < -50 ? 'discharge' : 'idle',
   }));
   const after = past.length ? past[past.length - 1].e : x0;
   const fut = d.slots.filter(s => s.e > Math.max(x0, after) && s.s < x1);
-  return { x0, x1, slots: past.concat(fut) };
+  return { x0, x1, slots: past.concat(fut), pan: shift, back, fwd };
+}
+
+// earlier / now / later buttons for a scrollable time chart (none when everything fits)
+function panNav(f, t) {
+  if (t.back < 60000 && t.fwd < 60000) return '';
+  const b = (k, txt, title, off) => `<button data-pan="${k}" title="${esc(title)}" aria-label="${esc(title)}"${off ? ' disabled' : ''}>${esc(txt)}</button>`;
+  return `<span class="pan">${b(-1, '‹', f.s('pan_back'), t.pan <= -t.back + 60000)}${b(0, f.s('pan_now'), f.s('pan_now'), Math.abs(t.pan) < 60000)}${b(1, '›', f.s('pan_fwd'), t.pan >= t.fwd - 60000)}</span>`;
 }
 
 class Fmt {
@@ -435,6 +446,10 @@ const BASE_CSS = `
   th:first-child,td:first-child{text-align:left}
   th{color:var(--secondary-text-color);font-weight:500;position:sticky;top:0;background:var(--card-background-color)}
   button.lnk{background:none;border:none;color:var(--primary-color);cursor:pointer;font:inherit;font-size:1em;padding:0}
+  .pan{display:inline-flex;gap:3px;margin-left:8px;vertical-align:middle}
+  .pan button{border:1px solid var(--divider-color,rgba(127,127,127,.3));background:none;color:var(--primary-text-color);font:inherit;font-size:.92em;
+    line-height:1.3;padding:1px 8px;border-radius:8px;cursor:pointer} .pan button:hover:not(:disabled){background:rgba(127,127,127,.12)}
+  .pan button:disabled{opacity:.35;cursor:default}
   .bar{height:6px;border-radius:3px;background:var(--divider-color,rgba(127,127,127,.2));position:relative;margin-top:6px}
   .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
   .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--primary-text-color)}
@@ -556,6 +571,39 @@ class HomeEMSBase extends HTMLElement {
     if (h) this.style.minHeight = '';
   }
   rerender() { this._key = null; this._render(); }
+  // scroll a time chart: the buttons move half a window, dragging (or swiping) and a sideways wheel follow the pointer
+  _wirePan(d, hours) {
+    const t = timeline(d, hours, this._pan), span = t.x1 - t.x0, sr = this.shadowRoot;
+    const go = v => { this._pan = Math.round(v / 900000) * 900000; this._hovering = false; this.rerender(); };
+    for (const b of sr.querySelectorAll('.pan button')) b.onclick = () => { const k = Number(b.dataset.pan); go(k ? t.pan + k * span / 2 : 0); };
+    const svg = sr.getElementById('svg');
+    if (!svg || (t.back < 60000 && t.fwd < 60000)) return;
+    svg.style.touchAction = 'pan-y';
+    svg.parentElement.style.overflow = 'hidden';
+    const msPerPx = () => span / Math.max(1, svg.getBoundingClientRect().width * 0.9);
+    const show = dx => { svg.style.transform = dx ? `translateX(${dx}px)` : ''; };
+    let sx = null, dx = 0, pid = null;
+    svg.addEventListener('pointerdown', ev => { if (ev.button) return; sx = ev.clientX; dx = 0; pid = ev.pointerId; });
+    svg.addEventListener('pointermove', ev => {
+      if (sx == null || ev.pointerId !== pid) return;
+      dx = ev.clientX - sx;
+      if (Math.abs(dx) > 6) { if (!svg.hasPointerCapture(pid)) svg.setPointerCapture(pid); svg.style.cursor = 'grabbing'; show(dx); }
+    });
+    const end = ev => {
+      if (sx == null) return;
+      sx = null; svg.style.cursor = ''; show(0);
+      if (ev.type === 'pointerup' && Math.abs(dx) > 6) go(t.pan - dx * msPerPx());
+    };
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    let acc = 0, timer = null;
+    svg.addEventListener('wheel', ev => {
+      if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return; // only sideways: the page keeps its vertical scroll
+      ev.preventDefault();
+      acc += ev.deltaX; show(-acc);
+      clearTimeout(timer);
+      timer = setTimeout(() => { const a = acc; acc = 0; show(0); go(t.pan + a * msPerPx()); }, 180);
+    }, { passive: false });
+  }
   hover(on) { this._hovering = on; if (!on && this._pendingRender) { this._pendingRender = false; this._render(); } }
   // true when an hour label at t would overlap the day label of the midnight before it
   _nearDay(t, X, f) {
@@ -585,8 +633,9 @@ class HomeEMSBase extends HTMLElement {
   _regionLabels(parts, f, X, x0, now, y, hasPast, p) {
     if (X(now) - X(x0) > 90) // only when the measured part is wide enough for its label
       parts.push(`<text x="${X(now) - 8}" y="${y}" font-size="11" text-anchor="end" fill="${p.ink2}">◂ ${esc(f.s('measured'))}</text>`);
-    parts.push(`<text x="${X(now) + 8}" y="${y}" font-size="11" fill="${p.ink2}">${esc(f.s('expected'))} ▸</text>`);
-    if (!hasPast) parts.push(`<text x="${(X(x0) + X(now)) / 2}" y="${y + 40}" font-size="11" text-anchor="middle" fill="${p.ink2}" font-style="italic">${esc(f.s('no_history'))}</text>`);
+    // (X clamps to the window: scrolled away from now, a side may be missing)
+    if (X(now + 6 * 3600000) - X(now) > 90) parts.push(`<text x="${X(now) + 8}" y="${y}" font-size="11" fill="${p.ink2}">${esc(f.s('expected'))} ▸</text>`);
+    if (!hasPast && X(now) - X(x0) > 90) parts.push(`<text x="${(X(x0) + X(now)) / 2}" y="${y + 40}" font-size="11" text-anchor="middle" fill="${p.ink2}" font-style="italic">${esc(f.s('no_history'))}</text>`);
   }
   getCardSize() { return 4; }
 }
@@ -718,7 +767,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
   }
   get hours() { return Number(this._config.hours) || 12; }
   body(d, f) {
-    const p = this.pal, { slots } = timeline(d, this.hours);
+    const p = this.pal, tl = timeline(d, this.hours, this._pan), { slots } = tl;
     const updated = d.created ? f.s('updated', { t: f.time(d.created) }) : f.s('invalid');
     const hasDev = slots.some(s => sum(s.loads) > 0), hasBat = !!d.battery, hasSolar = slots.some(s => s.solar > 0);
     const line = (c, label, dash) => `<span><i class="swl" style="border-color:${c};${dash ? 'border-top-style:dashed' : ''}"></i>${esc(label)}</span>`;
@@ -732,7 +781,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const kpi = saving != null && saving > 0.005
       ? `<span class="kpi">${esc(f.s('saves_short', { h: Math.round((d.horizon_end - d.now) / 3600000) }))} <b>${esc(f.money(saving))}</b></span>` : '';
     return `<div class="hdr"><span class="title">${esc(this._config.title || f.s('plan_title'))}</span>
-        <span class="sub">${esc(updated)} · <button class="lnk" id="tbl">${esc(f.s(this._table ? 'chart' : 'table'))}</button></span></div>
+        <span class="sub">${esc(updated)} · <button class="lnk" id="tbl">${esc(f.s(this._table ? 'chart' : 'table'))}</button>${this._table ? '' : panNav(f, tl)}</span></div>
       ${this._story(d, f, kpi)}
       ${this._table ? this._tableHtml(slots, d, f) : `<div class="legend">${legend}</div>
         <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>`}`;
@@ -783,7 +832,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
   afterRender(d, f) {
     const btn = this.shadowRoot.getElementById('tbl');
     if (btn) btn.onclick = () => { this._table = !this._table; this.rerender(); };
-    if (!this._table) this._draw(d, f);
+    if (!this._table) { this._draw(d, f); this._wirePan(d, this.hours); }
   }
   _tableHtml(slots, d, f) {
     const rows = slots.map(s => `<tr><td>${esc(f.when(s.s, d.now))}${s.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}</td>
@@ -795,7 +844,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
   }
   _draw(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const { x0, x1, slots } = timeline(d, this.hours);
+    const { x0, x1, slots } = timeline(d, this.hours, this._pan);
     if (!svg) return;
     const p = this.pal, W = Math.max(280, this.clientWidth - 32), narrow = W < 520;
     const hasBat = !!d.battery;
@@ -1050,7 +1099,7 @@ class HomeEMSScheduleCard extends HomeEMSBase {
     const p = this.pal, ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
     const hasLoads = (d.loads || []).some(l => l.thermal && !l.daily);
     return `<div class="hdr"><span class="title">${esc(this._config.title || f.s('schedule_title'))}</span>
-      <span class="sub">${d.created ? esc(f.s('updated', { t: f.time(d.created) })) : ''}</span></div>
+      <span class="sub">${d.created ? esc(f.s('updated', { t: f.time(d.created) })) : ''}${panNav(f, timeline(d, Number(this._config.hours) || 12, this._pan))}</span></div>
       <div class="legend"><span>${esc(f.s('price'))}: ${ramp.map(c => `<i class="sw" style="background:${c};border-radius:1px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>
         ${d.battery ? `<span><i class="sw" style="background:${p.battery}"></i>${esc(f.s('a_charge_grid'))} / ${esc(f.s('a_charge_solar'))}</span>
         <span><i class="sw" style="background:${p.discharge}"></i>${esc(f.s('a_discharge'))}</span>` : ''}
@@ -1060,8 +1109,9 @@ class HomeEMSScheduleCard extends HomeEMSBase {
   }
   afterRender(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const { x0, x1, slots } = timeline(d, Number(this._config.hours) || 12);
+    const { x0, x1, slots } = timeline(d, Number(this._config.hours) || 12, this._pan);
     if (!svg) return;
+    this._wirePan(d, Number(this._config.hours) || 12);
     const p = this.pal, ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
     const W = Math.max(280, this.clientWidth - 32), labelW = Math.min(130, W * 0.28), R = 8, iw = W - labelW - R;
     const X = t => labelW + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
@@ -1276,7 +1326,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     if (cn && cn.mae_w != null) {
       const gain = cn.mae_start_w > 0 ? 1 - cn.mae_w / cn.mae_start_w : 0;
       rows.push([f.s('t_cons'), gain >= 0.01 ? f.s('t_cons_v', { p: pc(gain), d: cn.days }) : f.s('t_cons_same', { d: cn.days })]);
-      notes.push(f.s('t_cons_how', { g: f.s('t_g_' + cn.group), w: cn.window_days, h: cn.half_life_days > 0 ? f.s('t_cons_hl') : '',
+      notes.push(f.s('t_cons_how', { g: f.s('t_g_' + cn.group), w: cn.window_days, h: cn.half_life_days > 0 ? f.s('t_cons_hl') : '', y: cn.year_weight > 0 ? f.s('t_cons_year') : '',
         c: cn.persist_half_life_h > 0 ? f.s('t_cons_live') : '' }));
     }
     if (cn && cn.margin_factor != null && cn.reserve_q != null)

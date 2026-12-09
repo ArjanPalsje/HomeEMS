@@ -2095,8 +2095,12 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       parts.push(`<path d="${[1, 2, 3, 4, 5, 6, 7, 8].map(k => path([[Xp + 4.6, -k, 0], [Xa + 0.3, -k, 0]])).join(' ')}" stroke="rgba(255,255,255,.05)" stroke-width=".8"/>`);
       // the house itself is drawn into a group, so the neighbours' half can be shown out of focus below
       const g0 = parts.length;
-      // the right gable end with its tall narrow window, the front wall, the roof
+      // the right gable end with its tall narrow window, the front wall, the roof; first the back slope, which
+      // shows past the gable where the roof overhangs it (else the sky would show through there)
+      parts.push(poly([[Xl - o, D / 2, H], [Xr + o, D / 2, H], [Xr + o, D + o, he], [Xl - o, D + o, he]], C.roof));
       parts.push(poly([[Xr, 0, 0], [Xr, D, 0], [Xr, D, h], [Xr, D / 2, H], [Xr, 0, h]], C.end));
+      // the underside of the overhang along the gable
+      parts.push(poly([[Xr, -o, he], [Xr, D / 2, H], [Xr, D + o, he], [Xr + o, D + o, he], [Xr + o, D / 2, H], [Xr + o, -o, he]], '#202328'));
       parts.push(poly([[Xr + 0.01, D / 2 - 0.25, 2.2], [Xr + 0.01, D / 2 + 0.25, 2.2], [Xr + 0.01, D / 2 + 0.25, 6.0], [Xr + 0.01, D / 2 - 0.25, 6.0]], '#232a35'));
       parts.push(poly([[Xl, 0, 0], [Xr, 0, 0], [Xr, 0, h], [Xl, 0, h]], `url(#${id('wall')})`));
       // our chimney behind the ridge (the front slope hides its foot)
@@ -2127,15 +2131,13 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         if (snowy) parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3));
         solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
       }
-      // the neighbours, kept simple: a few plain windows; then a little darker
+      // the neighbours, kept simple: a few plain windows in the same wall
       const nwin = (x0, x1, z0, z1) => poly([[x0, -0.01, z0], [x1, -0.01, z0], [x1, -0.01, z1], [x0, -0.01, z1]], '#20252d');
       parts.push(nwin(-1.1, -0.1, 3.0, 4.3), nwin(0.5, 1.5, 3.0, 4.3), nwin(2.1, 3.1, 3.0, 4.3), nwin(-1.2, 1.0, 0.6, 2.3), nwin(1.8, 2.7, 1.2, 2.0));
-      parts.push(poly([[Xl, -0.03, 0], [Xp, -0.03, 0], [Xp, -0.03, h], [Xl, -0.03, h]], 'rgba(10,12,16,.32)'));
-      parts.push(`<path d="${path([[Xp, -0.04, 0], [Xp, -0.04, h]])}" stroke="rgba(0,0,0,.4)" stroke-width="1"/>`);
       // our half: a hint of brickwork, three windows upstairs (the left one with a roller shutter), the big window
       // below (warm when the house uses power, a panel under it) and a small window; light frames
       const FR = '#9aa0a8';
-      parts.push(`<path d="${Array.from({ length: 20 }, (_, k) => path([[Xp + 0.05, -0.015, 0.25 * (k + 1)], [Xr - 0.05, -0.015, 0.25 * (k + 1)]])).join(' ')}" stroke="rgba(255,255,255,.028)" stroke-width=".5"/>`);
+      parts.push(`<path d="${Array.from({ length: 20 }, (_, k) => path([[Xl, -0.015, 0.25 * (k + 1)], [Xr - 0.05, -0.015, 0.25 * (k + 1)]])).join(' ')}" stroke="rgba(255,255,255,.028)" stroke-width=".5"/>`);
       [4.6, 6.3, 8.0].forEach((ux, k) => parts.push(win(ux, ux + 1.1, 3.0, 4.15, '#232a35', FR), shutter(ux - 0.05, ux + 1.15, 4.15, 4.38, '#aeb3ba', 1),
         roller(`up${k + 1}`, ux, ux + 1.1, 3.0, 4.15, true)));
       const bw0 = 5.0, bw1 = 7.6;
@@ -2167,8 +2169,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       {
         const art = parts.splice(g0).join(''), xb = P(Xp, 0, 0)[0], r = `x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${VB[3]}"`;
         parts.push(`<defs><g id="${id('semi')}">${art}</g>`
-          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb - 16).toFixed(1)}" x2="${(xb - 2).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
-          + `<linearGradient id="${id('dofs')}" gradientUnits="userSpaceOnUse" x1="${(xb - 16).toFixed(1)}" x2="${(xb - 2).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`
+          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb - 60).toFixed(1)}" x2="${(xb + 10).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
+          + `<linearGradient id="${id('dofs')}" gradientUnits="userSpaceOnUse" x1="${(xb - 60).toFixed(1)}" x2="${(xb + 10).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`
           + `<mask id="${id('soft')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofg')})"/></mask>`
           + `<mask id="${id('sharp')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofs')})"/></mask>`
           + `<filter id="${id('dof')}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.8"/></filter></defs>`

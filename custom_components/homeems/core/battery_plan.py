@@ -46,8 +46,9 @@ class BatterySpec:
     max_soc: float = 100.0
     max_charge_w: float = 3000.0
     max_discharge_w: float = 3000.0
-    charge_efficiency: float = 0.95
-    # (DC-side power W, efficiency) pairs; a single pair means a constant
+    # a constant, or (charging power W, efficiency) pairs: the efficiency depends on the power
+    charge_efficiency: float | Sequence[tuple[float, float]] = 0.95
+    # (power W the battery delivers, efficiency) pairs; a single pair means a constant
     discharge_efficiency: Sequence[tuple[float, float]] = ((0.0, 0.95),)
     allow_grid_charge: bool = True
     allow_export: bool = False
@@ -160,8 +161,20 @@ def optimise(
     step = b.energy_step_kwh or max(0.02, capacity / 150)
     n = max(1, math.ceil(capacity / step)) if capacity > 0 else 0
     q = capacity / n if n else 1.0
-    eta_c = min(1.0, max(0.01, b.charge_efficiency))
+    ccurve = [(0.0, float(b.charge_efficiency))] if isinstance(b.charge_efficiency, (int, float)) else list(b.charge_efficiency)
+    ccurve = ccurve or [(0.0, 0.95)]
     curve = list(b.discharge_efficiency) or [(0.0, 0.95)]
+
+    def eta_c(ac_w: float) -> float:
+        """Charge efficiency at a charging power."""
+        return min(1.0, max(0.01, interp_curve(ccurve, ac_w)))
+
+    def ac_for_stored(dc_w: float) -> float:
+        """The charging power that stores ``dc_w``: ac = dc / eta(ac)."""
+        ac = dc_w / eta_c(dc_w)
+        for _ in range(4):
+            ac = dc_w / eta_c(ac)
+        return ac
 
     def eta_d(ac_w: float) -> float:
         """Discharge efficiency at an AC power."""
@@ -211,7 +224,7 @@ def optimise(
         s, h, net, max_ch_w, max_dis_w, supp = stage
         if h <= 0:
             return [(e, 0.0)]
-        gain = min(max_ch_w * h / 1000 * eta_c, capacity - e)
+        gain = min(max_ch_w * h / 1000 * eta_c(max_ch_w), capacity - e)
         # discharge energy (DC) limited by AC power / efficiency
         loss = min(max_dis_w * h / 1000 / eta_d(max_dis_w), e) if max_dis_w > 0 else 0.0
         lo, hi = e - max(0.0, loss), e + max(0.0, gain)
@@ -221,7 +234,7 @@ def optimise(
             dc = min(net, max_dis_w) * h / 1000 / eta_d(min(net, max_dis_w))
             ends.add(max(lo, e - dc))
         if net < 0 and max_ch_w > 0:
-            ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c))
+            ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c(min(-net, max_ch_w))))
         if lo < reserve < e:
             ends.add(reserve)  # sell, or after selling supply the house, down to the reserve
         house = e - min(supp, max_dis_w) * h / 1000 / eta_d(min(supp, max_dis_w)) if supp > 0 and max_dis_w > 0 else e
@@ -235,7 +248,7 @@ def optimise(
         for end in ends:
             delta = end - e
             if delta >= 0:
-                bw = delta / (h / 1000) / eta_c
+                bw = ac_for_stored(delta / (h / 1000)) if delta > 0 else 0.0
             else:
                 bw = -ac_from_dc(-delta / (h / 1000))
                 selling = -bw > max(0.0, net) + 1

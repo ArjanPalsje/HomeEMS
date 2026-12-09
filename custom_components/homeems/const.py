@@ -107,6 +107,9 @@ CONF_SOLAR_COMBINE = "solar_combine"
 CONF_SOLAR_SCALE = "solar_scale"
 CONF_WEATHER_ENTITY = "weather_entity"
 CONF_HOUSE_STYLE = "house_style"
+# roller shutters on the windows of the house picture: (window key, option); the picture follows their position
+COVER_WINDOWS = ("down", "up1", "up2", "up3")
+CONF_COVERS = tuple(f"cover_{w}" for w in COVER_WINDOWS)
 HOUSE_DETACHED = "detached"
 HOUSE_SEMI = "semi_detached"
 HOUSE_TERRACED = "terraced"
@@ -249,6 +252,7 @@ KIND_SWITCHED = "switched"
 KIND_MONITOR = "monitor"  # only measured, never controlled
 APPLIANCE_KINDS = [KIND_PROGRAM, KIND_HEATING, KIND_COOLING, KIND_HOT_WATER, KIND_SWITCHED, KIND_MONITOR]
 CONF_LEARN_SEPARATE = "learn_separately"
+CONF_ENERGY_ENTITY = "energy_entity"  # a measured device's energy meter (kWh)
 CONF_FLEX_CONTROL = "flex_control"
 FLEX_THERMOSTAT = "thermostat"
 FLEX_SWITCH = "switch"

@@ -38,11 +38,12 @@ from .adapters.battery import BatteryAdapter
 from .adapters.charger import ChargerAdapter
 from .adapters.flexload import FlexLoadAdapter
 from .adapters.sources import (
-    build_solar, build_tariff, hourly_means, price_entity_ids, price_profile, price_signature, tariff_type,
+    build_solar, build_tariff, hourly_energy, hourly_means, price_entity_ids, price_profile, price_signature, state_series,
+    tariff_type,
 )
 from .const import (
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
-    CONF_CHARGE_EFF, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
+    CONF_SOC_ENTITY, CONF_CHARGE_EFF, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_EFF_HIGH, CONF_DISCHARGE_EFF_LOW, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
@@ -55,7 +56,7 @@ from .const import (
     CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST,
-    CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, CONF_LEARN_SEPARATE,
+    CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY,
     SUBENTRY_CHARGER, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
@@ -68,7 +69,7 @@ from .core.appliance import (
 from .core.battery_control import (
     MODE_AUTO, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
-from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner
+from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_plan import BatterySpec
 from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
 from .core.flexload import (
@@ -82,6 +83,7 @@ from .core.ev import (
 from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
+from .core.timeline import interp_curve
 from .core.tariff import Tariff
 
 _LOGGER = logging.getLogger(__name__)
@@ -179,10 +181,18 @@ class MonitorRuntime:
     subentry_id: str
     name: str
     conf: dict
+    # with an energy meter: its reading when we first saw it today (local day), and when that was
+    e_since: float | None = None
+    e_since_t: float = 0.0
+    e_day: str = ""
 
     @property
     def learn_separately(self) -> bool:
         return bool(self.conf.get(CONF_LEARN_SEPARATE, True))
+
+    @property
+    def energy_entity(self) -> str | None:
+        return self.conf.get(CONF_ENERGY_ENTITY) or None
 
 
 @dataclass
@@ -336,6 +346,7 @@ class HomeEMSRuntime:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._listeners: list[Callable[[], None]] = []
         self._history_day: str | None = None
+        self._fits_seeded = False
         self._price_ids = set(price_entity_ids(self.conf))
         self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
         self._tick_lock = asyncio.Lock()
@@ -719,6 +730,20 @@ class HomeEMSRuntime:
     def monitor_power(self, m: MonitorRuntime) -> float | None:
         return read(self.hass, m.conf.get(CONF_POWER_ENTITY), "power")
 
+    def monitor_energy(self, m: MonitorRuntime) -> float | None:
+        """The reading of the device's energy meter (kWh), when it has one."""
+        return read(self.hass, m.energy_entity, "energy") if m.energy_entity else None
+
+    def monitor_today_kwh(self, m: MonitorRuntime) -> float:
+        """Energy used today: from the energy meter since we first saw it today, plus the quarters before that."""
+        day0 = dt_util.start_of_local_day().timestamp()
+        quarters = [h for h in self.history if h["s"] >= day0]
+        e = self.monitor_energy(m)
+        if e is not None and m.e_since is not None and m.e_day == dt_util.now().date().isoformat() and e >= m.e_since:
+            before = sum(h["loads"].get(m.subentry_id, 0) / 4000 for h in quarters if h["e"] <= m.e_since_t)
+            return before + e - m.e_since
+        return sum(h["loads"].get(m.subentry_id, 0) / 4000 for h in quarters)
+
     def live_power(self) -> dict:
         """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house."""
         solar = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") if self.conf.get(CONF_SOLAR_POWER) else None
@@ -792,7 +817,20 @@ class HomeEMSRuntime:
                 ch = lch
             if ldis is not None and hi > 0:
                 lo, hi = min(1.0, lo * ldis / hi), ldis
+            # with a learned curve: the efficiency at the most usual power (the middle of what was seen)
+            cc, dc = self.battery_curves()
+            if cc is not None:
+                ch = interp_curve(cc, (cc[0][0] + cc[-1][0]) / 2)
+            if dc is not None:
+                lo, hi = dc[0][1], dc[-1][1]
         return ch, lo, hi
+
+    def battery_curves(self) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
+        """The learned (charge, discharge) efficiency against power, None per direction while still learning."""
+        bat = self.battery
+        if bat is None or not self.self_tuning:
+            return None, None
+        return bat.energy.curves(bat.adapter.reading().capacity_kwh or 0.0)
 
     # ------------------------------------------------------------- chargers
     async def _control_charger(
@@ -1078,7 +1116,8 @@ class HomeEMSRuntime:
             h = None
         if h is None:
             h = self._hist = {"s": q0, "t": 0.0, "grid": 0.0, "bat": 0.0, "solar": 0.0, "loads": {},
-                              "ip": self.import_price, "ep": self.export_price}
+                              "ip": self.import_price, "ep": self.export_price, "e0": {}, "e0_t": now, "pw": {}}
+        self._track_monitor_energy(now, h)
         if dt <= 0:
             return
         h["t"] += dt
@@ -1088,16 +1127,45 @@ class HomeEMSRuntime:
         devices = [(c.subentry_id, c.adapter.power_w()) for c in self.chargers.values()]
         devices += [(a.subentry_id, a.adapter.power_w()) for a in self.appliances.values()]
         devices += [(f.subentry_id, f.adapter.power_w()) for f in self.loads.values()]
-        devices += [(m.subentry_id, self.monitor_power(m)) for m in self.monitors.values()]
+        for m in self.monitors.values():
+            w = self.monitor_power(m)
+            devices.append((m.subentry_id, w))
+            if w is not None:
+                h["pw"][m.subentry_id] = h["pw"].get(m.subentry_id, 0.0) + dt
         for sid, w in devices:
             if w:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
+
+    def _track_monitor_energy(self, now: float, h: dict) -> None:
+        """Energy meters of measured devices: the reading at the start of the quarter and of the day."""
+        day = None
+        for m in self.monitors.values():
+            e = self.monitor_energy(m)
+            if e is None:
+                continue
+            if m.subentry_id not in h["e0"] and now - h["e0_t"] < 30:
+                h["e0"][m.subentry_id] = e  # only at the very start: a later reading would miss part of the quarter
+            day = day or dt_util.now().date().isoformat()
+            if m.e_day != day or m.e_since is None or e < m.e_since - 1e-6:  # a new day, or the meter was reset
+                m.e_since, m.e_since_t, m.e_day = e, now, day
 
     def _finish_quarter(self, h: dict) -> None:
         t = h["t"]
         if t < 60:
             return
         loads = {k: round(v / t) for k, v in h["loads"].items() if v / t >= 1}
+        # a measured device whose power meter missed part of the quarter: its energy meter tells what it used
+        wall = time.time() - h.get("e0_t", time.time())
+        for sid, e0 in (h.get("e0") or {}).items():
+            m = self.monitors.get(sid)
+            e1 = self.monitor_energy(m) if m is not None else None
+            if e1 is None or e1 < e0 or wall < 60 or h["pw"].get(sid, 0.0) >= 0.9 * t:
+                continue
+            w = (e1 - e0) * 3_600_000 / wall
+            if w >= 1:
+                loads[sid] = round(w)
+            else:
+                loads.pop(sid, None)
         grid, bat, solar = h["grid"] / t, h["bat"] / t, h["solar"] / t
         soc = None
         if self.battery is not None:
@@ -1129,6 +1197,7 @@ class HomeEMSRuntime:
                 self.hass, self.conf.get(CONF_PRICE_ENTITY), int(_f(self.conf, CONF_PRICE_HISTORY_DAYS)))
         tz_now = dt_util.now()
         self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
+        await self._seed_battery_fits(tz_now)
         days = max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
         end = dt_util.start_of_local_day(tz_now)
         start = end - timedelta(days=days)
@@ -1162,6 +1231,9 @@ class HomeEMSRuntime:
         apart = {m.subentry_id: m.conf[CONF_POWER_ENTITY] for m in self.monitors.values()
                  if m.learn_separately and m.conf.get(CONF_POWER_ENTITY)}
         stats = await hourly_means(self.hass, list({*add, *sub, *apart.values()}), start, end)
+        # with an energy meter: its hourly energy is the most reliable measure of what the device used
+        meters = {m.subentry_id: m.energy_entity for m in self.monitors.values() if m.subentry_id in apart and m.energy_entity}
+        energy = await hourly_energy(self.hass, list(meters.values()), start, end) if meters else {}
         base = stats.get(add[0], {})
         rows = []
         for ts in base:
@@ -1178,7 +1250,13 @@ class HomeEMSRuntime:
             for ent in sub:
                 total -= stats.get(ent, {}).get(ts, 0.0)
             rows.append((ts, max(0.0, total)))
-        parts = {sid: sorted(stats.get(ent, {}).items()) for sid, ent in apart.items() if stats.get(ent)}
+        parts = {}
+        for sid, ent in apart.items():
+            kwh = energy.get(meters.get(sid) or "", {})
+            if kwh:
+                parts[sid] = sorted((ts, v * 1000) for ts, v in kwh.items())  # kWh in an hour = mean kW
+            elif stats.get(ent):
+                parts[sid] = sorted(stats[ent].items())
         self.consumption.load_history(rows, parts)
         self._history_day = end.date().isoformat()
         _LOGGER.debug("Loaded %s hourly history rows for the consumption forecast", len(rows))
@@ -1188,6 +1266,38 @@ class HomeEMSRuntime:
         if self._cons_learned:
             _LOGGER.debug("Consumption forecast learned: %s", self._cons_learned[1])
         self._apply_consumption()
+
+    async def _seed_battery_fits(self, tz_now: datetime) -> None:
+        """Once: learn the power-dependent efficiency from the battery's recorded history."""
+        bat = self.battery
+        if bat is None or bat.energy.charge_fit.runs or bat.energy.discharge_fit.runs or self._fits_seeded:
+            return
+        self._fits_seeded = True
+        bc = bat.conf
+        soc_id = bc.get(CONF_SOC_ENTITY)
+        signed, ch_id, dis_id = bc.get(CONF_BATTERY_POWER), bc.get(CONF_CHARGE_POWER), bc.get(CONF_DISCHARGE_POWER)
+        ids = [x for x in (soc_id, signed or ch_id, None if signed else dis_id) if x]
+        if not soc_id or len(ids) < 2:
+            return
+        days = max(1, int(_f(self.conf, CONF_HISTORY_DAYS)))
+        start = tz_now - timedelta(days=days)
+        soc = (await state_series(self.hass, [soc_id], start, tz_now)).get(soc_id) or []
+        data = await state_series(self.hass, ids[1:], start, tz_now, "power")
+        if signed:
+            sign = -1.0 if bc.get(CONF_BATTERY_POWER_INVERT) else 1.0
+            power = [(t, None if v is None else sign * v) for t, v in data.get(signed) or []]
+        elif dis_id:
+            power = [(t, None if c is None and d is None else (c or 0.0) - (d or 0.0))
+                     for t, (c, d) in hold_merge(data.get(ch_id) or [], data.get(dis_id) or [])]
+        else:
+            power = data.get(ch_id) or []
+        if not soc or not power:
+            return
+        seeded = await self.hass.async_add_executor_job(fits_from_history, soc, power)
+        bat.energy.charge_fit, bat.energy.discharge_fit = seeded.charge_fit, seeded.discharge_fit
+        _LOGGER.debug("Battery efficiency from history: %s charge and %s discharge runs",
+                      seeded.charge_fit.runs, seeded.discharge_fit.runs)
+        self._schedule_save()
 
     def _configured_consumption(self) -> ConsumptionSettings:
         return ConsumptionSettings(
@@ -1233,11 +1343,12 @@ class HomeEMSRuntime:
         if r.soc is None or not r.capacity_kwh:
             return None
         ch_eff, lo, hi = self.battery_efficiencies()
+        cc, dc = self.battery_curves()
         return BatterySpec(
             capacity_kwh=r.capacity_kwh, soc=r.soc, min_soc=r.min_soc, max_soc=r.max_soc,
             max_charge_w=r.max_charge_w, max_discharge_w=r.max_discharge_w,
-            charge_efficiency=ch_eff,
-            discharge_efficiency=((r.max_discharge_w * 0.2, lo), (r.max_discharge_w, hi)),
+            charge_efficiency=cc or ch_eff,
+            discharge_efficiency=dc or ((r.max_discharge_w * 0.2, lo), (r.max_discharge_w, hi)),
             allow_grid_charge=bool(bat.conf.get(CONF_ALLOW_GRID_CHARGE, True)),
             allow_export=bat.trading,
             trade_min_margin=bat.trade_margin,
@@ -1308,6 +1419,9 @@ class HomeEMSRuntime:
                 "time_constant_s": round(m.time_constant_s, 1) if m else None,
                 "charge_efficiency": round(ch, 3), "discharge_efficiency": round(hi, 3),
                 "charge_runs": bat.energy.charge_runs, "discharge_runs": bat.energy.discharge_runs,
+                # the efficiency against power: [[W, efficiency], ...] once learned
+                "charge_curve": [[w, round(e, 3)] for w, e in (self.battery_curves()[0] or [])],
+                "discharge_curve": [[w, round(e, 3)] for w, e in (self.battery_curves()[1] or [])],
             }
         out["chargers"] = {
             sid: {"ratio": round(ch.power_ratio.value, 3) if ch.power_ratio.value is not None else None,
@@ -1345,6 +1459,7 @@ class HomeEMSRuntime:
         if self.battery is not None and self.battery.tuner is not None:
             self.battery.tuner = LoopTuner(self.battery.tuner.base, sample_s=self.battery.tuner.sample_s)
             self.battery.energy = BatteryEnergyLearner()
+            self._fits_seeded = False  # the next daily refresh learns the efficiency from the history again
             self._apply_gains()
         for ch in self.chargers.values():
             ch.power_ratio = PowerLearner(0.2, 1.15, min_s=900)

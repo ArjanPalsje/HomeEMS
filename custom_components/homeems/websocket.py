@@ -15,7 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import CONF_COVERS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
 
 
@@ -120,10 +120,9 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         })
 
     monitors = []
-    day0 = dt_util.start_of_local_day().timestamp()
     for m in rt.monitors.values():
-        kwh = sum(h["loads"].get(m.subentry_id, 0) / 4000 for h in rt.history if h["s"] >= day0)
-        monitors.append({"id": m.subentry_id, "name": m.name, "power_w": _r(rt.monitor_power(m)), "today_kwh": _r(kwh, 2),
+        monitors.append({"id": m.subentry_id, "name": m.name, "power_w": _r(rt.monitor_power(m)),
+                         "today_kwh": _r(rt.monitor_today_kwh(m), 2), "energy_meter": m.energy_entity is not None,
                          "apart": m.subentry_id in rt.consumption.part_settings})
 
     # entity ids per device (subentry id, or "hub"), keyed by translation key: the cards use them for controls
@@ -137,6 +136,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "entities": entities,
         "weather_entity": rt.conf.get(CONF_WEATHER_ENTITY),
         "house_style": rt.conf.get(CONF_HOUSE_STYLE),
+        "covers": {k.removeprefix("cover_"): rt.conf[k] for k in CONF_COVERS if rt.conf.get(k)},
         "entry_id": rt.entry.entry_id, "temperature_unit": rt.hass.config.units.temperature_unit, "title": rt.entry.title, "now": _ms(now),
         "currency": rt.hass.config.currency, "status": rt.status, "active": rt.active,
         "valid": bool(plan and plan.valid), "reason": (plan.reason if plan else None) or rt.plan_error,

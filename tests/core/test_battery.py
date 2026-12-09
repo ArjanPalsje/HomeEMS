@@ -246,3 +246,17 @@ def test_short_battery_covers_the_peak_with_a_power_dependent_efficiency():
     assert grid[0] == 0 and grid[1] == 0, grid
     assert grid[-1] > 0
     assert all(g >= -1 for g in grid)
+
+
+def test_charges_slower_when_that_loses_less():
+    # charging at full power loses so much that it does not pay; spread over the cheap hours at a lower
+    # power it does: the plan charges at that lower power
+    prices = [0.20] * 4 + [0.40] * 4
+    curve = ((500, 0.97), (1500, 0.95), (3000, 0.70))
+    s = spec(capacity_kwh=3.0, soc=0, max_charge_w=3000, max_discharge_w=3000, charge_efficiency=curve,
+             discharge_efficiency=((0, 0.97),))
+    plan = optimise(slots_from(prices, load=800.0), s, 10000, 10000)
+    charging = [d.battery_w for d in plan.dispatch[:4] if d.battery_w > 25]
+    assert charging and max(charging) < 2000
+    stored = sum(d.battery_w * 0.95 for d in plan.dispatch[:4] if d.battery_w > 25) / 1000
+    assert stored > 1.5

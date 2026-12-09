@@ -42,7 +42,8 @@ APPLIANCE = {
     "duration_min": 120, "energy_kwh": 1.2,
 }
 
-MONITOR = {"kind": "monitor", "name": "Washer", "power_entity": "sensor.washer_power", "learn_separately": True}
+MONITOR = {"kind": "monitor", "name": "Washer", "power_entity": "sensor.washer_power", "energy_entity": "sensor.washer_energy",
+           "learn_separately": True}
 
 
 def _prices(now) -> list[dict]:
@@ -67,6 +68,8 @@ def _set_states(hass: HomeAssistant, grid_w: float = 500) -> None:
     hass.states.async_set("sensor.charger_energy", "1000", {"unit_of_measurement": "kWh"})
     hass.states.async_set("button.dw_start", "unknown")
     hass.states.async_set("sensor.washer_power", "120", {"unit_of_measurement": "W", "device_class": "power"})
+    if hass.states.get("sensor.washer_energy") is None:
+        hass.states.async_set("sensor.washer_energy", "10.0", {"unit_of_measurement": "kWh", "device_class": "energy"})
 
 
 @pytest.fixture
@@ -296,6 +299,8 @@ async def test_replans_when_battery_reports_late(hass: HomeAssistant, entry: Moc
         _set_states(hass)
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
+    # planning runs as a background task and takes a moment: wait for it
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert rt.plan.battery is not None and rt.plan.battery.valid
 
 
@@ -336,3 +341,21 @@ async def test_trade_buffer_grows_when_the_house_uses_more(hass: HomeAssistant, 
     assert budget["buffer_kwh"] >= extra - 0.01
     assert budget["house_kwh"] + budget["buffer_kwh"] + budget["trade_room_kwh"] == pytest.approx(
         budget["capacity_kwh"] * (budget["max_soc"] - budget["min_soc"]) / 100)
+
+
+async def test_measured_device_energy_meter(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """The energy meter of a measured device gives today's total, and fills in a quarter the power meter missed."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    m = next(iter(rt.monitors.values()))
+    for i in range(905):  # one quarter in which the power meter is away; the energy meter counts 0.25 kWh
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass)
+        hass.states.async_set("sensor.washer_power", "unavailable")
+        hass.states.async_set("sensor.washer_energy", str(round(10.0 + 0.25 * min(i, 896) / 896, 4)),
+                              {"unit_of_measurement": "kWh", "device_class": "energy"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    q = rt.history[-1]
+    assert abs(q["loads"][m.subentry_id] - 1000) < 30
+    assert abs(rt.monitor_today_kwh(m) - 0.25) < 0.005

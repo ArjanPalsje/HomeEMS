@@ -359,6 +359,32 @@ async def build_solar(hass: HomeAssistant, conf: dict[str, Any]) -> SolarForecas
 # --------------------------------------------------------------------- history
 
 
+async def state_series(
+    hass: HomeAssistant, entity_ids: list[str], start: datetime, end: datetime, kind: str | None = None
+) -> dict[str, list[tuple[float, float | None]]]:
+    """Every recorded state change per entity: ``{entity: [(ts, value or None), ...]}``."""
+    if not entity_ids or "recorder" not in hass.config.components:
+        return {}
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.history import state_changes_during_period
+
+    from . import state_value
+
+    def _query() -> dict:
+        out = {}
+        for entity_id in entity_ids:
+            raw = state_changes_during_period(hass, start, end, entity_id, include_start_time_state=True)
+            out[entity_id] = [(max(st.last_changed.timestamp(), start.timestamp()), state_value(st, kind))
+                              for st in raw.get(entity_id, [])]
+        return out
+
+    try:
+        return await get_instance(hass).async_add_executor_job(_query)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Reading state history failed: %s", err)
+        return {}
+
+
 async def hourly_means(
     hass: HomeAssistant, entity_ids: list[str], start: datetime, end: datetime
 ) -> dict[str, dict[float, float]]:
@@ -392,6 +418,37 @@ async def hourly_means(
             mean = as_float(row.get("mean"))
             if ts is not None and mean is not None:
                 series[float(ts)] = mean
+        out[entity_id] = series
+    return out
+
+
+async def hourly_energy(
+    hass: HomeAssistant, entity_ids: list[str], start: datetime, end: datetime
+) -> dict[str, dict[float, float]]:
+    """Energy per hour (kWh) of energy meters, from their statistics: ``{entity: {hour_start_ts: kWh}}``."""
+    if not entity_ids or "recorder" not in hass.config.components:
+        return {}
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import statistics_during_period
+
+    def _query() -> dict:
+        return statistics_during_period(hass, start, end, set(entity_ids), "hour", {"energy": "kWh"}, {"change"})
+
+    try:
+        raw = await get_instance(hass).async_add_executor_job(_query)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Reading energy statistics failed: %s", err)
+        return {}
+    out: dict[str, dict[float, float]] = {}
+    for entity_id, rows in raw.items():
+        series: dict[float, float] = {}
+        for row in rows:
+            ts = row.get("start")
+            if isinstance(ts, datetime):
+                ts = ts.timestamp()
+            change = as_float(row.get("change"))
+            if ts is not None and change is not None and change >= 0:  # a negative change is a meter reset
+                series[float(ts)] = change
         out[entity_id] = series
     return out
 

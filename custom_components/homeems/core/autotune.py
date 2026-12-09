@@ -8,7 +8,8 @@ is cheap and safe:
   test steps, and derives PI gains with the SIMC rules. An oscillation guard
   lowers the gains immediately when the loop starts to swing.
 * :class:`BatteryEnergyLearner` measures the energy that goes in and comes out
-  per percent of charge, giving the real charge and discharge efficiency.
+  per percent of charge, giving the real charge and discharge efficiency, and
+  how that efficiency depends on the power (:class:`LossFit`).
 * :class:`PowerLearner` learns the real power of a device while it runs
   (flexible loads) and the real power per ampere of a charger (e.g. a car
   that charges on one phase of a three-phase charger).
@@ -257,12 +258,151 @@ class LoopTuner:
 
 
 @dataclass
+class LossFit:
+    """Battery losses as a function of power, fitted over whole charge or discharge runs.
+
+    The loss power of a converter and its battery is well described by
+    ``a + b*P + c*P**2`` (P in kW): a fixed part (electronics), a part that
+    scales with the power (switching) and a resistive part. Over a run with
+    duration ``T`` (h, while the battery runs), energy ``E`` (kWh, measured)
+    and ``Q`` = the integral of P**2 (kW**2 h) the loss is ``a*T + b*E + c*Q``,
+    and the loss itself follows from the SOC change: for charging it is the
+    energy put in minus the energy stored, for discharging the energy taken
+    out of storage minus the energy delivered. That is linear in (a, b, c), so
+    least squares over the runs gives them, also when the power varies within
+    a run. Older runs count less (``decay`` per run), so the fit follows an
+    ageing battery.
+
+    With runs at only one power the three terms cannot be told apart; a mild
+    pull towards a constant efficiency (only ``b``) then keeps the answer
+    sensible, and the curve is only used within the range of powers seen.
+    """
+
+    decay: float = 0.97
+    xtx: list[list[float]] = field(default_factory=lambda: [[0.0] * 3 for _ in range(3)])
+    xe: list[float] = field(default_factory=lambda: [0.0] * 3)  # sum of x * E
+    xd: list[float] = field(default_factory=lambda: [0.0] * 3)  # sum of x * SOC change (%)
+    weight: float = 0.0
+    runs: int = 0
+    powers: list[float] = field(default_factory=list)  # mean power (W) of the last runs
+
+    def add(self, t_h: float, e_kwh: float, q: float, delta_pct: float) -> None:
+        if t_h <= 0 or e_kwh <= 0:
+            return
+        x = (t_h, e_kwh, q)
+        k = self.decay
+        for i in range(3):
+            self.xe[i] = k * self.xe[i] + x[i] * e_kwh
+            self.xd[i] = k * self.xd[i] + x[i] * delta_pct
+            for j in range(3):
+                self.xtx[i][j] = k * self.xtx[i][j] + x[i] * x[j]
+        self.weight = k * self.weight + 1.0
+        self.runs += 1
+        self.powers = (self.powers + [e_kwh / t_h * 1000])[-30:]
+
+    def coefficients(self, kwh_per_pct: float, charging: bool, min_runs: int = 3) -> tuple[float, float, float] | None:
+        """(a kW, b, c 1/kW) for a battery that stores ``kwh_per_pct`` per percent, or None while learning."""
+        if self.runs < min_runs or self.weight <= 0 or kwh_per_pct <= 0:
+            return None
+        sign = 1.0 if charging else -1.0  # loss = E - stored (charging) or stored - E (discharging)
+        xy = [sign * (self.xe[i] - kwh_per_pct * self.xd[i]) for i in range(3)]
+        b0 = min(0.3, max(0.0, xy[1] / self.xtx[1][1])) if self.xtx[1][1] > 0 else 0.05
+        # a pull of about one run's weight towards (0, b0, 0): weak for b, so a constant efficiency is preferred
+        lam = [k * self.xtx[i][i] / self.weight for i, k in enumerate((1.0, 0.2, 1.0))]
+        prior = (0.0, b0, 0.0)
+        a = [[self.xtx[i][j] + (lam[i] if i == j else 0.0) for j in range(3)] for i in range(3)]
+        r = [xy[i] + lam[i] * prior[i] for i in range(3)]
+        best, best_j = None, math.inf
+        for mask in range(1, 8):  # all non-negative solutions with some terms fixed at zero: take the best
+            idx = [i for i in range(3) if mask >> i & 1]
+            sol = _solve([[a[i][j] for j in idx] for i in idx], [r[i] for i in idx])
+            if sol is None or any(v < -1e-12 for v in sol):
+                continue
+            th = [0.0, 0.0, 0.0]
+            for i, v in zip(idx, sol):
+                th[i] = max(0.0, v)
+            j = sum(th[i] * a[i][k] * th[k] for i in range(3) for k in range(3)) - 2 * sum(th[i] * r[i] for i in range(3))
+            if j < best_j:
+                best, best_j = th, j
+        return tuple(best) if best else None
+
+    def curve(self, kwh_per_pct: float, charging: bool, points: int = 6) -> list[tuple[float, float]] | None:
+        """Efficiency at the measured power, over the range of powers seen: [(W, efficiency), ...]."""
+        co = self.coefficients(kwh_per_pct, charging)
+        if co is None or not self.powers:
+            return None
+        a, b, c = co
+        lo, hi = min(self.powers), max(self.powers)
+        if hi - lo < 50:
+            lo, hi = lo * 0.9, hi * 1.1
+        out = []
+        for k in range(points):
+            p = (lo + (hi - lo) * k / (points - 1)) / 1000
+            loss = a + b * p + c * p * p
+            eta = (p - loss) / p if charging else p / (p + loss)
+            out.append((round(p * 1000), min(1.0, max(0.5, eta))))
+        return out
+
+    def to_dict(self) -> dict:
+        return {"xtx": self.xtx, "xe": self.xe, "xd": self.xd, "weight": self.weight, "runs": self.runs, "powers": self.powers}
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "LossFit":
+        f = cls()
+        if not d:
+            return f
+        try:
+            f.xtx = [[float(v) for v in row] for row in d["xtx"]][:3]
+            f.xe, f.xd = [float(v) for v in d["xe"]][:3], [float(v) for v in d["xd"]][:3]
+            f.weight, f.runs = float(d.get("weight", 0)), int(d.get("runs", 0))
+            f.powers = [float(v) for v in d.get("powers", [])][-30:]
+        except (KeyError, TypeError, ValueError, IndexError):
+            return cls()
+        return f
+
+
+def hold_merge(*series: list[tuple[float, float | None]]) -> list[tuple[float, list[float | None]]]:
+    """Merge time series of (ts, value) into (ts, [value of each series]) at every change, holding values."""
+    times = sorted({t for ser in series for t, _v in ser})
+    idx = [0] * len(series)
+    cur: list[float | None] = [None] * len(series)
+    out = []
+    for t in times:
+        for k, ser in enumerate(series):
+            while idx[k] < len(ser) and ser[idx[k]][0] <= t:
+                cur[k] = ser[idx[k]][1]
+                idx[k] += 1
+        out.append((t, cur[:]))
+    return out
+
+
+def fits_from_history(soc: list[tuple[float, float | None]], power: list[tuple[float, float | None]],
+                      min_delta: float = 8.0, max_gap_s: float = 900.0) -> "BatteryEnergyLearner":
+    """Replay recorded SOC and battery power (+ = charging) through a fresh learner.
+
+    Used once, so the power-dependent efficiency is known from the start instead
+    of after days of new runs. A gap without data ends the run that was going on.
+    """
+    learner = BatteryEnergyLearner(min_delta=min_delta)
+    rows = hold_merge(soc, power)
+    for (t0, (_s0, p0)), (t1, (s1, _p1)) in zip(rows, rows[1:]):
+        dt = t1 - t0
+        if p0 is None or s1 is None or dt > max_gap_s:
+            learner._abort()
+            learner._soc = s1
+            continue
+        learner.observe(s1, p0, dt)
+    return learner
+
+
+@dataclass
 class BatteryEnergyLearner:
     """Energy in and out per percent of charge, measured between SOC changes.
 
     A run starts at the moment the SOC value changes and ends at a later SOC
     change in the same direction, at least ``min_delta`` percent further, so
-    the integer SOC of most batteries does not bias the result.
+    the integer SOC of most batteries does not bias the result. Each run also
+    feeds a :class:`LossFit`, which gives the efficiency as a function of power.
     """
 
     min_delta: float = 8.0
@@ -275,6 +415,10 @@ class BatteryEnergyLearner:
     _dir: int = 0
     _energy: float = 0.0
     _idle_s: float = 0.0
+    _t_h: float = 0.0
+    _q: float = 0.0
+    charge_fit: LossFit = field(default_factory=LossFit)
+    discharge_fit: LossFit = field(default_factory=LossFit)
 
     def observe(self, soc: float | None, power_w: float | None, dt: float) -> None:
         if soc is None or power_w is None or dt <= 0:
@@ -290,28 +434,40 @@ class BatteryEnergyLearner:
             self._abort()
         if self._start_soc is not None:
             self._energy += abs(power_w) * dt / 3_600_000
+            if direction:
+                self._t_h += dt / 3600
+                self._q += (power_w / 1000) ** 2 * dt / 3600
         if self._soc is not None and soc != self._soc:
             if self._start_soc is None:
                 if direction:
-                    self._start_soc, self._dir, self._energy = soc, direction, 0.0
+                    self._start_soc, self._dir, self._energy, self._t_h, self._q = soc, direction, 0.0, 0.0, 0.0
             elif (soc - self._start_soc) * self._dir >= self.min_delta:
                 self._finish(abs(soc - self._start_soc))
-                self._start_soc, self._energy = soc, 0.0
+                self._start_soc, self._energy, self._t_h, self._q = soc, 0.0, 0.0, 0.0
             elif (soc - self._start_soc) * self._dir < 0:
                 self._abort()
         self._soc = soc
 
     def _abort(self) -> None:
-        self._start_soc, self._dir, self._energy = None, 0, 0.0
+        self._start_soc, self._dir, self._energy, self._t_h, self._q = None, 0, 0.0, 0.0, 0.0
 
     def _finish(self, delta: float) -> None:
         per = self._energy / delta
         if self._dir > 0:
             self.charge_kwh_per_pct = per if self.charge_kwh_per_pct is None else 0.75 * self.charge_kwh_per_pct + 0.25 * per
             self.charge_runs += 1
+            self.charge_fit.add(self._t_h, self._energy, self._q, delta)
         else:
             self.discharge_kwh_per_pct = per if self.discharge_kwh_per_pct is None else 0.75 * self.discharge_kwh_per_pct + 0.25 * per
             self.discharge_runs += 1
+            self.discharge_fit.add(self._t_h, self._energy, self._q, delta)
+
+    def curves(self, capacity_kwh: float) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
+        """(charge, discharge) efficiency against the measured power, or None while still learning."""
+        pct = capacity_kwh / 100 if capacity_kwh > 0 else 0.0
+        if not pct:
+            return None, None
+        return self.charge_fit.curve(pct, True), self.discharge_fit.curve(pct, False)
 
     def efficiencies(self, capacity_kwh: float, min_runs: int = 3) -> tuple[float | None, float | None]:
         """(charge, discharge) efficiency against the nominal capacity, or None while still learning."""
@@ -325,13 +481,16 @@ class BatteryEnergyLearner:
 
     def to_dict(self) -> dict:
         return {"charge": self.charge_kwh_per_pct, "discharge": self.discharge_kwh_per_pct,
-                "charge_runs": self.charge_runs, "discharge_runs": self.discharge_runs}
+                "charge_runs": self.charge_runs, "discharge_runs": self.discharge_runs,
+                "charge_fit": self.charge_fit.to_dict(), "discharge_fit": self.discharge_fit.to_dict()}
 
     def restore(self, d: dict) -> None:
         self.charge_kwh_per_pct = d.get("charge")
         self.discharge_kwh_per_pct = d.get("discharge")
         self.charge_runs = int(d.get("charge_runs", 0))
         self.discharge_runs = int(d.get("discharge_runs", 0))
+        self.charge_fit = LossFit.from_dict(d.get("charge_fit"))
+        self.discharge_fit = LossFit.from_dict(d.get("discharge_fit"))
 
 
 @dataclass

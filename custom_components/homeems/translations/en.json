@@ -392,11 +392,19 @@
         "title": "Display",
         "data": {
           "house_style": "House",
-          "weather_entity": "Weather"
+          "weather_entity": "Weather",
+          "cover_down": "Roller shutter: big window downstairs",
+          "cover_up1": "Roller shutter: left window upstairs",
+          "cover_up2": "Roller shutter: middle window upstairs",
+          "cover_up3": "Roller shutter: right window upstairs"
         },
         "data_description": {
           "house_style": "The house drawn on the overview.",
-          "weather_entity": "Shown in the sky above the house on the overview: rain, fog, clouds, sun, moon, snow."
+          "weather_entity": "Shown in the sky above the house on the overview: rain, fog, clouds, sun, moon, snow.",
+          "cover_down": "A cover entity: the shutter in the picture moves with it. Tap it in the picture to operate it.",
+          "cover_up1": "Not for a detached house (no windows upstairs in the picture).",
+          "cover_up2": "Terraced house: the right window upstairs.",
+          "cover_up3": "Only for a semi-detached house (three windows upstairs)."
         }
       }
     },
@@ -1007,10 +1015,12 @@
           "data": {
             "name": "Name",
             "power_entity": "Power",
+            "energy_entity": "Energy meter",
             "learn_separately": "Learn its pattern apart"
           },
           "data_description": {
             "power_entity": "Measured power of this device (a smart plug or sub-meter). It is part of the house use.",
+            "energy_entity": "Optional: the device's energy meter (kWh). Gives a more reliable total per day and per hour, and fills in when the power meter misses a moment.",
             "learn_separately": "The forecast learns this device and the rest of the house each on their own, and uses that only when it would have forecast the recent days better."
           }
         }

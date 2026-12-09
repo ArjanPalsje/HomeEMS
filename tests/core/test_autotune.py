@@ -115,3 +115,87 @@ def test_tuned_gains_control_better_than_defaults():
     _, tuned = _simulate(1, 0.5, 0.95, learned.current.kp, learned.current.ki, 4 * 3600, seed=2)
     _, default = _simulate(1, 0.5, 0.95, 0.7, 0.09, 4 * 3600, seed=2)
     assert sum(tuned) < 0.8 * sum(default)
+
+
+def _true_loss_kw(p_kw: float) -> float:
+    return 0.03 + 0.03 * p_kw + 0.015 * p_kw * p_kw  # electronics + switching + resistive
+
+
+def test_battery_learner_learns_efficiency_against_power():
+    # a 10 kWh battery, charged and discharged at different powers; the loss depends on the power
+    learner = BatteryEnergyLearner(min_delta=8)
+    soc_f = 20.0
+    for p_w in (500, 1500, 3000, 800, 2200, 3000, 500, 1500):
+        p = p_w / 1000
+        for _s in range(3600 * 6):  # charge to 80 %: stored power = P - loss(P)
+            if soc_f >= 80:
+                break
+            soc_f += (p - _true_loss_kw(p)) / 3600 / 0.1
+            learner.observe(float(int(soc_f)), p_w, 1.0)
+        for _s in range(3600 * 6):  # discharge to 20 %: taken from storage = P + loss(P)
+            if soc_f <= 20:
+                break
+            soc_f -= (p + _true_loss_kw(p)) / 3600 / 0.1
+            learner.observe(float(int(soc_f)), -p_w, 1.0)
+    charge, discharge = learner.curves(10.0)
+    assert charge is not None and discharge is not None
+    assert charge[0][0] <= 600 and charge[-1][0] >= 2900  # the range of powers seen
+    for w, eta in charge:
+        p = w / 1000
+        assert abs(eta - (p - _true_loss_kw(p)) / p) < 0.015, (w, eta)
+    for w, eta in discharge:
+        p = w / 1000
+        assert abs(eta - p / (p + _true_loss_kw(p))) < 0.015, (w, eta)
+    # low and high power lose more than the middle
+    best = max(e for _w, e in charge)
+    assert charge[0][1] < best and charge[-1][1] < best
+    # it survives a restart
+    other = BatteryEnergyLearner()
+    other.restore(learner.to_dict())
+    assert other.curves(10.0) == (charge, discharge)
+
+
+def test_battery_learner_one_power_gives_a_flat_curve():
+    learner = BatteryEnergyLearner(min_delta=8)
+    soc_f = 20.0
+    for _ in range(4):
+        for _s in range(3600 * 6):
+            if soc_f >= 80:
+                break
+            soc_f += 2000 * 0.92 / 3_600_000 / 0.1
+            learner.observe(float(int(soc_f)), 2000.0, 1.0)
+        for _s in range(3600 * 6):
+            if soc_f <= 20:
+                break
+            soc_f -= 2000 / 0.93 / 3_600_000 / 0.1
+            learner.observe(float(int(soc_f)), -2000.0, 1.0)
+    charge, discharge = learner.curves(10.0)
+    assert all(abs(e - 0.92) < 0.015 for _w, e in charge)
+    assert all(abs(e - 0.93) < 0.015 for _w, e in discharge)
+
+
+def test_efficiency_from_recorded_history():
+    from custom_components.homeems.core.autotune import fits_from_history
+
+    # recorded as the recorder keeps it: a value only when it changes; one gap of an hour without data
+    soc_rec, pow_rec = [], []
+    soc_f, t = 20.0, 0.0
+    for p_w in (600, 2800, 1500, 600, 2800, 1500):
+        for sign in (1, -1):
+            p = p_w / 1000
+            pow_rec.append((t, sign * p_w))
+            while (soc_f < 80) if sign > 0 else (soc_f > 20):
+                soc_f += sign * (p - sign * _true_loss_kw(p)) / 3600 / 0.1 * 10
+                t += 10
+                if not soc_rec or soc_rec[-1][1] != float(int(soc_f)):
+                    soc_rec.append((t, float(int(soc_f))))
+        pow_rec.append((t, 0.0))
+        t += 3600  # nothing recorded for an hour
+        pow_rec.append((t, None))
+        t += 1
+    learner = fits_from_history(soc_rec, pow_rec)
+    charge, discharge = learner.curves(10.0)
+    assert charge and discharge
+    for w, eta in charge:
+        p = w / 1000
+        assert abs(eta - (p - _true_loss_kw(p)) / p) < 0.02, (w, eta)

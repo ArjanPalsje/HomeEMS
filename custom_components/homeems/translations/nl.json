@@ -392,11 +392,19 @@
         "title": "Weergave",
         "data": {
           "house_style": "Huis",
-          "weather_entity": "Weer"
+          "weather_entity": "Weer",
+          "cover_down": "Rolluik: groot raam beneden",
+          "cover_up1": "Rolluik: linker raam boven",
+          "cover_up2": "Rolluik: middelste raam boven",
+          "cover_up3": "Rolluik: rechter raam boven"
         },
         "data_description": {
           "house_style": "Het huis dat op het overzicht wordt getekend.",
-          "weather_entity": "Wordt getoond in de lucht boven het huis op het overzicht: regen, mist, wolken, zon, maan, sneeuw."
+          "weather_entity": "Wordt getoond in de lucht boven het huis op het overzicht: regen, mist, wolken, zon, maan, sneeuw.",
+          "cover_down": "Een cover-entiteit: het rolluik in de tekening beweegt mee. Tik erop in de tekening om het te bedienen.",
+          "cover_up1": "Niet bij een vrijstaand huis (geen ramen boven in de tekening).",
+          "cover_up2": "Rijtjeshuis: het rechter raam boven.",
+          "cover_up3": "Alleen bij een twee-onder-een-kap (drie ramen boven)."
         }
       }
     },
@@ -1007,10 +1015,12 @@
           "data": {
             "name": "Naam",
             "power_entity": "Vermogen",
+            "energy_entity": "Energiemeter",
             "learn_separately": "Patroon apart leren"
           },
           "data_description": {
             "power_entity": "Gemeten vermogen van dit apparaat (slimme stekker of tussenmeter). Het hoort bij het huisverbruik.",
+            "energy_entity": "Optioneel: de energiemeter van het apparaat (kWh). Geeft een betrouwbaarder totaal per dag en per uur, en vult aan als de vermogensmeter een moment mist.",
             "learn_separately": "De verwachting leert dit apparaat en de rest van het huis elk apart, en gebruikt dat alleen als het de afgelopen dagen beter had voorspeld."
           }
         }

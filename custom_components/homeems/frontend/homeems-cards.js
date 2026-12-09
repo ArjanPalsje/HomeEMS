@@ -122,7 +122,7 @@ const I18N = {
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
     t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
-    t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_phases: '{n}: charges at {v} of nominal',
+    t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
@@ -235,7 +235,7 @@ const I18N = {
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
-    t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_phases: '{n}: laadt met {v} van nominaal',
+    t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{c}.', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
@@ -274,6 +274,8 @@ const LINE_ICONS = {
 };
 const lineIcon = (name, size = 24, color = 'currentColor', width = 1.7) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
+// the windows of the house picture that can have a linked roller shutter (cover entity)
+const COVER_WINDOWS = ['down', 'up1', 'up2', 'up3'];
 const PRICE_RAMP = { // cheap (green) -> expensive (red)
   light: ['#1a9850', '#91cf60', '#f6d860', '#fc8d59', '#d73027'],
   dark: ['#1f8a4c', '#7db356', '#d9bd4a', '#e07a4c', '#c9393a'],
@@ -443,10 +445,14 @@ const COMMON_LABELS = {
   en: { title: 'Title', hours: 'Hours ahead', window: 'Cheapest block (hours)', device: 'Device', weather: 'Weather entity', house: 'House',
     hide_title: 'Hide the title', hide_legend: 'Hide the legend', hide_details: 'Hide explanations and sub-lines',
     hide_labels: 'Hide the labels on the picture', text_scale: 'Text size',
+    cover_down: 'Roller shutter: big window downstairs', cover_up1: 'Roller shutter: left window upstairs',
+    cover_up2: 'Roller shutter: middle window upstairs', cover_up3: 'Roller shutter: right window upstairs',
     hide_devices: 'Hide the devices layer', hide_price: 'Hide the price stripe' },
   nl: { title: 'Titel', hours: 'Uren vooruit', window: 'Goedkoopste blok (uren)', device: 'Apparaat', weather: 'Weer-entiteit', house: 'Huis',
     hide_title: 'Titel verbergen', hide_legend: 'Legenda verbergen', hide_details: 'Toelichting en onderschriften verbergen',
     hide_labels: 'Labels op de afbeelding verbergen', text_scale: 'Tekstgrootte',
+    cover_down: 'Rolluik: groot raam beneden', cover_up1: 'Rolluik: linker raam boven',
+    cover_up2: 'Rolluik: middelste raam boven', cover_up3: 'Rolluik: rechter raam boven',
     hide_devices: 'Apparatenlaag verbergen', hide_price: 'Prijsstrook verbergen' },
 };
 const COMMON_HELP = {
@@ -1251,8 +1257,15 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       if (b.dead_time_s != null) rows.push([f.s('t_response'), f.s('t_response_v', { v: f.n1(b.dead_time_s + b.time_constant_s) })]);
       rows.push([f.s('t_strength'), f.s('t_strength_v', { p: b.kp.toFixed(2), i: b.ki.toFixed(2) })]);
     }
-    if (t.battery && (t.battery.charge_runs >= 3 || t.battery.discharge_runs >= 3))
-      rows.push([f.s('t_eff'), f.s('t_eff_v', { c: pc(t.battery.charge_efficiency), d: pc(t.battery.discharge_efficiency) })]);
+    if (t.battery && (t.battery.charge_runs >= 3 || t.battery.discharge_runs >= 3)) {
+      // with a learned curve: the efficiency at the lowest and highest power seen, e.g. "85% at 270 W – 93% at 3.4 kW"
+      const span = (curve, fallback) => {
+        if (!curve || curve.length < 2) return pc(fallback);
+        const [w0, e0] = curve[0], [w1, e1] = curve[curve.length - 1];
+        return Math.abs(e1 - e0) < 0.01 ? pc((e0 + e1) / 2) : f.s('t_eff_span', { a: pc(e0), p: f.watt(w0), b: pc(e1), q: f.watt(w1) });
+      };
+      rows.push([f.s('t_eff'), f.s('t_eff_v', { c: span(t.battery.charge_curve, t.battery.charge_efficiency), d: span(t.battery.discharge_curve, t.battery.discharge_efficiency) })]);
+    }
     const notes = [];
     for (const [id, c] of Object.entries(t.chargers || {})) if (c.ready && c.ratio != null && c.ratio < 0.9)
       notes.push(c.ratio < 0.45 ? f.s('t_one_phase', { n: names[id] || id }) : f.s('t_phases', { n: names[id] || id, v: pc(c.ratio) }));
@@ -1828,7 +1841,8 @@ function weatherFront(wx, VB) {
 
 class HomeEMSFlowCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'weather', selector: { entity: { domain: 'weather' } } },
-    { name: 'house', selector: { select: { mode: 'dropdown', options: [{ value: 'detached', label: 'Detached / Vrijstaand' }, { value: 'semi_detached', label: 'Semi-detached / Twee-onder-een-kap' }, { value: 'semi_detached_front', label: 'Semi-detached, front / Twee-onder-een-kap, vooraanzicht' }, { value: 'terraced', label: 'Terraced / Rijtjeshuis' }] } } }] }, true); }
+    { name: 'house', selector: { select: { mode: 'dropdown', options: [{ value: 'detached', label: 'Detached / Vrijstaand' }, { value: 'semi_detached', label: 'Semi-detached / Twee-onder-een-kap' }, { value: 'semi_detached_front', label: 'Semi-detached, front / Twee-onder-een-kap, vooraanzicht' }, { value: 'terraced', label: 'Terraced / Rijtjeshuis' }] } } },
+    { type: 'expandable', name: '', title: 'Roller shutters / Rolluiken', schema: COVER_WINDOWS.map(w => ({ name: `cover_${w}`, selector: { entity: { domain: 'cover' } } })) }] }, true); }
   get css() { return super.css + FLOW_CSS; }
   // the weather in the sky: the card's own `weather` entity, else the one set in the integration (Display)
   _weather(d) {
@@ -1842,7 +1856,23 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const cold = Number.isFinite(t) && t < (unit.includes('F') ? 54 : 12);
     return { state: st.state, night, text, cold };
   }
-  extraKey() { const w = this._weather(this.data); return w ? `${w.state}|${w.night}|${w.text}|${w.cold}` : ''; }
+  // roller shutters: per window the card's own cover, else the one set in the integration (Display)
+  _covers(d) {
+    const out = {}, h = this._hass;
+    for (const w of COVER_WINDOWS) {
+      const ent = this._config[`cover_${w}`] || ((d && d.covers) || {})[w], st = ent && h && h.states[ent];
+      if (!ent) continue;
+      let open = st ? Number(st.attributes.current_position) : NaN;
+      if (!Number.isFinite(open)) open = !st || st.state === 'unavailable' || st.state === 'unknown' ? 100 : st.state === 'closed' ? 0 : 100;
+      const name = st ? (st.attributes.friendly_name || ent) : ent;
+      out[w] = { ent, open: clamp(open, 0, 100), name, moving: !!st && (st.state === 'opening' || st.state === 'closing') };
+    }
+    return out;
+  }
+  extraKey() {
+    const w = this._weather(this.data), c = Object.values(this._covers(this.data)).map(x => `${x.ent}:${Math.round(x.open)}`).join(',');
+    return `${w ? `${w.state}|${w.night}|${w.text}|${w.cold}` : ''}|${c}`;
+  }
   // An isometric house at dusk: solar panels on the roof (when configured), a home battery on the front wall
   // (when configured), a charger by the drive (when configured) with a car when one is plugged in, and the grid
   // cable leaving under ground. The cables between them light up with moving dashes where power flows now.
@@ -1986,6 +2016,20 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     // a roller shutter or roller door: a light panel with slats
     const shutter = (x0, x1, z0, z1, col, n) => poly([[x0, -0.01, z0], [x1, -0.01, z0], [x1, -0.01, z1], [x0, -0.01, z1]], col)
       + `<path d="${Array.from({ length: n - 1 }, (_, k) => path([[x0, -0.02, z0 + (z1 - z0) * (k + 1) / n], [x1, -0.02, z0 + (z1 - z0) * (k + 1) / n]])).join(' ')}" stroke="rgba(0,0,0,.22)" stroke-width=".6"/>`;
+    // a linked roller shutter: its box above the window (unless the house has one there already) and the curtain
+    // let down as far as the shutter is closed; tap it to open Home Assistant's controls for it
+    const covers = this._covers(d), pctTxt = v => `${Math.round(v)}%`;
+    const roller = (w, x0, x1, z0, z1, hasBox = false) => {
+      const c = covers[w];
+      if (!c) return '';
+      const zb = z1 + 0.22, down = (z1 - z0) * (1 - c.open / 100), zc = z1 - down, n = Math.max(1, Math.round(down / 0.14));
+      let g = hasBox ? '' : poly([[x0 - 0.05, -0.03, z1], [x1 + 0.05, -0.03, z1], [x1 + 0.05, -0.03, zb], [x0 - 0.05, -0.03, zb]], '#aeb3ba')
+        + `<path d="${path([[x0 - 0.05, -0.035, z1], [x1 + 0.05, -0.035, z1]])}" stroke="rgba(0,0,0,.3)" stroke-width=".6"/>`;
+      if (down > 0.01) g += shutter(x0, x1, zc, z1, '#9ea4ad', n)
+        + `<path d="${path([[x0, -0.035, zc], [x1, -0.035, zc]])}" stroke="#6b717a" stroke-width="1.1"/>`;
+      const hit = poly([[x0 - 0.05, -0.04, z0], [x1 + 0.05, -0.04, z0], [x1 + 0.05, -0.04, zb], [x0 - 0.05, -0.04, zb]], 'transparent');
+      return `<g class="cover" data-cover="${esc(c.ent)}"><title>${esc(c.name)}: ${esc(pctTxt(c.open))}</title>${g}${hit}</g>`;
+    };
     const lit = (house || 0) > 30;
     const lay = {}; // where the labels go: [anchor, x, y]
     let solarAnchor = null;
@@ -2042,7 +2086,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       // below (warm when the house uses power, a panel under it) and a small window; light frames
       const FR = '#9aa0a8';
       parts.push(`<path d="${Array.from({ length: 20 }, (_, k) => path([[Xp + 0.05, -0.015, 0.25 * (k + 1)], [Xr - 0.05, -0.015, 0.25 * (k + 1)]])).join(' ')}" stroke="rgba(255,255,255,.028)" stroke-width=".5"/>`);
-      for (const ux of [4.6, 6.3, 8.0]) parts.push(win(ux, ux + 1.1, 3.0, 4.15, '#232a35', FR), shutter(ux - 0.05, ux + 1.15, 4.15, 4.38, '#aeb3ba', 1));
+      [4.6, 6.3, 8.0].forEach((ux, k) => parts.push(win(ux, ux + 1.1, 3.0, 4.15, '#232a35', FR), shutter(ux - 0.05, ux + 1.15, 4.15, 4.38, '#aeb3ba', 1),
+        roller(`up${k + 1}`, ux, ux + 1.1, 3.0, 4.15, true)));
       const bw0 = 5.0, bw1 = 7.6;
       const bww = (bw1 - bw0 - 0.24) / 3;
       for (let k = 0; k < 3; k++) {
@@ -2062,6 +2107,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         g += `<polygon points="${[[-0.17, -0.27], [0.17, -0.27], [0.13, 0], [-0.13, 0]].map(([dx, dy]) => `${(px + dx * u).toFixed(1)},${(py + dy * u).toFixed(1)}`).join(' ')}" fill="${pot}"/>`;
         parts.push(`<g opacity="${lit ? 0.92 : 0.8}">${g}</g>`);
       }
+      parts.push(roller('down', bw0, bw1, 0.35, 2.4));
       if (lit) parts.push(`<ellipse cx="${P((bw0 + bw1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="34" ry="6" fill="url(#${id('spill')})"/>`);
       // a rain pipe down the corner, from under the gutter (the eaves stand out in front of the wall)
       const pz = he - (o - 0.05) * 0.42;
@@ -2203,12 +2249,14 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       const bw0 = X0 + 0.75, bw1 = X0 + 2.8;
       parts.push(win(bw0, bw1, 0.25, 2.3, lit ? `url(#${id('win')})` : '#232a35'));
       parts.push(`<path d="${path([[(bw0 + bw1) / 2, -0.02, 0.25], [(bw0 + bw1) / 2, -0.02, 2.3]])}" stroke="#121418" stroke-width="1.6"/>`);
+      parts.push(roller('down', bw0, bw1, 0.25, 2.3));
       if (lit) parts.push(`<ellipse cx="${P((bw0 + bw1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="30" ry="6" fill="url(#${id('spill')})"/>`);
       const dr0 = X0 + 4.95, dr1 = X0 + 5.95;
       parts.push(win(dr0, dr1, 0, 2.25, '#2a2e35'), poly([[dr0 + 0.15, -0.02, 1.5], [dr1 - 0.15, -0.02, 1.5], [dr1 - 0.15, -0.02, 2.0], [dr0 + 0.15, -0.02, 2.0]], '#3d4654'));
       parts.push(box(dr0 - 0.15, dr1 + 0.15, -0.45, 0, 2.3, 2.45, { top: '#4a5059', side: '#33373e', front: '#3b4048' }));
       if (snowy) parts.push(snowRim([dr0 - 0.15, -0.22, 2.45], [dr1 + 0.15, -0.22, 2.45], 2.4));
       parts.push(win(X0 + 0.6, X0 + 2.6, 3.2, 4.6, '#232a35'), win(X0 + 4.0, X0 + 6.0, 3.2, 4.6, '#232a35'));
+      parts.push(roller('up1', X0 + 0.6, X0 + 2.6, 3.2, 4.6), roller('up2', X0 + 4.0, X0 + 6.0, 3.2, 4.6));
       // the roof: snow rims and our solar panels
       if (snowy) parts.push(snowRim(slope(Xl - o, 0), slope(Xr + o, 0), 5), snowRim(slope(Xl - o, 1), slope(Xr + o, 1), 4));
       if (hasSolar) {
@@ -2286,6 +2334,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       const wx0 = 10.3, wx1 = 13.9, wz0 = 0.15, wz1 = 2.7;
       parts.push(poly([[wx0, -0.01, wz0], [wx1, -0.01, wz0], [wx1, -0.01, wz1], [wx0, -0.01, wz1]], lit ? `url(#${id('win')})` : '#232a35'));
       parts.push(`<path d="${path([[wx0, -0.02, wz0], [wx1, -0.02, wz0], [wx1, -0.02, wz1], [wx0, -0.02, wz1], [wx0, -0.02, wz0]])} ${path([[(wx0 + wx1) / 2 - 0.6, -0.02, wz0], [(wx0 + wx1) / 2 - 0.6, -0.02, wz1]])} ${path([[wx1 - 0.6, -0.02, wz0], [wx1 - 0.6, -0.02, wz1]])}" fill="none" stroke="#121418" stroke-width="2"/>`);
+      parts.push(roller('down', wx0, wx1, wz0, wz1));
       if (lit) parts.push(`<ellipse cx="${P((wx0 + wx1) / 2, -1.2, 0)[0].toFixed(1)}" cy="${P(0, -1.2, 0)[1].toFixed(1)}" rx="52" ry="8" fill="url(#${id('spill')})"/>`);
       // roof: the front slope with its verge, the left verge over the gable
       parts.push(poly([slope(-o, 0), slope(W + o, 0), slope(W + o, 1), slope(-o, 1)], C.roof));
@@ -2410,6 +2459,12 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
   }
   afterRender(d, f) {
     if (super.afterRender) super.afterRender(d, f);
+    for (const el of this.shadowRoot.querySelectorAll('[data-cover]')) {
+      el.addEventListener('click', ev => {
+        ev.stopPropagation();
+        this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: el.dataset.cover }, bubbles: true, composed: true }));
+      });
+    }
     this._flowStep(0); // the new paths start where the old ones were, before they are painted
     if (!this._raf) {
       let last = performance.now();

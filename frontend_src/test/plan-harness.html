@@ -93,7 +93,8 @@ const plan = {
   temperature_unit: '°C',
   tuning: { enabled: true, state: 'tuned',
     battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
-      charge_efficiency: 0.948, discharge_efficiency: 0.931, charge_runs: 4, discharge_runs: 3 },
+      charge_efficiency: 0.948, discharge_efficiency: 0.931, charge_runs: 4, discharge_runs: 3,
+      charge_curve: [[2537, 0.86], [3392, 0.858]], discharge_curve: [[265, 0.854], [1516, 0.922], [3391, 0.931]] },
     consumption: { days: 119, tested_days: 28, window_days: 56, half_life_days: 14, group: 'weekday', group_weight: 4, persist_half_life_h: 0.5,
       mae_w: 176, mae_start_w: 195, next3h_wh: 557, next3h_start_wh: 601, used: true, reserve_q: 0.85, margin_factor: 1.4,
       check: { hours: 14, expected_kwh: 9.8, measured_kwh: 10.4, diff_pct: -6, hourly_mae_w: 190 } },
@@ -139,6 +140,11 @@ s.onload = () => {
   if (q.includes('semi')) plan.house_style = 'semi_detached';
   if (q.includes('terraced')) plan.house_style = 'terraced';
   if (q.includes('front')) plan.house_style = 'semi_detached_front';
+  if (q.includes('covers')) { // roller shutters: downstairs half closed, upstairs left closed, middle open, right closing
+    plan.covers = { down: 'cover.living', up1: 'cover.bed1', up2: 'cover.bed2', up3: 'cover.bed3' };
+    for (const [e, st, pos] of [['cover.living', 'open', 50], ['cover.bed1', 'closed', 0], ['cover.bed2', 'open', 100], ['cover.bed3', 'closing', 30]])
+      hass.states[e] = { entity_id: e, state: st, attributes: { current_position: pos, friendly_name: e.slice(6) } };
+  }
   if (q.includes('nosolar')) { plan.live.has_solar = false; plan.live.solar_w = null; }
   if (q.includes('nobat')) plan.battery = null;
   if (q.includes('nocharger')) plan.chargers = [];

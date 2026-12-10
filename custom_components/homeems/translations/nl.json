@@ -502,14 +502,18 @@
                 "charge_power_entity": "Laadvermogen (aparte sensor)",
                 "discharge_power_entity": "Ontlaadvermogen (aparte sensor)",
                 "ac_power_entity": "Slimme stekker: vermogen",
-                "ac_energy_entity": "Slimme stekker: energiemeter"
+                "ac_energy_entity": "Slimme stekker: energiemeter",
+                "charge_energy_entity": "Accu: geladen energie",
+                "discharge_energy_entity": "Accu: ontladen energie"
               },
               "data_description": {
                 "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen.",
                 "charge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
                 "discharge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
                 "ac_power_entity": "Optioneel: een slimme stekker voor de accu (zijn vermogen, W). Een tweede meting, aan het stopcontact: het rendement wordt dan geleerd uit wat er echt in en uit gaat.",
-                "ac_energy_entity": "Optioneel: de energiemeter van die stekker (kWh). Nauwkeuriger dan het vermogen optellen; moet zowel laden als ontladen tellen."
+                "ac_energy_entity": "Optioneel: de energiemeter van die stekker (kWh). Nauwkeuriger dan het vermogen optellen; moet zowel laden als ontladen tellen.",
+                "charge_energy_entity": "Optioneel: de eigen teller van de accu voor geladen energie (kWh, oplopend). Meet elke run nauwkeuriger en geeft, samen met het volgende veld, het rendement heen en terug over de laatste 30 dagen.",
+                "discharge_energy_entity": "Optioneel: de eigen teller van de accu voor ontladen energie (kWh, oplopend)."
               }
             },
             "control": {

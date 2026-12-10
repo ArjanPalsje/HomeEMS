@@ -159,6 +159,9 @@ CONF_BATTERY_POWER = "battery_power_entity"
 # a smart plug in front of the battery: its AC power (W, either sign) and energy meter (kWh), a second measurement
 CONF_AC_POWER = "ac_power_entity"
 CONF_AC_ENERGY = "ac_energy_entity"
+# the battery's own energy counters (kWh, rising): energy charged and energy discharged
+CONF_BAT_CHARGE_ENERGY = "charge_energy_entity"
+CONF_BAT_DISCHARGE_ENERGY = "discharge_energy_entity"
 CONF_BATTERY_POWER_INVERT = "battery_power_invert"
 CONF_CHARGE_POWER = "charge_power_entity"
 CONF_DISCHARGE_POWER = "discharge_power_entity"

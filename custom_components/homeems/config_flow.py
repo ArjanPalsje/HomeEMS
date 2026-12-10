@@ -24,7 +24,7 @@ from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
-    CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
+    CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
     CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_EFF, CONF_CHARGE_POWER,
     CONF_CHARGER_ENERGY, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S,
     CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CONTROL_INTERVAL_S, CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY,
@@ -635,6 +635,17 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
     name_key = "battery"
     name_fallback = "Home battery"
 
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """The form shows trading as it is now: the dashboard switch and numbers change it after setup."""
+        sub = self._get_reconfigure_subentry()
+        self._data = dict(sub.data)
+        rt = getattr(self._get_entry(), "runtime_data", None)
+        bat = getattr(rt, "battery", None)
+        if bat is not None and bat.subentry_id == sub.subentry_id:
+            self._data.update({CONF_ALLOW_EXPORT: bool(bat.trading), CONF_TRADE_MIN_MARGIN: round(bat.trade_margin, 4),
+                               CONF_TRADE_RESERVE_SOC: round(bat.trade_reserve, 1)})
+        return await self.async_step_details()
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         entry = self._get_entry()
         if any(s.subentry_type == SUBENTRY_BATTERY for s in entry.subentries.values()):
@@ -673,6 +684,8 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_DISCHARGE_POWER, c): POWER,
                 _opt(CONF_AC_POWER, c): POWER,
                 _opt(CONF_AC_ENERGY, c): _ent(["sensor"], device_class="energy"),
+                _opt(CONF_BAT_CHARGE_ENERGY, c): _ent(["sensor"], device_class="energy"),
+                _opt(CONF_BAT_DISCHARGE_ENERGY, c): _ent(["sensor"], device_class="energy"),
             }, True),
             ("control", {
                 _req(CONF_SETPOINT_INVERT, c): BOOL,

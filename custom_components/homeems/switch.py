@@ -8,9 +8,11 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import LOAD_MODELS
+from .const import DOMAIN, LOAD_MODELS
+from .core.efficiency_test import TestRefused
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -68,6 +70,28 @@ class BatteryTradingSwitch(HomeEMSEntity, SwitchEntity):
         self.runtime.set_battery_trading(False)
 
 
+class EfficiencyTestSwitch(HomeEMSEntity, SwitchEntity):
+    """On: the battery charges and discharges at a few fixed powers to measure its efficiency curve."""
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        b = rt.battery
+        super().__init__(rt, "battery_efficiency_test", b.subentry_id, b.name, "Battery")
+
+    @property
+    def is_on(self) -> bool:
+        b = self.runtime.battery
+        return bool(b and b.test and b.test.running)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        try:
+            self.runtime.start_efficiency_test()
+        except TestRefused as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=f"efficiency_test_{err.reason}") from err
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.stop_efficiency_test()
+
+
 class AutoScheduleSwitch(HomeEMSEntity, SwitchEntity):
     """Plan automatically as soon as the appliance reports it is ready."""
 
@@ -108,7 +132,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ControlSwitch(rt), SelfTuningSwitch(rt)])
     if rt.battery is not None:
-        async_add_entities([BatteryTradingSwitch(rt)], config_subentry_id=rt.battery.subentry_id)
+        async_add_entities([BatteryTradingSwitch(rt), EfficiencyTestSwitch(rt)], config_subentry_id=rt.battery.subentry_id)
     for sid in rt.appliances:
         async_add_entities([AutoScheduleSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.loads:

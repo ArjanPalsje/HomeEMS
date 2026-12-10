@@ -500,12 +500,16 @@
                 "battery_power_entity": "Accuvermogen",
                 "battery_power_invert": "Sensor toont ontladen als positief",
                 "charge_power_entity": "Laadvermogen (aparte sensor)",
-                "discharge_power_entity": "Ontlaadvermogen (aparte sensor)"
+                "discharge_power_entity": "Ontlaadvermogen (aparte sensor)",
+                "ac_power_entity": "Slimme stekker: vermogen",
+                "ac_energy_entity": "Slimme stekker: energiemeter"
               },
               "data_description": {
                 "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen.",
                 "charge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
-                "discharge_power_entity": "Alleen als er geen accuvermogen met plus en min is."
+                "discharge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
+                "ac_power_entity": "Optioneel: een slimme stekker voor de accu (zijn vermogen, W). Een tweede meting, aan het stopcontact: het rendement wordt dan geleerd uit wat er echt in en uit gaat.",
+                "ac_energy_entity": "Optioneel: de energiemeter van die stekker (kWh). Nauwkeuriger dan het vermogen optellen; moet zowel laden als ontladen tellen."
               }
             },
             "control": {
@@ -1370,6 +1374,9 @@
       },
       "load_control": {
         "name": "Gestuurd door HomeEMS"
+      },
+      "battery_efficiency_test": {
+        "name": "Rendementstest"
       }
     },
     "button": {
@@ -1384,6 +1391,9 @@
       },
       "reset_tuning": {
         "name": "Geleerde waarden wissen"
+      },
+      "battery_forget_efficiency": {
+        "name": "Geleerd rendement wissen"
       }
     },
     "binary_sensor": {
@@ -1489,6 +1499,21 @@
     },
     "not_a_charger": {
       "message": "Dit apparaat is geen laadpaal."
+    },
+    "efficiency_test_shadow": {
+      "message": "De rendementstest moet de apparaten kunnen aansturen: zet eerst de schaduwmodus uit."
+    },
+    "efficiency_test_no_battery": {
+      "message": "Er is geen accu om te testen."
+    },
+    "efficiency_test_soc_unknown": {
+      "message": "De laadtoestand van de accu is onbekend, dus de test kan niet draaien."
+    },
+    "efficiency_test_no_room": {
+      "message": "De accu heeft voor de test ongeveer 30 % ruimte nodig om te laden of te ontladen. Probeer het opnieuw als hij voller of leger is."
+    },
+    "efficiency_test_no_power": {
+      "message": "Het maximale laad- en ontlaadvermogen van de accu is onbekend, dus de test kan niet draaien."
     }
   }
 }

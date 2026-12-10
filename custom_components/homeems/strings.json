@@ -500,12 +500,16 @@
                 "battery_power_entity": "Battery power",
                 "battery_power_invert": "Sensor shows discharging as positive",
                 "charge_power_entity": "Charging power (separate sensor)",
-                "discharge_power_entity": "Discharging power (separate sensor)"
+                "discharge_power_entity": "Discharging power (separate sensor)",
+                "ac_power_entity": "Smart plug: power",
+                "ac_energy_entity": "Smart plug: energy meter"
               },
               "data_description": {
                 "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging.",
                 "charge_power_entity": "Only when there is no battery power sensor with a sign.",
-                "discharge_power_entity": "Only when there is no battery power sensor with a sign."
+                "discharge_power_entity": "Only when there is no battery power sensor with a sign.",
+                "ac_power_entity": "Optional: a smart plug in front of the battery (its power, W). A second measurement, at the socket: the efficiency is then learned from what really goes in and comes out.",
+                "ac_energy_entity": "Optional: the energy meter of that plug (kWh). More precise than summing the power; should count both charging and discharging."
               }
             },
             "control": {
@@ -1370,6 +1374,9 @@
       },
       "load_control": {
         "name": "Controlled by HomeEMS"
+      },
+      "battery_efficiency_test": {
+        "name": "Efficiency test"
       }
     },
     "button": {
@@ -1384,6 +1391,9 @@
       },
       "reset_tuning": {
         "name": "Reset what was learned"
+      },
+      "battery_forget_efficiency": {
+        "name": "Forget learned efficiency"
       }
     },
     "binary_sensor": {
@@ -1489,6 +1499,21 @@
     },
     "not_a_charger": {
       "message": "This device is not an EV charger."
+    },
+    "efficiency_test_shadow": {
+      "message": "The efficiency test needs HomeEMS to control the devices: turn off shadow mode first."
+    },
+    "efficiency_test_no_battery": {
+      "message": "There is no battery to test."
+    },
+    "efficiency_test_soc_unknown": {
+      "message": "The battery's state of charge is unknown, so the test cannot run."
+    },
+    "efficiency_test_no_room": {
+      "message": "The battery needs about 30 % of room to charge or to discharge for the test. Try again when it is fuller or emptier."
+    },
+    "efficiency_test_no_power": {
+      "message": "The battery's maximum charge and discharge power are unknown, so the test cannot run."
     }
   }
 }

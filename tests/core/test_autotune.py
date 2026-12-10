@@ -199,3 +199,84 @@ def test_efficiency_from_recorded_history():
     for w, eta in charge:
         p = w / 1000
         assert abs(eta - (p - _true_loss_kw(p)) / p) < 0.02, (w, eta)
+
+
+def test_efficiency_test_runs_each_power_once_and_ends():
+    import pytest
+
+    from core.autotune import BatteryEnergyLearner
+    from core.efficiency_test import TEST_FRACTIONS, EfficiencyTest, TestRefused
+
+    with pytest.raises(TestRefused):
+        EfficiencyTest.plan(0, 50, 45, 55, 3000, 3000, 0, 0, 10.0)  # too little room either way
+    learner = BatteryEnergyLearner()
+    test = EfficiencyTest.plan(0, 30, 10, 100, 3000, 3600, 0, 0, 10.0)
+    assert test.delta == 2.0 and test.expected_s < 3700  # runs of 2 %, edge to edge: about an hour
+    assert [d for d, _w in test.steps] == [1, 1, 1, -1, -1, -1]  # room to charge: charge first
+    assert [w for _d, w in test.steps][:3] == [round(3000 * f) for f in TEST_FRACTIONS]
+    soc, t, seen = 30.0, 0.0, []
+    while True:
+        sp = test.setpoint(t, round(soc), 10, 100, learner.charge_runs, learner.discharge_runs)
+        if test.new_step:
+            learner.restart()
+            learner.min_delta = test.delta
+            test.new_step = False
+        if sp is None:
+            break
+        seen.append(sp)
+        stored = sp * (0.9 if sp > 0 else 1 / 0.9)  # 10 kWh battery, 90 % each way
+        soc += stored * 10 / 3600 / 10_000 * 100
+        learner.observe(round(soc), sp, 10)
+        t += 10
+    assert test.state == "done" and test.skipped == 0
+    assert learner.charge_runs == 3 and learner.discharge_runs == 3
+    assert sorted(set(seen)) == sorted({d * w for d, w in test.steps})
+    assert t < 1.3 * 3600
+
+
+def test_efficiency_test_starts_with_discharge_when_full_and_can_be_stopped():
+    from core.efficiency_test import EfficiencyTest
+
+    test = EfficiencyTest.plan(0, 95, 10, 100, 3000, 3000, 2, 5, 10.0)
+    assert test.steps[0][0] == -1 and test.runs_at_step == 5
+    assert test.setpoint(1, 95, 10, 100, 2, 5) == -1200
+    test.stop()
+    assert test.setpoint(2, 95, 10, 100, 2, 5) is None and test.state == "stopped"
+
+
+def _charge_run(learner, ac_w=None, meter=None, battery_w=2000.0, stored_w=1800.0, cap_kwh=10.0):
+    """Charge from 20 % to well over 8 % more, in 10 s ticks; ``meter`` gets the AC energy added when given."""
+    soc, kwh = 20.0, 0.0
+    for _ in range(2000):
+        soc += stored_w * 10 / 3600 / (cap_kwh * 1000) * 100
+        kwh += (ac_w if ac_w is not None else battery_w) * 10 / 3_600_000
+        learner.observe(round(soc), battery_w, 10, ac_w, (meter + kwh) if meter is not None else None)
+        if learner.charge_runs:
+            return
+
+
+def test_battery_learner_uses_the_smart_plug_when_there_is_one():
+    from core.autotune import BatteryEnergyLearner
+
+    own = BatteryEnergyLearner()
+    _charge_run(own)  # the battery's own power: 2000 W in, 1800 W stored
+    plug = BatteryEnergyLearner()
+    _charge_run(plug, ac_w=2100.0)  # the plug sees 2100 W at the socket: more loss
+    metered = BatteryEnergyLearner()
+    _charge_run(metered, ac_w=2100.0, meter=12.0)
+    assert own.charge_kwh_per_pct < plug.charge_kwh_per_pct
+    assert abs(metered.charge_kwh_per_pct - plug.charge_kwh_per_pct) < 0.002 and metered.meter_runs == 1
+    assert plug.meter_runs == 0
+
+
+def test_battery_learner_forgets():
+    from core.autotune import BatteryEnergyLearner
+
+    learner = BatteryEnergyLearner()
+    _charge_run(learner)
+    assert learner.charge_runs == 1
+    learner.forget(123.0)
+    assert learner.charge_runs == 0 and learner.charge_kwh_per_pct is None and learner.charge_fit.runs == 0
+    again = BatteryEnergyLearner()
+    again.restore(learner.to_dict())
+    assert again.reset_at == 123.0

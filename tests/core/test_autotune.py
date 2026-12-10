@@ -392,3 +392,27 @@ def test_roundtrip_is_measured_with_meters_over_whole_cycles():
     restored = RoundTripLearner()
     restored.restore({"source": "counter", "roundtrip": 0.88, "cycles": 1})
     assert restored.roundtrip == 0.88 and end[0] > 10
+
+
+
+def test_only_the_round_trip_does_not_hang_on_the_capacity() -> None:
+    """Charging and discharging against a capacity that is off move apart, their product does not."""
+    from core.autotune import BatteryEnergyLearner
+
+    lr = BatteryEnergyLearner(min_delta=2)
+    soc = 50.0
+    for k in range(6):  # 10 kWh battery, 90% charging, 90% discharging, at several powers
+        for direction, w in ((1, 1000.0 + 400 * k), (-1, 600.0 + 300 * k)):
+            for _ in range(40):
+                stored = w * 60 / 3_600_000 * (0.9 if direction > 0 else 1 / 0.9)
+                soc += direction * stored / 10 * 100
+                lr.observe(round(soc, 1), direction * w, 60.0)
+    a_c, a_d = lr.curves(9.0, clamp=False)
+    b_c, b_d = lr.curves(11.0, clamp=False)
+    assert a_c and a_d and b_c and b_d
+    from core.timeline import interp_curve
+    w = 1500.0
+    assert abs(interp_curve(a_c, w) - interp_curve(b_c, w)) > 0.05  # the split moves with the capacity ...
+    ra = interp_curve(a_c, w) * interp_curve(a_d, w)
+    rb = interp_curve(b_c, w) * interp_curve(b_d, w)
+    assert abs(ra - rb) < 0.005 and abs(ra - 0.81) < 0.01  # ... the round trip does not

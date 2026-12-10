@@ -326,8 +326,10 @@ class LossFit:
                 best, best_j = th, j
         return tuple(best) if best else None
 
-    def curve(self, kwh_per_pct: float, charging: bool, points: int = 6) -> list[tuple[float, float]] | None:
-        """Efficiency at the measured power, over the range of powers seen: [(W, efficiency), ...]."""
+    def curve(self, kwh_per_pct: float, charging: bool, points: int = 6,
+              clamp: bool = True) -> list[tuple[float, float]] | None:
+        """Efficiency at the measured power, over the range of powers seen: [(W, efficiency), ...]. Unclamped it
+        may pass 100%: against a capacity that is a little off, one direction looks too good, the other too bad."""
         co = self.coefficients(kwh_per_pct, charging)
         if co is None or not self.powers:
             return None
@@ -340,7 +342,7 @@ class LossFit:
             p = (lo + (hi - lo) * k / (points - 1)) / 1000
             loss = a + b * p + c * p * p
             eta = (p - loss) / p if charging else p / (p + loss)
-            out.append((round(p * 1000), min(1.0, max(0.5, eta))))
+            out.append((round(p * 1000), min(1.0, max(0.5, eta)) if clamp else min(2.0, max(0.25, eta))))
         return out
 
     def to_dict(self) -> dict:
@@ -528,12 +530,14 @@ class BatteryEnergyLearner:
             self.discharge_runs += 1
             self.discharge_fit.add(self._t_h, self._energy, self._q, delta)
 
-    def curves(self, capacity_kwh: float) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
-        """(charge, discharge) efficiency against the measured power, or None while still learning."""
+    def curves(self, capacity_kwh: float,
+               clamp: bool = True) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
+        """(charge, discharge) efficiency against the measured power, or None while still learning. Only their
+        product, the round trip, is sure: the split hangs on the capacity."""
         pct = capacity_kwh / 100 if capacity_kwh > 0 else 0.0
         if not pct:
             return None, None
-        return self.charge_fit.curve(pct, True), self.discharge_fit.curve(pct, False)
+        return self.charge_fit.curve(pct, True, clamp=clamp), self.discharge_fit.curve(pct, False, clamp=clamp)
 
     def efficiencies(self, capacity_kwh: float, min_runs: int = 3) -> tuple[float | None, float | None]:
         """(charge, discharge) efficiency against the nominal capacity, or None while still learning."""

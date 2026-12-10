@@ -540,9 +540,7 @@
             "advanced": {
               "name": "Geavanceerd",
               "data": {
-                "charge_efficiency": "Rendement laden",
-                "discharge_efficiency_low": "Rendement ontladen (laag vermogen)",
-                "discharge_efficiency_high": "Rendement ontladen (hoog vermogen)",
+                "roundtrip_efficiency": "Rendement heen en terug",
                 "wear_cost": "Slijtagekosten per kWh",
                 "write_min_delta_w": "Minimale wijziging voor schrijven",
                 "write_min_interval_s": "Minimale tijd tussen schrijfacties",
@@ -550,6 +548,7 @@
                 "measure_delay_s": "Meetvertraging"
               },
               "data_description": {
+                "roundtrip_efficiency": "Deel van de opgenomen energie dat er weer uit komt (geladen en teruggegeven). Alleen een beginwaarde: HomeEMS meet de echte round-trip op elk vermogen zelf (met een slimme stekker als die er is, anders met de accu).",
                 "wear_cost": "Kosten van het gebruik van de accu; een laadcyclus moet meer opleveren dan dit.",
                 "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
                 "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien."

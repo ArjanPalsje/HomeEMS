@@ -175,9 +175,11 @@ CONF_DIRECTION_CHARGE = "direction_charge_option"
 CONF_DIRECTION_DISCHARGE = "direction_discharge_option"
 CONF_MAX_CHARGE_W = "max_charge_w"
 CONF_MAX_DISCHARGE_W = "max_discharge_w"
-CONF_CHARGE_EFF = "charge_efficiency"
-CONF_DISCHARGE_EFF_LOW = "discharge_efficiency_low"
-CONF_DISCHARGE_EFF_HIGH = "discharge_efficiency_high"
+CONF_ROUNDTRIP_EFF = "roundtrip_efficiency"
+# until 1.0: charging and discharging set apart; now only the round trip (their product) is used
+LEGACY_CHARGE_EFF = "charge_efficiency"
+LEGACY_DISCHARGE_EFF_LOW = "discharge_efficiency_low"
+LEGACY_DISCHARGE_EFF_HIGH = "discharge_efficiency_high"
 CONF_WRITE_MIN_DELTA_W = "write_min_delta_w"
 CONF_WRITE_MIN_INTERVAL_S = "write_min_interval_s"
 CONF_RESPONSE_S = "response_s"
@@ -363,9 +365,7 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_POWER_INVERT: False,
     CONF_MAX_CHARGE_W: 2500.0,
     CONF_MAX_DISCHARGE_W: 2500.0,
-    CONF_CHARGE_EFF: 0.95,
-    CONF_DISCHARGE_EFF_LOW: 0.90,
-    CONF_DISCHARGE_EFF_HIGH: 0.95,
+    CONF_ROUNDTRIP_EFF: 0.90,
     CONF_WRITE_MIN_DELTA_W: 15.0,
     CONF_WRITE_MIN_INTERVAL_S: 1.0,
     CONF_RESPONSE_S: 3.0,
@@ -433,3 +433,16 @@ SERVICE_CANCEL = "cancel_appliance"
 SERVICE_SET_EV_TARGET = "set_ev_target"
 SERVICE_SET_EV_SOC = "set_ev_soc"
 SERVICE_REPLAN = "replan"
+
+
+def roundtrip_setting(conf: dict) -> dict:
+    """The battery's settings with the round trip: from the old charge and discharge efficiencies when it was set
+    up before there was one field for it (their product, discharging at high power), which are then dropped."""
+    out = dict(conf)
+    old = [out.pop(k, None) for k in (LEGACY_CHARGE_EFF, LEGACY_DISCHARGE_EFF_LOW, LEGACY_DISCHARGE_EFF_HIGH)]
+    if out.get(CONF_ROUNDTRIP_EFF) is None and old[0] is not None and old[2] is not None:
+        try:
+            out[CONF_ROUNDTRIP_EFF] = round(min(1.0, max(0.5, float(old[0]) * float(old[2]))), 3)
+        except (TypeError, ValueError):
+            pass
+    return out

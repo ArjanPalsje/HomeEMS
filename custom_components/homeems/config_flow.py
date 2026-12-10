@@ -25,12 +25,12 @@ from .const import (
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
     CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
-    CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_EFF, CONF_CHARGE_POWER,
+    CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
     CONF_CHARGER_ENERGY, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S,
     CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CONTROL_INTERVAL_S, CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY,
     CONF_CURRENT_WRITE_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH, CONF_DEFAULT_TARGET_SOC,
-    CONF_DEVICE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY, CONF_DISCHARGE_EFF_HIGH,
-    CONF_DISCHARGE_EFF_LOW, CONF_DISCHARGE_POWER, CONF_DURATION_MIN, CONF_ECONOMIC_GATE, CONF_ENABLE_ENTITY,
+    CONF_DEVICE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
+    CONF_DISCHARGE_POWER, CONF_DURATION_MIN, CONF_ECONOMIC_GATE, CONF_ENABLE_ENTITY,
     CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_ENERGY_TAX, CONF_EV_CAPACITY_KWH,
     CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
     CONF_EXPORT_FIXED, CONF_EXPORT_FLOOR_ZERO, CONF_EXPORT_INCLUDE_VAT, CONF_EXPORT_LIMIT_W, CONF_EXPORT_MODE,
@@ -63,6 +63,7 @@ from .const import (
     CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN,
     CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
     KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
+    CONF_ROUNDTRIP_EFF, roundtrip_setting,
 )
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
@@ -638,7 +639,8 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """The form shows trading as it is now: the dashboard switch and numbers change it after setup."""
         sub = self._get_reconfigure_subentry()
-        self._data = _flatten(dict(sub.data))  # version 0.x kept the trading section nested
+        # version 0.x kept the trading section nested, and set charging and discharging apart
+        self._data = roundtrip_setting(_flatten(dict(sub.data)))
         rt = getattr(self._get_entry(), "runtime_data", None)
         bat = getattr(rt, "battery", None)
         if bat is not None and bat.subentry_id == sub.subentry_id:
@@ -700,9 +702,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_STALL_S, c): _num(30, 3600, 5, "s"),
             }, True),
             ("advanced", {
-                _req(CONF_CHARGE_EFF, c): _num(0.5, 1, 0.01),
-                _req(CONF_DISCHARGE_EFF_LOW, c): _num(0.5, 1, 0.01),
-                _req(CONF_DISCHARGE_EFF_HIGH, c): _num(0.5, 1, 0.01),
+                _req(CONF_ROUNDTRIP_EFF, c): _num(0.5, 1, 0.01),
                 _req(CONF_WEAR_COST, c): _num(0, 1, 0.001),
                 _req(CONF_WRITE_MIN_DELTA_W, c): _num(0, 1000, 1, "W"),
                 _req(CONF_WRITE_MIN_INTERVAL_S, c): _num(0, 60, 0.5, "s"),

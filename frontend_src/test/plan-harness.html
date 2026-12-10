@@ -82,8 +82,8 @@ const plan = {
   grid_w: 412, free_current_a: 14.6, max_import_w: 17250, savings_total: 12.34,
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
     efficiency: (() => { const cc = w => 0.86, dd = w => Math.max(0.5, w / (w + 28 + 0.066 * w)), pts = [];
-      for (let k = 1; k <= 40; k++) { const w = 3600 * k / 40, c = w <= 3400 ? cc(w) : null, d = dd(w); pts.push([Math.round(w), c, +d.toFixed(3), +(0.86 * d).toFixed(3)]); }
-      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, charge_seen: [2537, 3392], discharge_seen: [265, 3391], learned: true, roundtrip_now: 0.74, test_curves: { charge: [[400, 0.9], [800, 0.917], [1200, 0.925], [1600, 0.929], [2000, 0.932], [2500, 0.935]], discharge: [[200, 0.86], [400, 0.89], [600, 0.905]] }, test_range: { charge: [400, 2500], discharge: [200, 3600] }, test_at: Date.now() - 86400000, runs: [5, 4], meter_runs: 3, counter_runs: 2, counters: [812.53, 700.21], counter_stats: { days: 30, in_kwh: 104.2, out_kwh: 82.7, stored_kwh: 1.3, roundtrip: 0.8037 }, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
+      for (let k = 1; k <= 40; k++) { const w = 3600 * k / 40, c = w <= 3400 ? cc(w) : null, d = dd(w); pts.push([Math.round(w), +(0.86 * d).toFixed(3)]); }
+      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, seen: [265, 3391], learned: true, roundtrip_now: 0.74, test_curves: { charge: [[400, 0.9], [800, 0.917], [1200, 0.925], [1600, 0.929], [2000, 0.932], [2500, 0.935]], discharge: [[200, 0.86], [400, 0.89], [600, 0.905]] }, test_range: { charge: [400, 2500], discharge: [200, 3600] }, test_at: Date.now() - 86400000, runs: [5, 4], meter_runs: 3, counter_runs: 2, counters: [812.53, 700.21], counter_stats: { days: 30, in_kwh: 104.2, out_kwh: 82.7, stored_kwh: 1.3, roundtrip: 0.8037 }, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
     reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
     budget: { capacity_kwh: 10, soc: 46, min_soc: 10, max_soc: 95, house_kwh: 4.1, buffer_kwh: 2.6, extra_kwh: 0.6, trend: 1.18,
       trade_room_kwh: 1.8, trade_kwh: 0, stored_kwh: 3.6, recharge: nextAt(s => s.action === 'charge_grid'), sold: false, reserve_soc: 36 },
@@ -105,8 +105,8 @@ const plan = {
   temperature_unit: '°C',
   tuning: { enabled: true, state: 'tuned',
     battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
-      charge_efficiency: 0.948, discharge_efficiency: 0.931, charge_runs: 4, discharge_runs: 3,
-      charge_curve: [[2537, 0.86], [3392, 0.858]], discharge_curve: [[265, 0.854], [1516, 0.922], [3391, 0.931]] },
+      roundtrip_efficiency: 0.79, charge_runs: 4, discharge_runs: 3,
+      roundtrip_curve: [[265, 0.734], [1516, 0.793], [3391, 0.8]] },
     consumption: { days: 119, tested_days: 28, window_days: 56, half_life_days: 14, group: 'weekday', group_weight: 4, persist_half_life_h: 0.5,
       mae_w: 176, mae_start_w: 195, next3h_wh: 557, next3h_start_wh: 601, used: true, reserve_q: 0.85, margin_factor: 1.4,
       check: { hours: 14, expected_kwh: 9.8, measured_kwh: 10.4, diff_pct: -6, hourly_mae_w: 190 } },

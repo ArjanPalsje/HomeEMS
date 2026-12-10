@@ -217,18 +217,27 @@ def test_efficiency_test_runs_each_power_once_and_ends():
     soc, t, seen = 30.0, 0.0, []
     while True:
         sp = test.setpoint(t, round(soc), 10, 100, learner.charge_runs, learner.discharge_runs)
+        test.record_run(learner.last_run, 10.0)
+        test.sample(t, soc, sp, sp, None)
         if test.new_step:
             learner.restart()
             learner.min_delta = test.delta
             test.new_step = False
         if sp is None:
             break
+        if t == 600:
+            live = test.info(t, learner.progress())
+            assert [r["state"] for r in live["rows"]][:2] == ["current", "pending"] and live["run"]["target"] == 2.0
         seen.append(sp)
         stored = sp * (0.9 if sp > 0 else 1 / 0.9)  # 10 kWh battery, 90 % each way
         soc += stored * 10 / 3600 / 10_000 * 100
         learner.observe(round(soc), sp, 10)
         t += 10
     assert test.state == "done" and test.skipped == 0
+    rows = test.info(t)["rows"]
+    assert all(r["state"] == "measured" for r in rows)
+    assert all(abs(r["eff"] - 0.9) < 0.06 for r in rows)  # the simulated battery: 90 % each way
+    assert len(test.trace) > 100 and test.trace[1][0] - test.trace[0][0] >= 10
     assert learner.charge_runs == 3 and learner.discharge_runs == 3
     assert sorted(set(seen)) == sorted({d * w for d, w in test.steps})
     assert t < 1.3 * 3600

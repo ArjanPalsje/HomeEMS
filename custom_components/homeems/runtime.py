@@ -692,7 +692,19 @@ class HomeEMSRuntime:
             test.stop()  # back in shadow mode: HomeEMS no longer drives the battery
             self._notify()
             return None
+        steps_done = len(test.log)
         sp = test.setpoint(now, r.soc, r.min_soc, r.max_soc, bat.energy.charge_runs, bat.energy.discharge_runs)
+        test.record_run(bat.energy.last_run, r.capacity_kwh)
+        if len(test.log) > steps_done:
+            last = test.log[-1]
+            _LOGGER.info("Battery efficiency test step %s at %s W: %s", len(test.log), last["w"],
+                         (last.get("run") or {}).get("eff", "not measured"))
+            self.hass.bus.async_fire(f"{DOMAIN}_event", {
+                "type": "efficiency_test_step", "step": len(test.log), "steps": len(test.steps),
+                "direction": "charge" if last["dir"] > 0 else "discharge", "power_w": last["w"],
+                "measured": last["measured"], "efficiency": (last.get("run") or {}).get("eff")})
+        ac_id = bat.conf.get(CONF_AC_POWER)
+        test.sample(now, r.soc, sp, r.power_w, read(self.hass, ac_id, "power") if ac_id else None)
         if test.new_step:
             bat.energy.restart()  # one run per power: the run in progress was (partly) at another power
             bat.energy.min_delta = test.delta

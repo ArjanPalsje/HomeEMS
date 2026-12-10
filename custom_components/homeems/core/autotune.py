@@ -423,6 +423,14 @@ class BatteryEnergyLearner:
     meter_runs: int = 0
     reset_at: float = 0.0
     _meter0: float | None = None
+    last_run: dict | None = None  # the last finished run (not stored): to show what a test measured
+
+    def progress(self) -> dict:
+        """The run in progress: waiting for the first change of the state of charge, or how far it is."""
+        if self._start_soc is None:
+            return {"running": False, "soc": self._soc, "target": self.min_delta}
+        return {"running": True, "dir": self._dir, "start_soc": self._start_soc, "soc": self._soc,
+                "target": self.min_delta, "kwh": round(self._energy, 4), "min": round(self._t_h * 60, 1)}
 
     def observe(self, soc: float | None, power_w: float | None, dt: float,
                 ac_w: float | None = None, ac_kwh: float | None = None) -> None:
@@ -483,6 +491,9 @@ class BatteryEnergyLearner:
                 self._energy = metered
                 self.meter_runs += 1
         per = self._energy / delta
+        self.last_run = {"dir": self._dir, "delta": delta, "kwh": round(self._energy, 4), "h": round(self._t_h, 4),
+                         "w": round(self._energy / self._t_h * 1000) if self._t_h > 0 else None,
+                         "kwh_per_pct": per, "meter": self._meter0 is not None and ac_kwh is not None}
         if self._dir > 0:
             self.charge_kwh_per_pct = per if self.charge_kwh_per_pct is None else 0.75 * self.charge_kwh_per_pct + 0.25 * per
             self.charge_runs += 1

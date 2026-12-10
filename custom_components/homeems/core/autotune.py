@@ -424,6 +424,11 @@ class BatteryEnergyLearner:
     reset_at: float = 0.0
     _meter0: float | None = None
     last_run: dict | None = None  # the last finished run (not stored): to show what a test measured
+    # from the last efficiency test: conversion efficiency per power ({"charge": [[W, eff]], ...}, only with a smart
+    # plug whose power differs from the battery's own), and the range of power the battery really follows
+    test_curves: dict = field(default_factory=dict)
+    test_range: dict = field(default_factory=dict)
+    test_at: float = 0.0
 
     def progress(self) -> dict:
         """The run in progress: waiting for the first change of the state of charge, or how far it is."""
@@ -476,6 +481,7 @@ class BatteryEnergyLearner:
         self.charge_runs = self.discharge_runs = self.meter_runs = 0
         self.charge_fit, self.discharge_fit = LossFit(), LossFit()
         self.reset_at = now
+        self.test_curves, self.test_range, self.test_at = {}, {}, 0.0
         self._abort()
 
     def _abort(self) -> None:
@@ -524,6 +530,7 @@ class BatteryEnergyLearner:
         return {"charge": self.charge_kwh_per_pct, "discharge": self.discharge_kwh_per_pct,
                 "charge_runs": self.charge_runs, "discharge_runs": self.discharge_runs,
                 "meter_runs": self.meter_runs, "reset_at": self.reset_at,
+                "test_curves": self.test_curves, "test_range": self.test_range, "test_at": self.test_at,
                 "charge_fit": self.charge_fit.to_dict(), "discharge_fit": self.discharge_fit.to_dict()}
 
     def restore(self, d: dict) -> None:
@@ -533,6 +540,9 @@ class BatteryEnergyLearner:
         self.discharge_runs = int(d.get("discharge_runs", 0))
         self.meter_runs = int(d.get("meter_runs", 0))
         self.reset_at = float(d.get("reset_at", 0.0))
+        self.test_curves = dict(d.get("test_curves") or {})
+        self.test_range = dict(d.get("test_range") or {})
+        self.test_at = float(d.get("test_at", 0.0))
         self.charge_fit = LossFit.from_dict(d.get("charge_fit"))
         self.discharge_fit = LossFit.from_dict(d.get("discharge_fit"))
 

@@ -201,56 +201,68 @@ def test_efficiency_from_recorded_history():
         assert abs(eta - (p - _true_loss_kw(p)) / p) < 0.02, (w, eta)
 
 
-def test_efficiency_test_runs_each_power_once_and_ends():
+def _sweep(test, battery, soc=30.0, cap_kwh=10.0, dt=5.0):
+    """Run a test against ``battery(setpoint) -> (battery W, plug W)``; returns the end time."""
+    t = 0.0
+    while True:
+        sp = test.setpoint(t, soc, 10, 100)
+        if sp is None:
+            return t
+        bw, pw = battery(sp)
+        test.observe(t, sp, bw, pw)
+        soc += bw * dt / 3600 / (cap_kwh * 1000) * 100
+        t += dt
+        assert t < 4 * 3600
+
+
+def test_efficiency_test_sweeps_the_range_and_finds_its_limits():
     import pytest
 
-    from core.autotune import BatteryEnergyLearner
-    from core.efficiency_test import TEST_FRACTIONS, EfficiencyTest, TestRefused
+    from core.efficiency_test import EfficiencyTest, TestRefused
 
     with pytest.raises(TestRefused):
-        EfficiencyTest.plan(0, 50, 45, 55, 3000, 3000, 0, 0, 10.0)  # too little room either way
-    learner = BatteryEnergyLearner()
-    test = EfficiencyTest.plan(0, 30, 10, 100, 3000, 3600, 0, 0, 10.0)
-    assert test.delta == 2.0 and test.expected_s < 3700  # runs of 2 %, edge to edge: about an hour
-    assert [d for d, _w in test.steps] == [1, 1, 1, -1, -1, -1]  # room to charge: charge first
-    assert [w for _d, w in test.steps][:3] == [round(3000 * f) for f in TEST_FRACTIONS]
-    soc, t, seen = 30.0, 0.0, []
-    while True:
-        sp = test.setpoint(t, round(soc), 10, 100, learner.charge_runs, learner.discharge_runs)
-        test.record_run(learner.last_run, 10.0)
-        test.sample(t, soc, sp, sp, None)
-        if test.new_step:
-            learner.restart()
-            learner.min_delta = test.delta
-            test.new_step = False
-        if sp is None:
-            break
-        if t == 600:
-            live = test.info(t, learner.progress())
-            assert [r["state"] for r in live["rows"]][:2] == ["current", "pending"] and live["run"]["target"] == 2.0
-        seen.append(sp)
-        stored = sp * (0.9 if sp > 0 else 1 / 0.9)  # 10 kWh battery, 90 % each way
-        soc += stored * 10 / 3600 / 10_000 * 100
-        learner.observe(round(soc), sp, 10)
-        t += 10
-    assert test.state == "done" and test.skipped == 0
-    rows = test.info(t)["rows"]
-    assert all(r["state"] == "measured" for r in rows)
-    assert all(abs(r["eff"] - 0.9) < 0.06 for r in rows)  # the simulated battery: 90 % each way
-    assert len(test.trace) > 100 and test.trace[1][0] - test.trace[0][0] >= 10
-    assert learner.charge_runs == 3 and learner.discharge_runs == 3
-    assert sorted(set(seen)) == sorted({d * w for d, w in test.steps})
-    assert t < 1.3 * 3600
+        EfficiencyTest.plan(0, 50, 45, 55, 3000, 3000, 10.0)  # too little room either way
+    test = EfficiencyTest.plan(0, 30, 10, 100, 3400, 3000, 10.0, has_plug=True)
+    assert [w for d, w in test.plan_steps if d > 0][:3] == [200, 400, 600] and test.plan_steps[0][0] == 1
+    assert test.expected_s < 3600
+
+    def battery(sp):  # charges 300 - 2500 W (not the 3400 W set), reports its DC side: 93 % / 92 % conversion
+        if sp > 0:
+            bw = 0.0 if sp < 300 else min(sp, 2500.0)
+            return bw, bw / 0.93
+        return sp, sp * 0.92
+
+    end = _sweep(test, battery)
+    assert test.state == "done" and end < 3600
+    rng = test.detected_range()
+    assert rng["charge"] == [400, 2500] and rng["discharge"][1] == 3000
+    states = [r["state"] for r in test.results if r["dir"] > 0]
+    assert states[0] == "no_response" and "limit" in states and states[-1] == "skipped"
+    curves = test.conversion_curves()
+    assert all(abs(e - 0.93) < 0.005 for _w, e in curves["charge"])
+    assert all(abs(e - 0.92) < 0.005 for _w, e in curves["discharge"])
+    info = test.info(end)
+    assert len(info["rows"]) == len(test.plan_steps) and info["range"] == rng
+
+
+def test_efficiency_test_says_nothing_when_the_battery_reports_at_the_socket():
+    from core.efficiency_test import EfficiencyTest
+
+    test = EfficiencyTest.plan(0, 30, 10, 100, 2000, 2000, 10.0, has_plug=True)
+    _sweep(test, lambda sp: (sp, sp * 1.002))
+    assert test.state == "done" and test.conversion_curves() == {}
 
 
 def test_efficiency_test_starts_with_discharge_when_full_and_can_be_stopped():
     from core.efficiency_test import EfficiencyTest
 
-    test = EfficiencyTest.plan(0, 95, 10, 100, 3000, 3000, 2, 5, 10.0)
-    assert test.steps[0][0] == -1 and test.runs_at_step == 5
-    assert test.setpoint(1, 95, 10, 100, 2, 5) == -1200
+    test = EfficiencyTest.plan(0, 95, 10, 100, 3000, 3000, 10.0)
+    assert test.plan_steps[0] == (-1, 200)
+    assert test.setpoint(1, 95, 10, 100) == -200
+    live = test.info(10)
+    assert live["rows"][0]["state"] == "current" and live["rows"][0]["phase"] == "settle"
     test.stop()
-    assert test.setpoint(2, 95, 10, 100, 2, 5) is None and test.state == "stopped"
+    assert test.setpoint(2, 95, 10, 100) is None and test.state == "stopped"
 
 
 def _charge_run(learner, ac_w=None, meter=None, battery_w=2000.0, stored_w=1800.0, cap_kwh=10.0):

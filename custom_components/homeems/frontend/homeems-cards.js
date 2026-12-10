@@ -7,6 +7,7 @@
  *   custom:homeems-charger-card   one EV charger (option device: name or id)
  *   custom:homeems-battery-card   the home battery
  *   custom:homeems-price-card     the price now and in the coming hours
+ *   custom:homeems-efficiency-card the battery's efficiency against power (charge, discharge, round trip)
  *   custom:homeems-appliance-card one appliance (option device: name or id)
  *   custom:homeems-usage-card     kWh per device today / yesterday
  *   custom:homeems-price-heatmap-card  the price per hour: yesterday, today, tomorrow
@@ -122,7 +123,7 @@ const I18N = {
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
     t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Efficiency by power', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged at full power, given back at this power. Now about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
+    eff_title: 'Efficiency by power', eff_learned: 'learned', eff_options: 'from the settings', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged at full power, given back at this power. Now about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
@@ -235,7 +236,7 @@ const I18N = {
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Rendement per vermogen', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen op vol vermogen, teruggegeven op dit vermogen. Nu ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
+    eff_title: 'Rendement per vermogen', eff_learned: 'geleerd', eff_options: 'uit de instellingen', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen op vol vermogen, teruggegeven op dit vermogen. Nu ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{y}{c}.', t_cons_year: ', dezelfde tijd van het jaar telt ook mee', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
@@ -366,7 +367,7 @@ function timeline(d, hours, pan = 0) {
 
 // The battery's efficiency against power: charging, discharging and the round trip (charged at full power,
 // given back at that power). Solid where it was measured, dashed where it is held flat or comes from the options.
-function effChart(e, f, p) {
+function effChart(e, f, p, bare = false) {
   if (!e || !e.points || !e.points.length) return '';
   const W = 320, H = 168, L = 34, R = 10, T = 10, B = 24, iw = W - L - R, ih = H - T - B;
   const pts = e.points, top = pts[pts.length - 1][0] / 1000;
@@ -395,7 +396,7 @@ function effChart(e, f, p) {
   out.push(`<line class="ex" x1="0" x2="0" y1="${T}" y2="${T + ih}" stroke="${p.ink2}" stroke-width="1" visibility="hidden"/>`);
   const key = (c, t) => `<span><i class="swl" style="border-color:${c}"></i>${esc(t)}</span>`;
   const data = esc(JSON.stringify({ pts, L, iw, top: pts[pts.length - 1][0], W }));
-  return `<div class="effc"><div class="sect">${esc(f.s('eff_title'))}</div>
+  return `<div class="effc">${bare ? '' : `<div class="sect">${esc(f.s('eff_title'))}</div>`}
     <div class="legend">${key(p.battery, f.s('eff_charge'))}${key(p.discharge, f.s('eff_discharge'))}${key(p.ink, f.s('eff_rt'))}</div>
     <div style="position:relative"><svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;max-width:520px" data-eff="${data}" role="img"
       aria-label="${esc(f.s('eff_title'))}">${out.join('')}</svg><div class="tip"></div></div>
@@ -1813,6 +1814,22 @@ class HomeEMSBatteryCard extends HomeEMSSingleCard {
   }
 }
 
+// The battery's efficiency against power: charging, discharging and the round trip, as the plan uses them.
+class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
+  static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
+  body(d, f) {
+    const b = d.battery;
+    if (!b || !b.efficiency) {
+      if (this._config.hide_missing) { this.style.display = 'none'; return ''; }
+      return this._head(this._config.title || f.s('eff_title')) + this._missing(f);
+    }
+    this.style.display = '';
+    const e = b.efficiency, k = e.learned ? 'eff_learned' : 'eff_options';
+    return `${this._head(this._config.title || f.s('eff_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s(k))}</span>`)}
+      <div class="one">${effChart(e, f, this.pal, true)}</div>`;
+  }
+}
+
 class HomeEMSPriceCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }, { name: 'window', selector: { number: { min: 0.5, max: 12, step: 0.5, mode: 'box' } } }] }); }
   get hours() { return clamp(Number(this._config.hours) || 24, 3, 48); }
@@ -2969,7 +2986,12 @@ class HomeEMSPanel extends HTMLElement {
     add('homeems-stats-card', {}, 'ov-side');
     add('homeems-energy-card', {}, 'ov-chart');
     add('homeems-status-card', {}, 'ov-more');
-    add('homeems-price-card', { hours: 24 }, 'ov-more');
+    // the price and, under it, the battery's efficiency curves share the middle column
+    const mid = document.createElement('div');
+    mid.id = 'ov-mid'; mid.style.cssText = 'display:flex;flex-direction:column;gap:12px;min-width:0';
+    this.shadowRoot.getElementById('ov-more').appendChild(mid);
+    add('homeems-price-card', { hours: 24 }, 'ov-mid');
+    add('homeems-efficiency-card', { hide_missing: true }, 'ov-mid');
     add('homeems-battery-budget-card', { hide_missing: true }, 'ov-more');
     add('homeems-plan-card', { hours: 24 }, 'p-planning');
     add('homeems-review-card', {}, 'p-planning');
@@ -3215,6 +3237,7 @@ const CARDS = [
   ['homeems-energy-card', HomeEMSEnergyCard, 'HomeEMS energy today', 'Solar, use and battery charging over today (measured) and the rest of the day or tomorrow (expected).'],
   ['homeems-flow-card', HomeEMSFlowCard, 'HomeEMS right now', 'Solar, grid, battery, house and car at a glance, with where your use comes from now.'],
   ['homeems-battery-budget-card', HomeEMSBatteryBudgetCard, 'HomeEMS battery budget', 'The battery as a picture: discharge limit, house use until the next charge, buffer and tradable energy.'],
+  ['homeems-efficiency-card', HomeEMSEfficiencyCard, 'HomeEMS battery efficiency', 'The battery\'s charge, discharge and round-trip efficiency against power, as learned and used in the plan.'],
   ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
   ['homeems-review-card', HomeEMSReviewCard, 'HomeEMS look-back', 'Plan against reality: what the battery and the house did compared with the plan, and what stood out.'],
   ['homeems-usage-card', HomeEMSUsageCard, 'HomeEMS use per device', 'How much each device used today or yesterday, and the rest of the house.'],

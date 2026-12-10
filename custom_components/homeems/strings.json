@@ -540,9 +540,7 @@
             "advanced": {
               "name": "Advanced",
               "data": {
-                "charge_efficiency": "Charging efficiency",
-                "discharge_efficiency_low": "Discharging efficiency (low power)",
-                "discharge_efficiency_high": "Discharging efficiency (high power)",
+                "roundtrip_efficiency": "Round trip efficiency",
                 "wear_cost": "Wear cost per kWh",
                 "write_min_delta_w": "Minimum change before writing",
                 "write_min_interval_s": "Minimum time between writes",
@@ -550,6 +548,7 @@
                 "measure_delay_s": "Measurement delay"
               },
               "data_description": {
+                "roundtrip_efficiency": "Share of the energy taken in that comes back out (charged and given back). Only a starting value: HomeEMS measures the real round trip at every power itself (with a smart plug when there is one, else with the battery).",
                 "wear_cost": "Cost of cycling the battery; a cycle must save more than this.",
                 "response_s": "Time the device needs to reach a new setpoint.",
                 "measure_delay_s": "Time before the device's own power sensor shows a change."

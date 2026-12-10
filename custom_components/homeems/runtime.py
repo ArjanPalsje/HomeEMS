@@ -43,9 +43,9 @@ from .adapters.sources import (
 )
 from .const import (
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
-    CONF_SOC_ENTITY, CONF_CHARGE_EFF, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
+    CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
-    CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_EFF_HIGH, CONF_DISCHARGE_EFF_LOW, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
+    CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
     CONF_EV_SOLAR_PRIORITY, CONF_EXPORT_LIMIT_W, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
     CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S, CONF_GRID_POWER,
@@ -61,6 +61,7 @@ from .const import (
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
     CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
+    CONF_ROUNDTRIP_EFF, roundtrip_setting,
 )
 from .core.appliance import (
     ACTIVE_STATES, JOB_CANCELLED, JOB_DONE, JOB_IDLE, JOB_RUNNING, JOB_STARTING, JOB_WAITING, Job, JobTracker,
@@ -956,45 +957,42 @@ class HomeEMSRuntime:
         g = bat.tuner.current if self.self_tuning else bat.tuner.base
         bat.pi.config.kp, bat.pi.config.ki, bat.pi.config.settle_s = g.kp, g.ki, g.settle_s
 
-    def battery_efficiencies(self) -> tuple[float, float, float]:
-        """(charge, discharge at low power, discharge at high power), learned when available."""
-        bat = self.battery
-        assert bat is not None
-        ch, lo, hi = _f(bat.conf, CONF_CHARGE_EFF), _f(bat.conf, CONF_DISCHARGE_EFF_LOW), _f(bat.conf, CONF_DISCHARGE_EFF_HIGH)
-        if self.self_tuning:
-            cap = bat.adapter.reading().capacity_kwh or 0.0
-            lch, ldis = bat.energy.efficiencies(cap)
-            if lch is not None:
-                ch = lch
-            if ldis is not None and hi > 0:
-                lo, hi = min(1.0, lo * ldis / hi), ldis
-            # with a learned curve: the efficiency at the most usual power (the middle of what was seen)
-            cc, dc = self.battery_curves()
-            if cc is not None:
-                ch = interp_curve(cc, (cc[0][0] + cc[-1][0]) / 2)
-            if dc is not None:
-                lo, hi = dc[0][1], dc[-1][1]
-        return ch, lo, hi
+    def battery_rt_curve(self) -> tuple[list[tuple[float, float]], list[float] | None]:
+        """The round trip against power (charged and given back at that power), and the range of power where it
+        was measured (None: from the settings).
 
-    def battery_eff_curves(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
-        """The (charge, discharge) efficiency against AC power as the plan uses it: learned, else from the options."""
+        Only the round trip is measured: splitting it into charging and discharging hangs on the battery's true
+        capacity, which no meter gives. One source measures it: the smart plug when there is one, else the battery
+        itself (its energy counters, else its power and state of charge), never the two mixed: a plug that reads
+        a little off against the battery would make every comparison of the two wrong."""
         bat = self.battery
         assert bat is not None
         r = bat.adapter.reading()
-        ch, lo, hi = self.battery_efficiencies()
-        cc, dc = self.battery_curves()
-        top = r.max_discharge_w or 0.0
-        cc, dc = list(cc or [(0.0, ch)]), list(dc or ([(top * 0.2, lo), (top, hi)] if top > 0 else [(0.0, hi)]))
-        rt = self.battery_measured_roundtrip()
-        if rt is not None:
-            # the level from the energy meters (plug, else the battery's counters), the shape against power from
-            # the runs or the settings: both directions scaled alike so the round trip matches what was measured
-            now = interp_curve(cc, r.max_charge_w or cc[-1][0]) * interp_curve(dc, max(1.0, top / 2 or dc[-1][0]))
-            if now > 0:
-                k = (rt / now) ** 0.5
-                cc = [(w, min(1.0, max(0.3, e * k))) for w, e in cc]
-                dc = [(w, min(1.0, max(0.3, e * k))) for w, e in dc]
-        return cc, dc
+        top = max(r.max_charge_w or 0.0, r.max_discharge_w or 0.0)
+        curve = [(top, _f(roundtrip_setting(bat.conf), CONF_ROUNDTRIP_EFF))]  # the setting: the same at every power
+        seen = None
+        if self.self_tuning:
+            cc, dc = bat.energy.curves(r.capacity_kwh or 0.0, clamp=False)
+            if cc and dc:
+                # out against in at the same power: the capacity drops out
+                ws = sorted({w for w, _ in cc} | {w for w, _ in dc})
+                curve = [(w, interp_curve(cc, w) * interp_curve(dc, w)) for w in ws]
+                seen = [ws[0], ws[-1]]
+            rt = self.battery_measured_roundtrip()
+            if rt is not None:
+                # the level from the energy meter over whole cycles, the shape against power from the runs
+                ref = (seen[0] + seen[1]) / 2 if seen else (top / 2 or curve[-1][0])
+                now = interp_curve(curve, ref)
+                if now > 0:
+                    curve = [(w, v * rt / now) for w, v in curve]
+        return [(w, min(1.0, max(0.3, v))) for w, v in curve], seen
+
+    def battery_eff_curves(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+        """The (charge, discharge) efficiency against AC power as the plan uses it: the round trip at that power,
+        split evenly (only the round trip is known)."""
+        curve, _seen = self.battery_rt_curve()
+        half = [(w, v ** 0.5) for w, v in curve]
+        return half, list(half)
 
     def battery_measured_roundtrip(self) -> float | None:
         """The round trip measured with energy meters: the smart plug, else the battery's own counters (live cycles,
@@ -1030,25 +1028,19 @@ class HomeEMSRuntime:
         if bat is None:
             return None
         r = bat.adapter.reading()
-        cc_l, dc_l = self.battery_curves()
-        cc, dc = self.battery_eff_curves()
-        max_c, max_d = r.max_charge_w or 0.0, r.max_discharge_w or 0.0
-        top = max(max_c, max_d)
+        curve, seen = self.battery_rt_curve()
+        top = max(r.max_charge_w or 0.0, r.max_discharge_w or 0.0)
         if top <= 0:
             return None
-        rt_c = interp_curve(cc, max_c or cc[-1][0])  # the round trip: charged at full power, given back at P
         points = []
         for k in range(1, 41):
             w = top * k / 40
-            ec = interp_curve(cc, w) if w <= max_c + 1 else None
-            ed = interp_curve(dc, w) if w <= max_d + 1 else None
-            points.append([round(w), _r3(ec), _r3(ed), _r3(rt_c * ed if ed is not None else None)])
+            points.append([round(w), _r3(interp_curve(curve, w))])  # charged and given back at this power
         return {
-            "points": points, "max_charge_w": round(max_c), "max_discharge_w": round(max_d),
+            "points": points, "max_charge_w": round(r.max_charge_w or 0.0), "max_discharge_w": round(r.max_discharge_w or 0.0),
             # where it was measured (the rest is held flat, or comes from the options)
-            "charge_seen": [round(cc_l[0][0]), round(cc_l[-1][0])] if cc_l else None,
-            "discharge_seen": [round(dc_l[0][0]), round(dc_l[-1][0])] if dc_l else None,
-            "learned": bool(cc_l or dc_l), "roundtrip_now": _r3(self.battery_roundtrip()),
+            "seen": [round(seen[0]), round(seen[1])] if seen else None,
+            "learned": seen is not None, "roundtrip_now": _r3(self.battery_roundtrip()),
             "runs": [bat.energy.charge_runs, bat.energy.discharge_runs], "meter_runs": bat.energy.meter_runs,
             # the smart plug in front of the battery, when there is one: a second measurement
             "plug_w": _r0(read(self.hass, bat.conf.get(CONF_AC_POWER), "power")) if bat.conf.get(CONF_AC_POWER) else None,
@@ -1067,13 +1059,6 @@ class HomeEMSRuntime:
             "test_range": bat.energy.test_range,
             "test_at": int(bat.energy.test_at * 1000) if bat.energy.test_at else None,
         }
-
-    def battery_curves(self) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
-        """The learned (charge, discharge) efficiency against power, None per direction while still learning."""
-        bat = self.battery
-        if bat is None or not self.self_tuning:
-            return None, None
-        return bat.energy.curves(bat.adapter.reading().capacity_kwh or 0.0)
 
     # ------------------------------------------------------------- chargers
     async def _control_charger(
@@ -1762,17 +1747,16 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is not None and bat.tuner is not None:
             g, m = bat.pi.config, bat.tuner.model
-            ch, _lo, hi = self.battery_efficiencies()
+            curve, seen = self.battery_rt_curve()
             out["battery"] = {
                 "kp": round(g.kp, 3), "ki": round(g.ki, 3), "settle_s": round(g.settle_s, 1),
                 "fits": bat.tuner.fits, "oscillations": bat.tuner.oscillations,
                 "gain": round(m.gain, 2) if m else None, "dead_time_s": round(m.dead_time_s, 1) if m else None,
                 "time_constant_s": round(m.time_constant_s, 1) if m else None,
-                "charge_efficiency": round(ch, 3), "discharge_efficiency": round(hi, 3),
+                "roundtrip_efficiency": round(interp_curve(curve, (curve[0][0] + curve[-1][0]) / 2), 3),
                 "charge_runs": bat.energy.charge_runs, "discharge_runs": bat.energy.discharge_runs,
-                # the efficiency against power: [[W, efficiency], ...] once learned
-                "charge_curve": [[w, round(e, 3)] for w, e in (self.battery_curves()[0] or [])],
-                "discharge_curve": [[w, round(e, 3)] for w, e in (self.battery_curves()[1] or [])],
+                # the round trip against power: [[W, efficiency], ...] once learned
+                "roundtrip_curve": [[round(w), round(e, 3)] for w, e in curve] if seen else [],
             }
         out["chargers"] = {
             sid: {"ratio": round(ch.power_ratio.value, 3) if ch.power_ratio.value is not None else None,

@@ -281,11 +281,10 @@ async def test_websocket_plan(hass: HomeAssistant, entry: MockConfigEntry, freez
     assert data["chargers"][0]["name"] == "Driveway"
     # a measured device: shown with its power, never planned or controlled
     assert [m["name"] for m in data["monitors"]] == ["Washer"] and data["monitors"][0]["power_w"] == 120
-    # the efficiency curves: charge, discharge and round trip against power, up to the battery's maximum
+    # the round trip against power, up to the battery's maximum (only the round trip is measured)
     eff = data["battery"]["efficiency"]
-    assert eff["points"] and all(len(q) == 4 for q in eff["points"])
-    w, c, dis, rt = eff["points"][-1]
-    assert dis is not None and rt == round(eff["points"][-1][3], 3) and 0.5 <= rt <= 1
+    assert eff["points"] and all(len(q) == 2 for q in eff["points"])
+    assert all(0.3 <= q[1] <= 1 for q in eff["points"]) and eff["seen"] is None and not eff["learned"]
     assert [a["name"] for a in data["appliances"]] == ["Dishwasher"]
     app = data["appliances"][0]
     assert app["status"] == "waiting" and app["planned_start"]
@@ -440,12 +439,35 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     assert stats["roundtrip"] == round(80 / (100 - 1.0), 4)  # 20 % of 5 kWh is still in the battery
     info = rt.battery_efficiency_info()
     assert info["counters"] == [812.5, 700.25] and info["counter_stats"] == stats
-    # the counters' round trip sets the level of the curves the plan uses (charged at full power, given back at half)
-    r = rt.battery.adapter.reading()
-    cc, dc = rt.battery_eff_curves()
+    # the counters' round trip sets the level of the round-trip curve; the plan gets it split evenly
     from custom_components.homeems.core.timeline import interp_curve
-    got = interp_curve(cc, r.max_charge_w) * interp_curve(dc, r.max_discharge_w / 2)
-    assert abs(got - stats["roundtrip"]) < 0.01 and info["rt_meas"]["roundtrip"] == round(stats["roundtrip"], 3)
+    r = rt.battery.adapter.reading()
+    mid = max(r.max_charge_w, r.max_discharge_w) / 2
+    curve, _seen = rt.battery_rt_curve()
+    assert abs(interp_curve(curve, mid) - stats["roundtrip"]) < 0.01 and info["rt_meas"]["roundtrip"] == round(stats["roundtrip"], 3)
+    cc, dc = rt.battery_eff_curves()
+    assert cc == dc and abs(interp_curve(cc, mid) ** 2 - stats["roundtrip"]) < 0.01
+
+
+async def test_battery_learns_only_the_round_trip_per_power(hass: HomeAssistant, entry: MockConfigEntry,
+                                                            freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runs give charging and discharging against a capacity that may be off (charging over 100%): only
+    their product per power counts, split evenly for the plan."""
+    from custom_components.homeems.core.timeline import interp_curve
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    monkeypatch.setattr(bat.energy, "curves", lambda cap, clamp=True: (
+        [(500.0, 1.04), (2500.0, 1.02)], [(500.0, 0.80), (2500.0, 0.88)]))
+    curve, seen = rt.battery_rt_curve()
+    assert seen == [500.0, 2500.0]
+    assert abs(interp_curve(curve, 500) - 0.832) < 0.002 and abs(interp_curve(curve, 2500) - 0.8976) < 0.002
+    cc, dc = rt.battery_eff_curves()
+    assert cc == dc and abs(interp_curve(cc, 2500) - 0.8976 ** 0.5) < 0.002
+    info = rt.battery_efficiency_info()
+    assert info["learned"] and info["seen"] == [500, 2500]
+    assert rt.tuning_info()["battery"]["roundtrip_curve"][0] == [500, 0.832]
 
 
 async def test_battery_plug_meter_counting_one_way_still_measures_both(hass: HomeAssistant, entry: MockConfigEntry,
@@ -522,3 +544,22 @@ def test_export_limit_zero_means_no_export() -> None:
     assert _export_limit(None) is None and _export_limit("") is None
     assert _export_limit(0) == 0.0 and _export_limit("800") == 800.0
     assert GridConnection(phases=1, fuse_a=25, export_limit_w=_export_limit(0)).max_export_w == 0.0
+
+
+async def test_old_charge_and_discharge_settings_become_one_round_trip(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                        freezer: FrozenDateTimeFactory) -> None:
+    """Set up before there was one field for the round trip: the old charge and discharge efficiencies give it."""
+    from custom_components.homeems.const import CONF_ROUNDTRIP_EFF, roundtrip_setting
+    from custom_components.homeems.core.timeline import interp_curve
+
+    old = {"name": "B", "charge_efficiency": 0.95, "discharge_efficiency_low": 0.9, "discharge_efficiency_high": 0.92}
+    assert roundtrip_setting(old) == {"name": "B", CONF_ROUNDTRIP_EFF: 0.874}
+    assert roundtrip_setting({CONF_ROUNDTRIP_EFF: 0.8, "charge_efficiency": 0.95,
+                              "discharge_efficiency_high": 0.95}) == {CONF_ROUNDTRIP_EFF: 0.8}
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.self_tuning = False
+    rt.battery.conf = {k: v for k, v in rt.battery.conf.items() if k != CONF_ROUNDTRIP_EFF} | {
+        "charge_efficiency": 0.95, "discharge_efficiency_high": 0.92}
+    curve, seen = rt.battery_rt_curve()
+    assert seen is None and abs(interp_curve(curve, 100) - 0.874) < 1e-6 and abs(interp_curve(curve, 2500) - 0.874) < 1e-6

@@ -211,8 +211,8 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
     battery = {
         "name": "Battery", "soc_entity": "sensor.bat_soc", "capacity_kwh": 5.0, "min_soc": 10, "max_soc": 100,
         "battery_power_invert": False, "control_type": "signed_number", "setpoint_entity": "number.bat_setpoint",
-        "setpoint_invert": False, "max_charge_w": 2500, "max_discharge_w": 2500, "charge_efficiency": 0.95,
-        "discharge_efficiency_low": 0.9, "discharge_efficiency_high": 0.95, "allow_grid_charge": True,
+        "setpoint_invert": False, "max_charge_w": 2500, "max_discharge_w": 2500, "roundtrip_efficiency": 0.9,
+         "allow_grid_charge": True,
         "allow_export": False, "wear_cost": 0, "write_min_delta_w": 15, "write_min_interval_s": 1, "response_s": 3,
         "measure_delay_s": 1, "mode_restore_s": 60,
     }

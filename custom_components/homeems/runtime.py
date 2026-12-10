@@ -42,7 +42,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
-    CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
+    CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
     CONF_SOC_ENTITY, CONF_CHARGE_EFF, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_EFF_HIGH, CONF_DISCHARGE_EFF_LOW, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
@@ -84,6 +84,7 @@ from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.timeline import interp_curve
+from .core.efficiency_test import EfficiencyTest, TestRefused
 from .core.tariff import Tariff
 
 _LOGGER = logging.getLogger(__name__)
@@ -120,6 +121,7 @@ class BatteryRuntime:
     adapter: BatteryAdapter
     pi: ZeroGridController
     mode: str = MODE_AUTO
+    test: EfficiencyTest | None = None  # an efficiency test in progress (or the last one, finished)
     ledger: ChargeCostLedger = field(default_factory=ChargeCostLedger)
     decision: BatteryDecision | None = None
     setpoint_w: float = 0.0
@@ -176,6 +178,10 @@ class ChargerRuntime:
 
 def _r3(v: float | None) -> float | None:
     return round(v, 3) if v is not None else None
+
+
+def _r0(v: float | None) -> float | None:
+    return round(v) if v is not None else None
 
 
 @dataclass
@@ -646,7 +652,7 @@ class HomeEMSRuntime:
             trade_reserve_soc=self.trade_buffer(now)[0],
             keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
         )
-        decision = decide(inputs)
+        decision = self._efficiency_test_decision(now, bat, r, headroom) or decide(inputs)
         bat.decision = decision
         self._track_sale(bat, r, decision)
         if decision.kind == "off":
@@ -674,6 +680,70 @@ class HomeEMSRuntime:
                     self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_stall_kick", "message": msg})
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
+
+    def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, headroom_w: float) -> BatteryDecision | None:
+        """While an efficiency test runs: its fixed power (charging no more than the grid connection allows)."""
+        test = bat.test
+        normal = type(bat.energy).min_delta
+        if test is None or not test.running:
+            bat.energy.min_delta = normal  # the test's shorter runs end with the test
+            return None
+        if not self.active:
+            test.stop()  # back in shadow mode: HomeEMS no longer drives the battery
+            self._notify()
+            return None
+        sp = test.setpoint(now, r.soc, r.min_soc, r.max_soc, bat.energy.charge_runs, bat.energy.discharge_runs)
+        if test.new_step:
+            bat.energy.restart()  # one run per power: the run in progress was (partly) at another power
+            bat.energy.min_delta = test.delta
+            test.new_step = False
+            self._notify()
+        if sp is None:
+            bat.energy.min_delta = normal
+            _LOGGER.info("Battery efficiency test %s", test.state)
+            self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "efficiency_test", "state": test.state,
+                                                         "skipped": test.skipped})
+            self._schedule_save()
+            self._notify()
+            return None
+        if sp > 0:
+            sp = min(sp, headroom_w)
+        return BatteryDecision("fixed", sp, reason="efficiency_test")
+
+    def start_efficiency_test(self) -> None:
+        """Start a battery efficiency test; raises :class:`TestRefused` (``shadow``, ``no_battery``, ...)."""
+        bat = self.battery
+        if bat is None:
+            raise TestRefused("no_battery")
+        if not self.active:
+            raise TestRefused("shadow")
+        r = bat.adapter.reading()
+        if r.soc is None:
+            raise TestRefused("soc_unknown")
+        bat.test = EfficiencyTest.plan(time.time(), r.soc, r.min_soc, r.max_soc, r.max_charge_w or 0.0,
+                                       r.max_discharge_w or 0.0, bat.energy.charge_runs, bat.energy.discharge_runs,
+                                       r.capacity_kwh)
+        _LOGGER.info("Battery efficiency test started: %s", bat.test.steps)
+        self._notify()
+
+    async def async_forget_efficiency(self) -> None:
+        """Wipe the learned battery efficiency (runs and curves); learning starts again from now."""
+        bat = self.battery
+        if bat is None:
+            return
+        if bat.test is not None and bat.test.running:
+            bat.test.stop()
+        bat.energy.forget(time.time())
+        self._fits_seeded = True  # and not again from the history before now
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    def stop_efficiency_test(self) -> None:
+        bat = self.battery
+        if bat is not None and bat.test is not None and bat.test.running:
+            bat.test.stop()
+            self._notify()
 
     def _track_sale(self, bat: BatteryRuntime, r, decision: BatteryDecision) -> None:
         """Remember a sale until the battery is clearly recharged above the buffer."""
@@ -792,7 +862,9 @@ class HomeEMSRuntime:
         dt = now - bat.last_t if bat.last_t else 0.0
         bat.last_t = now
         if r.power_w is not None and dt < 10:
-            bat.energy.observe(r.soc, r.power_w, dt)
+            ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
+            ac_kwh = read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy") if bat.conf.get(CONF_AC_ENERGY) else None
+            bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh)
         tuner = bat.tuner
         if tuner is None:
             return
@@ -879,6 +951,11 @@ class HomeEMSRuntime:
             "charge_seen": [round(cc_l[0][0]), round(cc_l[-1][0])] if cc_l else None,
             "discharge_seen": [round(dc_l[0][0]), round(dc_l[-1][0])] if dc_l else None,
             "learned": bool(cc_l or dc_l), "roundtrip_now": _r3(self.battery_roundtrip()),
+            "runs": [bat.energy.charge_runs, bat.energy.discharge_runs], "meter_runs": bat.energy.meter_runs,
+            # the smart plug in front of the battery, when there is one: a second measurement
+            "plug_w": _r0(read(self.hass, bat.conf.get(CONF_AC_POWER), "power")) if bat.conf.get(CONF_AC_POWER) else None,
+            "plug_kwh": _r3(read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy")) if bat.conf.get(CONF_AC_ENERGY) else None,
+            "has_plug": bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)),
         }
 
     def battery_curves(self) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
@@ -1377,6 +1454,10 @@ class HomeEMSRuntime:
             return
         days = max(1, int(_f(self.conf, CONF_HISTORY_DAYS)))
         start = tz_now - timedelta(days=days)
+        if bat.energy.reset_at:  # wiped: only what came after counts
+            start = max(start, datetime.fromtimestamp(bat.energy.reset_at, tz_now.tzinfo))
+        if start >= tz_now - timedelta(hours=1):
+            return
         soc = (await state_series(self.hass, [soc_id], start, tz_now)).get(soc_id) or []
         data = await state_series(self.hass, ids[1:], start, tz_now, "power")
         if signed:

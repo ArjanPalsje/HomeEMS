@@ -367,3 +367,36 @@ async def test_measured_device_energy_meter(hass: HomeAssistant, entry: MockConf
     assert q["f"] is not None and len(q["f"]) == 3 and all(len(x) == 5 for x in q["f"] if x)
     assert q["pk"] is not None and q["pk"][1] >= q["pk"][2]
     assert abs(rt.monitor_today_kwh(m) - 0.25) < 0.005
+
+
+async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """The efficiency test needs control; it then holds the battery at its first power until it is stopped."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    await _setup(hass, entry, freezer)
+    switch = _entity(hass, "battery_efficiency_test")
+    with pytest.raises(HomeAssistantError):  # shadow mode: HomeEMS does not drive the battery
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    writes = async_mock_service(hass, "number", "set_value")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "control_active")}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    for _ in range(3):
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert hass.states.get(switch).state == "on"
+    bat = entry.runtime_data.battery
+    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 800  # charging first, at 40 % of 2 kW
+    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 800
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
+    assert hass.states.get(switch).state == "off" and bat.test.state == "stopped"
+    assert bat.energy.min_delta < 8  # the test's short runs ...
+    freezer.tick(timedelta(seconds=1))
+    _set_states(hass)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert bat.energy.min_delta == 8  # ... end with the test
+    bat.energy.charge_runs = 2
+    await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_forget_efficiency")}, blocking=True)
+    assert bat.energy.charge_runs == 0 and bat.energy.reset_at > 0

@@ -74,6 +74,7 @@ const I18N = {
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
     r_plan_export: 'Selling to the grid: the house needs little and the export price is high now.',
     r_trade_reserve: 'Stopped selling: the buffer on top of the house use is reached.',
+    r_efficiency_test: 'Efficiency test: charging or discharging at a fixed power to measure the losses.',
     r_trade_buffer: 'Keeps the buffer: energy was sold, the rest stays until the battery is charged again.',
     r_export_price_negative: 'The export price is negative: only supplying the house, nothing to the grid.',
     r_zero_grid: 'Keeping the grid at zero: charging with surplus, supplying the house when needed.',
@@ -123,7 +124,7 @@ const I18N = {
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
     t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Efficiency by power', eff_learned: 'learned', eff_options: 'from the settings', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged at full power, given back at this power. Now about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
+    eff_title: 'Efficiency by power', eff_learned: 'learned', eff_options: 'from the settings', et_start: 'Start efficiency test', et_forget: 'Forget learned values', et_forget_confirm: 'Forget the learned battery efficiency? The curves start again from the settings and learn from what is measured from now on.', et_plug: 'Smart plug: {w} · meter {k}', et_source_plug: 'Measured with the smart plug ({n} runs with its meter), otherwise with the battery itself.', et_source_bat: 'Measured with the battery itself.', et_runs: '{c} charge and {d} discharge runs measured.', et_stop: 'Stop test', et_about: 'The test charges and then discharges at three powers (40%, 70% and full power), one measurement each, and takes about an hour and some 10–25% of the battery. Charging takes power from the grid; discharging above your use gives it back.', et_confirm: 'Start the efficiency test now? For about an hour the battery charges and discharges at fixed powers, also from and to the grid.', et_running: 'Test running: step {n} of {m}, {d} at {w} ({t}), about {l} left', et_charge: 'charging', et_discharge: 'discharging', et_done: 'Last test finished: the curve now covers all powers.', et_done_skip: 'Last test finished; {n} step(s) could not be measured.', et_stopped: 'Last test was stopped.', et_need_control: 'The test needs HomeEMS to control the devices (not shadow mode).', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged at full power, given back at this power. Now about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
@@ -190,6 +191,7 @@ const I18N = {
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
     r_plan_export: 'Verkoopt aan het net: het huis heeft weinig nodig en de terugleverprijs is nu hoog.',
     r_trade_reserve: 'Stopt met verkopen: de buffer bovenop het huisverbruik is bereikt.',
+    r_efficiency_test: 'Rendementstest: laadt of ontlaadt op een vast vermogen om de verliezen te meten.',
     r_trade_buffer: 'Houdt de buffer vast: er is verkocht, de rest blijft tot de accu weer geladen is.',
     r_export_price_negative: 'De terugleverprijs is negatief: levert alleen aan het huis, niets aan het net.',
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
@@ -236,7 +238,7 @@ const I18N = {
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Rendement per vermogen', eff_learned: 'geleerd', eff_options: 'uit de instellingen', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen op vol vermogen, teruggegeven op dit vermogen. Nu ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
+    eff_title: 'Rendement per vermogen', eff_learned: 'geleerd', eff_options: 'uit de instellingen', et_start: 'Rendementstest starten', et_forget: 'Geleerde waarden wissen', et_forget_confirm: 'Het geleerde accurendement wissen? De curves beginnen weer bij de instellingen en leren vanaf nu opnieuw van wat er gemeten wordt.', et_plug: 'Slimme stekker: {w} · meter {k}', et_source_plug: 'Gemeten met de slimme stekker ({n} runs met zijn meter), anders met de accu zelf.', et_source_bat: 'Gemeten met de accu zelf.', et_runs: '{c} laad- en {d} ontlaadruns gemeten.', et_stop: 'Test stoppen', et_about: 'De test laadt en ontlaadt daarna op drie vermogens (40%, 70% en vol vermogen), met per vermogen één meting. Dat duurt ongeveer een uur en kost zo’n 10–25% van de accu. Laden haalt stroom uit het net; ontladen boven je verbruik levert terug.', et_confirm: 'De rendementstest nu starten? De accu laadt en ontlaadt dan ongeveer een uur op vaste vermogens, ook uit en naar het net.', et_running: 'Test loopt: stap {n} van {m}, {d} op {w} ({t}), nog ongeveer {l}', et_charge: 'laden', et_discharge: 'ontladen', et_done: 'Laatste test klaar: de curve beslaat nu alle vermogens.', et_done_skip: 'Laatste test klaar; {n} stap(pen) konden niet gemeten worden.', et_stopped: 'Laatste test is gestopt.', et_need_control: 'De test moet de apparaten kunnen aansturen (niet in schaduwmodus).', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen op vol vermogen, teruggegeven op dit vermogen. Nu ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{y}{c}.', t_cons_year: ', dezelfde tijd van het jaar telt ook mee', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
@@ -1826,7 +1828,44 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     this.style.display = '';
     const e = b.efficiency, k = e.learned ? 'eff_learned' : 'eff_options';
     return `${this._head(this._config.title || f.s('eff_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s(k))}</span>`)}
-      <div class="one">${effChart(e, f, this.pal, true)}</div>`;
+      <div class="one">${effChart(e, f, this.pal, true)}${this._testRows(d, b, f)}</div>`;
+  }
+  // start / stop the efficiency test, and how far it is
+  _testRows(d, b, f) {
+    const ents = (d.entities || {})[b.id] || {}, ent = ents.battery_efficiency_test, t = b.efficiency_test, e = b.efficiency || {};
+    if (!ent) return '';
+    const runs = e.runs || [0, 0];
+    const info = [f.s('et_runs', { c: runs[0], d: runs[1] }) + ' ' + f.s(e.has_plug ? 'et_source_plug' : 'et_source_bat', { n: e.meter_runs || 0 })];
+    if (e.has_plug) info.push(f.s('et_plug', { w: e.plug_w == null ? '–' : f.watt(e.plug_w), k: e.plug_kwh == null ? '–' : `${e.plug_kwh.toFixed(2)} kWh` }));
+    const running = !!t && t.state === 'running';
+    let status = '';
+    if (running) {
+      const dur = s => { const m = Math.max(0, Math.round((s || 0) / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+      status = f.s('et_running', { n: t.step, m: t.steps, d: f.s(t.direction === 'charge' ? 'et_charge' : 'et_discharge'), w: f.watt(t.power_w),
+        t: dur(t.step_s), l: dur(Math.max(t.left_s || 0, 60)) });
+    } else if (t && t.state === 'done') status = t.skipped ? f.s('et_done_skip', { n: t.skipped }) : f.s('et_done');
+    else if (t && t.state === 'stopped') status = f.s('et_stopped');
+    return `<div class="why" style="font-size:.8em">${info.map(esc).join('<br>')}</div>
+      ${status ? `<div class="row"><span>${esc(status)}</span></div>` : ''}
+      ${running ? '' : `<div class="why" style="font-size:.8em">${esc(f.s('et_about'))}${d.active === false ? ' ' + esc(f.s('et_need_control')) : ''}</div>`}
+      <div class="btns"><button class="btn ${running ? '' : 'pri'}" id="efft" data-ent="${esc(ent)}" data-on="${running}">${esc(f.s(running ? 'et_stop' : 'et_start'))}</button>${ents.battery_forget_efficiency ? `<button class="btn" id="efff" data-ent="${esc(ents.battery_forget_efficiency)}">${esc(f.s('et_forget'))}</button>` : ''}</div>
+      ${this._etErr ? `<div class="why" style="color:var(--error-color,#db4437)">${esc(this._etErr)}</div>` : ''}`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    const btn = this.shadowRoot.getElementById('efft'), fb = this.shadowRoot.getElementById('efff');
+    if (fb) fb.addEventListener('click', () => {
+      if (window.confirm(f.s('et_forget_confirm'))) Store.act(this._hass, this.entryId, 'button', 'press', { entity_id: fb.dataset.ent });
+    });
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const on = btn.dataset.on === 'true';
+      if (!on && !window.confirm(f.s('et_confirm'))) return;
+      this._etErr = null;
+      try { await Store.act(this._hass, this.entryId, 'switch', on ? 'turn_off' : 'turn_on', { entity_id: btn.dataset.ent }); }
+      catch (e) { this._etErr = (e && e.message) || String(e); }
+      this.rerender();
+    });
   }
 }
 

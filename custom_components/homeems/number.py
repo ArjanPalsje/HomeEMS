@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import LOAD_MODELS, CONF_COMFORT_ENTITY, CONF_EV_SOC_ENTITY, CONF_MAX_TEMP, CONF_MIN_TEMP
+from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -95,11 +97,36 @@ class BatteryTradeNumber(HomeEMSEntity, NumberEntity):
         self.runtime.set_battery_trading(**{key: value})
 
 
+class BatteryTestStepNumber(HomeEMSEntity, NumberEntity):
+    """How much state of charge each part of a battery test charges or discharges: one setting per test."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_native_min_value, _attr_native_max_value, _attr_native_step = 2, 20, 1
+
+    def __init__(self, rt: HomeEMSRuntime, key: str = "battery_test_step", kind: str = KIND_ROUNDTRIP) -> None:
+        b = rt.battery
+        super().__init__(rt, key, b.subentry_id, b.name, "Battery")
+        self._attr_entity_category = EntityCategory.CONFIG
+        self._kind = kind
+
+    @property
+    def native_value(self) -> float | None:
+        b = self.runtime.battery
+        if b is None:
+            return None
+        return b.curve_pct if self._kind == KIND_CURVE else b.test_pct
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.runtime.set_test_pct(value, self._kind)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     if rt.battery is not None:
         async_add_entities([BatteryTradeNumber(rt, "battery_trade_margin", "trade_margin"),
-                            BatteryTradeNumber(rt, "battery_trade_reserve", "trade_reserve")],
+                            BatteryTradeNumber(rt, "battery_trade_reserve", "trade_reserve"),
+                            BatteryTestStepNumber(rt), BatteryTestStepNumber(rt, "battery_curve_test_step", KIND_CURVE)],
                            config_subentry_id=rt.battery.subentry_id)
     for sid, c in rt.chargers.items():
         entities = [

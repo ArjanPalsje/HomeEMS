@@ -510,7 +510,7 @@
                 "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging.",
                 "charge_power_entity": "Only when there is no battery power sensor with a sign.",
                 "discharge_power_entity": "Only when there is no battery power sensor with a sign.",
-                "ac_power_entity": "Optional: a smart plug in front of the battery (its power, W). A second measurement, at the socket: the efficiency is then learned from what really goes in and comes out.",
+                "ac_power_entity": "Optional: a smart plug in front of the battery (its power, W). A second measurement, at the socket: the efficiency is then learned from what really goes in and comes out. The plug must also show negative power when the battery discharges (power going back through it); many plugs only measure one way. HomeEMS checks this: a plug that does not show the way out is not used, and the battery is measured on its own.",
                 "ac_energy_entity": "Optional: the energy meter of that plug (kWh). More precise than summing the power; should count both charging and discharging.",
                 "charge_energy_entity": "Optional: the battery's own counter of energy charged (kWh, rising). Measures each run more precisely and, with the next field, gives the round trip over the last 30 days.",
                 "discharge_energy_entity": "Optional: the battery's own counter of energy discharged (kWh, rising)."
@@ -1324,6 +1324,14 @@
           "fast": "Fast",
           "smart": "Smart (cheapest)"
         }
+      },
+      "battery_efficiency_mode": {
+        "name": "Battery efficiency",
+        "state": {
+          "internet": "Published curve (internet)",
+          "roundtrip": "Round-trip test",
+          "curve": "Charge and discharge test"
+        }
       }
     },
     "number": {
@@ -1350,6 +1358,12 @@
       },
       "battery_trade_reserve": {
         "name": "Trading: buffer on top of house use"
+      },
+      "battery_test_step": {
+        "name": "Round-trip test: step"
+      },
+      "battery_curve_test_step": {
+        "name": "Charge and discharge test: step"
       }
     },
     "time": {
@@ -1379,7 +1393,13 @@
         "name": "Controlled by HomeEMS"
       },
       "battery_efficiency_test": {
-        "name": "Efficiency test"
+        "name": "Round-trip test"
+      },
+      "battery_curve_test": {
+        "name": "Charge and discharge test"
+      },
+      "battery_efficiency_learning": {
+        "name": "Learn the efficiency from use"
       }
     },
     "button": {
@@ -1397,6 +1417,12 @@
       },
       "battery_forget_efficiency": {
         "name": "Forget learned efficiency"
+      },
+      "battery_test_pause": {
+        "name": "Pause battery test"
+      },
+      "battery_test_resume": {
+        "name": "Resume battery test"
       }
     },
     "binary_sensor": {
@@ -1513,7 +1539,7 @@
       "message": "The battery's state of charge is unknown, so the test cannot run."
     },
     "efficiency_test_no_room": {
-      "message": "The battery needs about 30 % of room to charge or to discharge for the test. Try again when it is fuller or emptier."
+      "message": "The battery needs room to charge or to discharge one step of the test (the chosen step plus about 2 %). Try again when it is fuller or emptier."
     },
     "efficiency_test_no_power": {
       "message": "The battery's maximum charge and discharge power are unknown, so the test cannot run."
@@ -1523,6 +1549,12 @@
     },
     "efficiency_test_no_grid_charge": {
       "message": "The efficiency test charges the battery from the grid, and charging from the grid is turned off in the battery's settings."
+    },
+    "efficiency_test_running": {
+      "message": "A battery test is already running or paused. Resume or stop it first."
+    },
+    "efficiency_test_not_paused": {
+      "message": "There is no paused battery test to resume."
     }
   }
 }

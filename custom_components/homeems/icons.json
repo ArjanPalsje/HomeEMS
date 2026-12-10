@@ -71,6 +71,9 @@
       },
       "ev_mode": {
         "default": "mdi:ev-plug-type2"
+      },
+      "battery_efficiency_mode": {
+        "default": "mdi:battery-heart-variant"
       }
     },
     "number": {
@@ -85,6 +88,12 @@
       },
       "ev_manual_soc": {
         "default": "mdi:car-battery"
+      },
+      "battery_test_step": {
+        "default": "mdi:percent"
+      },
+      "battery_curve_test_step": {
+        "default": "mdi:percent"
       }
     },
     "time": {
@@ -108,7 +117,13 @@
         "default": "mdi:calendar-sync"
       },
       "battery_efficiency_test": {
-        "default": "mdi:battery-heart-variant"
+        "default": "mdi:battery-sync"
+      },
+      "battery_curve_test": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "battery_efficiency_learning": {
+        "default": "mdi:school"
       }
     },
     "button": {
@@ -123,6 +138,12 @@
       },
       "battery_forget_efficiency": {
         "default": "mdi:battery-sync"
+      },
+      "battery_test_pause": {
+        "default": "mdi:pause"
+      },
+      "battery_test_resume": {
+        "default": "mdi:play"
       }
     },
     "binary_sensor": {

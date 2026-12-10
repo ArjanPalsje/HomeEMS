@@ -176,6 +176,11 @@ CONF_DIRECTION_DISCHARGE = "direction_discharge_option"
 CONF_MAX_CHARGE_W = "max_charge_w"
 CONF_MAX_DISCHARGE_W = "max_discharge_w"
 CONF_ROUNDTRIP_EFF = "roundtrip_efficiency"
+# which efficiency the plan uses: the published curve, or what the round-trip or charge and discharge test measured
+EFF_MODE_INTERNET = "internet"
+EFF_MODE_ROUNDTRIP = "roundtrip"
+EFF_MODE_CURVE = "curve"
+EFF_MODES = [EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODE_CURVE]
 # until 1.0: charging and discharging set apart; now only the round trip (their product) is used
 LEGACY_CHARGE_EFF = "charge_efficiency"
 LEGACY_DISCHARGE_EFF_LOW = "discharge_efficiency_low"

@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN, LOAD_MODELS
-from .core.efficiency_test import TestRefused
+from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP, TestRefused
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -71,25 +71,47 @@ class BatteryTradingSwitch(HomeEMSEntity, SwitchEntity):
 
 
 class EfficiencyTestSwitch(HomeEMSEntity, SwitchEntity):
-    """On: the battery charges and discharges at a few fixed powers to measure its efficiency curve."""
+    """On: the round-trip test (``battery_efficiency_test``) or the charge and discharge test
+    (``battery_curve_test``) runs: the battery charges and discharges a fixed share at a few powers."""
 
-    def __init__(self, rt: HomeEMSRuntime) -> None:
+    def __init__(self, rt: HomeEMSRuntime, key: str = "battery_efficiency_test", kind: str = KIND_ROUNDTRIP) -> None:
         b = rt.battery
-        super().__init__(rt, "battery_efficiency_test", b.subentry_id, b.name, "Battery")
+        super().__init__(rt, key, b.subentry_id, b.name, "Battery")
+        self._kind = kind
 
     @property
     def is_on(self) -> bool:
         b = self.runtime.battery
-        return bool(b and b.test and b.test.running)
+        return bool(b and b.test and b.test.active and b.test.kind == self._kind)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         try:
-            self.runtime.start_efficiency_test()
+            self.runtime.start_efficiency_test(self._kind)
         except TestRefused as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=f"efficiency_test_{err.reason}") from err
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self.runtime.stop_efficiency_test()
+        if self.is_on:
+            self.runtime.stop_efficiency_test()
+
+
+class EfficiencyLearningSwitch(HomeEMSEntity, SwitchEntity):
+    """On: what everyday use measures adjusts the battery's efficiency, whichever curve is used."""
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        b = rt.battery
+        super().__init__(rt, "battery_efficiency_learning", b.subentry_id, b.name, "Battery")
+        self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.runtime.battery and self.runtime.battery.eff_learning)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.runtime.set_efficiency_learning(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.set_efficiency_learning(False)
 
 
 class AutoScheduleSwitch(HomeEMSEntity, SwitchEntity):
@@ -132,7 +154,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ControlSwitch(rt), SelfTuningSwitch(rt)])
     if rt.battery is not None:
-        async_add_entities([BatteryTradingSwitch(rt), EfficiencyTestSwitch(rt)], config_subentry_id=rt.battery.subentry_id)
+        async_add_entities([BatteryTradingSwitch(rt), EfficiencyTestSwitch(rt),
+                            EfficiencyTestSwitch(rt, "battery_curve_test", KIND_CURVE), EfficiencyLearningSwitch(rt)],
+                           config_subentry_id=rt.battery.subentry_id)
     for sid in rt.appliances:
         async_add_entities([AutoScheduleSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.loads:

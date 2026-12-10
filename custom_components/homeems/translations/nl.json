@@ -510,7 +510,7 @@
                 "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen.",
                 "charge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
                 "discharge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
-                "ac_power_entity": "Optioneel: een slimme stekker voor de accu (zijn vermogen, W). Een tweede meting, aan het stopcontact: het rendement wordt dan geleerd uit wat er echt in en uit gaat.",
+                "ac_power_entity": "Optioneel: een slimme stekker voor de accu (zijn vermogen, W). Een tweede meting, aan het stopcontact: het rendement wordt dan geleerd uit wat er echt in en uit gaat. De stekker moet ook negatief vermogen laten zien als de accu ontlaadt (stroom die terug door de stekker gaat); veel stekkers meten maar één kant op. HomeEMS controleert dit: een stekker die de weg terug niet ziet wordt niet gebruikt, en dan wordt met de accu zelf gemeten.",
                 "ac_energy_entity": "Optioneel: de energiemeter van die stekker (kWh). Nauwkeuriger dan het vermogen optellen; moet zowel laden als ontladen tellen.",
                 "charge_energy_entity": "Optioneel: de eigen teller van de accu voor geladen energie (kWh, oplopend). Meet elke run nauwkeuriger en geeft, samen met het volgende veld, het rendement heen en terug over de laatste 30 dagen.",
                 "discharge_energy_entity": "Optioneel: de eigen teller van de accu voor ontladen energie (kWh, oplopend)."
@@ -1324,6 +1324,14 @@
           "fast": "Snel",
           "smart": "Slim (goedkoopst)"
         }
+      },
+      "battery_efficiency_mode": {
+        "name": "Accurendement",
+        "state": {
+          "internet": "Gepubliceerde curve (internet)",
+          "roundtrip": "Round-trip-test",
+          "curve": "Losse laad- en ontlaadtest"
+        }
       }
     },
     "number": {
@@ -1350,6 +1358,12 @@
       },
       "battery_trade_reserve": {
         "name": "Handelen: buffer bovenop huisverbruik"
+      },
+      "battery_test_step": {
+        "name": "Round-trip-test: stap"
+      },
+      "battery_curve_test_step": {
+        "name": "Losse laad- en ontlaadtest: stap"
       }
     },
     "time": {
@@ -1379,7 +1393,13 @@
         "name": "Gestuurd door HomeEMS"
       },
       "battery_efficiency_test": {
-        "name": "Rendementstest"
+        "name": "Round-trip-test"
+      },
+      "battery_curve_test": {
+        "name": "Losse laad- en ontlaadtest"
+      },
+      "battery_efficiency_learning": {
+        "name": "Rendement bijleren uit gebruik"
       }
     },
     "button": {
@@ -1397,6 +1417,12 @@
       },
       "battery_forget_efficiency": {
         "name": "Geleerd rendement wissen"
+      },
+      "battery_test_pause": {
+        "name": "Accutest pauzeren"
+      },
+      "battery_test_resume": {
+        "name": "Accutest hervatten"
       }
     },
     "binary_sensor": {
@@ -1513,7 +1539,7 @@
       "message": "De laadtoestand van de accu is onbekend, dus de test kan niet draaien."
     },
     "efficiency_test_no_room": {
-      "message": "De accu heeft voor de test ongeveer 30 % ruimte nodig om te laden of te ontladen. Probeer het opnieuw als hij voller of leger is."
+      "message": "De accu heeft ruimte nodig om één stap van de test te laden of te ontladen (de gekozen stap plus ongeveer 2 %). Probeer het opnieuw als hij voller of leger is."
     },
     "efficiency_test_no_power": {
       "message": "Het maximale laad- en ontlaadvermogen van de accu is onbekend, dus de test kan niet draaien."
@@ -1523,6 +1549,12 @@
     },
     "efficiency_test_no_grid_charge": {
       "message": "De rendementstest laadt de accu uit het net, en laden uit het net staat uit in de instellingen van de accu."
+    },
+    "efficiency_test_running": {
+      "message": "Er loopt al een accutest of er staat er een op pauze. Hervat of stop die eerst."
+    },
+    "efficiency_test_not_paused": {
+      "message": "Er is geen gepauzeerde accutest om te hervatten."
     }
   }
 }

@@ -6,8 +6,11 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import DOMAIN
+from .core.efficiency_test import TestRefused
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -44,6 +47,24 @@ class ForgetEfficiencyButton(HomeEMSEntity, ButtonEntity):
         await self.runtime.async_forget_efficiency()
 
 
+class BatteryTestButton(HomeEMSEntity, ButtonEntity):
+    """Pause the running battery test, or resume a paused one (the part that was going on starts again)."""
+
+    def __init__(self, rt: HomeEMSRuntime, key: str) -> None:
+        b = rt.battery
+        super().__init__(rt, key, b.subentry_id, b.name, "Battery")
+        self._key = key
+
+    async def async_press(self) -> None:
+        if self._key == "battery_test_pause":
+            self.runtime.pause_efficiency_test()
+            return
+        try:
+            self.runtime.resume_efficiency_test()
+        except TestRefused as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=f"efficiency_test_{err.reason}") from err
+
+
 class ApplianceButton(HomeEMSEntity, ButtonEntity):
     def __init__(self, rt: HomeEMSRuntime, sid: str, key: str) -> None:
         a = rt.appliances[sid]
@@ -61,7 +82,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ReplanButton(rt), ResetTuningButton(rt)])
     if rt.battery is not None:
-        async_add_entities([ForgetEfficiencyButton(rt)], config_subentry_id=rt.battery.subentry_id)
+        async_add_entities([ForgetEfficiencyButton(rt), BatteryTestButton(rt, "battery_test_pause"),
+                            BatteryTestButton(rt, "battery_test_resume")], config_subentry_id=rt.battery.subentry_id)
     for sid in rt.appliances:
         async_add_entities(
             [ApplianceButton(rt, sid, "appliance_schedule"), ApplianceButton(rt, sid, "appliance_cancel")],

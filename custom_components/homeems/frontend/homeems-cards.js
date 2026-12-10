@@ -124,7 +124,7 @@ const I18N = {
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
     t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Efficiency by power', eff_learned: 'learned', eff_options: 'from the settings', et_start: 'Start efficiency test', et_show: 'View measurements', et_hide: 'Hide measurements', et_details: 'Technical details and efficiency test', et_tech: 'Battery measurements', et_rt_meas: 'Round trip measured with {src} over {n} whole cycle(s): {v}. This sets the level of the curve; the state of charge only closes a cycle.', et_rt_open: 'Round trip with {src}: a cycle is measured once at least half the battery went in and out and it is back at about the same state of charge (now {i} in, {o} out).', et_rt_src_plug: 'the smart plug', et_rt_src_counter: 'the battery’s counters', et_counters: 'Battery counters: charged {i} · discharged {o}', et_counter_rt: 'Round trip by the battery’s own counters over {d} days: {v} ({i} in, {o} out, {s} still stored).', et_source_counter: 'Measured with the battery’s own energy counters ({n} runs), otherwise with its power.', et_monitor: 'Test progress', et_col_step: 'Step', et_col_got: 'Measured', et_col_got_plug: 'Measured (plug)', et_col_state: 'Result', et_s_measured: 'follows', et_s_measured_low: 'follows in part', et_s_no_response: 'below its minimum', et_s_limit: 'maximum reached', et_s_skipped: 'not needed (beyond the maximum)', et_s_soc_limit: 'battery full or empty', et_s_no_data: 'no measurement', et_s_stopped: 'stopped', et_s_grid_limited: 'limited by the grid connection', et_s_wait: 'waiting for the battery {s} s', et_s_settle: 'settling {s} s', et_s_measure: 'measuring {s} / 60 s', et_range: 'Range found: {r}', et_range_dir: '{d} {a} – {b}', et_range_set: ' (set: {w})', et_last: 'Last test {t}', et_now: 'Now: SoC {soc} · setpoint {sp} · battery {bw}', et_now_plug: ' · plug {pw}', et_wait: 'State-of-charge run: waiting for the percentage to change (now {soc}).', et_run: 'State-of-charge run (for the loss fit): {a} → {b} of {n} · {k} in {m}', et_chart_power: 'Power (kW)', et_chart_soc: 'State of charge (%)', et_setpoint: 'Setpoint', et_battery: 'Battery', et_plug_line: 'Smart plug', et_min: 'Minutes since the start', et_forget: 'Forget learned values', et_forget_confirm: 'Forget the learned battery efficiency? The curves start again from the settings and learn from what is measured from now on.', et_plug: 'Smart plug: {w} · meter {k}', et_source_plug: 'Measured with the smart plug only ({n} runs with its energy meter).', et_source_bat: 'Measured with the battery itself.', et_runs: '{c} charge and {d} discharge runs measured.', et_stop: 'Stop test', et_about: 'The test walks the whole range in steps of about 200 W: first charging, then discharging (or the other way round when the battery is full). Each step waits until the battery follows (some take a minute or more to wake up), settles for half a minute and measures for a minute; it finds the lowest and highest power the battery really follows, and meanwhile measures charge and discharge runs at all these powers (with a smart plug: by the plug only). It takes about 50 minutes and some 10–20% of the battery. Charging takes power from the grid; discharging above your use gives it back.', et_confirm: 'Start the efficiency test now? For about 50 minutes the battery charges and discharges in steps over its whole range, also from and to the grid.', et_running: 'Test running: step {n} of {m}, {d} at {w} ({t}), about {l} left', et_charge: 'charging', et_discharge: 'discharging', et_done: 'Last test finished.', et_done_skip: 'Last test finished; {n} step(s) could not be measured.', et_stopped: 'Last test was stopped.', et_need_control: 'The test needs HomeEMS to control the devices (not shadow mode).', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged and given back at this power. Only the round trip is measured, with one meter (the smart plug, else the battery itself). Now (charged at full power, given back at what the house uses) about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Round trip efficiency', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
+    eff_title: 'Efficiency by power', eff_learned: 'learned', eff_options: 'from the settings', et_start: 'Start efficiency test', et_show: 'View measurements', et_hide: 'Hide measurements', et_details: 'Technical details and efficiency test', et_tech: 'Battery measurements', et_rt_meas: 'Round trip measured with {src} over {n} whole cycle(s): {v}. This sets the level of the curve; the state of charge only closes a cycle.', et_rt_open: 'Round trip with {src}: a cycle is measured once at least half the battery went in and out and it is back at about the same state of charge (now {i} in, {o} out).', et_rt_src_plug: 'the smart plug', et_rt_src_counter: 'the battery’s counters', et_counters: 'Battery counters: charged {i} · discharged {o}', et_counter_rt: 'Round trip by the battery’s own counters over {d} days: {v} ({i} in, {o} out, {s} still stored).', et_source_counter: 'Measured with the battery’s own energy counters ({n} runs), otherwise with its power.', et_monitor: 'Test progress', et_col_step: 'Part', et_col_got: 'Measured', et_col_got_plug: 'Measured (plug)', et_col_state: 'Result', et_s_measured: 'follows', et_s_measured_low: 'measured (held back to {w})', et_s_no_response: 'below its minimum', et_s_limit: 'maximum reached', et_s_skipped: 'not needed (beyond the maximum)', et_s_soc_limit: 'battery full or empty', et_s_no_data: 'no measurement', et_s_stopped: 'stopped', et_s_grid_limited: 'limited by the grid connection', et_s_wait: 'waiting for the battery {s} s', et_s_settle: 'settling {s} s', et_s_measure: 'measuring {s} / 60 s', et_range: 'Range found: {r}', et_range_dir: '{d} {a} – {b}', et_range_set: ' (set: {w})', et_last: 'Last test {t}', et_now: 'Now: SoC {soc} · setpoint {sp} · battery {bw}', et_now_plug: ' · plug {pw}', et_wait: 'State-of-charge run: waiting for the percentage to change (now {soc}).', et_run: 'State-of-charge run (for the loss fit): {a} → {b} of {n} · {k} in {m}', et_chart_power: 'Power (kW)', et_chart_soc: 'State of charge (%)', et_setpoint: 'Setpoint', et_battery: 'Battery', et_plug_line: 'Smart plug', et_min: 'Minutes since the start', et_forget: 'Forget learned values', et_forget_confirm: 'Forget the learned battery efficiency? The curves start again from the settings and learn from what is measured from now on.', et_plug: 'Smart plug: {w} · meter {k}', et_source_plug: 'Measured with the smart plug only ({n} runs with its energy meter).', et_source_bat: 'Measured with the battery itself.', et_runs: '{c} charge and {d} discharge runs measured.', et_stop: 'Stop test', et_about: 'Both tests charge and discharge a share of the battery per part (the step set for each: {p}% for the round-trip test, {q}% for the charge and discharge test; a smaller step is quicker, a larger one more accurate) at 350, 800, 2500 and 3500 W (at most what the battery can do), counted from one change of the state of charge to the next, with one meter (the smart plug, else the battery itself). The round-trip test does each power once: the round trip per power. The charge and discharge test combines every charging power with every discharging power, twice over: the round trip of every combination and the shape of charging and discharging each (which share of the loss is which stays unknown; they are taken as equal at the middle power). Charging takes power from the grid; discharging above your use gives it back.', et_confirm: 'Start the round-trip test now? For about {t} the battery charges and discharges at four powers, also from and to the grid.', et_running: '{k} running: part {n} of {m}, {d} at {w} ({t}), about {l} left', et_charge: 'charging', et_discharge: 'discharging', et_done: 'Last test finished.', et_done_skip: 'Last test finished; {n} step(s) could not be measured.', et_stopped: 'Last test was stopped.', et_need_control: 'The test needs HomeEMS to control the devices (not shadow mode).', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged and given back at this power. Only the round trip is measured, with one meter (the smart plug, else the battery itself). Now (charged at full power, given back at what the house uses) about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Round trip efficiency', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal', et_confirm_curve: 'Start the charge and discharge test now? For about {t} the battery charges and discharges at every combination of four powers, also from and to the grid. HomeEMS does not optimise meanwhile.', et_s_start: 'waiting for the state of charge to change', et_s_progress: '{a} of {b}% · {m} min', et_s_too_slow: 'too slow (held back)', et_pairs: 'Round trip so far: {v}', em_title: 'Efficiency used for the plan', em_internet: 'Published curve', em_roundtrip: 'Round-trip test', em_curve: 'Charge and discharge test', em_at: '{v} at {w}', em_src_internet: 'Now: the published curve of {m}: {v}.', em_src_setting: 'No published values for this battery ({m}): the round trip from the settings is used.', em_src_test: 'Now: what the {k} measured on {t}.', em_not_tested: 'The {k} has not been done yet: the published curve is used until then.', em_model: 'Published for {m}: {v}.', em_learn_on: 'Learning from use: on; everyday use measures a round trip of {v}, which sets the level.', em_learn_wait: 'Learning from use: on; not enough measured yet.', em_learn_off: 'Learning from use: off.', em_learn_btn_on: 'Learning from use: on', em_learn_btn_off: 'Learning from use: off', em_res: '{k} of {t} ({p}% per part): {v}. In total {i} in, {o} out, {l} lost: {r}.', em_partial: '(stopped early: what was measured)', em_res_curve: 'Charging {c} · discharging {d} (taken as equal at {w}); the two halves differ by up to {a}.', em_step: 'Round-trip test: step (state of charge per part)', em_step_curve: 'Charge and discharge test: step', em_start_rt: '▶ Start round-trip test (~{t})', em_start_curve: '▶ Start charge and discharge test (~{t})', em_hdr_internet: 'published', em_hdr_setting: 'from the settings', em_hdr_roundtrip: 'round-trip test', em_hdr_curve: 'charge and discharge test', et_pause: 'Pause', et_resume: 'Resume', et_paused: '{k} paused at part {n} of {m}, about {l} left. Resume to go on: the part that was going on starts again.', info_more: 'More information', info_less: 'Less information', em_tests: 'Battery tests', plug_one_way: 'The smart plug shows no negative power while the battery discharges, so it cannot measure what comes out. HomeEMS does not use it and measures with the battery itself. Check whether the plug can measure power in both directions.',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
@@ -238,7 +238,7 @@ const I18N = {
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Rendement per vermogen', eff_learned: 'geleerd', eff_options: 'uit de instellingen', et_start: 'Rendementstest starten', et_show: 'Meetwaarden bekijken', et_hide: 'Meetwaarden verbergen', et_details: 'Technische details en rendementstest', et_tech: 'Metingen van de accu', et_rt_meas: 'Heen en terug gemeten met {src} over {n} hele cyclus/cycli: {v}. Dit bepaalt het niveau van de curve; de SoC sluit alleen een cyclus af.', et_rt_open: 'Heen en terug met {src}: een cyclus telt zodra minstens een halve accu erin en eruit is gegaan en hij weer op ongeveer dezelfde SoC staat (nu {i} in, {o} uit).', et_rt_src_plug: 'de slimme stekker', et_rt_src_counter: 'de accutellers', et_counters: 'Accutellers: geladen {i} · ontladen {o}', et_counter_rt: 'Heen en terug volgens de eigen tellers van de accu over {d} dagen: {v} ({i} in, {o} uit, {s} nog opgeslagen).', et_source_counter: 'Gemeten met de eigen energietellers van de accu ({n} runs), anders met zijn vermogen.', et_monitor: 'Voortgang van de test', et_col_step: 'Stap', et_col_got: 'Gemeten', et_col_got_plug: 'Gemeten (stekker)', et_col_state: 'Uitkomst', et_s_measured: 'volgt', et_s_measured_low: 'volgt deels', et_s_no_response: 'onder zijn minimum', et_s_limit: 'maximum bereikt', et_s_skipped: 'niet nodig (boven het maximum)', et_s_soc_limit: 'accu vol of leeg', et_s_no_data: 'geen meting', et_s_stopped: 'gestopt', et_s_grid_limited: 'begrensd door de aansluiting', et_s_wait: 'wacht op de accu {s} s', et_s_settle: 'inregelen {s} s', et_s_measure: 'meten {s} / 60 s', et_range: 'Gevonden bereik: {r}', et_range_dir: '{d} {a} – {b}', et_range_set: ' (ingesteld: {w})', et_last: 'Laatste test {t}', et_now: 'Nu: SoC {soc} · doel {sp} · accu {bw}', et_now_plug: ' · stekker {pw}', et_wait: 'SoC-run: wacht tot het percentage verandert (nu {soc}).', et_run: 'SoC-run (voor de verliesfit): {a} → {b} van {n} · {k} in {m}', et_chart_power: 'Vermogen (kW)', et_chart_soc: 'Laadtoestand (%)', et_setpoint: 'Doel', et_battery: 'Accu', et_plug_line: 'Slimme stekker', et_min: 'Minuten sinds de start', et_forget: 'Geleerde waarden wissen', et_forget_confirm: 'Het geleerde accurendement wissen? De curves beginnen weer bij de instellingen en leren vanaf nu opnieuw van wat er gemeten wordt.', et_plug: 'Slimme stekker: {w} · meter {k}', et_source_plug: 'Alleen gemeten met de slimme stekker ({n} runs met zijn energiemeter).', et_source_bat: 'Gemeten met de accu zelf.', et_runs: '{c} laad- en {d} ontlaadruns gemeten.', et_stop: 'Test stoppen', et_about: 'De test loopt het hele bereik af in stappen van ongeveer 200 W: eerst laden, dan ontladen (of andersom als de accu vol is). Elke stap wacht tot de accu volgt (sommige hebben een minuut of meer nodig om wakker te worden), regelt een halve minuut in en meet dan een minuut; zo vindt hij het laagste en hoogste vermogen dat de accu echt volgt, en ondertussen meet hij laad- en ontlaadruns op al die vermogens (met een slimme stekker: alleen via de stekker). Dat duurt ongeveer 50 minuten en kost zo’n 10–20% van de accu. Laden haalt stroom uit het net; ontladen boven je verbruik levert terug.', et_confirm: 'De rendementstest nu starten? De accu laadt en ontlaadt dan zo’n 50 minuten in stappen over zijn hele bereik, ook uit en naar het net.', et_running: 'Test loopt: stap {n} van {m}, {d} op {w} ({t}), nog ongeveer {l}', et_charge: 'laden', et_discharge: 'ontladen', et_done: 'Laatste test klaar.', et_done_skip: 'Laatste test klaar; {n} stap(pen) konden niet gemeten worden.', et_stopped: 'Laatste test is gestopt.', et_need_control: 'De test moet de apparaten kunnen aansturen (niet in schaduwmodus).', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen en teruggegeven op dit vermogen. Alleen de round-trip wordt gemeten, met één meter (de slimme stekker, anders de accu zelf). Nu (geladen op vol vermogen, teruggegeven op wat het huis gebruikt) ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement heen en terug', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
+    eff_title: 'Rendement per vermogen', eff_learned: 'geleerd', eff_options: 'uit de instellingen', et_start: 'Rendementstest starten', et_show: 'Meetwaarden bekijken', et_hide: 'Meetwaarden verbergen', et_details: 'Technische details en rendementstest', et_tech: 'Metingen van de accu', et_rt_meas: 'Heen en terug gemeten met {src} over {n} hele cyclus/cycli: {v}. Dit bepaalt het niveau van de curve; de SoC sluit alleen een cyclus af.', et_rt_open: 'Heen en terug met {src}: een cyclus telt zodra minstens een halve accu erin en eruit is gegaan en hij weer op ongeveer dezelfde SoC staat (nu {i} in, {o} uit).', et_rt_src_plug: 'de slimme stekker', et_rt_src_counter: 'de accutellers', et_counters: 'Accutellers: geladen {i} · ontladen {o}', et_counter_rt: 'Heen en terug volgens de eigen tellers van de accu over {d} dagen: {v} ({i} in, {o} uit, {s} nog opgeslagen).', et_source_counter: 'Gemeten met de eigen energietellers van de accu ({n} runs), anders met zijn vermogen.', et_monitor: 'Voortgang van de test', et_col_step: 'Deel', et_col_got: 'Gemeten', et_col_got_plug: 'Gemeten (stekker)', et_col_state: 'Uitkomst', et_s_measured: 'volgt', et_s_measured_low: 'gemeten (begrensd op {w})', et_s_no_response: 'onder zijn minimum', et_s_limit: 'maximum bereikt', et_s_skipped: 'niet nodig (boven het maximum)', et_s_soc_limit: 'accu vol of leeg', et_s_no_data: 'geen meting', et_s_stopped: 'gestopt', et_s_grid_limited: 'begrensd door de aansluiting', et_s_wait: 'wacht op de accu {s} s', et_s_settle: 'inregelen {s} s', et_s_measure: 'meten {s} / 60 s', et_range: 'Gevonden bereik: {r}', et_range_dir: '{d} {a} – {b}', et_range_set: ' (ingesteld: {w})', et_last: 'Laatste test {t}', et_now: 'Nu: SoC {soc} · doel {sp} · accu {bw}', et_now_plug: ' · stekker {pw}', et_wait: 'SoC-run: wacht tot het percentage verandert (nu {soc}).', et_run: 'SoC-run (voor de verliesfit): {a} → {b} van {n} · {k} in {m}', et_chart_power: 'Vermogen (kW)', et_chart_soc: 'Laadtoestand (%)', et_setpoint: 'Doel', et_battery: 'Accu', et_plug_line: 'Slimme stekker', et_min: 'Minuten sinds de start', et_forget: 'Geleerde waarden wissen', et_forget_confirm: 'Het geleerde accurendement wissen? De curves beginnen weer bij de instellingen en leren vanaf nu opnieuw van wat er gemeten wordt.', et_plug: 'Slimme stekker: {w} · meter {k}', et_source_plug: 'Alleen gemeten met de slimme stekker ({n} runs met zijn energiemeter).', et_source_bat: 'Gemeten met de accu zelf.', et_runs: '{c} laad- en {d} ontlaadruns gemeten.', et_stop: 'Test stoppen', et_about: 'Beide tests laden en ontladen per deel een stuk van de accu (de stap die per test is ingesteld: {p}% voor de round-trip-test, {q}% voor de losse laad- en ontlaadtest; een kleinere stap is sneller, een grotere nauwkeuriger) op 350, 800, 2500 en 3500 W (hooguit wat de accu kan), geteld van de ene verandering van de laadtoestand tot de volgende, met één meter (de slimme stekker, anders de accu zelf). De round-trip-test doet elk vermogen één keer: de round-trip per vermogen. De losse laad- en ontlaadtest combineert elk laadvermogen met elk ontlaadvermogen, twee keer: de round-trip van elke combinatie en de vorm van laden en ontladen elk apart (welk deel van het verlies bij welke hoort blijft onbekend; die worden gelijk genomen op het middelste vermogen). Laden haalt stroom uit het net; ontladen boven je verbruik levert terug.', et_confirm: 'De round-trip-test nu starten? De accu laadt en ontlaadt dan zo’n {t} op vier vermogens, ook uit en naar het net.', et_running: '{k} loopt: deel {n} van {m}, {d} op {w} ({t}), nog ongeveer {l}', et_charge: 'laden', et_discharge: 'ontladen', et_done: 'Laatste test klaar.', et_done_skip: 'Laatste test klaar; {n} stap(pen) konden niet gemeten worden.', et_stopped: 'Laatste test is gestopt.', et_need_control: 'De test moet de apparaten kunnen aansturen (niet in schaduwmodus).', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen en teruggegeven op dit vermogen. Alleen de round-trip wordt gemeten, met één meter (de slimme stekker, anders de accu zelf). Nu (geladen op vol vermogen, teruggegeven op wat het huis gebruikt) ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement heen en terug', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal', et_confirm_curve: 'De losse laad- en ontlaadtest nu starten? De accu laadt en ontlaadt dan zo’n {t} in elke combinatie van vier vermogens, ook uit en naar het net. HomeEMS optimaliseert in die tijd niet.', et_s_start: 'wacht tot de laadtoestand verandert', et_s_progress: '{a} van {b}% · {m} min', et_s_too_slow: 'te traag (begrensd)', et_pairs: 'Round-trip tot nu toe: {v}', em_title: 'Rendement voor de planning', em_internet: 'Gepubliceerde curve', em_roundtrip: 'Round-trip-test', em_curve: 'Losse laad- en ontlaadtest', em_at: '{v} bij {w}', em_src_internet: 'Nu: de gepubliceerde curve van {m}: {v}.', em_src_setting: 'Geen gepubliceerde waarden voor deze accu ({m}): de round-trip uit de instellingen wordt gebruikt.', em_src_test: 'Nu: wat de {k} op {t} gemeten heeft.', em_not_tested: 'De {k} is nog niet gedaan: tot dan wordt de gepubliceerde curve gebruikt.', em_model: 'Gepubliceerd voor {m}: {v}.', em_learn_on: 'Bijleren uit gebruik: aan; dagelijks gebruik meet een round-trip van {v}, die het niveau bepaalt.', em_learn_wait: 'Bijleren uit gebruik: aan; nog niet genoeg gemeten.', em_learn_off: 'Bijleren uit gebruik: uit.', em_learn_btn_on: 'Bijleren uit gebruik: aan', em_learn_btn_off: 'Bijleren uit gebruik: uit', em_res: '{k} van {t} ({p}% per deel): {v}. In totaal {i} erin, {o} eruit, {l} verloren: {r}.', em_partial: '(eerder gestopt: wat gemeten is)', em_res_curve: 'Laden {c} · ontladen {d} (gelijk genomen bij {w}); de twee helften verschillen hooguit {a}.', em_step: 'Round-trip-test: stap (laadtoestand per deel)', em_step_curve: 'Losse laad- en ontlaadtest: stap', em_start_rt: '▶ Round-trip-test starten (~{t})', em_start_curve: '▶ Losse laad- en ontlaadtest starten (~{t})', em_hdr_internet: 'gepubliceerd', em_hdr_setting: 'uit de instellingen', em_hdr_roundtrip: 'round-trip-test', em_hdr_curve: 'laad- en ontlaadtest', et_pause: 'Pauzeren', et_resume: 'Hervatten', et_paused: '{k} gepauzeerd bij deel {n} van {m}, nog ongeveer {l}. Hervat om verder te gaan: het deel dat bezig was begint opnieuw.', info_more: 'Meer informatie', info_less: 'Minder informatie', em_tests: 'Accutests', plug_one_way: 'De slimme stekker laat geen negatief vermogen zien als de accu ontlaadt, dus kan hij niet meten wat eruit komt. HomeEMS gebruikt hem niet en meet met de accu zelf. Kijk of de stekker vermogen in beide richtingen kan meten.',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{y}{c}.', t_cons_year: ', dezelfde tijd van het jaar telt ook mee', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
@@ -398,10 +398,11 @@ function effChart(e, f, p, bare = false) {
   const key = (c, t) => `<span><i class="swl" style="border-color:${c}"></i>${esc(t)}</span>`;
   const data = esc(JSON.stringify({ pts, L, iw, top: pts[pts.length - 1][0], W }));
   return `<div class="effc">${bare ? '' : `<div class="sect">${esc(f.s('eff_title'))}</div>`}
-    <div class="legend">${key(p.ink, f.s('eff_rt'))}</div>
+    <div class="legend">${key(p.ink, f.s('eff_rt'))}${e.roundtrip_now != null ? infoBtn('eff_chart', f) : ''}</div>
     <div style="position:relative"><svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;max-width:520px" data-eff="${data}" role="img"
       aria-label="${esc(f.s('eff_title'))}">${out.join('')}</svg><div class="tip"></div></div>
-    <div class="why" style="font-size:.8em">${esc(f.s('eff_power'))} (kW) · ${esc(f.s('eff_key'))}${e.roundtrip_now != null ? '<br>' + esc(f.s('eff_rt_note', { v: f.pct(e.roundtrip_now * 100) })) : ''}</div></div>`;
+    <div class="why" style="font-size:.8em">${esc(f.s('eff_power'))} (kW) · ${esc(f.s('eff_key'))}</div>
+    ${e.roundtrip_now != null ? infoText('eff_chart', esc(f.s('eff_rt_note', { v: f.pct(e.roundtrip_now * 100) })), 'font-size:.8em') : ''}</div>`;
 }
 
 function wireEffCharts(root, f, p) {
@@ -461,12 +462,12 @@ function effTestChart(t, f, p) {
   const H = 200, ticks = xt.map(v => `<text x="${X(t0 + v * 60).toFixed(1)}" y="${H - 6}" font-size="10" text-anchor="middle" fill="${p.ink2}">${Math.round(v)}</text>`).join('');
   const key = (c, txt, dash) => `<span><i class="swl" style="border-color:${c};${dash ? 'border-top-style:dashed' : ''}"></i>${esc(txt)}</span>`;
   const data = esc(JSON.stringify({ tr, t0, t1, L, iw, W }));
-  return `<div class="effc"><div class="legend">${key(p.ink2, f.s('et_setpoint'), true)}${key(p.battery, f.s('et_battery'))}${hasPlug ? key(p.discharge, f.s('et_plug_line')) : ''}${key(p.ink, f.s('et_chart_soc'))}</div>
+  return `<div class="effc"><div class="legend">${key(p.ink2, f.s('et_setpoint'), true)}${key(p.battery, f.s('et_battery'))}${hasPlug ? key(p.discharge, f.s('et_plug_line')) : ''}${key(p.ink, f.s('et_chart_soc'))}${infoBtn('et_chart', f)}</div>
     <div style="position:relative"><svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;max-width:520px" data-ett="${data}" role="img" aria-label="${esc(f.s('et_monitor'))}">
       <text x="${L}" y="6" font-size="9" fill="${p.ink2}">${esc(f.s('et_chart_power'))}</text>${top}
       <text x="${L}" y="120" font-size="9" fill="${p.ink2}">${esc(f.s('et_chart_soc'))}</text>${bot}${ticks}
       <line class="ex" x1="0" x2="0" y1="8" y2="176" stroke="${p.ink2}" stroke-width="1" visibility="hidden"/></svg><div class="tip"></div></div>
-    <div class="why" style="font-size:.8em">${esc(f.s('et_min'))}</div></div>`;
+    ${infoText('et_chart', esc(f.s('et_min')), 'font-size:.8em')}</div>`;
 }
 
 function wireEffTestCharts(root, f, p) {
@@ -564,6 +565,27 @@ class Fmt {
   }
 }
 
+// A small (i) that shows or hides an explanation, so the pages are not full of text. What is open stays open when
+// the card is drawn again (on every refresh).
+const INFO_OPEN = new Set();
+const infoBtn = (id, f) => {
+  const on = INFO_OPEN.has(id), t = esc(f.s(on ? 'info_less' : 'info_more'));
+  return `<button class="ib${on ? ' on' : ''}" data-info="${esc(id)}" aria-expanded="${on}" aria-label="${t}" title="${t}">i</button>`;
+};
+const infoText = (id, html, style) => `<div class="why info-t" data-info-t="${esc(id)}"${INFO_OPEN.has(id) ? '' : ' hidden'}${style ? ` style="${style}"` : ''}>${html}</div>`;
+function wireInfo(root, f) {
+  for (const b of root.querySelectorAll('button[data-info]')) b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    const id = b.dataset.info, on = !INFO_OPEN.has(id);
+    if (on) INFO_OPEN.add(id); else INFO_OPEN.delete(id);
+    for (const x of root.querySelectorAll('[data-info-t]')) if (x.dataset.infoT === id) x.hidden = !on;
+    for (const y of root.querySelectorAll('button[data-info]')) if (y.dataset.info === id) {
+      const t = f.s(on ? 'info_less' : 'info_more');
+      y.classList.toggle('on', on); y.setAttribute('aria-expanded', String(on)); y.setAttribute('aria-label', t); y.title = t;
+    }
+  });
+}
+
 const BASE_CSS = `
   :host{display:block}
   ha-card{padding:18px 20px;overflow:hidden;height:100%;box-sizing:border-box;border-radius:var(--ha-card-border-radius,16px)}
@@ -578,6 +600,13 @@ const BASE_CSS = `
   .x-notitle .hdr>.title,.x-notitle .eh .title{display:none}
   .x-notitle .hdr:not(:has(>:not(.title))){display:none}
   .x-nolegend .legend,.x-nolegend .lg,.x-nolegend .key{display:none}
+  .ib{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:20px;height:20px;margin:-2px 0 -2px 6px;
+      padding:0;border-radius:50%;border:1.5px solid var(--secondary-text-color);background:none;color:var(--secondary-text-color);
+      font:italic 700 12px/1 Georgia,'Times New Roman',serif;cursor:pointer;vertical-align:middle;flex:none;position:relative}
+  .ib::after{content:'';position:absolute;inset:-8px}
+  .ib:hover{border-color:var(--primary-color);color:var(--primary-color)}
+  .ib.on{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+  [data-info-t][hidden]{display:none!important}
   .x-nodetail .sub,.x-nodetail .why,.x-nodetail .bnote,.x-nodetail small,.x-nodetail .s,.x-nodetail .ls-sub{display:none}
   .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85em;color:var(--secondary-text-color);margin:2px 0 6px}
   .legend span{display:inline-flex;align-items:center;gap:6px} .legend .sep{width:1px;height:12px;background:var(--divider-color,rgba(0,0,0,.15))}
@@ -731,6 +760,7 @@ class HomeEMSBase extends HTMLElement {
     this._card.innerHTML = body;
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
     if (d && !d.error) wireEffCharts(this.shadowRoot, f, this.pal);
+    wireInfo(this.shadowRoot, f);
     this._applyCommon();
     if (h) this.style.minHeight = '';
   }
@@ -1511,8 +1541,8 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         p: k.diff_pct == null ? '–' : (k.diff_pct > 0 ? '+' : '') + k.diff_pct + '%' })]);
     }
     return `<div class="dv"><div class="top"><span class="sw" style="background:var(--primary-color)"></span><span class="n">${esc(f.s('tuning'))}</span>
-        <span class="k">${esc(f.s('t_' + t.state))}</span></div>
-      <div class="why">${esc(f.s('t_intro'))}</div>
+        ${infoBtn('tuning', f)}<span class="k">${esc(f.s('t_' + t.state))}</span></div>
+      ${infoText('tuning', esc(f.s('t_intro')))}
       ${rows.map(([k, v]) => `<div class="row"><span class="l">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}
       ${d.battery ? effChart(d.battery.efficiency, f, this.pal) : ''}
       ${notes.length ? `<div class="why">${notes.map(esc).join('<br>')}</div>` : t.state === 'learning' ? `<div class="why">${esc(f.s('t_wait'))}</div>` : ''}
@@ -1904,79 +1934,112 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
       return this._head(this._config.title || f.s('eff_title')) + this._missing(f);
     }
     this.style.display = '';
-    const e = b.efficiency, k = e.learned ? 'eff_learned' : 'eff_options';
+    const e = b.efficiency, k = `em_hdr_${e.source || 'setting'}`;
     return `${this._head(this._config.title || f.s('eff_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s(k))}</span>`)}
-      <div class="one">${effChart(e, f, this.pal, true)}${this._config.details ? this._testRows(d, b, f)
+      <div class="one">${effChart(e, f, this.pal, true)}${e.plug_check === 'one_way' ? `<div class="why" style="color:var(--warning-color,#f4b400)">⚠ ${esc(f.s('plug_one_way'))}</div>` : ''}${this._config.details ? this._testRows(d, b, f)
         : this._navy ? `<div class="btns"><button class="btn" id="effadv">${esc(f.s('et_details'))} ›</button></div>` : ''}</div>`;
   }
-  // start / stop the efficiency test, and how far it is
+  // which efficiency the plan uses, learning from use, the two tests and what they measured
   _testRows(d, b, f) {
-    const ents = (d.entities || {})[b.id] || {}, ent = ents.battery_efficiency_test, t = b.efficiency_test, e = b.efficiency || {};
-    if (!ent) return '';
-    const runs = e.runs || [0, 0], kwh = v => v == null ? '–' : `${f.n1(v)} kWh`;
+    const ents = (d.entities || {})[b.id] || {}, t = b.efficiency_test, e = b.efficiency || {};
+    if (!ents.battery_efficiency_test) return '';
+    const pc = v => v == null ? '–' : f.pct(v * 100), kwh = v => v == null ? '–' : `${f.n1(v)} kWh`;
+    const kindName = k => f.s(k === 'curve' ? 'em_curve' : 'em_roundtrip');
+    const date = ms => new Date(ms * 1000).toLocaleDateString(f.lang, { timeZone: f.tz });
+    const pts = list => (list || []).map(([w, v]) => w ? f.s('em_at', { v: pc(v), w: f.watt(w) }) : pc(v)).join(' · ');
+    const results = e.test_results || {}, model = e.model, running = !!t && t.state === 'running', paused = !!t && t.state === 'paused';
+    const info = [];
+    // where the curve comes from now
+    if (e.source === 'internet' && model) info.push(f.s('em_src_internet', { m: model.name, v: pts(model.points) }));
+    else if (e.source === 'setting') info.push(f.s('em_src_setting', { m: e.device || '–' }));
+    else if (results[e.source]) info.push(f.s('em_src_test', { k: kindName(e.source), t: date(results[e.source].at) }));
+    if (e.mode && e.mode !== 'internet' && !results[e.mode]) info.push(f.s('em_not_tested', { k: kindName(e.mode) }));
+    if (model && e.source !== 'internet') info.push(f.s('em_model', { m: model.name, v: pts(model.points) }));
+    info.push(!e.learning ? f.s('em_learn_off') : e.learned_rt != null ? f.s('em_learn_on', { v: pc(e.learned_rt) }) : f.s('em_learn_wait'));
+    // what the tests measured
+    for (const k of ['roundtrip', 'curve']) {
+      const r = results[k];
+      if (!r) continue;
+      const tot = r.total || {};
+      info.push(f.s('em_res', { k: kindName(k), t: date(r.at), p: f.n1(r.pct), v: pts(r.points), i: kwh(tot.in_kwh), o: kwh(tot.out_kwh), l: kwh(tot.lost_kwh), r: pc(tot.roundtrip) })
+        + (r.complete ? '' : ' ' + f.s('em_partial')));
+      const cv = r.curves;
+      if (cv) info.push(f.s('em_res_curve', { c: pts(cv.charge), d: pts(cv.discharge), w: f.watt(cv.ref_w), a: r.agreement == null ? '–' : pc(r.agreement) }));
+    }
+    // how it was measured
+    const runs = e.runs || [0, 0];
     const src = e.has_plug ? f.s('et_source_plug', { n: e.meter_runs || 0 }) : e.counters ? f.s('et_source_counter', { n: e.counter_runs || 0 }) : f.s('et_source_bat');
-    const info = [f.s('et_runs', { c: runs[0], d: runs[1] }) + ' ' + src];
+    info.push(f.s('et_runs', { c: runs[0], d: runs[1] }) + ' ' + src);
     if (e.has_plug) info.push(f.s('et_plug', { w: e.plug_w == null ? '–' : f.watt(e.plug_w), k: e.plug_kwh == null ? '–' : `${e.plug_kwh.toFixed(2)} kWh` }));
     if (e.counters) info.push(f.s('et_counters', { i: kwh(e.counters[0]), o: kwh(e.counters[1]) }));
-    const cs = e.counter_stats;
-    const rm = e.rt_meas;
+    const rm = e.rt_meas, cs = e.counter_stats;
     if (rm) info.push(rm.roundtrip != null && rm.cycles
       ? f.s('et_rt_meas', { v: f.pct(rm.roundtrip * 100), n: rm.cycles, src: f.s(rm.source === 'plug' ? 'et_rt_src_plug' : 'et_rt_src_counter') })
       : f.s('et_rt_open', { src: f.s(rm.source === 'plug' ? 'et_rt_src_plug' : 'et_rt_src_counter'), i: kwh(rm.open && rm.open[0]), o: kwh(rm.open && rm.open[1]) }));
     if (cs && cs.roundtrip != null) info.push(f.s('et_counter_rt', { d: Math.round(cs.days), v: f.pct(cs.roundtrip * 100), i: kwh(cs.in_kwh), o: kwh(cs.out_kwh), s: kwh(cs.stored_kwh) }));
-    const running = !!t && t.state === 'running';
-    const rangeTxt = rg => {
-      const parts = [['charge', 'et_charge', e.max_charge_w], ['discharge', 'et_discharge', e.max_discharge_w]].filter(([k]) => rg && rg[k]).map(([k, lbl, set]) =>
-        f.s('et_range_dir', { d: f.s(lbl), a: rg[k][0] == null ? '—' : f.watt(rg[k][0]), b: f.watt(rg[k][1]) })
-        + (set && Math.abs(set - rg[k][1]) > Math.max(100, set * 0.05) ? f.s('et_range_set', { w: f.watt(set) }) : ''));
-      return parts.length ? f.s('et_range', { r: parts.join(' · ') }) : '';
-    };
-    const rg = (t && t.range && Object.keys(t.range).length) ? t.range : e.test_range;
-    if (rangeTxt(rg)) info.push((!t && e.test_at ? f.s('et_last', { t: new Date(e.test_at).toLocaleDateString(f.lang, { timeZone: f.tz }) }) + ': ' : '') + rangeTxt(rg));
 
+    const dur = s => { const m = Math.max(0, Math.round((s || 0) / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
     let status = '';
-    if (running) {
-      const dur = s => { const m = Math.max(0, Math.round((s || 0) / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
-      status = f.s('et_running', { n: t.step, m: t.steps, d: f.s(t.direction === 'charge' ? 'et_charge' : 'et_discharge'), w: f.watt(t.power_w),
-        t: dur(t.step_s), l: dur(Math.max(t.left_s || 0, 60)) });
-    } else if (t && t.state === 'done') status = t.skipped ? f.s('et_done_skip', { n: t.skipped }) : f.s('et_done');
+    if (running) status = f.s('et_running', { k: kindName(t.kind), n: t.step, m: t.steps, d: f.s(t.direction === 'charge' ? 'et_charge' : 'et_discharge'), w: f.watt(t.power_w),
+      t: dur(t.step_s), l: dur(Math.max(t.left_s || 0, 60)) });
+    else if (paused) status = f.s('et_paused', { k: kindName(t.kind), n: t.step, m: t.steps, l: dur(t.left_s) });
+    else if (t && t.state === 'done') status = t.skipped ? f.s('et_done_skip', { n: t.skipped }) : f.s('et_done');
     else if (t && t.state === 'stopped') status = f.s('et_stopped');
-    return `<div class="why" style="font-size:.8em">${info.map(esc).join('<br>')}</div>
+    // how long each test takes with this battery (as the integration plans it)
+    const pct = e.test_pct || 10, cpct = e.curve_pct || pct, cap = b.capacity_kwh || 10, top = Math.min(e.max_charge_w || 0, e.max_discharge_w || 0) || 2500;
+    const powers = [...new Set([350, 800, 2500, 3500].map(p => Math.round(Math.min(p, top))))].filter(w => w >= 100);
+    const part = (w, p) => cap * (p + 0.5) / 100 / w * 3.6e6 + 60;  // seconds: kWh over W
+    const hours = { roundtrip: powers.reduce((a, w) => a + 2 * part(w, pct), 0), curve: powers.reduce((a, w) => a + powers.length * 2 * 2 * part(w, cpct), 0) };
+    const mode = ents.battery_efficiency_mode ? this._seg([['internet', f.s('em_internet')], ['roundtrip', f.s('em_roundtrip')], ['curve', f.s('em_curve')]], e.mode, `select|${ents.battery_efficiency_mode}`) : '';
+    const learn = ents.battery_efficiency_learning ? `<button class="btn ${e.learning ? 'pri' : ''}" data-act="toggle|${ents.battery_efficiency_learning}|${!!e.learning}">${esc(f.s(e.learning ? 'em_learn_btn_on' : 'em_learn_btn_off'))}</button>` : '';
+    const stepRow = (label, ent, v) => ent ? `<div class="row"><span class="l">${esc(f.s(label))}</span>${this._stepper(`${f.n1(v)}%`, `num|${ent}|${v}|1|2|20`)}</div>` : '';
+    const step = stepRow('em_step', ents.battery_test_step, pct) + stepRow('em_step_curve', ents.battery_curve_test_step, cpct);
+    const startBtn = (k, ent) => ent ? `<button class="btn ${k === 'roundtrip' ? 'pri' : ''}" data-test="${esc(ent)}" data-kind="${k}" data-on="false" data-h="${Math.round(hours[k])}">${esc(f.s(k === 'curve' ? 'em_start_curve' : 'em_start_rt', { t: dur(hours[k]) }))}</button>` : '';
+    const runEnt = running || paused ? (t.kind === 'curve' ? ents.battery_curve_test : ents.battery_efficiency_test) : null;
+    const pauseBtn = running && ents.battery_test_pause ? `<button class="btn" data-act="press|${ents.battery_test_pause}">${esc(f.s('et_pause'))}</button>`
+      : paused && ents.battery_test_resume ? `<button class="btn pri" data-act="press|${ents.battery_test_resume}">${esc(f.s('et_resume'))}</button>` : '';
+    const btns = running || paused
+      ? `${pauseBtn}<button class="btn" data-test="${esc(runEnt)}" data-on="true">${esc(f.s('et_stop'))}</button>`
+      : startBtn('roundtrip', ents.battery_efficiency_test) + startBtn('curve', ents.battery_curve_test);
+    return `<div class="row"><span class="l">${esc(f.s('em_title'))}${info.length > 1 ? infoBtn('eff_info', f) : ''}</span></div>${mode}
+      <div class="btns">${learn}</div>
+      <div class="why" style="font-size:.8em">${esc(info[0] || '')}</div>
+      ${info.length > 1 ? infoText('eff_info', info.slice(1).map(esc).join('<br>'), 'font-size:.8em') : ''}
       ${status ? `<div class="row"><span>${esc(status)}</span></div>` : ''}
-      ${t && (running || this._etShow) ? this._testMonitor(t, b, e, f) : ''}
-      ${running ? '' : `<div class="why" style="font-size:.8em">${esc(f.s('et_about'))}${d.active === false ? ' ' + esc(f.s('et_need_control')) : ''}</div>`}
-      <div class="btns"><button class="btn ${running ? '' : 'pri'}" id="efft" data-ent="${esc(ent)}" data-on="${running}">${esc(f.s(running ? 'et_stop' : 'et_start'))}</button>${t && !running ? `<button class="btn" id="effshow">${esc(f.s(this._etShow ? 'et_hide' : 'et_show'))}</button>` : ''}${ents.battery_forget_efficiency ? `<button class="btn" id="efff" data-ent="${esc(ents.battery_forget_efficiency)}">${esc(f.s('et_forget'))}</button>` : ''}</div>
+      ${t && (running || paused || this._etShow) ? this._testMonitor(t, b, e, f) : ''}
+      ${running || paused ? '' : `<div class="row"><span class="l">${esc(f.s('em_tests'))}${infoBtn('eff_tests', f)}</span></div>
+      ${infoText('eff_tests', esc(f.s('et_about', { p: f.n1(pct), q: f.n1(cpct) })), 'font-size:.8em')}${step}
+      ${d.active === false ? `<div class="why" style="font-size:.8em">${esc(f.s('et_need_control'))}</div>` : ''}`}
+      <div class="btns">${btns}${t && !running && !paused ? `<button class="btn" id="effshow">${esc(f.s(this._etShow ? 'et_hide' : 'et_show'))}</button>` : ''}${ents.battery_forget_efficiency ? `<button class="btn" id="efff" data-ent="${esc(ents.battery_forget_efficiency)}">${esc(f.s('et_forget'))}</button>` : ''}</div>
       ${this._etErr ? `<div class="why" style="color:var(--error-color,#db4437)">${esc(this._etErr)}</div>` : ''}`;
   }
-  // what the test does now, step by step, and its trace
+  // what the test does now, part by part, and its trace
   _testMonitor(t, b, e, f) {
-    const running = t.state === 'running', dur = s => `${Math.max(0, Math.round((s || 0) / 60))} min`, pc = v => `${f.n1(v)}%`;
+    const running = t.state === 'running', pc = v => `${f.n1(v)}%`;
     const out = [];
     if (running) {
       let now = f.s('et_now', { soc: b.soc == null ? '—' : pc(b.soc), sp: f.watt(b.setpoint_w ?? 0), bw: b.power_w == null ? '—' : f.watt(b.power_w) });
       if (e.has_plug && e.plug_w != null) now += f.s('et_now_plug', { pw: f.watt(e.plug_w) });
       out.push(`<div class="row"><span>${esc(now)}</span></div>`);
-      const run = t.run;
-      if (run && run.running) {
-        const done = Math.max(0, (run.soc - run.start_soc) * run.dir);
-        out.push(`<div class="why" style="font-size:.85em">${esc(f.s('et_run', { a: pc(run.start_soc), b: pc(run.soc), n: pc(run.target), k: `${f.n1(run.kwh * 1000)} Wh`, m: `${Math.round(run.min)} min` }))}</div>
-          <div class="etbar"><i style="width:${Math.min(100, done / run.target * 100).toFixed(0)}%"></i></div>`);
-      } else if (run) out.push(`<div class="why" style="font-size:.85em">${esc(f.s('et_wait', { soc: run.soc == null ? '—' : pc(run.soc) }))}</div>`);
+      const cur = (t.rows || []).find(r => r.state === 'current');
+      if (cur && cur.phase === 'measure' && cur.done_pct != null)
+        out.push(`<div class="etbar"><i style="width:${Math.min(100, cur.done_pct / t.pct * 100).toFixed(0)}%"></i></div>`);
     }
     const steps = t.rows || [], cur = steps.findIndex(r => r.state === 'current');
-    const cell = v => v == null ? '<td>—</td>' : `<td>${esc(v)}</td>`;
     const rows = steps.map((r, i) => {
-      const ico = { measured: '✓', grid_limited: '≈', limit: '⤒', no_response: '·', skipped: '–', soc_limit: '■', no_data: '✕', current: '▶', pending: '', stopped: '■' }[r.state] ?? '';
+      const ico = { paused: '⏸', measured: '✓', measured_low: '≈', soc_limit: '■', too_slow: '⧗', no_data: '✕', current: '▶', pending: '', stopped: '■' }[r.state] ?? '';
       let st;
-      if (r.state === 'current') st = f.s(r.phase === 'wait' ? 'et_s_wait' : r.phase === 'settle' ? 'et_s_settle' : 'et_s_measure', { s: r.phase_s ?? 0 });
-      else if (r.state === 'measured') st = f.s(r.got_w < r.w * 0.9 ? 'et_s_measured_low' : 'et_s_measured');
+      if (r.state === 'current') st = r.phase === 'wait' ? f.s('et_s_wait', { s: r.phase_s ?? 0 }) : r.phase === 'start' ? f.s('et_s_start')
+        : f.s('et_s_progress', { a: f.n1(r.done_pct ?? 0), b: f.n1(t.pct), m: Math.round((r.phase_s || 0) / 60) });
+      else if (r.state === 'measured_low') st = f.s('et_s_measured_low', { w: f.watt(r.got_w) });
       else st = r.state === 'pending' ? '' : f.s(`et_s_${r.state}`);
-      const first = i === 0 || steps[i - 1].dir !== r.dir;
-      return `${first ? `<tr class="dirh"><td colspan="4">${esc(f.s(r.dir > 0 ? 'et_charge' : 'et_discharge'))}</td></tr>` : ''}<tr class="${r.state}"${i === cur ? ' id="etcur"' : ''}>
-        <td class="ico">${ico}</td><td>${esc(f.watt(r.w))}</td>${cell(r.got_w != null ? f.watt(r.got_w) : null)}<td class="res">${esc(st)}</td></tr>`;
+      const got = r.kwh != null ? `${f.n1(r.kwh * 1000)} Wh${r.delta ? ` / ${f.n1(r.delta)}%` : ''}` : '—';
+      return `<tr class="${r.state}"${i === cur ? ' id="etcur"' : ''}><td class="ico">${ico}</td><td>${esc(f.s(r.dir > 0 ? 'et_charge' : 'et_discharge'))} ${esc(f.watt(r.w))}</td><td>${esc(got)}</td><td class="res">${esc(st)}</td></tr>`;
     }).join('');
+    const pairs = (t.pairs || []).map(p => f.s('em_at', { v: f.pct(p.roundtrip * 100), w: f.watt(p.got_w) })).join(' · ');
     return `<div class="sect" style="font-size:.78em;text-transform:uppercase;letter-spacing:.05em;color:var(--secondary-text-color);margin:8px 0 2px">${esc(f.s('et_monitor'))}</div>
-      ${out.join('')}<div class="etwrap"><table class="ettab"><thead><tr><th></th><th>${esc(f.s('et_col_step'))}</th><th>${esc(f.s(t.has_plug ? 'et_col_got_plug' : 'et_col_got'))}</th><th>${esc(f.s('et_col_state'))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${out.join('')}${pairs ? `<div class="why" style="font-size:.85em">${esc(f.s('et_pairs', { v: pairs }))}</div>` : ''}
+      <div class="etwrap"><table class="ettab"><thead><tr><th></th><th>${esc(f.s('et_col_step'))}</th><th>${esc(f.s('et_col_got'))}</th><th>${esc(f.s('et_col_state'))}</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${effTestChart(t, f, this.pal)}`;
   }
   afterRender(d, f) {
@@ -1996,16 +2059,15 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     // the user scrolls the table themselves: leave it for a while (programmatic scrolling fires no wheel or touch)
     const hold = () => { this._etScrolled = true; clearTimeout(this._etT); this._etT = setTimeout(() => { this._etScrolled = false; }, 30000); };
     if (wrap) for (const ev of ['wheel', 'touchstart', 'pointerdown']) wrap.addEventListener(ev, hold, { passive: true });
-    const btn = this.shadowRoot.getElementById('efft'), fb = this.shadowRoot.getElementById('efff');
+    const fb = this.shadowRoot.getElementById('efff');
     if (fb) fb.addEventListener('click', () => {
       if (window.confirm(f.s('et_forget_confirm'))) Store.act(this._hass, this.entryId, 'button', 'press', { entity_id: fb.dataset.ent });
     });
-    if (!btn) return;
-    btn.addEventListener('click', async () => {
+    for (const btn of this.shadowRoot.querySelectorAll('button[data-test]')) btn.addEventListener('click', async () => {
       const on = btn.dataset.on === 'true';
-      if (!on && !window.confirm(f.s('et_confirm'))) return;
+      if (!on && !window.confirm(f.s(btn.dataset.kind === 'curve' ? 'et_confirm_curve' : 'et_confirm', { t: `${Math.round(Number(btn.dataset.h) / 3600)} h` }))) return;
       this._etErr = null;
-      try { await Store.act(this._hass, this.entryId, 'switch', on ? 'turn_off' : 'turn_on', { entity_id: btn.dataset.ent }); }
+      try { await Store.act(this._hass, this.entryId, 'switch', on ? 'turn_off' : 'turn_on', { entity_id: btn.dataset.test }); }
       catch (e) { this._etErr = (e && e.message) || String(e); }
       this.rerender();
     });

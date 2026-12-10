@@ -567,6 +567,93 @@ class BatteryEnergyLearner:
         self.discharge_fit = LossFit.from_dict(d.get("discharge_fit"))
 
 
+RT_CLOSE_PCT = 3.0  # a cycle closes back within this many percent of the state of charge it began at
+RT_MIN_CYCLE = 0.5  # ... once at least this share of the capacity went in and came out
+RT_MAX_CYCLE = 4.0  # a cycle that never comes back after this many capacities in starts again
+
+
+@dataclass
+class RoundTripLearner:
+    """The round trip (energy out against energy in) measured with energy meters: a smart plug in front of the
+    battery, else the battery's own counters of energy charged and discharged.
+
+    It measures over whole cycles: a cycle closes when the battery is back at about the state of charge it began
+    with, after at least half its capacity went in and came out. The state of charge only says when, and corrects
+    for the little that is still stored: a percent off weighs little against a whole cycle. The planner takes the
+    level of the efficiency from this, the shape against power from the runs.
+    """
+
+    source: str | None = None  # "plug" or "counter"
+    roundtrip: float | None = None
+    cycles: int = 0
+    last: dict | None = None  # the last closed cycle
+    e_in: float = 0.0  # the open cycle (kWh)
+    e_out: float = 0.0
+    _soc0: float | None = None
+    _prev: tuple | None = None  # the last (in, out) readings
+
+    def observe(self, soc: float | None, capacity_kwh: float | None, in_kwh: float | None, out_kwh: float | None,
+                source: str) -> None:
+        """Cumulative energy in and out (kWh) by ``source``, and the state of charge."""
+        if source != self.source:
+            if self.source is not None:
+                self.roundtrip, self.cycles, self.last = None, 0, None  # another meter: measure again
+            self.source = source
+            self._restart(soc)
+            self._prev = None
+        if in_kwh is None or out_kwh is None or soc is None or not capacity_kwh:
+            self._prev = None
+            return
+        prev, self._prev = self._prev, (in_kwh, out_kwh)
+        if prev is None:
+            if self._soc0 is None:
+                self._restart(soc)
+            return
+        d_in, d_out = in_kwh - prev[0], out_kwh - prev[1]
+        if not (0 <= d_in < capacity_kwh and 0 <= d_out < capacity_kwh):
+            return  # a meter that was reset or jumped
+        if self._soc0 is None:
+            self._restart(soc)
+            return
+        self.e_in += d_in
+        self.e_out += d_out
+        if self.e_in > RT_MAX_CYCLE * capacity_kwh:
+            self._restart(soc)
+            return
+        need = RT_MIN_CYCLE * capacity_kwh
+        if self.e_in >= need and self.e_out >= need and abs(soc - self._soc0) <= RT_CLOSE_PCT:
+            stored = (soc - self._soc0) / 100 * capacity_kwh  # still in the battery, compared with the start
+            eta_in = (self.roundtrip or 0.9) ** 0.5
+            used = self.e_in - stored / eta_in
+            if used > 0:
+                rt = self.e_out / used
+                if 0.5 <= rt <= 1.0:
+                    self.roundtrip = rt if self.roundtrip is None else 0.7 * self.roundtrip + 0.3 * rt
+                    self.cycles += 1
+                    self.last = {"in_kwh": round(self.e_in, 3), "out_kwh": round(self.e_out, 3),
+                                 "stored_kwh": round(stored, 3), "roundtrip": round(rt, 4)}
+            self._restart(soc)
+
+    def _restart(self, soc: float | None) -> None:
+        self.e_in = self.e_out = 0.0
+        self._soc0 = soc
+
+    def forget(self) -> None:
+        self.roundtrip, self.cycles, self.last = None, 0, None
+        self._restart(None)
+        self._prev = None
+
+    def to_dict(self) -> dict:
+        return {"source": self.source, "roundtrip": self.roundtrip, "cycles": self.cycles, "last": self.last}
+
+    def restore(self, d: dict) -> None:
+        self.source = d.get("source")
+        rt = d.get("roundtrip")
+        self.roundtrip = float(rt) if rt is not None else None
+        self.cycles = int(d.get("cycles", 0))
+        self.last = d.get("last")
+
+
 @dataclass
 class PowerLearner:
     """Running average of a ratio while a device is clearly on and steady.

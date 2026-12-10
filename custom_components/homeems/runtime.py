@@ -69,7 +69,7 @@ from .core.appliance import (
 from .core.battery_control import (
     MODE_AUTO, MODE_OFF, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
-from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner, fits_from_history, hold_merge
+from .core.autotune import BatteryEnergyLearner, Gains, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_plan import BatterySpec
 from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
 from .core.flexload import (
@@ -133,6 +133,10 @@ class BatteryRuntime:
     trade_margin: float = 0.0  # earnings per kWh sold before selling is worth it
     trade_reserve: float = 0.0  # never sell below this state of charge (%)
     energy: BatteryEnergyLearner = field(default_factory=BatteryEnergyLearner)
+    roundtrip: RoundTripLearner = field(default_factory=RoundTripLearner)  # by energy meters, over whole cycles
+    plug_io: list = field(default_factory=lambda: [0.0, 0.0])  # the plug's energy in and out (kWh), added up here
+    _plug_meter: float | None = None
+    _plug_dir: list = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])  # meter in/out, power in/out per direction
     last_t: float = 0.0
     sold: bool = False  # energy was sold since the last recharge: keep the buffer for the house
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
@@ -787,6 +791,7 @@ class HomeEMSRuntime:
         if bat.test is not None and bat.test.running:
             bat.test.stop()
         bat.energy.forget(time.time())
+        bat.roundtrip.forget()
         bat.counter_stats = None  # the counters' round trip covers the time before too: again from the next refresh
         self._fits_seeded = True  # and not again from the history before now
         self.request_replan()
@@ -918,16 +923,22 @@ class HomeEMSRuntime:
         if r.power_w is not None and dt < 10:
             ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
             ac_kwh = read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy") if bat.conf.get(CONF_AC_ENERGY) else None
+            cap = r.capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH)
             if self._has_plug(bat):
                 # a smart plug in front of the battery: only the plug measures the energy (the battery's own power
                 # still says whether it charges or discharges); without a reading from it, no run is measured
                 if ac_w is None and ac_kwh is None:
                     bat.energy.restart()
+                    bat.roundtrip.observe(r.soc, cap, None, None, "plug")
                 else:
                     bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh)
+                    self._add_plug_energy(bat, r.power_w, dt, ac_w, ac_kwh)
+                    bat.roundtrip.observe(r.soc, cap, bat.plug_io[0], bat.plug_io[1], "plug")
             else:
                 in_kwh, out_kwh = self._battery_counters(bat)
                 bat.energy.observe(r.soc, r.power_w, dt, None, None, in_kwh, out_kwh)
+                if in_kwh is not None and out_kwh is not None:
+                    bat.roundtrip.observe(r.soc, cap, in_kwh, out_kwh, "counter")
         tuner = bat.tuner
         if tuner is None:
             return
@@ -973,7 +984,31 @@ class HomeEMSRuntime:
         ch, lo, hi = self.battery_efficiencies()
         cc, dc = self.battery_curves()
         top = r.max_discharge_w or 0.0
-        return list(cc or [(0.0, ch)]), list(dc or ([(top * 0.2, lo), (top, hi)] if top > 0 else [(0.0, hi)]))
+        cc, dc = list(cc or [(0.0, ch)]), list(dc or ([(top * 0.2, lo), (top, hi)] if top > 0 else [(0.0, hi)]))
+        rt = self.battery_measured_roundtrip()
+        if rt is not None:
+            # the level from the energy meters (plug, else the battery's counters), the shape against power from
+            # the runs or the settings: both directions scaled alike so the round trip matches what was measured
+            now = interp_curve(cc, r.max_charge_w or cc[-1][0]) * interp_curve(dc, max(1.0, top / 2 or dc[-1][0]))
+            if now > 0:
+                k = (rt / now) ** 0.5
+                cc = [(w, min(1.0, max(0.3, e * k))) for w, e in cc]
+                dc = [(w, min(1.0, max(0.3, e * k))) for w, e in dc]
+        return cc, dc
+
+    def battery_measured_roundtrip(self) -> float | None:
+        """The round trip measured with energy meters: the smart plug, else the battery's own counters (live cycles,
+        else their last days); None without such meters, or before a whole cycle was measured."""
+        bat = self.battery
+        if bat is None or not self.self_tuning:
+            return None
+        lr = bat.roundtrip
+        if lr.roundtrip is not None and lr.source == ("plug" if self._has_plug(bat) else "counter"):
+            return lr.roundtrip
+        cs = bat.counter_stats
+        if not self._has_plug(bat) and cs and cs.get("roundtrip") is not None:
+            return float(cs["roundtrip"])
+        return None
 
     def battery_roundtrip(self, discharge_w: float | None = None) -> float:
         """Share of a kWh taken from the grid that comes back out: charged at full power (as the plan does when it
@@ -1023,6 +1058,12 @@ class HomeEMSRuntime:
             "counters": [_r3(v) for v in self._battery_counters(bat)] if not self._has_plug(bat) and (
                 bat.conf.get(CONF_BAT_CHARGE_ENERGY) or bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)) else None,
             "counter_runs": bat.energy.counter_runs, "counter_stats": bat.counter_stats,
+            # the round trip by energy meters over whole cycles (what sets the level of the curves), and the open cycle
+            "rt_meas": {"source": bat.roundtrip.source, "roundtrip": _r3(self.battery_measured_roundtrip()),
+                        "cycles": bat.roundtrip.cycles, "last": bat.roundtrip.last,
+                        "open": [_r3(bat.roundtrip.e_in), _r3(bat.roundtrip.e_out)]}
+            if self._has_plug(bat) or (bat.conf.get(CONF_BAT_CHARGE_ENERGY) and bat.conf.get(CONF_BAT_DISCHARGE_ENERGY))
+            else None,
             "test_range": bat.energy.test_range,
             "test_at": int(bat.energy.test_at * 1000) if bat.energy.test_at else None,
         }
@@ -1511,6 +1552,33 @@ class HomeEMSRuntime:
         self._apply_consumption()
 
     @staticmethod
+    def _add_plug_energy(bat: BatteryRuntime, power_w: float, dt: float, ac_w: float | None,
+                         ac_kwh: float | None) -> None:
+        """The plug's energy into and out of the battery: its meter (split by the battery's direction), or its power
+        added up when there is no meter, or when the meter does not count that direction (many count only one way)."""
+        direction = 0 if power_w > 50 else 1 if power_w < -50 else None
+        d_meter = None
+        if ac_kwh is not None:
+            if bat._plug_meter is not None and 0 <= ac_kwh - bat._plug_meter < 1:
+                d_meter = ac_kwh - bat._plug_meter
+            bat._plug_meter = ac_kwh
+        if direction is None:
+            return
+        d_pow = abs(ac_w) * dt / 3_600_000 if ac_w is not None else None
+        k = bat._plug_dir
+        if d_meter is not None:
+            k[direction] += d_meter
+        if d_pow is not None:
+            k[2 + direction] += d_pow
+        # the meter counts this direction when it rose with the power (judged once some energy went through; until
+        # then the power counts)
+        meter_ok = d_meter is not None and (d_pow is None or (
+            k[2 + direction] >= 0.2 and 0.6 * k[2 + direction] <= k[direction] <= 1.4 * k[2 + direction]))
+        step = d_meter if meter_ok else d_pow
+        if step is not None:
+            bat.plug_io[direction] += step
+
+    @staticmethod
     def _has_plug(bat: BatteryRuntime) -> bool:
         """A smart plug in front of the battery: then only the plug measures the battery's energy."""
         return bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY))
@@ -1885,6 +1953,7 @@ class HomeEMSRuntime:
         if self.battery is not None and self.battery.tuner is not None:
             self.battery.tuner.restore(tune.get("loop") or {})
             self.battery.energy.restore(tune.get("battery_energy") or {})
+            self.battery.roundtrip.restore(tune.get("battery_roundtrip") or {})
             self._apply_gains()
         for sid, ch in self.chargers.items():
             ch.power_ratio.restore((tune.get("chargers") or {}).get(sid) or {})
@@ -1941,6 +2010,7 @@ class HomeEMSRuntime:
                 "enabled": self.self_tuning,
                 "loop": self.battery.tuner.to_dict() if self.battery and self.battery.tuner else {},
                 "battery_energy": self.battery.energy.to_dict() if self.battery else {},
+                "battery_roundtrip": self.battery.roundtrip.to_dict() if self.battery else {},
                 "chargers": {sid: ch.power_ratio.to_dict() for sid, ch in self.chargers.items()},
                 "loads": {sid: fl.power.to_dict() for sid, fl in self.loads.items()},
             },

@@ -7,6 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import EFF_MODES
 from .core.battery_control import BATTERY_MODES
 from .core.ev import EV_MODES
 from .entity import HomeEMSEntity
@@ -28,6 +29,23 @@ class BatteryModeSelect(HomeEMSEntity, SelectEntity):
         self.runtime.set_battery_mode(option)
 
 
+class BatteryEfficiencyModeSelect(HomeEMSEntity, SelectEntity):
+    """Which efficiency the plan uses: the published curve, the round-trip test, or the charge and discharge test."""
+
+    _attr_options = EFF_MODES
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        b = rt.battery
+        super().__init__(rt, "battery_efficiency_mode", b.subentry_id, b.name, "Battery")
+
+    @property
+    def current_option(self) -> str | None:
+        return self.runtime.battery.eff_mode if self.runtime.battery else None
+
+    async def async_select_option(self, option: str) -> None:
+        self.runtime.set_efficiency_mode(option)
+
+
 class ChargerModeSelect(HomeEMSEntity, SelectEntity):
     _attr_options = EV_MODES
 
@@ -46,6 +64,6 @@ class ChargerModeSelect(HomeEMSEntity, SelectEntity):
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     if rt.battery is not None:
-        async_add_entities([BatteryModeSelect(rt)], config_subentry_id=rt.battery.subentry_id)
+        async_add_entities([BatteryModeSelect(rt), BatteryEfficiencyModeSelect(rt)], config_subentry_id=rt.battery.subentry_id)
     for sid in rt.chargers:
         async_add_entities([ChargerModeSelect(rt, sid)], config_subentry_id=sid)

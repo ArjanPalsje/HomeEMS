@@ -61,7 +61,7 @@ from .const import (
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
     CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
-    CONF_ROUNDTRIP_EFF, roundtrip_setting,
+    CONF_ROUNDTRIP_EFF, EFF_MODE_CURVE, EFF_MODE_INTERNET, EFF_MODES, CONF_SETPOINT_ENTITY, roundtrip_setting,
 )
 from .core.appliance import (
     ACTIVE_STATES, JOB_CANCELLED, JOB_DONE, JOB_IDLE, JOB_RUNNING, JOB_STARTING, JOB_WAITING, Job, JobTracker,
@@ -70,7 +70,7 @@ from .core.appliance import (
 from .core.battery_control import (
     MODE_AUTO, MODE_OFF, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
-from .core.autotune import BatteryEnergyLearner, Gains, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
+from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_plan import BatterySpec
 from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
 from .core.flexload import (
@@ -85,7 +85,8 @@ from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.timeline import interp_curve
-from .core.efficiency_test import TEST_RUN_DELTA, EfficiencyTest, TestRefused
+from .core.battery_models import find_model
+from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP, TEST_PCT, TEST_RUN_DELTA, EfficiencyTest, TestRefused
 from .core.tariff import Tariff
 
 _LOGGER = logging.getLogger(__name__)
@@ -137,7 +138,14 @@ class BatteryRuntime:
     roundtrip: RoundTripLearner = field(default_factory=RoundTripLearner)  # by energy meters, over whole cycles
     plug_io: list = field(default_factory=lambda: [0.0, 0.0])  # the plug's energy in and out (kWh), added up here
     _plug_meter: float | None = None
+    plug_check: PlugDirectionCheck = field(default_factory=PlugDirectionCheck)  # does the plug see the way out?
     _plug_dir: list = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])  # meter in/out, power in/out per direction
+    power_io: list = field(default_factory=lambda: [0.0, 0.0])  # the battery's own power added up, in and out (kWh)
+    test_results: dict = field(default_factory=dict)  # per kind of test (roundtrip, curve): what it last measured
+    test_pct: float = TEST_PCT  # % state of charge per part of the round-trip test
+    curve_pct: float = TEST_PCT  # ... and of the charge and discharge test
+    eff_mode: str = EFF_MODE_INTERNET  # which efficiency the plan uses: internet, roundtrip or curve
+    eff_learning: bool = True  # adjust it with what everyday use measures
     last_t: float = 0.0
     sold: bool = False  # energy was sold since the last recharge: keep the buffer for the house
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
@@ -373,6 +381,7 @@ class HomeEMSRuntime:
         self._listeners: list[Callable[[], None]] = []
         self._history_day: str | None = None
         self._fits_seeded = False
+        self._bat_model: tuple | None = None  # (published entry or None, the device's manufacturer and model)
         self._price_ids = set(price_entity_ids(self.conf))
         self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
         self._tick_lock = asyncio.Lock()
@@ -724,37 +733,37 @@ class HomeEMSRuntime:
             bat.energy.min_delta = normal  # the test's shorter runs end with the test
             return None
         if not self.active or bat.mode == MODE_OFF:
-            test.stop()  # back in shadow mode, or the battery turned off: HomeEMS no longer drives it
+            test.pause(now)  # back in shadow mode, or the battery turned off: on hold until resumed
             bat.energy.min_delta = normal
+            self._schedule_save()
             self._notify()
             return None
         bat.energy.min_delta = TEST_RUN_DELTA  # many short runs at many powers, for the loss fit
         ac_id = bat.conf.get(CONF_AC_POWER)
         plug_w = read(self.hass, ac_id, "power") if ac_id else None
-        test.observe(now, bat.setpoint_w, r.power_w, plug_w)
+        e_in, e_out, _src = self._test_energy(bat, test.source)
+        test.observe(now, bat.setpoint_w, r.power_w, plug_w, r.soc, e_in, e_out)
         done = len(test.results)
         sp = test.setpoint(now, r.soc, r.min_soc, r.max_soc)
         for row in test.results[done:]:
             if row["state"] in ("skipped",):
                 continue
-            _LOGGER.info("Battery efficiency test: %s %s W -> %s (%s W, plug %s W)", "charge" if row["dir"] > 0
-                         else "discharge", row["w"], row["state"], row.get("got_w"), row.get("plug_w"))
+            _LOGGER.info("Battery %s test: %s %s W -> %s (%s kWh for %s%%, %s W)", test.kind, "charge" if row["dir"] > 0
+                         else "discharge", row["w"], row["state"], row.get("kwh"), row.get("delta"), row.get("got_w"))
             self.hass.bus.async_fire(f"{DOMAIN}_event", {
-                "type": "efficiency_test_step", "direction": "charge" if row["dir"] > 0 else "discharge",
-                "power_w": row["w"], "state": row["state"], "measured_w": row.get("got_w"),
-                "plug_w": row.get("plug_w"), "efficiency": row.get("ratio")})
+                "type": "efficiency_test_step", "test": test.kind, "direction": "charge" if row["dir"] > 0 else "discharge",
+                "power_w": row["w"], "state": row["state"], "measured_w": row.get("got_w"), "kwh": row.get("kwh"),
+                "soc_pct": row.get("delta")})
         if len(test.results) > done:
+            self._schedule_save()  # a long test survives a restart
             self._notify()
         test.sample(now, r.soc, sp, r.power_w, plug_w)
         if sp is None:
             bat.energy.min_delta = normal
-            if test.state == "done":
-                bat.energy.test_curves, bat.energy.test_range = {}, test.detected_range()
-                bat.energy.test_at = now
-                self.request_replan()
-            _LOGGER.info("Battery efficiency test %s: range %s", test.state, test.detected_range())
-            self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "efficiency_test", "state": test.state,
-                                                         "range": test.detected_range()})
+            self._keep_test_result(bat, test, now)
+            _LOGGER.info("Battery %s test %s: %s", test.kind, test.state, test.pairs())
+            self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "efficiency_test", "test": test.kind, "state": test.state,
+                                                         "roundtrip": test.pairs(), "total": test.totals()})
             self._schedule_save()
             self._notify()
             return None
@@ -765,8 +774,36 @@ class HomeEMSRuntime:
             sp = max(sp, -(house_w + self.grid.max_export_w))
         return BatteryDecision("fixed", sp, reason="efficiency_test")
 
-    def start_efficiency_test(self) -> None:
-        """Start a battery efficiency test; raises :class:`TestRefused` (``shadow``, ``no_battery``, ...)."""
+    def _keep_test_result(self, bat: BatteryRuntime, test: EfficiencyTest, now: float) -> None:
+        """A test that ended (done or stopped): keep what it measured, when it measured at least one power both
+        ways. A test stopped half-way replaces an earlier result only when that one was not complete either."""
+        res = test.result(now)
+        prev = bat.test_results.get(test.kind)
+        if res is not None and not res["complete"] and prev and prev.get("complete"):
+            res = None  # a test stopped half-way does not replace a whole one done before
+        if res is not None:
+            bat.test_results[test.kind] = res
+            if test.state == "done":
+                bat.eff_mode = test.kind  # a finished test is used from now on (the user may choose otherwise)
+            self.request_replan()
+            self._schedule_save()
+
+    def _test_energy(self, bat: BatteryRuntime, source: str | None = None) -> tuple[float | None, float | None, str]:
+        """The energy in and out (kWh, cumulative) a test counts, from one source only: the smart plug, else the
+        battery's own power added up (one sensor both ways), else its energy counters. The counters come last: some
+        count charging on the cell side and discharging at the socket, which hides the loss of charging. A running
+        test keeps the ``source`` it began with."""
+        if source == "plug" or (source is None and self._has_plug(bat)):
+            return bat.plug_io[0], bat.plug_io[1], "plug"
+        if source == "power" or (source is None and bat.adapter.measured_power() is not None):
+            return bat.power_io[0], bat.power_io[1], "power"
+        c_in, c_out = self._battery_counters(bat)
+        if c_in is not None and c_out is not None:
+            return c_in, c_out, "counter"
+        return bat.power_io[0], bat.power_io[1], "power"
+
+    def start_efficiency_test(self, kind: str = KIND_ROUNDTRIP) -> None:
+        """Start a round-trip or curve test; raises :class:`TestRefused` (``shadow``, ``no_battery``, ...)."""
         bat = self.battery
         if bat is None:
             raise TestRefused("no_battery")
@@ -779,9 +816,19 @@ class HomeEMSRuntime:
         r = bat.adapter.reading()
         if r.soc is None:
             raise TestRefused("soc_unknown")
+        if bat.test is not None and bat.test.state == "paused" and bat.test.kind == kind:
+            bat.test.resume(time.time())  # turning a paused test on again: it goes on
+            self._schedule_save()
+            self._notify()
+            return
+        if bat.test is not None and bat.test.active:
+            raise TestRefused("running")
         bat.test = EfficiencyTest.plan(time.time(), r.soc, r.min_soc, r.max_soc, r.max_charge_w or 0.0,
-                                       r.max_discharge_w or 0.0, r.capacity_kwh, bool(bat.conf.get(CONF_AC_POWER)))
-        _LOGGER.info("Battery efficiency test started: %s", bat.test.plan_steps)
+                                       r.max_discharge_w or 0.0, r.capacity_kwh, self._has_plug(bat),
+                                       pct=bat.curve_pct if kind == KIND_CURVE else bat.test_pct,
+                                       source=self._test_energy(bat)[2], kind=kind)
+        _LOGGER.info("Battery %s test started: %s", kind, bat.test.plan_steps)
+        self._schedule_save()
         self._notify()
 
     async def async_forget_efficiency(self) -> None:
@@ -789,21 +836,72 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is None:
             return
-        if bat.test is not None and bat.test.running:
-            bat.test.stop()
+        if bat.test is not None and bat.test.active:
+            bat.test.stop()  # running or paused: what it measured is forgotten too
         bat.energy.forget(time.time())
         bat.roundtrip.forget()
+        bat.test_results = {}
         bat.counter_stats = None  # the counters' round trip covers the time before too: again from the next refresh
         self._fits_seeded = True  # and not again from the history before now
         self.request_replan()
         self._schedule_save()
         self._notify()
 
+    def set_efficiency_mode(self, mode: str) -> None:
+        """Which efficiency the plan uses: the published curve, or what a test measured."""
+        bat = self.battery
+        if bat is None or mode not in EFF_MODES:
+            return
+        bat.eff_mode = mode
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    def set_efficiency_learning(self, on: bool) -> None:
+        """Adjust the efficiency with what everyday use measures (or not)."""
+        bat = self.battery
+        if bat is None:
+            return
+        bat.eff_learning = bool(on)
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    def set_test_pct(self, pct: float, kind: str = KIND_ROUNDTRIP) -> None:
+        """How much state of charge each part of a test charges or discharges (%), per test."""
+        bat = self.battery
+        if bat is None:
+            return
+        pct = min(20.0, max(2.0, float(pct)))
+        if kind == KIND_CURVE:
+            bat.curve_pct = pct
+        else:
+            bat.test_pct = pct
+        self._schedule_save()
+        self._notify()
+
     def stop_efficiency_test(self) -> None:
         bat = self.battery
-        if bat is not None and bat.test is not None and bat.test.running:
+        if bat is not None and bat.test is not None and bat.test.active:
             bat.test.stop()
+            self._keep_test_result(bat, bat.test, time.time())
+            self._schedule_save()
             self._notify()
+
+    def pause_efficiency_test(self) -> None:
+        """Hold the running test; resume it later (the part going on then starts again)."""
+        bat = self.battery
+        if bat is not None and bat.test is not None and bat.test.running:
+            bat.test.pause(time.time())
+            self._schedule_save()
+            self._notify()
+
+    def resume_efficiency_test(self) -> None:
+        """Go on with a paused test; raises :class:`TestRefused` when HomeEMS may not drive the battery."""
+        bat = self.battery
+        if bat is None or bat.test is None or bat.test.state != "paused":
+            raise TestRefused("not_paused")
+        self.start_efficiency_test(bat.test.kind)
 
     def _track_sale(self, bat: BatteryRuntime, r, decision: BatteryDecision) -> None:
         """Remember a sale until the battery is clearly recharged above the buffer."""
@@ -922,8 +1020,11 @@ class HomeEMSRuntime:
         dt = now - bat.last_t if bat.last_t else 0.0
         bat.last_t = now
         if r.power_w is not None and dt < 10:
+            bat.power_io[0 if r.power_w > 0 else 1] += abs(r.power_w) * dt / 3_600_000
             ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
             ac_kwh = read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy") if bat.conf.get(CONF_AC_ENERGY) else None
+            if bat.conf.get(CONF_AC_POWER):
+                self._check_plug(bat, r.power_w, ac_w, dt)
             cap = r.capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH)
             if self._has_plug(bat):
                 # a smart plug in front of the battery: only the plug measures the energy (the battery's own power
@@ -957,48 +1058,92 @@ class HomeEMSRuntime:
         g = bat.tuner.current if self.self_tuning else bat.tuner.base
         bat.pi.config.kp, bat.pi.config.ki, bat.pi.config.settle_s = g.kp, g.ki, g.settle_s
 
-    def battery_rt_curve(self) -> tuple[list[tuple[float, float]], list[float] | None]:
-        """The round trip against power (charged and given back at that power), and the range of power where it
-        was measured (None: from the settings).
+    def battery_model(self) -> dict | None:
+        """The battery's entry in the list of published round trips, by its device's manufacturer and model."""
+        bat = self.battery
+        if bat is None:
+            return None
+        if self._bat_model is None:
+            from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-        Only the round trip is measured: splitting it into charging and discharging hangs on the battery's true
-        capacity, which no meter gives. One source measures it: the smart plug when there is one, else the battery
-        itself (its energy counters, else its power and state of charge), never the two mixed: a plug that reads
-        a little off against the battery would make every comparison of the two wrong."""
+            text = ""
+            ents, devs = er.async_get(self.hass), dr.async_get(self.hass)
+            for key in (CONF_SETPOINT_ENTITY, CONF_SOC_ENTITY, CONF_BATTERY_POWER):
+                ent = ents.async_get(bat.conf.get(key) or "")
+                dev = devs.async_get(ent.device_id) if ent and ent.device_id else None
+                if dev is not None:
+                    text = " ".join(str(v) for v in (dev.manufacturer, dev.model, dev.model_id, dev.name) if v)
+                    break
+            self._bat_model = (find_model(text), text)
+        return self._bat_model[0]
+
+    def _rt_curve_parts(self) -> tuple[list[tuple[float, float]], list[float] | None, str, float]:
+        """(round trip against power, range where it was measured, where it comes from, level factor).
+
+        The mode chooses the base: ``internet`` (the published curve for this battery, else the setting),
+        ``roundtrip`` (the round-trip test) or ``curve`` (the charge and discharge test); a test not done yet falls
+        back to the published curve. With learning on, everyday use adjusts the level: the round trip over whole
+        cycles by one energy meter (the smart plug, else the battery itself), else the charge and discharge runs."""
         bat = self.battery
         assert bat is not None
         r = bat.adapter.reading()
         top = max(r.max_charge_w or 0.0, r.max_discharge_w or 0.0)
-        curve = [(top, _f(roundtrip_setting(bat.conf), CONF_ROUNDTRIP_EFF))]  # the setting: the same at every power
+        model = self.battery_model()
+        if model and model.get("points"):
+            curve, src = [(float(w), float(v)) for w, v in model["points"]], "internet"
+        else:
+            curve, src = [(top, _f(roundtrip_setting(bat.conf), CONF_ROUNDTRIP_EFF))], "setting"
         seen = None
-        if self.self_tuning:
-            cc, dc = bat.energy.curves(r.capacity_kwh or 0.0, clamp=False)
-            if cc and dc:
-                # out against in at the same power: the capacity drops out
-                ws = sorted({w for w, _ in cc} | {w for w, _ in dc})
-                curve = [(w, interp_curve(cc, w) * interp_curve(dc, w)) for w in ws]
-                seen = [ws[0], ws[-1]]
-            rt = self.battery_measured_roundtrip()
-            if rt is not None:
-                # the level from the energy meter over whole cycles, the shape against power from the runs
-                ref = (seen[0] + seen[1]) / 2 if seen else (top / 2 or curve[-1][0])
-                now = interp_curve(curve, ref)
-                if now > 0:
-                    curve = [(w, v * rt / now) for w, v in curve]
+        res = bat.test_results.get(bat.eff_mode) if bat.eff_mode != EFF_MODE_INTERNET else None
+        if res and res.get("points"):
+            curve, src = [(float(w), float(v)) for w, v in res["points"]], bat.eff_mode
+            seen = [curve[0][0], curve[-1][0]]
+        k = 1.0
+        rt = self.battery_learned_roundtrip() if bat.eff_learning else None
+        if rt is not None:
+            ref = (seen[0] + seen[1]) / 2 if seen else (top / 2 or curve[-1][0])
+            now = interp_curve(curve, ref)
+            if now > 0:
+                k = rt / now
+                curve = [(w, v * k) for w, v in curve]
+        return curve, seen, src, k
+
+    def battery_learned_roundtrip(self) -> float | None:
+        """The round trip everyday use measured: over whole cycles by the energy meter, else from the charge and
+        discharge runs (energy out against in per percent: the capacity drops out); None before enough was seen."""
+        bat = self.battery
+        if bat is None:
+            return None
+        rt = self.battery_measured_roundtrip()
+        en = bat.energy
+        if rt is None and en.charge_runs >= 3 and en.discharge_runs >= 3 and en.charge_kwh_per_pct and en.discharge_kwh_per_pct:
+            rt = en.discharge_kwh_per_pct / en.charge_kwh_per_pct
+        return min(1.0, max(0.3, rt)) if rt is not None else None
+
+    def battery_rt_curve(self) -> tuple[list[tuple[float, float]], list[float] | None]:
+        """The round trip against power (charged and given back at that power), and the range of power where it
+        was measured (None: published or set)."""
+        curve, seen, _src, _k = self._rt_curve_parts()
         return [(w, min(1.0, max(0.3, v))) for w, v in curve], seen
 
     def battery_eff_curves(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
-        """The (charge, discharge) efficiency against AC power as the plan uses it: the round trip at that power,
-        split evenly (only the round trip is known)."""
-        curve, _seen = self.battery_rt_curve()
-        half = [(w, v ** 0.5) for w, v in curve]
+        """The (charge, discharge) efficiency against AC power as the plan uses it. After a charge and discharge
+        curve test each has its own shape; otherwise the round trip at that power, split evenly."""
+        curve, _seen, src, k = self._rt_curve_parts()
+        res = self.battery.test_results.get(EFF_MODE_CURVE) if self.battery else None
+        cv = (res or {}).get("curves")
+        if src == EFF_MODE_CURVE and cv and cv.get("charge") and cv.get("discharge"):
+            half = k ** 0.5
+            clip = lambda pts: [(float(w), min(1.0, max(0.3, e * half))) for w, e in pts]  # noqa: E731
+            return clip(cv["charge"]), clip(cv["discharge"])
+        half = [(w, min(1.0, max(0.3, v)) ** 0.5) for w, v in curve]
         return half, list(half)
 
     def battery_measured_roundtrip(self) -> float | None:
         """The round trip measured with energy meters: the smart plug, else the battery's own counters (live cycles,
         else their last days); None without such meters, or before a whole cycle was measured."""
         bat = self.battery
-        if bat is None or not self.self_tuning:
+        if bat is None:
             return None
         lr = bat.roundtrip
         if lr.roundtrip is not None and lr.source == ("plug" if self._has_plug(bat) else "counter"):
@@ -1029,9 +1174,11 @@ class HomeEMSRuntime:
             return None
         r = bat.adapter.reading()
         curve, seen = self.battery_rt_curve()
+        _c, _s, source, _k = self._rt_curve_parts()
         top = max(r.max_charge_w or 0.0, r.max_discharge_w or 0.0)
         if top <= 0:
             return None
+        model = self.battery_model()
         points = []
         for k in range(1, 41):
             w = top * k / 40
@@ -1041,11 +1188,20 @@ class HomeEMSRuntime:
             # where it was measured (the rest is held flat, or comes from the options)
             "seen": [round(seen[0]), round(seen[1])] if seen else None,
             "learned": seen is not None, "roundtrip_now": _r3(self.battery_roundtrip()),
+            # where the curve comes from (test, learned, internet, setting), and the published values for this battery
+            "source": source, "mode": bat.eff_mode, "learning": bat.eff_learning,
+            "learned_rt": _r3(self.battery_learned_roundtrip()),
+            "model": {"name": f"{model['manufacturer']} {model['model']}", "points": model.get("points"),
+                      "sources": model.get("sources"), "note": model.get("note")} if model else None,
+            "device": (self._bat_model or (None, ""))[1] or None,
             "runs": [bat.energy.charge_runs, bat.energy.discharge_runs], "meter_runs": bat.energy.meter_runs,
             # the smart plug in front of the battery, when there is one: a second measurement
             "plug_w": _r0(read(self.hass, bat.conf.get(CONF_AC_POWER), "power")) if bat.conf.get(CONF_AC_POWER) else None,
             "plug_kwh": _r3(read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy")) if bat.conf.get(CONF_AC_ENERGY) else None,
-            "has_plug": bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)),
+            "has_plug": self._has_plug(bat),
+            # a plug set up, and whether it sees the power going back out (one_way: it does not, so it is not used)
+            "plug_set": bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)),
+            "plug_check": bat.plug_check.status if bat.conf.get(CONF_AC_POWER) else None,
             # the battery's own counters of energy charged and discharged, and what they say over the last days
             "counters": [_r3(v) for v in self._battery_counters(bat)] if not self._has_plug(bat) and (
                 bat.conf.get(CONF_BAT_CHARGE_ENERGY) or bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)) else None,
@@ -1056,8 +1212,7 @@ class HomeEMSRuntime:
                         "open": [_r3(bat.roundtrip.e_in), _r3(bat.roundtrip.e_out)]}
             if self._has_plug(bat) or (bat.conf.get(CONF_BAT_CHARGE_ENERGY) and bat.conf.get(CONF_BAT_DISCHARGE_ENERGY))
             else None,
-            "test_range": bat.energy.test_range,
-            "test_at": int(bat.energy.test_at * 1000) if bat.energy.test_at else None,
+            "test_results": bat.test_results, "test_pct": bat.test_pct, "curve_pct": bat.curve_pct,
         }
 
     # ------------------------------------------------------------- chargers
@@ -1565,8 +1720,33 @@ class HomeEMSRuntime:
 
     @staticmethod
     def _has_plug(bat: BatteryRuntime) -> bool:
-        """A smart plug in front of the battery: then only the plug measures the battery's energy."""
-        return bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY))
+        """A smart plug in front of the battery that measures both ways: then only the plug measures the battery's
+        energy. A plug found not to see the power going back out is not used: the battery is measured on its own."""
+        return bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)) and bat.plug_check.status != "one_way"
+
+    def _check_plug(self, bat: BatteryRuntime, battery_w: float | None, plug_w: float | None, dt: float) -> None:
+        """Whether the plug sees the power going back out; when that verdict changes the source of the measurements
+        changes, and what was learned with the other source is forgotten (never two sources mixed)."""
+        before = self._has_plug(bat)
+        if not bat.plug_check.observe(battery_w, plug_w, dt) or self._has_plug(bat) == before:
+            return
+        if bat.plug_check.status == "one_way":
+            msg = ("The smart plug in front of the battery shows no negative power while the battery discharges: it "
+                   "cannot measure what comes out. HomeEMS no longer uses it and measures with the battery itself.")
+            _LOGGER.warning("%s", msg)
+        else:
+            msg = "The smart plug in front of the battery now measures both ways: HomeEMS uses it again."
+            _LOGGER.info("%s", msg)
+        bat.last_message = msg
+        self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_plug_check", "status": bat.plug_check.status,
+                                                     "message": msg})
+        if bat.test is not None and bat.test.active and bat.test.source == "plug":
+            bat.test.stop()  # what it measured with the plug does not count: it ends without a result
+        bat.energy.forget(time.time())
+        bat.roundtrip.forget()
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
 
     def _battery_counters(self, bat: BatteryRuntime) -> tuple[float | None, float | None]:
         """The battery's own counters of energy charged and discharged (kWh), when it has them."""
@@ -1951,6 +2131,19 @@ class HomeEMSRuntime:
                 self.battery.trading = bool(b.get("trading", self.battery.trading))
                 self.battery.trade_margin = float(b.get("trade_margin", self.battery.trade_margin))
                 self.battery.trade_reserve = float(b.get("trade_reserve", self.battery.trade_reserve))
+            self.battery.test_results = dict(b.get("test_results") or {})
+            if b.get("test"):
+                try:
+                    self.battery.test = EfficiencyTest.from_dict(b["test"], time.time())
+                except (TypeError, ValueError, KeyError):
+                    _LOGGER.warning("Could not restore the unfinished battery test")
+            self.battery.test_pct = float(b.get("test_pct") or TEST_PCT)
+            self.battery.curve_pct = float(b.get("curve_pct") or TEST_PCT)
+            pc = b.get("plug_check") or {}
+            if pc.get("entity") == self.battery.conf.get(CONF_AC_POWER):  # judged again for another plug
+                self.battery.plug_check.restore(pc)
+            self.battery.eff_mode = b.get("eff_mode") if b.get("eff_mode") in EFF_MODES else EFF_MODE_INTERNET
+            self.battery.eff_learning = bool(b.get("eff_learning", True))
             self.battery.sold = bool(b.get("sold", False))
             self.battery.buffer = None
             led = b.get("ledger") or {}
@@ -1999,6 +2192,10 @@ class HomeEMSRuntime:
                 "loads": {sid: fl.power.to_dict() for sid, fl in self.loads.items()},
             },
             "battery": {"mode": self.battery.mode, "trading": self.battery.trading,
+                        "test_results": self.battery.test_results, "test_pct": self.battery.test_pct, "curve_pct": self.battery.curve_pct,
+                        "test": self.battery.test.to_dict() if self.battery.test and self.battery.test.active else None,
+                        "plug_check": {**self.battery.plug_check.to_dict(), "entity": self.battery.conf.get(CONF_AC_POWER)},
+                        "eff_mode": self.battery.eff_mode, "eff_learning": self.battery.eff_learning,
                         "trade_margin": self.battery.trade_margin, "trade_reserve": self.battery.trade_reserve,
                         "trade_conf": self._trade_conf(), "sold": self.battery.sold,
                         "ledger": self.battery.ledger.as_dict()} if self.battery else {},

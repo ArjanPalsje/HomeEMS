@@ -429,11 +429,6 @@ class BatteryEnergyLearner:
     _cnt0: float | None = None
     _cnt_now: tuple = (None, None)
     last_run: dict | None = None  # the last finished run (not stored): to show what a test measured
-    # from the last efficiency test: conversion efficiency per power ({"charge": [[W, eff]], ...}, only with a smart
-    # plug whose power differs from the battery's own), and the range of power the battery really follows
-    test_curves: dict = field(default_factory=dict)
-    test_range: dict = field(default_factory=dict)
-    test_at: float = 0.0
 
     def progress(self) -> dict:
         """The run in progress: waiting for the first change of the state of charge, or how far it is."""
@@ -490,7 +485,6 @@ class BatteryEnergyLearner:
         self.charge_runs = self.discharge_runs = self.meter_runs = self.counter_runs = 0
         self.charge_fit, self.discharge_fit = LossFit(), LossFit()
         self.reset_at = now
-        self.test_curves, self.test_range, self.test_at = {}, {}, 0.0
         self._abort()
 
     def _counter(self) -> float | None:
@@ -553,7 +547,6 @@ class BatteryEnergyLearner:
         return {"charge": self.charge_kwh_per_pct, "discharge": self.discharge_kwh_per_pct,
                 "charge_runs": self.charge_runs, "discharge_runs": self.discharge_runs,
                 "meter_runs": self.meter_runs, "counter_runs": self.counter_runs, "reset_at": self.reset_at,
-                "test_curves": self.test_curves, "test_range": self.test_range, "test_at": self.test_at,
                 "charge_fit": self.charge_fit.to_dict(), "discharge_fit": self.discharge_fit.to_dict()}
 
     def restore(self, d: dict) -> None:
@@ -564,9 +557,6 @@ class BatteryEnergyLearner:
         self.meter_runs = int(d.get("meter_runs", 0))
         self.counter_runs = int(d.get("counter_runs", 0))
         self.reset_at = float(d.get("reset_at", 0.0))
-        self.test_curves = dict(d.get("test_curves") or {})
-        self.test_range = dict(d.get("test_range") or {})
-        self.test_at = float(d.get("test_at", 0.0))
         self.charge_fit = LossFit.from_dict(d.get("charge_fit"))
         self.discharge_fit = LossFit.from_dict(d.get("discharge_fit"))
 
@@ -577,6 +567,56 @@ RT_MAX_CYCLE = 4.0  # a cycle that never comes back after this many capacities i
 
 
 @dataclass
+class PlugDirectionCheck:
+    """Does the smart plug in front of the battery see the power going back out of it?
+
+    Many plugs only measure power flowing into a device: when the battery discharges through them they show
+    nothing, or the same power as positive. Then they cannot measure what comes out, and the battery is measured
+    on its own. Compared with the battery's own power: charging, the plug should show about the same power;
+    discharging, about the same power as negative. Judged over at least ``NEED_S`` of each, as the share of time
+    the two agree; the oldest time counts less after ``CAP_S``, so a plug set up again is judged again.
+    """
+
+    MIN_W = 150.0  # below this the two are too close to the plug's own use and their noise
+    NEED_S = 600.0
+    CAP_S = 3600.0
+
+    def __init__(self) -> None:
+        self.secs = [0.0, 0.0, 0.0, 0.0]  # charging agrees / not, discharging agrees / not
+        self.status = "unknown"  # unknown, ok, one_way
+
+    def observe(self, battery_w: float | None, plug_w: float | None, dt: float) -> bool:
+        """One tick; True when the verdict changed."""
+        if battery_w is None or plug_w is None or not 0 < dt < 10 or abs(battery_w) < self.MIN_W:
+            return False
+        ok = 0.5 <= plug_w / battery_w <= 1.6  # same sign, about the same size (the conversion loss between)
+        base = 0 if battery_w > 0 else 2
+        self.secs[base + (0 if ok else 1)] += dt
+        tot = self.secs[base] + self.secs[base + 1]
+        if tot > self.CAP_S:
+            self.secs[base] *= self.CAP_S / tot
+            self.secs[base + 1] *= self.CAP_S / tot
+        old = self.status
+        c_tot, d_tot = self.secs[0] + self.secs[1], self.secs[2] + self.secs[3]
+        if c_tot >= self.NEED_S and d_tot >= self.NEED_S:
+            c_ok, d_ok = self.secs[0] / c_tot, self.secs[2] / d_tot
+            if d_ok >= 0.6:
+                self.status = "ok"
+            elif c_ok >= 0.6 and d_ok <= 0.2:
+                self.status = "one_way"  # right while charging, not while discharging: it misses the way out
+        return self.status != old
+
+    def to_dict(self) -> dict:
+        return {"secs": [round(v, 1) for v in self.secs], "status": self.status}
+
+    def restore(self, d: dict) -> None:
+        secs = d.get("secs")
+        if isinstance(secs, list) and len(secs) == 4:
+            self.secs = [float(v) for v in secs]
+        if d.get("status") in ("unknown", "ok", "one_way"):
+            self.status = d["status"]
+
+
 class RoundTripLearner:
     """The round trip (energy out against energy in) measured with energy meters: a smart plug in front of the
     battery, else the battery's own counters of energy charged and discharged.

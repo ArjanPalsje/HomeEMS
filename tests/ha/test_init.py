@@ -400,10 +400,20 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
         await hass.async_block_till_done()
     assert hass.states.get(switch).state == "on"
     bat = entry.runtime_data.battery
-    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 200  # charging first, from the bottom of the range
-    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 200
+    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 350  # charging first, at the lowest power
+    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 350
+    with pytest.raises(HomeAssistantError):  # one test at a time
+        await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "battery_curve_test")}, blocking=True)
+    # paused: HomeEMS controls as usual meanwhile; resumed with the button
+    await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_test_pause")}, blocking=True)
+    assert bat.test.state == "paused" and hass.states.get(switch).state == "on"
+    assert entry.runtime_data._data()["battery"]["test"]["state"] == "paused"
+    await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_test_resume")}, blocking=True)
+    assert bat.test.state == "running"
     await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
     assert hass.states.get(switch).state == "off" and bat.test.state == "stopped"
+    with pytest.raises(HomeAssistantError):  # nothing paused to resume
+        await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_test_resume")}, blocking=True)
     assert bat.energy.min_delta < 8  # the test's short runs ...
     freezer.tick(timedelta(seconds=1))
     _set_states(hass)
@@ -449,25 +459,72 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     assert cc == dc and abs(interp_curve(cc, mid) ** 2 - stats["roundtrip"]) < 0.01
 
 
-async def test_battery_learns_only_the_round_trip_per_power(hass: HomeAssistant, entry: MockConfigEntry,
-                                                            freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The runs give charging and discharging against a capacity that may be off (charging over 100%): only
-    their product per power counts, split evenly for the plan."""
+async def test_battery_efficiency_modes_and_learning(hass: HomeAssistant, entry: MockConfigEntry,
+                                                    freezer: FrozenDateTimeFactory) -> None:
+    """Published curve, round-trip test or charge and discharge test; learning from use sets the level in each."""
+    from custom_components.homeems.core import battery_models
     from custom_components.homeems.core.timeline import interp_curve
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
     bat = rt.battery
-    monkeypatch.setattr(bat.energy, "curves", lambda cap, clamp=True: (
-        [(500.0, 1.04), (2500.0, 1.02)], [(500.0, 0.80), (2500.0, 0.88)]))
+    sel = _entity(hass, "battery_efficiency_mode")
+    assert hass.states.get(sel).state == "internet" and hass.states.get(_entity(hass, "battery_efficiency_learning")).state == "on"
+    assert float(hass.states.get(_entity(hass, "battery_test_step")).state) == 10
+    # no published values for this (test) device: the setting, the same at every power
     curve, seen = rt.battery_rt_curve()
-    assert seen == [500.0, 2500.0]
-    assert abs(interp_curve(curve, 500) - 0.832) < 0.002 and abs(interp_curve(curve, 2500) - 0.8976) < 0.002
+    assert seen is None and abs(interp_curve(curve, 300) - 0.9) < 1e-6
+    assert rt.battery_efficiency_info()["source"] == "setting"
+    # a battery in the list: its published curve
+    rt._bat_model = (battery_models.find_model("Zendure SolarFlow 2400 AC+"), "Zendure SolarFlow 2400 AC+")
+    curve, _ = rt.battery_rt_curve()
+    assert abs(interp_curve(curve, 300) - 0.822) < 1e-6 and abs(interp_curve(curve, 2400) - 0.878) < 1e-6
+    # the round-trip test chosen but not done: still the published curve
+    await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "roundtrip"}, blocking=True)
+    assert bat.eff_mode == "roundtrip" and rt.battery_efficiency_info()["source"] == "internet"
+    bat.test_results["roundtrip"] = {"at": 1, "kind": "roundtrip", "points": [[350, 0.80], [2000, 0.86]]}
+    curve, seen = rt.battery_rt_curve()
+    assert seen == [350, 2000] and abs(interp_curve(curve, 350) - 0.80) < 1e-6
     cc, dc = rt.battery_eff_curves()
-    assert cc == dc and abs(interp_curve(cc, 2500) - 0.8976 ** 0.5) < 0.002
+    assert cc == dc and abs(interp_curve(cc, 350) - 0.80 ** 0.5) < 1e-6
+    # the charge and discharge test: each with its own curve
+    bat.test_results["curve"] = {"at": 2, "kind": "curve", "points": [[350, 0.81], [2000, 0.85]],
+                                 "curves": {"charge": [[350, 0.95], [2000, 0.93]], "discharge": [[350, 0.85], [2000, 0.91]], "ref_w": 800}}
+    rt.set_efficiency_mode("curve")
+    cc, dc = rt.battery_eff_curves()
+    assert interp_curve(cc, 350) == 0.95 and interp_curve(dc, 2000) == 0.91
+    # learning from use: the runs measure a round trip of 0.76; it sets the level, the shape stays
+    bat.energy.charge_runs = bat.energy.discharge_runs = 3
+    bat.energy.charge_kwh_per_pct, bat.energy.discharge_kwh_per_pct = 0.1, 0.076
+    curve, seen = rt.battery_rt_curve()
+    assert abs(interp_curve(curve, (350 + 2000) / 2) - 0.76) < 1e-3 and interp_curve(curve, 350) < interp_curve(curve, 2000)
+    cc, dc = rt.battery_eff_curves()
+    assert interp_curve(cc, 350) < 0.95
+    await hass.services.async_call("switch", "turn_off", {"entity_id": _entity(hass, "battery_efficiency_learning")}, blocking=True)
+    curve, _ = rt.battery_rt_curve()
+    assert abs(interp_curve(curve, 350) - 0.81) < 1e-6
     info = rt.battery_efficiency_info()
-    assert info["learned"] and info["seen"] == [500, 2500]
-    assert rt.tuning_info()["battery"]["roundtrip_curve"][0] == [500, 0.832]
+    assert info["mode"] == "curve" and info["learning"] is False and info["learned_rt"] == 0.76
+    # a finished test is kept and chosen; forgetting wipes it
+    await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, "battery_test_step"), "value": 5}, blocking=True)
+    await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, "battery_curve_test_step"), "value": 3}, blocking=True)
+    assert bat.test_pct == 5 and bat.curve_pct == 3  # each test its own step
+    assert rt._data()["battery"]["curve_pct"] == 3
+    # a test stopped half-way does not replace a whole one
+    from custom_components.homeems.core.efficiency_test import EfficiencyTest
+
+    whole = {"at": 3, "kind": "roundtrip", "points": [[350, 0.8]], "complete": True}
+    bat.test_results["roundtrip"] = whole
+    half = EfficiencyTest.plan(0, 30, 0, 100, 2000, 2000, 7.0)
+    half.results = [{"i": 0, "dir": 1, "w": 350.0, "state": "measured", "kwh": 0.8, "delta": 10, "got_w": 350},
+                    {"i": 1, "dir": -1, "w": 350.0, "state": "measured", "kwh": 0.6, "delta": 10, "got_w": 350}]
+    half.stop()
+    rt._keep_test_result(bat, half, 10)
+    assert bat.test_results["roundtrip"] is whole
+    bat.test = EfficiencyTest.plan(0, 30, 0, 100, 2000, 2000, 7.0)
+    bat.test.pause(5)
+    await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_forget_efficiency")}, blocking=True)
+    assert bat.test_results == {} and bat.test.state == "stopped"  # a paused test is ended too
 
 
 async def test_battery_plug_meter_counting_one_way_still_measures_both(hass: HomeAssistant, entry: MockConfigEntry,
@@ -563,3 +620,44 @@ async def test_old_charge_and_discharge_settings_become_one_round_trip(hass: Hom
         "charge_efficiency": 0.95, "discharge_efficiency_high": 0.92}
     curve, seen = rt.battery_rt_curve()
     assert seen is None and abs(interp_curve(curve, 100) - 0.874) < 1e-6 and abs(interp_curve(curve, 2500) - 0.874) < 1e-6
+
+
+async def test_battery_test_counts_one_source(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """Without a plug the test counts the battery's own power (one sensor both ways) before its energy counters,
+    which may count charging on the cell side; the counters only without a power reading; the plug before all."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    hass.states.async_set("sensor.bat_in", "812.5", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    hass.states.async_set("sensor.bat_out", "700.25", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    bat.power_io = [1.5, 1.2]
+    assert rt._test_energy(bat) == (1.5, 1.2, "power")
+    hass.states.async_set("sensor.bat_power", "unavailable")
+    assert rt._test_energy(bat)[2] == "counter" and rt._test_energy(bat)[0] == 812.5
+    bat.conf = {**bat.conf, "ac_power_entity": "sensor.plug_power"}
+    bat.plug_io = [0.4, 0.3]
+    assert rt._test_energy(bat) == (0.4, 0.3, "plug")
+
+
+async def test_a_plug_that_misses_the_way_out_is_not_used(hass: HomeAssistant, entry: MockConfigEntry,
+                                                          freezer: FrozenDateTimeFactory) -> None:
+    """A plug that shows no negative power while the battery discharges: the battery is measured on its own, what
+    was learned with the plug is forgotten, a test counting with the plug ends; the dashboard says why."""
+    from custom_components.homeems.core.efficiency_test import EfficiencyTest
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    bat.conf = {**bat.conf, "ac_power_entity": "sensor.plug_power"}
+    assert rt._has_plug(bat) and rt.battery_efficiency_info()["plug_check"] == "unknown"
+    bat.energy.charge_runs = 4
+    bat.test = EfficiencyTest.plan(0, 30, 0, 100, 2000, 2000, 7.0, source="plug")
+    for _ in range(130):
+        rt._check_plug(bat, 1500.0, 1600.0, 5)
+    for _ in range(130):
+        rt._check_plug(bat, -1200.0, 1150.0, 5)  # positive while discharging
+    assert not rt._has_plug(bat) and rt._test_energy(bat)[2] == "power"
+    assert bat.energy.charge_runs == 0 and bat.test.state == "stopped" and bat.test_results == {}
+    info = rt.battery_efficiency_info()
+    assert info["plug_check"] == "one_way" and info["plug_set"] and not info["has_plug"]
+    assert rt._data()["battery"]["plug_check"]["status"] == "one_way"

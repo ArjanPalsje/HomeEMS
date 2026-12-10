@@ -83,7 +83,7 @@ const plan = {
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
     efficiency: (() => { const cc = w => 0.86, dd = w => Math.max(0.5, w / (w + 28 + 0.066 * w)), pts = [];
       for (let k = 1; k <= 40; k++) { const w = 3600 * k / 40, c = w <= 3400 ? cc(w) : null, d = dd(w); pts.push([Math.round(w), +(0.86 * d).toFixed(3)]); }
-      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, seen: [265, 3391], learned: true, roundtrip_now: 0.74, test_curves: { charge: [[400, 0.9], [800, 0.917], [1200, 0.925], [1600, 0.929], [2000, 0.932], [2500, 0.935]], discharge: [[200, 0.86], [400, 0.89], [600, 0.905]] }, test_range: { charge: [400, 2500], discharge: [200, 3600] }, test_at: Date.now() - 86400000, runs: [5, 4], meter_runs: 3, counter_runs: 2, counters: [812.53, 700.21], counter_stats: { days: 30, in_kwh: 104.2, out_kwh: 82.7, stored_kwh: 1.3, roundtrip: 0.8037 }, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
+      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, seen: [265, 3391], learned: true, roundtrip_now: 0.74, source: 'roundtrip', mode: 'roundtrip', learning: true, learned_rt: 0.812, test_pct: 10, curve_pct: 5, device: 'Anker SOLIX Solarbank Max AC', model: { name: 'Anker SOLIX Solarbank Max AC (A17E2)', points: [[0, 0.85]], sources: ['https://id.nl/'], note: '' }, test_results: { roundtrip: { at: Date.now() / 1000 - 86400, kind: 'roundtrip', source: 'plug', pct: 10, complete: true, points: [[350, 0.734], [800, 0.793], [2500, 0.81], [3344, 0.8]], total: { in_kwh: 2.94, out_kwh: 2.33, lost_kwh: 0.61, roundtrip: 0.79 }, curves: null, agreement: null } }, runs: [5, 4], meter_runs: 3, counter_runs: 2, counters: [812.53, 700.21], counter_stats: { days: 30, in_kwh: 104.2, out_kwh: 82.7, stored_kwh: 1.3, roundtrip: 0.8037 }, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
     reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
     budget: { capacity_kwh: 10, soc: 46, min_soc: 10, max_soc: 95, house_kwh: 4.1, buffer_kwh: 2.6, extra_kwh: 0.6, trend: 1.18,
       trade_room_kwh: 1.8, trade_kwh: 0, stored_kwh: 3.6, recharge: nextAt(s => s.action === 'charge_grid'), sold: false, reserve_soc: 36 },
@@ -114,7 +114,7 @@ const plan = {
   history: location.search.includes('short') ? hist.slice(-2) : hist,
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
-    bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve', battery_efficiency_test: 'switch.home_battery_efficiency_test', battery_forget_efficiency: 'button.home_battery_forget_efficiency' },
+    bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve', battery_efficiency_test: 'switch.home_battery_efficiency_test', battery_curve_test: 'switch.home_battery_curve_test', battery_efficiency_mode: 'select.home_battery_efficiency', battery_efficiency_learning: 'switch.home_battery_efficiency_learning', battery_test_step: 'number.home_battery_test_step', battery_curve_test_step: 'number.home_battery_curve_test_step', battery_test_pause: 'button.home_battery_test_pause', battery_test_resume: 'button.home_battery_test_resume', battery_forget_efficiency: 'button.home_battery_forget_efficiency' },
     ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure' },
     app1: { appliance_finish_by: 'datetime.dw_ready', appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
     app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },
@@ -134,33 +134,29 @@ const hass = {
     if (domain === 'switch' && data.entity_id === 'switch.homeems_control') { plan.active = service === 'turn_on'; plan.status = plan.active ? 'active' : 'shadow'; }
     if (domain === 'select' && data.entity_id === 'select.home_battery_mode') plan.battery.mode = data.option;
     if (domain === 'switch' && data.entity_id === 'switch.home_battery_trading') plan.battery.trading = service === 'turn_on';
-    if (domain === 'switch' && data.entity_id === 'switch.home_battery_efficiency_test') {
+    if (domain === 'select' && data.entity_id === 'select.home_battery_efficiency') { plan.battery.efficiency.mode = data.option; plan.battery.efficiency.source = data.option === 'internet' || !plan.battery.efficiency.test_results[data.option] ? 'internet' : data.option; }
+    if (domain === 'switch' && data.entity_id === 'switch.home_battery_efficiency_learning') plan.battery.efficiency.learning = service === 'turn_on';
+    if (domain === 'button' && data.entity_id === 'button.home_battery_test_pause' && plan.battery.efficiency_test) plan.battery.efficiency_test.state = 'paused';
+    if (domain === 'button' && data.entity_id === 'button.home_battery_test_resume' && plan.battery.efficiency_test) plan.battery.efficiency_test.state = 'running';
+    if (domain === 'switch' && (data.entity_id === 'switch.home_battery_efficiency_test' || data.entity_id === 'switch.home_battery_curve_test')) {
       if (service === 'turn_on' && !plan.active) throw new Error('The efficiency test needs HomeEMS to control the devices: turn off shadow mode first.');
+      const kind = data.entity_id.includes('curve') ? 'curve' : 'roundtrip';
       plan.battery.efficiency_test = service === 'turn_on'
-        ? (() => { const t0 = Math.round(Date.now() / 1000) - 1800, tr = [], rows = [];
-          const ch = []; for (let w = 200; w < 3400; w += 200) ch.push(w); ch.push(3400);
-          const dis = []; for (let w = 200; w < 3600; w += 200) dis.push(w); dis.push(3600);
-          let t = 0, soc = 38;
-          for (const w of ch) {
-            if (t > 1500) break;
-            const got = w < 300 ? 0 : Math.min(w, 2500), st = w < 300 ? 'no_response' : w > 2600 ? 'limit' : 'measured';
-            const r = { dir: 1, w, state: w > 2800 ? 'skipped' : st };
-            if (w <= 2800) { Object.assign(r, { sp_w: w, got_w: got, s: t0 + t, e: t0 + t + 90 });
-              if (got) Object.assign(r, { plug_w: Math.round(got / (0.95 - 0.05 * 400 / (got + 400))), ratio: +(0.95 - 0.05 * 400 / (got + 400)).toFixed(4) });
-              for (let k = 0; k < 90; k += 10) { tr.push([t0 + t + k, soc, w, k < 25 ? got * k / 25 : got, got ? got * 1.06 : 0]); soc += got * 10 / 3.6e6 / 10 * 100; }
-              t += 90; }
-            rows.push(r);
-          }
-          dis.forEach((w, i) => {
-            if (i < 3) { const pl = w * 0.93; rows.push({ dir: -1, w, state: 'measured', sp_w: w, got_w: w, plug_w: Math.round(pl), ratio: 0.93, s: t0 + t, e: t0 + t + 90 });
-              for (let k = 0; k < 90; k += 10) { tr.push([t0 + t + k, soc, -w, -w, -pl]); soc -= w * 10 / 3.6e6 / 10 * 100; } t += 90; }
-            else if (i === 3) { rows.push({ dir: -1, w, state: 'current', s: t0 + t, phase: 'measure', phase_s: 22 });
-              for (let k = 0; k < 50; k += 10) tr.push([t0 + t + k, soc, -w, -w, -w * 0.93]); }
-            else rows.push({ dir: -1, w, state: 'pending' });
+        ? (() => { const t0 = Math.round(Date.now() / 1000) - 5 * 3600, tr = [], rows = [];
+          const powers = [350, 800, 2500, 3344], steps = kind === 'curve'
+            ? [...powers.flatMap(c => powers.flatMap(d => [[1, c], [-1, d]])), ...powers.flatMap(d => powers.flatMap(c => [[1, c], [-1, d]]))]
+            : powers.flatMap(w => [[1, w], [-1, w]]);
+          let t = 0, soc = 30;
+          steps.forEach(([dir, w], i) => {
+            if (i < 3) { const min = 7 * 0.1 / w * 60 * 1000, kwh = dir > 0 ? 0.74 : 0.6;
+              rows.push({ dir, w, state: 'measured', kwh, delta: 10, got_w: w, s: t0 + t, e: t0 + t + min * 60, min });
+              for (let k = 0; k < min * 60; k += 300) { tr.push([t0 + t + k, soc, dir * w, dir * w, dir * w * 1.02]); soc += dir * 300 * w / 3.6e6 / 7 * 100; } t += min * 60; }
+            else if (i === 3) rows.push({ dir, w, state: 'current', s: t0 + t, phase: 'measure', phase_s: 1500, done_pct: 4, kwh: 0.24 });
+            else rows.push({ dir, w, state: 'pending' });
           });
-          return { state: 'running', step: rows.findIndex(r => r.state === 'current') + 1, steps: rows.length, direction: 'discharge', power_w: 800, step_s: 52, skipped: 0,
-            expected_s: 3150, left_s: 1500, has_plug: true, range: { charge: [400, 2500], discharge: [200, 600] }, conversion: {},
-            run: { running: true, dir: -1, start_soc: 47, soc: 46, target: 3, kwh: 0.11, min: 4.6 }, trace: tr, rows }; })()
+          return { state: 'running', kind, step: 4, steps: rows.length, direction: 'discharge', power_w: 800, step_s: 1600, skipped: 0, pct: 10,
+            expected_s: 30000, left_s: kind === 'curve' ? 190000 : 9000, has_plug: true, source: 'plug', trace: tr, rows,
+            pairs: [{ w: 350, got_w: 350, roundtrip: 0.734 }], total: null, matrix: null, agreement: null }; })()
         : Object.assign({}, plan.battery.efficiency_test, { state: 'stopped' });
     }
     if (domain === 'number' && data.entity_id === 'number.hp_comfort') plan.loads[0].comfort = data.value;

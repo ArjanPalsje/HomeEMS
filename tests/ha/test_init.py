@@ -190,6 +190,14 @@ async def test_services(hass: HomeAssistant, entry: MockConfigEntry, freezer: Fr
 
     await hass.services.async_call(DOMAIN, "cancel_appliance", {"device_id": devs["Dishwasher"]}, blocking=True)
     await hass.async_block_till_done()
+    # a time from the UI has no time zone: it is Home Assistant's local time
+    tomorrow = (dt_util.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    resp = await hass.services.async_call(DOMAIN, "schedule_appliance", {
+        "device_id": devs["Dishwasher"], "finish_by": f"{tomorrow} 07:00:00", "earliest_start": f"{tomorrow} 01:00:00"},
+        blocking=True, return_response=True)
+    assert resp["status"] == "waiting"
+    await hass.services.async_call(DOMAIN, "cancel_appliance", {"device_id": devs["Dishwasher"]}, blocking=True)
+    await hass.async_block_till_done()
     assert hass.states.get(_entity(hass, "appliance_status")).state == "cancelled"
 
     from homeassistant.exceptions import ServiceValidationError
@@ -380,6 +388,11 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
         await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
     writes = async_mock_service(hass, "number", "set_value")
     await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "control_active")}, blocking=True)
+    battery_mode = _entity(hass, "battery_mode")
+    await hass.services.async_call("select", "select_option", {"entity_id": battery_mode, "option": "off"}, blocking=True)
+    with pytest.raises(HomeAssistantError):  # the battery is turned off
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await hass.services.async_call("select", "select_option", {"entity_id": battery_mode, "option": "auto"}, blocking=True)
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
     for _ in range(3):
         freezer.tick(timedelta(seconds=1))
@@ -453,3 +466,36 @@ async def test_battery_form_shows_trading_as_set_on_the_dashboard(hass: HomeAssi
 
     walk(result["data_schema"])
     assert found["allow_export"] is True and found["trade_min_margin"] == 0.07 and found["trade_reserve_soc"] == 45
+
+
+def test_every_form_section_is_flattened() -> None:
+    """Each collapsible section of the forms is stored as plain keys (the runtime reads those)."""
+    import re
+    from pathlib import Path
+
+    from custom_components.homeems import config_flow
+
+    src = Path(config_flow.__file__).read_text(encoding="utf-8")
+    used = set(re.findall(r'\("([a-z_]+)", \{', src))
+    assert used and used <= set(config_flow.SECTIONS)
+    assert config_flow._flatten({"name": "B", "trading": {"allow_export": True, "trade_max_export_w": 800}}) == {
+        "name": "B", "allow_export": True, "trade_max_export_w": 800}
+
+
+async def test_unload_while_controlling_leaves_the_battery_at_zero(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                    freezer: FrozenDateTimeFactory) -> None:
+    await _setup(hass, entry, freezer)
+    writes = async_mock_service(hass, "number", "set_value")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "control_active")}, blocking=True)
+    writes.clear()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"] == [0.0]
+
+
+def test_export_limit_zero_means_no_export() -> None:
+    from custom_components.homeems.core.grid import GridConnection
+    from custom_components.homeems.runtime import _export_limit
+
+    assert _export_limit(None) is None and _export_limit("") is None
+    assert _export_limit(0) == 0.0 and _export_limit("800") == 800.0
+    assert GridConnection(phases=1, fuse_a=25, export_limit_w=_export_limit(0)).max_export_w == 0.0

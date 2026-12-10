@@ -126,6 +126,7 @@ class BatteryInputs:
     protected_load_w: float = 0.0  # load the battery may not supply (EV, protected appliances)
     trade_reserve_soc: float = 0.0  # never sell to the grid below this state of charge
     keep_reserve_soc: float = 0.0  # after a sale: the house may not use the battery below this until it is recharged
+    trading: bool = True  # selling to the grid allowed now (a plan made before it was turned off may still sell)
 
 
 @dataclass(slots=True)
@@ -176,6 +177,8 @@ def decide(i: BatteryInputs) -> BatteryDecision:
 
     # MODE_AUTO with a valid plan
     action = i.plan_action or "idle"
+    if action == "export" and not i.trading:
+        action = "discharge"  # trading turned off since the plan: cover the house, sell nothing
     if action == "charge_grid" and can_charge:
         planned = max(0.0, i.plan_battery_w or 0.0)
         sp = max(0.0, min(i.max_charge_w, planned, i.grid_headroom_w))

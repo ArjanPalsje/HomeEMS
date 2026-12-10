@@ -95,6 +95,19 @@ async def test_separate_discharge_setting_and_switch_mode(hass: HomeAssistant) -
     hass.states.async_set("select.force", "discharge")
     hass.states.async_set("number.dis", "1500", {"max": 2000})
     assert ad.current_setpoint() == -1500
+    # stopping while discharging: the discharge number goes to 0 too, not only the charge one
+    calls.clear()
+    assert await ad.async_set(0, force=True)
+    assert ("number.set_value", {"entity_id": "number.dis", "value": 0}) in calls
+    assert ("number.set_value", {"entity_id": "number.ch", "value": 0}) in calls
+    # a number in kW: written in kW, its max read in kW
+    hass.states.async_set("number.ch", "0.8", {"max": 2.5, "unit_of_measurement": "kW"})
+    hass.states.async_set("select.force", "charge")
+    assert ad.reading().max_charge_w == 2500
+    calls.clear()
+    assert await ad.async_set(1200, force=True)
+    assert calls[-1] == ("number.set_value", {"entity_id": "number.ch", "value": 1.2})
+    hass.states.async_set("number.ch", "800", {"max": 2500})
     hass.states.async_set("select.force", "standby")
     assert ad.current_setpoint() == 0
     # the mode is a switch: turned on again when it stays off
@@ -102,3 +115,35 @@ async def test_separate_discharge_setting_and_switch_mode(hass: HomeAssistant) -
     assert await ad.async_watchdog(1000) is None
     assert await ad.async_watchdog(1020)
     assert calls == [("switch.turn_on", {"entity_id": "switch.rs485"})]
+
+
+async def test_charger_without_on_off_goes_to_its_minimum_current(hass: HomeAssistant) -> None:
+    """A current setting that takes no 0 A and no on/off entity: 'pause' writes its minimum instead of nothing."""
+    from custom_components.homeems.adapters.charger import ChargerAdapter
+
+    calls: list[dict] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(dict(call.data))
+
+    hass.services.async_register("number", "set_value", record)
+    hass.states.async_set("number.amps", "16", {"min": 6, "max": 16})
+    ad = ChargerAdapter(hass, {"current_entity": "number.amps", "current_write_interval_s": 0})
+    assert await ad.async_apply(16, force=True)
+    assert await ad.async_apply(0, force=True)
+    assert calls[-1] == {"entity_id": "number.amps", "value": 6.0}
+    calls.clear()
+    assert await ad.async_apply(0, force=True)
+    assert calls == []  # already as low as it goes
+    hass.states.async_set("number.amps", "16", {"min": 0, "max": 16})
+    ad2 = ChargerAdapter(hass, {"current_entity": "number.amps", "current_write_interval_s": 0})
+    assert await ad2.async_apply(0, force=True)
+    assert calls[-1] == {"entity_id": "number.amps", "value": 0.0}
+
+
+def test_power_units_are_read_whatever_their_case(hass: HomeAssistant) -> None:
+    from custom_components.homeems.adapters import read
+
+    hass.states.async_set("sensor.p", "1.5", {"unit_of_measurement": "KW"})
+    hass.states.async_set("sensor.q", "2", {"unit_of_measurement": "mW"})
+    assert read(hass, "sensor.p", "power") == 1500.0 and read(hass, "sensor.q", "power") == 0.002

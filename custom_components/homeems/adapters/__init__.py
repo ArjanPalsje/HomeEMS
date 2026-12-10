@@ -36,10 +36,15 @@ def state_value(state: State | None, kind: str | None = None) -> float | None:
     value = as_float(state.state)
     if value is None:
         return None
-    unit = state.attributes.get("unit_of_measurement")
+    unit = str(state.attributes.get("unit_of_measurement") or "").strip()
     table = {"power": _POWER, "energy": _ENERGY, "current": _CURRENT}.get(kind or "")
-    if table and unit in table:
-        value *= table[unit]
+    if table:
+        # exact first (mW is not MW), else ignoring case: some devices report "KW" or "kwh"
+        factor = table.get(unit)
+        if factor is None:
+            factor = next((f for u, f in table.items() if u.lower() == unit.lower() and u not in ("mW", "MW")), None)
+        if factor is not None:
+            value *= factor
     return value
 
 

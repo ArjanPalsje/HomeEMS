@@ -523,7 +523,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("limits", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
+SECTIONS = ("limits", "trading", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -638,7 +638,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """The form shows trading as it is now: the dashboard switch and numbers change it after setup."""
         sub = self._get_reconfigure_subentry()
-        self._data = dict(sub.data)
+        self._data = _flatten(dict(sub.data))  # version 0.x kept the trading section nested
         rt = getattr(self._get_entry(), "runtime_data", None)
         bat = getattr(rt, "battery", None)
         if bat is not None and bat.subentry_id == sub.subentry_id:

@@ -169,24 +169,30 @@ def optimise(
         """Charge efficiency at a charging power."""
         return min(1.0, max(0.01, interp_curve(ccurve, ac_w)))
 
+    def _solve(f, target: float, lo: float, hi: float) -> float:
+        """The x in [lo, hi] where the rising f(x) reaches ``target`` (bisection: no overshoot, whatever the curve)."""
+        if f(hi) <= target:
+            return hi
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if f(mid) < target:
+                lo = mid
+            else:
+                hi = mid
+        return (lo + hi) / 2
+
     def ac_for_stored(dc_w: float) -> float:
-        """The charging power that stores ``dc_w``: ac = dc / eta(ac)."""
-        ac = dc_w / eta_c(dc_w)
-        for _ in range(4):
-            ac = dc_w / eta_c(ac)
-        return ac
+        """The charging power that stores ``dc_w``: ac * eta(ac) = dc."""
+        return _solve(lambda ac: ac * eta_c(ac), dc_w, dc_w, dc_w / 0.01) if dc_w > 0 else 0.0
 
     def eta_d(ac_w: float) -> float:
         """Discharge efficiency at an AC power."""
         return min(1.0, max(0.01, interp_curve(curve, ac_w)))
 
     def ac_from_dc(dc_w: float) -> float:
-        """The AC power a DC power gives: ac = dc * eta(ac). Taking eta at the DC power instead would give a
+        """The AC power a DC power gives: ac / eta(ac) = dc. Taking eta at the DC power instead would give a
         few watts too much, and a plan that covers the house exactly would look like selling those watts."""
-        ac = dc_w * eta_d(dc_w)
-        for _ in range(3):
-            ac = dc_w * eta_d(ac)
-        return ac
+        return _solve(lambda ac: ac / eta_d(ac), dc_w, 0.0, dc_w) if dc_w > 0 else 0.0
 
     terminal_price = max(0.0, min(s.import_price for s in slots)) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
 
@@ -246,11 +252,13 @@ def optimise(
             ends.add(j * q)
         out = []
         for end in ends:
+            if end < lo - 1e-9 or end > hi + 1e-9:
+                continue  # more than the battery charges or discharges in this slot (e.g. "up to the reserve")
             delta = end - e
-            if delta >= 0:
-                bw = ac_for_stored(delta / (h / 1000)) if delta > 0 else 0.0
+            if delta >= 0:  # never more than the battery takes or gives, whatever the efficiency curve
+                bw = min(max_ch_w, ac_for_stored(delta / (h / 1000))) if delta > 0 else 0.0
             else:
-                bw = -ac_from_dc(-delta / (h / 1000))
+                bw = -min(max_dis_w, ac_from_dc(-delta / (h / 1000)))
                 selling = -bw > max(0.0, net) + 1
                 if (selling or sold) and end < reserve - 1e-9:
                     continue  # the reserve is a buffer once energy is sold: not for selling, not for the house

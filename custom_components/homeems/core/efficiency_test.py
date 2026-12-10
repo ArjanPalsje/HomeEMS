@@ -29,8 +29,9 @@ from dataclasses import dataclass, field
 
 TEST_STEP_W = 200.0  # power step; larger for big batteries, so a direction has at most TEST_MAX_STEPS
 TEST_MAX_STEPS = 20
-TEST_SETTLE_S = 30.0  # after a change of power, before measuring
-TEST_SETTLE_TURN_S = 60.0  # the first step after a change of direction
+TEST_SETTLE_S = 30.0  # once the battery responds to a new power, before measuring
+TEST_SETTLE_TURN_S = 45.0  # the first step after a change of direction
+TEST_WAIT_S = 180.0  # most time a battery gets to respond to a new power (some wake up slowly from standby)
 TEST_MEASURE_S = 60.0
 TEST_RUN_DELTA = 3.0  # % state of charge per learner run while the test runs (edge to edge)
 TEST_MIN_W = 100.0
@@ -79,6 +80,9 @@ class EfficiencyTest:
     trace: list[list] = field(default_factory=list)  # [t, soc, setpoint W, battery W, plug W]
     _acc: list[float] = field(default_factory=lambda: [0.0] * 4)  # seconds, setpoint, battery, plug (W*s)
     _last: float | None = None
+    _resp_t: float | None = None  # when the battery responded to this step's power (None: not yet)
+    _from_w: float = 0.0  # the battery's power when this step began
+    _now_w: float = 0.0  # its latest power
     _done_dirs: set = field(default_factory=set)  # directions ended early (limit found, or full / empty)
 
     # ------------------------------------------------------------------ setup
@@ -116,6 +120,14 @@ class EfficiencyTest:
     def _settle(self) -> float:
         return TEST_SETTLE_TURN_S if self._first_of_direction(self.index) else TEST_SETTLE_S
 
+    def _measure_from(self) -> float:
+        """When measuring starts: settled after the battery responded (or after waiting for it in vain)."""
+        start = self._resp_t if self._resp_t is not None else self.step_start + TEST_WAIT_S
+        return start + self._settle()
+
+    def _waiting(self, now: float) -> bool:
+        return self._resp_t is None and now < self.step_start + TEST_WAIT_S
+
     def stop(self) -> None:
         if self.running:
             self.state = "stopped"
@@ -126,7 +138,15 @@ class EfficiencyTest:
         if not self.running or self.step is None or dt <= 0 or dt > 30:
             return
         measured = plug_w if self.has_plug else battery_w
-        if now - self.step_start < self._settle() or measured is None:
+        # did the battery respond to the new power: closer to it than to where it came from (its own power says so
+        # first; a plug without a sign counts in the step's direction)
+        seen = battery_w if battery_w is not None else (self.step[0] * abs(plug_w) if plug_w is not None else None)
+        if seen is not None:
+            self._now_w = seen
+            target = setpoint_w if setpoint_w is not None else self.step[0] * self.step[1]  # as sent (grid limits)
+            if self._resp_t is None and abs(seen - target) <= 0.5 * abs(target - self._from_w):
+                self._resp_t = now
+        if now < self._measure_from() or measured is None:
             return
         a = self._acc
         a[0] += dt
@@ -148,10 +168,10 @@ class EfficiencyTest:
                 self._done_dirs.add(direction)
                 self._skip("soc_limit", now)
                 continue
-            if now - self.step_start >= self._settle() + TEST_MEASURE_S and self._acc[0] >= TEST_MEASURE_S * 0.5:
+            if now - self._measure_from() >= TEST_MEASURE_S and self._acc[0] >= TEST_MEASURE_S * 0.5:
                 self._finish_step(now)
                 continue
-            if now - self.step_start > (self._settle() + TEST_MEASURE_S) * 3:  # no measurements came in
+            if now - self._measure_from() > TEST_MEASURE_S * 3:  # no measurements came in
                 self._skip("no_data", now)
                 continue
             return direction * power
@@ -166,6 +186,7 @@ class EfficiencyTest:
         self.index += 1
         self.step_start = now
         self._acc = [0.0] * 4
+        self._resp_t, self._from_w = None, self._now_w
 
     def _finish_step(self, now: float) -> None:
         d, w = self.plan_steps[self.index]
@@ -213,15 +234,21 @@ class EfficiencyTest:
         for i in range(self.index, len(self.plan_steps)):
             d, w = self.plan_steps[i]
             if i == self.index and self.running:
-                settle = self._settle()
-                rows.append({"dir": d, "w": w, "state": "current", "s": self.step_start,
-                             "phase": "settle" if now - self.step_start < settle else "measure",
-                             "phase_s": round(max(0.0, now - self.step_start - (0 if now - self.step_start < settle else settle)))})
+                m0 = self._measure_from()
+                if self._waiting(now):
+                    phase, since = "wait", self.step_start
+                elif now < m0:
+                    phase, since = "settle", m0 - self._settle()
+                else:
+                    phase, since = "measure", m0
+                rows.append({"dir": d, "w": w, "state": "current", "s": self.step_start, "phase": phase,
+                             "phase_s": round(max(0.0, now - since))})
             else:
                 rows.append({"dir": d, "w": w, "state": "stopped" if self.state == "stopped" and i == self.index else "pending"})
         left = 0.0
         if step:
-            left = max(0.0, self._settle() + TEST_MEASURE_S - (now - self.step_start))
+            m0 = now + self._settle() if self._waiting(now) else self._measure_from()
+            left = max(0.0, m0 + TEST_MEASURE_S - now)
             left += sum(_step_time(self._first_of_direction(i)) for i in range(self.index + 1, len(self.plan_steps))
                         if self.plan_steps[i][0] not in self._done_dirs)
         return {

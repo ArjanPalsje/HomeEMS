@@ -258,7 +258,7 @@ def test_efficiency_test_starts_with_discharge_when_full_and_can_be_stopped():
     assert test.plan_steps[0] == (-1, 200)
     assert test.setpoint(1, 95, 10, 100) == -200
     live = test.info(10)
-    assert live["rows"][0]["state"] == "current" and live["rows"][0]["phase"] == "settle"
+    assert live["rows"][0]["state"] == "current" and live["rows"][0]["phase"] == "wait"  # for the battery
     test.stop()
     assert test.setpoint(2, 95, 10, 100) is None and test.state == "stopped"
 
@@ -331,3 +331,21 @@ def test_efficiency_test_steps_limited_by_the_grid_do_not_count_as_the_batterys_
     states = [r["state"] for r in test.results if r["dir"] > 0]
     assert "limit" not in states and states.count("grid_limited") >= 6
     assert test.detected_range()["charge"][1] == round(1500 / 0.93)
+
+
+def test_efficiency_test_waits_for_a_battery_that_wakes_up_slowly():
+    """A battery that needs 80 s to follow its first setpoint: the step measures only after it followed."""
+    from core.efficiency_test import TEST_SETTLE_TURN_S, EfficiencyTest
+
+    test = EfficiencyTest.plan(0, 30, 10, 100, 1000, 1000, 10.0)
+    t = 0.0
+    while test.index == 0 and t < 600:
+        sp = test.setpoint(t, 30, 10, 100)
+        bw = 0.0 if t < 80 else sp
+        test.observe(t, sp, bw, None)
+        if t == 60:
+            assert test.info(t)["rows"][0]["phase"] == "wait"
+        t += 5
+    first = test.results[0]
+    assert first["state"] == "measured" and first["got_w"] == 200
+    assert first["e"] - first["s"] >= 80 + TEST_SETTLE_TURN_S + 60 - 5

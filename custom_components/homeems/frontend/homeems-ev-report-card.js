@@ -1397,7 +1397,7 @@ const ReportOut = (() => {
 /* ==========================================================================
  * CARD — <homeems-ev-report-card>
  * ========================================================================== */
-const CARD_VERSION = '1.0.4';
+const CARD_VERSION = '1.0.0';
 
 const HistoryLoader = (() => {
   'use strict';

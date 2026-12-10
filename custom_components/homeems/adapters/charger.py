@@ -19,7 +19,7 @@ from ..const import (
     CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CURRENT_ENTITY,
     CONF_CURRENT_WRITE_INTERVAL_S, CONF_ENABLE_ENTITY, CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_EV_SOC_ENTITY, DEFAULTS,
 )
-from . import domain_of, read, reported_at, state_in
+from . import as_float, domain_of, read, reported_at, state_in
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ class ChargerAdapter:
         self.conf = {**DEFAULTS, **conf}
         self._last_current: float | None = None
         self._last_enabled: bool | None = None
+        self._warned_no_pause = False
         self._last_write_t = 0.0
         self.last_error: str | None = None
 
@@ -87,9 +88,13 @@ class ChargerAdapter:
             if amps <= 0:
                 if self.conf.get(CONF_ENABLE_ENTITY):
                     await self._set_enabled(False)
-                elif self._last_current != 0:
-                    await self._write_current(0)
-                self._last_current = 0.0
+                    self._last_current = 0.0
+                else:
+                    # no way to pause: as little as the current setting allows (0 A, or its minimum)
+                    lowest = self._lowest_current()
+                    if self._last_current != lowest:
+                        await self._write_current(lowest)
+                    self._last_current = lowest
             else:
                 if self._last_current != amps:
                     await self._write_current(amps)
@@ -103,13 +108,20 @@ class ChargerAdapter:
         self._last_write_t = now
         return True
 
+    def _lowest_current(self) -> float:
+        """The lowest current the setting takes: 0 A, or its minimum (then charging cannot be paused)."""
+        state = self.hass.states.get(self.conf.get(CONF_CURRENT_ENTITY) or "")
+        low = as_float(state.attributes.get("min")) if state is not None else None
+        if low and low > 0:
+            if not self._warned_no_pause:
+                self._warned_no_pause = True
+                _LOGGER.warning("%s cannot be paused: its current goes no lower than %s A and no on/off entity is "
+                                "set; add one in the charger's settings", self.conf.get(CONF_CURRENT_ENTITY), low)
+            return float(low)
+        return 0.0
+
     async def _write_current(self, amps: float) -> None:
         entity = self.conf.get(CONF_CURRENT_ENTITY)
         if not entity:
             return
-        state = self.hass.states.get(entity)
-        if state is not None:
-            low = state.attributes.get("min")
-            if amps == 0 and low not in (None, 0):
-                return  # cannot write 0 A; pausing needs an enable entity
         await self._call(domain_of(entity), "set_value", {"entity_id": entity, "value": amps})

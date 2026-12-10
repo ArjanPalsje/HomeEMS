@@ -234,23 +234,21 @@ def test_efficiency_test_sweeps_the_range_and_finds_its_limits():
 
     end = _sweep(test, battery)
     assert test.state == "done" and end < 3600
-    rng = test.detected_range()
-    assert rng["charge"] == [400, 2500] and rng["discharge"][1] == 3000
+    rng = test.detected_range()  # with a plug only the plug counts: the range at the socket
+    assert rng["charge"] == [400, 2688] and rng["discharge"][1] == 2760
     states = [r["state"] for r in test.results if r["dir"] > 0]
     assert states[0] == "no_response" and "limit" in states and states[-1] == "skipped"
-    curves = test.conversion_curves()
-    assert all(abs(e - 0.93) < 0.005 for _w, e in curves["charge"])
-    assert all(abs(e - 0.92) < 0.005 for _w, e in curves["discharge"])
+    assert all("plug_w" not in r and "ratio" not in r for r in test.results)
     info = test.info(end)
     assert len(info["rows"]) == len(test.plan_steps) and info["range"] == rng
 
 
-def test_efficiency_test_says_nothing_when_the_battery_reports_at_the_socket():
+def test_efficiency_test_with_a_plug_counts_only_the_plug():
     from core.efficiency_test import EfficiencyTest
 
     test = EfficiencyTest.plan(0, 30, 10, 100, 2000, 2000, 10.0, has_plug=True)
-    _sweep(test, lambda sp: (sp, sp * 1.002))
-    assert test.state == "done" and test.conversion_curves() == {}
+    _sweep(test, lambda sp: (sp, None))  # the battery reports, the plug does not: nothing measured
+    assert all(r["state"] in ("no_data", "skipped") for r in test.results)
 
 
 def test_efficiency_test_starts_with_discharge_when_full_and_can_be_stopped():
@@ -318,3 +316,18 @@ def test_battery_learner_uses_the_batterys_own_counters():
     _charge_run(own)
     assert learner.counter_runs == 1 and learner.last_run["source"] == "counter"
     assert learner.charge_kwh_per_pct > own.charge_kwh_per_pct * 1.03
+
+
+def test_efficiency_test_steps_limited_by_the_grid_do_not_count_as_the_batterys_maximum():
+    from core.efficiency_test import EfficiencyTest
+
+    test = EfficiencyTest.plan(0, 30, 10, 100, 3000, 3000, 10.0, has_plug=True)
+    t, soc = 0.0, 30.0
+    while (sp := test.setpoint(t, soc, 10, 100)) is not None:
+        applied = min(sp, 1500.0) if sp > 0 else sp  # the connection allows 1.5 kW of charging
+        test.observe(t, applied, applied, applied / 0.93 if applied > 0 else applied * 0.92)
+        soc += applied * 5 / 3600 / 10_000 * 100
+        t += 5
+    states = [r["state"] for r in test.results if r["dir"] > 0]
+    assert "limit" not in states and states.count("grid_limited") >= 6
+    assert test.detected_range()["charge"][1] == round(1500 / 0.93)

@@ -166,6 +166,9 @@ def test_decide_export():
     d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="export", plan_battery_w=-3000,
                              current_export_price=0.25, **dict(base, soc=10)))
     assert d.kind == "pi"  # empty: nothing to sell
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="export", plan_battery_w=-3000,
+                             current_export_price=0.25, trading=False, **base))
+    assert d.kind == "pi" and d.reason == "plan_discharge"  # trading turned off since the plan: no sale
 
 
 def test_trading_keeps_the_reserve():
@@ -260,3 +263,30 @@ def test_charges_slower_when_that_loses_less():
     assert charging and max(charging) < 2000
     stored = sum(d.battery_w * 0.95 for d in plan.dispatch[:4] if d.battery_w > 25) / 1000
     assert stored > 1.5
+
+
+def test_plan_never_exceeds_the_battery_power_whatever_the_efficiency_curve():
+    """A rugged learned curve (very low at one power) must not turn into more power than the battery takes."""
+    import random
+
+    random.seed(3)
+    prices = [random.uniform(0.05, 0.40) for _ in range(24)]
+    rugged = [(200, 0.30), (1000, 0.95), (2000, 0.40), (3300, 0.97)]
+    plan = optimise(slots_from(prices, load=400), spec(capacity_kwh=10, soc=20, max_charge_w=3300, max_discharge_w=3300,
+                                                        charge_efficiency=rugged, discharge_efficiency=rugged,
+                                                        energy_step_kwh=0.05), 17000, 17000)
+    assert plan.valid
+    assert all(-3300 - 1e-6 <= d.battery_w <= 3300 + 1e-6 for d in plan.dispatch)
+
+
+def test_an_empty_battery_does_not_jump_to_the_trading_reserve_in_one_slot():
+    """Below the trading reserve, 'up to the reserve' is no end point when it is more than one slot can charge."""
+    prices = [0.30] * 4 + [0.05] * 4 + [0.40] * 8
+    exports = [p - 0.02 for p in prices]
+    quarters = [Slot(i * 900, (i + 1) * 900, p, exports[i], load_w=250) for i, p in enumerate(prices)]
+    plan = optimise(quarters,
+                    spec(capacity_kwh=7, soc=0, max_charge_w=3344, max_discharge_w=3344, allow_export=True,
+                         trade_reserve_soc=20, trade_min_margin=0.1), 17000, 17000)
+    assert all(d.battery_w <= 3344 + 1e-6 for d in plan.dispatch)
+    socs = [0.0] + [d.soc for d in plan.dispatch]
+    assert all(b - a <= 3344 * 0.25 / 1000 / 7 * 100 + 1e-6 for a, b in zip(socs, socs[1:]))

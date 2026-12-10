@@ -7,6 +7,7 @@ consumption, and keeps the grid connection within its limits.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import voluptuous as vol
@@ -18,6 +19,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_DEPARTURE, ATTR_DURATION, ATTR_EARLIEST_START, ATTR_ENERGY, ATTR_FINISH_BY, ATTR_SOC, ATTR_TARGET_SOC,
@@ -65,6 +67,15 @@ def _resolve(hass: HomeAssistant, device_id: str) -> tuple[HomeEMSRuntime, str]:
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_device")
 
 
+def _local(value: datetime | None) -> datetime | None:
+    """A time from a service call: without a time zone it is Home Assistant's local time."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt_util.get_default_time_zone())
+    return dt_util.as_local(value)
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services (once, for all entries)."""
 
@@ -73,7 +84,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if sub not in runtime.appliances:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_appliance")
         job = await runtime.async_schedule(
-            sub, finish_by=call.data.get(ATTR_FINISH_BY), earliest=call.data.get(ATTR_EARLIEST_START),
+            sub, finish_by=_local(call.data.get(ATTR_FINISH_BY)), earliest=_local(call.data.get(ATTR_EARLIEST_START)),
             duration_min=call.data.get(ATTR_DURATION), energy_kwh=call.data.get(ATTR_ENERGY),
         )
         return job.to_dict()

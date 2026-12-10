@@ -9,11 +9,9 @@ settle and then measures for a minute:
 * whether the battery follows: a step it does not follow at the low end is
   below its minimum; when it stops getting more power at the high end, its
   real maximum is found and the rest of that direction is skipped, so the test
-  detects the range the battery really has;
-* with a smart plug in front of the battery, its power at the socket against
-  the battery's own power: their ratio is the conversion efficiency at that
-  power (when the battery reports the power on its battery side; when both
-  read the same, it reports at the socket and the ratio says nothing).
+  detects the range the battery really has. With a smart plug in front of the
+  battery only the plug's power counts (what really goes through the socket),
+  else the battery's own power.
 
 Meanwhile the efficiency learner keeps measuring runs between changes of the
 state of charge, now at many different powers, which its loss fit needs.
@@ -38,7 +36,6 @@ TEST_RUN_DELTA = 3.0  # % state of charge per learner run while the test runs (e
 TEST_MIN_W = 100.0
 FOLLOW_OK = 0.9  # the battery follows a step when it reaches this share of it
 FOLLOW_NONE = 0.5  # below this share it does not respond at all
-CONVERSION_MIN = 0.015  # plug and battery power must differ this much on average to say something about losses
 TRACE_EVERY_S = 10.0  # a point of the test's trace (state of charge, setpoint, measured power) this often
 TRACE_MAX = 1500
 
@@ -81,7 +78,6 @@ class EfficiencyTest:
     results: list[dict] = field(default_factory=list)  # per finished step
     trace: list[list] = field(default_factory=list)  # [t, soc, setpoint W, battery W, plug W]
     _acc: list[float] = field(default_factory=lambda: [0.0] * 4)  # seconds, setpoint, battery, plug (W*s)
-    _plug_s: float = 0.0
     _last: float | None = None
     _done_dirs: set = field(default_factory=set)  # directions ended early (limit found, or full / empty)
 
@@ -125,19 +121,17 @@ class EfficiencyTest:
             self.state = "stopped"
 
     def observe(self, now: float, setpoint_w: float | None, battery_w: float | None, plug_w: float | None) -> None:
-        """Measured powers of this tick: counted once the step has settled."""
+        """Measured powers of this tick: counted once the step has settled. With a plug only the plug counts."""
         dt, self._last = (now - self._last if self._last is not None else 0.0), now
         if not self.running or self.step is None or dt <= 0 or dt > 30:
             return
-        if now - self.step_start < self._settle() or battery_w is None and plug_w is None:
+        measured = plug_w if self.has_plug else battery_w
+        if now - self.step_start < self._settle() or measured is None:
             return
         a = self._acc
         a[0] += dt
         a[1] += abs(setpoint_w or 0.0) * dt
-        a[2] += abs(battery_w if battery_w is not None else plug_w) * dt
-        if plug_w is not None:
-            a[3] += abs(plug_w) * dt
-            self._plug_s += dt
+        a[2] += abs(measured) * dt
 
     def setpoint(self, now: float, soc: float | None, min_soc: float, max_soc: float) -> float | None:
         """The battery setpoint (W, + charging) for now, or None once the test is over."""
@@ -172,23 +166,19 @@ class EfficiencyTest:
         self.index += 1
         self.step_start = now
         self._acc = [0.0] * 4
-        self._plug_s = 0.0
 
     def _finish_step(self, now: float) -> None:
         d, w = self.plan_steps[self.index]
         a = self._acc
         got = a[2] / a[0]
         row = {"dir": d, "w": w, "sp_w": round(a[1] / a[0]), "got_w": round(got), "s": self.step_start, "e": now}
-        if self._plug_s >= a[0] * 0.5:
-            plug = a[3] / self._plug_s
-            row["plug_w"] = round(plug)
-            if plug > 0 and got > 0:
-                ratio = got / plug if d > 0 else plug / got  # into the battery / from the socket, or the other way
-                row["ratio"] = round(ratio, 4)
         prev = [r for r in self.results if r["dir"] == d and r["state"] == "measured"]
-        if got < FOLLOW_NONE * w:
+        target = a[1] / a[0]  # what was asked: less than the step when the grid connection did not allow more
+        if target < FOLLOW_OK * w:
+            row["state"] = "grid_limited"  # says nothing about the battery's own range
+        elif got < FOLLOW_NONE * target:
             row["state"] = "limit" if prev else "no_response"
-        elif got < FOLLOW_OK * w and prev and got <= prev[-1]["got_w"] * 1.03:
+        elif got < FOLLOW_OK * target and prev and got <= prev[-1]["got_w"] * 1.03:
             row["state"] = "limit"  # no more power than the step before: the battery's maximum
         else:
             row["state"] = "measured"
@@ -210,20 +200,11 @@ class EfficiencyTest:
         """Per direction the lowest power the battery followed and the most it delivered (W), when measured."""
         out = {}
         for d, key in ((1, "charge"), (-1, "discharge")):
-            ok = [r for r in self.results if r["dir"] == d and r["state"] in ("measured", "limit") and r.get("got_w")]
+            ok = [r for r in self.results if r["dir"] == d and r["state"] in ("measured", "limit", "grid_limited")
+                  and r.get("got_w")]
             followed = [r["w"] for r in ok if r["state"] == "measured"]
             if ok:
                 out[key] = [min(followed) if followed else None, max(r["got_w"] for r in ok)]
-        return out
-
-    def conversion_curves(self) -> dict:
-        """Per direction [[W, efficiency]] from plug against battery, when the two differ enough to mean something."""
-        out = {}
-        for d, key in ((1, "charge"), (-1, "discharge")):
-            pts = [(r["got_w"], r["ratio"]) for r in self.results
-                   if r["dir"] == d and r["state"] == "measured" and 0.6 <= r.get("ratio", 0) <= 1.0]
-            if len(pts) >= 3 and sum(1 - e for _w, e in pts) / len(pts) >= CONVERSION_MIN:
-                out[key] = [[round(w), round(e, 4)] for w, e in sorted(pts)]
         return out
 
     def info(self, now: float, progress: dict | None = None) -> dict:
@@ -250,6 +231,6 @@ class EfficiencyTest:
             "power_w": step[1] if step else None, "step_s": round(now - self.step_start) if step else None,
             "skipped": sum(1 for r in self.results if r["state"] in ("no_data", "soc_limit")),
             "started": self.started, "expected_s": round(self.expected_s), "elapsed_s": round(now - self.started),
-            "left_s": round(left), "range": self.detected_range(), "conversion": self.conversion_curves(),
+            "left_s": round(left), "range": self.detected_range(),
             "has_plug": self.has_plug,
         }

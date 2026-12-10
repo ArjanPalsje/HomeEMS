@@ -17,7 +17,7 @@
           "safety_margin_a": "Kept free below the main fuse.",
           "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
           "grid_power_invert": "Enable when the meter reports export as positive.",
-          "export_limit_w": "Leave empty when there is no limit."
+          "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid."
         },
         "description": "Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page."
       },
@@ -204,7 +204,7 @@
           "safety_margin_a": "Kept free below the main fuse.",
           "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
           "grid_power_invert": "Enable when the meter reports export as positive.",
-          "export_limit_w": "Leave empty when there is no limit."
+          "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid."
         }
       },
       "meters": {
@@ -1518,6 +1518,12 @@
     },
     "efficiency_test_no_power": {
       "message": "The battery's maximum charge and discharge power are unknown, so the test cannot run."
+    },
+    "efficiency_test_mode_off": {
+      "message": "The battery is set to off: choose another battery mode to run the efficiency test."
+    },
+    "efficiency_test_no_grid_charge": {
+      "message": "The efficiency test charges the battery from the grid, and charging from the grid is turned off in the battery's settings."
     }
   }
 }

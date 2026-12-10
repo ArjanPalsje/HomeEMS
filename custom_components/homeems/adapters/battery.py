@@ -126,8 +126,11 @@ class BatteryAdapter:
         max_ch = as_float(self._c(CONF_MAX_CHARGE_W)) or 0.0
         max_dis = as_float(self._c(CONF_MAX_DISCHARGE_W)) or 0.0
         for discharge in (False, True):
-            sp = self.hass.states.get(self._setpoint_entity(discharge) or "")
+            ent = self._setpoint_entity(discharge) or ""
+            sp = self.hass.states.get(ent)
             attr_max = as_float(sp.attributes.get("max")) if sp is not None else None
+            if attr_max:
+                attr_max *= self._kw_scale(ent)  # a number in kW has its max in kW
             if attr_max and discharge:
                 max_dis = min(max_dis, attr_max)
             elif attr_max:
@@ -147,10 +150,19 @@ class BatteryAdapter:
     async def _call(self, domain: str, service: str, data: dict) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
 
+    def _kw_scale(self, entity: str | None) -> float:
+        """1000 for a number in kW (its values and limits are in kW), else 1."""
+        state = self.hass.states.get(entity or "")
+        unit = str(state.attributes.get("unit_of_measurement") or "") if state is not None else ""
+        return 1000.0 if unit.strip().lower() == "kw" else 1.0
+
     async def _write_number(self, value: float, entity: str | None = None) -> None:
+        """Write ``value`` W, in the unit of the number (W, or kW)."""
         entity = entity or self._c(CONF_SETPOINT_ENTITY)
         domain = entity.split(".", 1)[0]
-        await self._call(domain, "set_value", {"entity_id": entity, "value": round(value)})
+        scale = self._kw_scale(entity)
+        out = round(value / scale, 3) if scale != 1.0 else round(value)
+        await self._call(domain, "set_value", {"entity_id": entity, "value": out})
 
     async def async_set(self, watts: float, force: bool = False) -> bool:
         """Write a signed setpoint (+ charge). Returns True when something was written."""
@@ -187,7 +199,12 @@ class BatteryAdapter:
         dir_entity = self._c(CONF_DIRECTION_ENTITY)
         want = self._c(CONF_DIRECTION_CHARGE) if watts >= 0 else self._c(CONF_DIRECTION_DISCHARGE)
         state = self.hass.states.get(dir_entity) if dir_entity else None
-        if watts != 0 and state is not None and state.state != want:
+        if watts == 0:
+            # stop: 0 W on every number the device has, also the discharge one when the direction stays on discharge
+            for entity in dict.fromkeys([self._setpoint_entity(False), self._setpoint_entity(True)]):
+                await self._write_number(0, entity)
+            return
+        if state is not None and state.state != want:
             if current is not None and current != 0:
                 await self._write_number(0, self._setpoint_entity(current < 0))  # direction change: first 0 W
             await self._call("select", "select_option", {"entity_id": dir_entity, "option": want})

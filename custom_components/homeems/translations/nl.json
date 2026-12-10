@@ -17,7 +17,7 @@
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
-          "export_limit_w": "Leeg laten als er geen limiet is."
+          "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net."
         },
         "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
       },
@@ -204,7 +204,7 @@
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
-          "export_limit_w": "Leeg laten als er geen limiet is."
+          "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net."
         }
       },
       "meters": {
@@ -1518,6 +1518,12 @@
     },
     "efficiency_test_no_power": {
       "message": "Het maximale laad- en ontlaadvermogen van de accu is onbekend, dus de test kan niet draaien."
+    },
+    "efficiency_test_mode_off": {
+      "message": "De accu staat uit: kies een andere accumodus om de rendementstest te draaien."
+    },
+    "efficiency_test_no_grid_charge": {
+      "message": "De rendementstest laadt de accu uit het net, en laden uit het net staat uit in de instellingen van de accu."
     }
   }
 }

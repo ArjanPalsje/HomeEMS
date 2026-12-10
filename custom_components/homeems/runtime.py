@@ -67,7 +67,7 @@ from .core.appliance import (
     LearnedProfile, RunProfile, TrackerConfig, TrackerInputs,
 )
 from .core.battery_control import (
-    MODE_AUTO, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
+    MODE_AUTO, MODE_OFF, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
 from .core.autotune import BatteryEnergyLearner, Gains, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_plan import BatterySpec
@@ -179,6 +179,16 @@ class ChargerRuntime:
 
 def _r3(v: float | None) -> float | None:
     return round(v, 3) if v is not None else None
+
+
+def _export_limit(value: Any) -> float | None:
+    """The grid's export limit (W): empty is no limit, 0 is no export at all."""
+    if value is None or value == "":
+        return None
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return None
 
 
 def _r0(v: float | None) -> float | None:
@@ -305,7 +315,7 @@ class HomeEMSRuntime:
             fuse_a=_f(self.conf, CONF_FUSE_A),
             voltage=_f(self.conf, CONF_VOLTAGE),
             safety_margin_a=_f(self.conf, CONF_SAFETY_MARGIN_A),
-            export_limit_w=float(self.conf[CONF_EXPORT_LIMIT_W]) if self.conf.get(CONF_EXPORT_LIMIT_W) else None,
+            export_limit_w=_export_limit(self.conf.get(CONF_EXPORT_LIMIT_W)),
         )
         max_age = _f(self.conf, CONF_GRID_MAX_AGE_S)
         self.grid_accurate = SignalBuffer(_f(self.conf, CONF_GRID_DELAY_S), max_age=max_age)
@@ -361,6 +371,7 @@ class HomeEMSRuntime:
         self._price_ids = set(price_entity_ids(self.conf))
         self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
         self._tick_lock = asyncio.Lock()
+        self._stopping = False  # unloading: no control step may write to a device any more
         self.history: list[dict] = []  # measured values per quarter hour (last 48 h)
         # what was planned per quarter (start ts): the first plan that covered it, and the last one before it began
         self._plan_first: dict[int, dict] = {}
@@ -385,7 +396,10 @@ class HomeEMSRuntime:
                     self.loads[sub.subentry_id] = self._flex_runtime(sub)
 
     def _battery_runtime(self, sub: ConfigSubentry) -> BatteryRuntime:
-        conf = {**DEFAULTS, **sub.data}
+        data = dict(sub.data)
+        if isinstance(data.get("trading"), dict):  # saved by version 0.x, whose form kept this section nested
+            data = {**data.pop("trading"), **data}
+        conf = {**DEFAULTS, **data}
         pi = ZeroGridController(PIConfig(
             kp=_f(self.conf, CONF_PI_KP), ki=_f(self.conf, CONF_PI_KI),
             max_step_w_per_s=_f(self.conf, CONF_PI_MAX_STEP), target_w=_f(self.conf, CONF_PI_TARGET),
@@ -458,6 +472,18 @@ class HomeEMSRuntime:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        self._stopping = True
+        if self.active:
+            # unloaded (removed, disabled or reloaded): nothing drives the battery any more, so leave it at 0 W
+            # rather than at the last setpoint (a grid charge, a sale, an efficiency test), and thermostats as found;
+            # after a control step that is still busy (it may write once more), so 0 W is the last word
+            async with self._tick_lock:
+                try:
+                    if self.battery is not None:
+                        await self.battery.adapter.async_stop()
+                    await self._restore_thermostats()
+                except Exception as err:  # noqa: BLE001 - unloading must go on
+                    _LOGGER.warning("Leaving the devices in a neutral state failed: %s", err)
         await self._save()
 
     def _watched_entities(self) -> list[str]:
@@ -538,7 +564,7 @@ class HomeEMSRuntime:
 
     # ------------------------------------------------------------- control loop
     async def _async_tick(self, _now: datetime | None = None) -> None:
-        if self._tick_lock.locked():
+        if self._stopping or self._tick_lock.locked():
             return
         async with self._tick_lock:
             try:
@@ -652,8 +678,9 @@ class HomeEMSRuntime:
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)), protected_load_w=self._protected_load_w(),
             trade_reserve_soc=self.trade_buffer(now)[0],
             keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
+            trading=bat.trading,
         )
-        decision = self._efficiency_test_decision(now, bat, r, headroom) or decide(inputs)
+        decision = self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs)
         bat.decision = decision
         self._track_sale(bat, r, decision)
         if decision.kind == "off":
@@ -682,15 +709,18 @@ class HomeEMSRuntime:
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
 
-    def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, headroom_w: float) -> BatteryDecision | None:
-        """While an efficiency test runs: its fixed power (charging no more than the grid connection allows)."""
+    def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, headroom_w: float,
+                                  grid_w: float | None) -> BatteryDecision | None:
+        """While an efficiency test runs: its fixed power, within the grid connection: charging no more than its
+        headroom, discharging no more than the house uses plus what may go to the grid."""
         test = bat.test
         normal = type(bat.energy).min_delta
         if test is None or not test.running:
             bat.energy.min_delta = normal  # the test's shorter runs end with the test
             return None
-        if not self.active:
-            test.stop()  # back in shadow mode: HomeEMS no longer drives the battery
+        if not self.active or bat.mode == MODE_OFF:
+            test.stop()  # back in shadow mode, or the battery turned off: HomeEMS no longer drives it
+            bat.energy.min_delta = normal
             self._notify()
             return None
         bat.energy.min_delta = TEST_RUN_DELTA  # many short runs at many powers, for the loss fit
@@ -714,7 +744,7 @@ class HomeEMSRuntime:
         if sp is None:
             bat.energy.min_delta = normal
             if test.state == "done":
-                bat.energy.test_curves, bat.energy.test_range = test.conversion_curves(), test.detected_range()
+                bat.energy.test_curves, bat.energy.test_range = {}, test.detected_range()
                 bat.energy.test_at = now
                 self.request_replan()
             _LOGGER.info("Battery efficiency test %s: range %s", test.state, test.detected_range())
@@ -725,6 +755,9 @@ class HomeEMSRuntime:
             return None
         if sp > 0:
             sp = min(sp, headroom_w)
+        elif sp < 0 and grid_w is not None:
+            house_w = max(0.0, grid_w - (r.power_w or 0.0))  # what the house draws without the battery
+            sp = max(sp, -(house_w + self.grid.max_export_w))
         return BatteryDecision("fixed", sp, reason="efficiency_test")
 
     def start_efficiency_test(self) -> None:
@@ -734,6 +767,10 @@ class HomeEMSRuntime:
             raise TestRefused("no_battery")
         if not self.active:
             raise TestRefused("shadow")
+        if bat.mode == MODE_OFF:
+            raise TestRefused("mode_off")
+        if not bat.conf.get(CONF_ALLOW_GRID_CHARGE, True):
+            raise TestRefused("no_grid_charge")  # the test charges from the grid
         r = bat.adapter.reading()
         if r.soc is None:
             raise TestRefused("soc_unknown")
@@ -750,6 +787,7 @@ class HomeEMSRuntime:
         if bat.test is not None and bat.test.running:
             bat.test.stop()
         bat.energy.forget(time.time())
+        bat.counter_stats = None  # the counters' round trip covers the time before too: again from the next refresh
         self._fits_seeded = True  # and not again from the history before now
         self.request_replan()
         self._schedule_save()
@@ -880,8 +918,16 @@ class HomeEMSRuntime:
         if r.power_w is not None and dt < 10:
             ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
             ac_kwh = read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy") if bat.conf.get(CONF_AC_ENERGY) else None
-            in_kwh, out_kwh = self._battery_counters(bat)
-            bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh, in_kwh, out_kwh)
+            if self._has_plug(bat):
+                # a smart plug in front of the battery: only the plug measures the energy (the battery's own power
+                # still says whether it charges or discharges); without a reading from it, no run is measured
+                if ac_w is None and ac_kwh is None:
+                    bat.energy.restart()
+                else:
+                    bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh)
+            else:
+                in_kwh, out_kwh = self._battery_counters(bat)
+                bat.energy.observe(r.soc, r.power_w, dt, None, None, in_kwh, out_kwh)
         tuner = bat.tuner
         if tuner is None:
             return
@@ -974,10 +1020,10 @@ class HomeEMSRuntime:
             "plug_kwh": _r3(read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy")) if bat.conf.get(CONF_AC_ENERGY) else None,
             "has_plug": bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)),
             # the battery's own counters of energy charged and discharged, and what they say over the last days
-            "counters": [_r3(v) for v in self._battery_counters(bat)] if (
+            "counters": [_r3(v) for v in self._battery_counters(bat)] if not self._has_plug(bat) and (
                 bat.conf.get(CONF_BAT_CHARGE_ENERGY) or bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)) else None,
             "counter_runs": bat.energy.counter_runs, "counter_stats": bat.counter_stats,
-            "test_curves": bat.energy.test_curves, "test_range": bat.energy.test_range,
+            "test_range": bat.energy.test_range,
             "test_at": int(bat.energy.test_at * 1000) if bat.energy.test_at else None,
         }
 
@@ -986,10 +1032,7 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is None or not self.self_tuning:
             return None, None
-        cc, dc = bat.energy.curves(bat.adapter.reading().capacity_kwh or 0.0)
-        # the efficiency test measured the conversion per power directly (plug against battery): that comes first
-        tc, td = bat.energy.test_curves.get("charge"), bat.energy.test_curves.get("discharge")
-        return ([tuple(p) for p in tc] if tc else cc), ([tuple(p) for p in td] if td else dc)
+        return bat.energy.curves(bat.adapter.reading().capacity_kwh or 0.0)
 
     # ------------------------------------------------------------- chargers
     async def _control_charger(
@@ -1467,6 +1510,11 @@ class HomeEMSRuntime:
             _LOGGER.debug("Consumption forecast learned: %s", self._cons_learned[1])
         self._apply_consumption()
 
+    @staticmethod
+    def _has_plug(bat: BatteryRuntime) -> bool:
+        """A smart plug in front of the battery: then only the plug measures the battery's energy."""
+        return bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY))
+
     def _battery_counters(self, bat: BatteryRuntime) -> tuple[float | None, float | None]:
         """The battery's own counters of energy charged and discharged (kWh), when it has them."""
         c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
@@ -1479,7 +1527,7 @@ class HomeEMSRuntime:
         if bat is None:
             return
         c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
-        if not c or not d:
+        if not c or not d or self._has_plug(bat):  # with a plug, only the plug measures
             bat.counter_stats = None
             return
         end = dt_util.start_of_local_day(tz_now)
@@ -1693,8 +1741,9 @@ class HomeEMSRuntime:
         """Forget everything learned and go back to the configured values."""
         if self.battery is not None and self.battery.tuner is not None:
             self.battery.tuner = LoopTuner(self.battery.tuner.base, sample_s=self.battery.tuner.sample_s)
-            self.battery.energy = BatteryEnergyLearner()
-            self._fits_seeded = False  # the next daily refresh learns the efficiency from the history again
+            # learn the efficiency from the history again, but not from before a "forget" (that stays forgotten)
+            self.battery.energy = BatteryEnergyLearner(reset_at=self.battery.energy.reset_at)
+            self._fits_seeded = False
             self._apply_gains()
         for ch in self.chargers.values():
             ch.power_ratio = PowerLearner(0.2, 1.15, min_s=900)
@@ -1932,10 +1981,11 @@ class HomeEMSRuntime:
     async def async_set_active(self, active: bool) -> None:
         self.active = active
         if not active:
-            # leave devices in a neutral state
-            if self.battery is not None:
-                await self.battery.adapter.async_stop()
-            await self._restore_thermostats()
+            # leave devices in a neutral state, after a control step that is still busy (it may write once more)
+            async with self._tick_lock:
+                if self.battery is not None:
+                    await self.battery.adapter.async_stop()
+                await self._restore_thermostats()
         self._schedule_save()
         self._notify()
 

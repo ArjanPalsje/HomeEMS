@@ -387,8 +387,8 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
         await hass.async_block_till_done()
     assert hass.states.get(switch).state == "on"
     bat = entry.runtime_data.battery
-    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 800  # charging first, at 40 % of 2 kW
-    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 800
+    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 200  # charging first, from the bottom of the range
+    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 200
     await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
     assert hass.states.get(switch).state == "off" and bat.test.state == "stopped"
     assert bat.energy.min_delta < 8  # the test's short runs ...

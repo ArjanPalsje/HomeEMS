@@ -84,7 +84,7 @@ from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.timeline import interp_curve
-from .core.efficiency_test import EfficiencyTest, TestRefused
+from .core.efficiency_test import TEST_RUN_DELTA, EfficiencyTest, TestRefused
 from .core.tariff import Tariff
 
 _LOGGER = logging.getLogger(__name__)
@@ -692,29 +692,33 @@ class HomeEMSRuntime:
             test.stop()  # back in shadow mode: HomeEMS no longer drives the battery
             self._notify()
             return None
-        steps_done = len(test.log)
-        sp = test.setpoint(now, r.soc, r.min_soc, r.max_soc, bat.energy.charge_runs, bat.energy.discharge_runs)
-        test.record_run(bat.energy.last_run, r.capacity_kwh)
-        if len(test.log) > steps_done:
-            last = test.log[-1]
-            _LOGGER.info("Battery efficiency test step %s at %s W: %s", len(test.log), last["w"],
-                         (last.get("run") or {}).get("eff", "not measured"))
-            self.hass.bus.async_fire(f"{DOMAIN}_event", {
-                "type": "efficiency_test_step", "step": len(test.log), "steps": len(test.steps),
-                "direction": "charge" if last["dir"] > 0 else "discharge", "power_w": last["w"],
-                "measured": last["measured"], "efficiency": (last.get("run") or {}).get("eff")})
+        bat.energy.min_delta = TEST_RUN_DELTA  # many short runs at many powers, for the loss fit
         ac_id = bat.conf.get(CONF_AC_POWER)
-        test.sample(now, r.soc, sp, r.power_w, read(self.hass, ac_id, "power") if ac_id else None)
-        if test.new_step:
-            bat.energy.restart()  # one run per power: the run in progress was (partly) at another power
-            bat.energy.min_delta = test.delta
-            test.new_step = False
+        plug_w = read(self.hass, ac_id, "power") if ac_id else None
+        test.observe(now, bat.setpoint_w, r.power_w, plug_w)
+        done = len(test.results)
+        sp = test.setpoint(now, r.soc, r.min_soc, r.max_soc)
+        for row in test.results[done:]:
+            if row["state"] in ("skipped",):
+                continue
+            _LOGGER.info("Battery efficiency test: %s %s W -> %s (%s W, plug %s W)", "charge" if row["dir"] > 0
+                         else "discharge", row["w"], row["state"], row.get("got_w"), row.get("plug_w"))
+            self.hass.bus.async_fire(f"{DOMAIN}_event", {
+                "type": "efficiency_test_step", "direction": "charge" if row["dir"] > 0 else "discharge",
+                "power_w": row["w"], "state": row["state"], "measured_w": row.get("got_w"),
+                "plug_w": row.get("plug_w"), "efficiency": row.get("ratio")})
+        if len(test.results) > done:
             self._notify()
+        test.sample(now, r.soc, sp, r.power_w, plug_w)
         if sp is None:
             bat.energy.min_delta = normal
-            _LOGGER.info("Battery efficiency test %s", test.state)
+            if test.state == "done":
+                bat.energy.test_curves, bat.energy.test_range = test.conversion_curves(), test.detected_range()
+                bat.energy.test_at = now
+                self.request_replan()
+            _LOGGER.info("Battery efficiency test %s: range %s", test.state, test.detected_range())
             self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "efficiency_test", "state": test.state,
-                                                         "skipped": test.skipped})
+                                                         "range": test.detected_range()})
             self._schedule_save()
             self._notify()
             return None
@@ -733,9 +737,8 @@ class HomeEMSRuntime:
         if r.soc is None:
             raise TestRefused("soc_unknown")
         bat.test = EfficiencyTest.plan(time.time(), r.soc, r.min_soc, r.max_soc, r.max_charge_w or 0.0,
-                                       r.max_discharge_w or 0.0, bat.energy.charge_runs, bat.energy.discharge_runs,
-                                       r.capacity_kwh)
-        _LOGGER.info("Battery efficiency test started: %s", bat.test.steps)
+                                       r.max_discharge_w or 0.0, r.capacity_kwh, bool(bat.conf.get(CONF_AC_POWER)))
+        _LOGGER.info("Battery efficiency test started: %s", bat.test.plan_steps)
         self._notify()
 
     async def async_forget_efficiency(self) -> None:
@@ -968,6 +971,8 @@ class HomeEMSRuntime:
             "plug_w": _r0(read(self.hass, bat.conf.get(CONF_AC_POWER), "power")) if bat.conf.get(CONF_AC_POWER) else None,
             "plug_kwh": _r3(read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy")) if bat.conf.get(CONF_AC_ENERGY) else None,
             "has_plug": bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)),
+            "test_curves": bat.energy.test_curves, "test_range": bat.energy.test_range,
+            "test_at": int(bat.energy.test_at * 1000) if bat.energy.test_at else None,
         }
 
     def battery_curves(self) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
@@ -975,7 +980,10 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is None or not self.self_tuning:
             return None, None
-        return bat.energy.curves(bat.adapter.reading().capacity_kwh or 0.0)
+        cc, dc = bat.energy.curves(bat.adapter.reading().capacity_kwh or 0.0)
+        # the efficiency test measured the conversion per power directly (plug against battery): that comes first
+        tc, td = bat.energy.test_curves.get("charge"), bat.energy.test_curves.get("discharge")
+        return ([tuple(p) for p in tc] if tc else cc), ([tuple(p) for p in td] if td else dc)
 
     # ------------------------------------------------------------- chargers
     async def _control_charger(

@@ -83,7 +83,7 @@ const plan = {
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
     efficiency: (() => { const cc = w => 0.86, dd = w => Math.max(0.5, w / (w + 28 + 0.066 * w)), pts = [];
       for (let k = 1; k <= 40; k++) { const w = 3600 * k / 40, c = w <= 3400 ? cc(w) : null, d = dd(w); pts.push([Math.round(w), c, +d.toFixed(3), +(0.86 * d).toFixed(3)]); }
-      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, charge_seen: [2537, 3392], discharge_seen: [265, 3391], learned: true, roundtrip_now: 0.74, runs: [5, 4], meter_runs: 3, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
+      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, charge_seen: [2537, 3392], discharge_seen: [265, 3391], learned: true, roundtrip_now: 0.74, test_curves: { charge: [[400, 0.9], [800, 0.917], [1200, 0.925], [1600, 0.929], [2000, 0.932], [2500, 0.935]], discharge: [[200, 0.86], [400, 0.89], [600, 0.905]] }, test_range: { charge: [400, 2500], discharge: [200, 3600] }, test_at: Date.now() - 86400000, runs: [5, 4], meter_runs: 3, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
     reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
     budget: { capacity_kwh: 10, soc: 46, min_soc: 10, max_soc: 95, house_kwh: 4.1, buffer_kwh: 2.6, extra_kwh: 0.6, trend: 1.18,
       trade_room_kwh: 1.8, trade_kwh: 0, stored_kwh: 3.6, recharge: nextAt(s => s.action === 'charge_grid'), sold: false, reserve_soc: 36 },
@@ -137,15 +137,30 @@ const hass = {
     if (domain === 'switch' && data.entity_id === 'switch.home_battery_efficiency_test') {
       if (service === 'turn_on' && !plan.active) throw new Error('The efficiency test needs HomeEMS to control the devices: turn off shadow mode first.');
       plan.battery.efficiency_test = service === 'turn_on'
-        ? (() => { const t0 = Math.round(Date.now() / 1000) - 1500, tr = [], st = [[1, 1360, 0, 420], [1, 2380, 420, 700], [1, 3400, 700, 900], [-1, 1440, 900, 1500]];
-          for (let s = 0; s <= 1500; s += 10) { const k = st.find(x => s >= x[2] && s < x[3]) || st[3], sp = k[0] * k[1];
-            tr.push([t0 + s, 40 + Math.min(s, 900) / 900 * 9 - Math.max(0, s - 900) / 600 * 1.6, sp, s % 420 < 20 ? sp * 0.4 : sp * 0.985, sp > 0 ? sp * 1.06 : sp * 0.93]); }
-          return { state: 'running', step: 4, steps: 6, direction: 'discharge', power_w: 1440, step_s: 600, skipped: 0, delta: 2, expected_s: 3540, left_s: 2040,
-            run: { running: true, dir: -1, start_soc: 49, soc: 48, target: 2, kwh: 0.11, min: 4.6 }, trace: tr,
-            rows: [{ dir: 1, w: 1360, state: 'measured', s: t0, e: t0 + 420, eff: 0.871, avg_w: 1402, meter: true },
-                   { dir: 1, w: 2380, state: 'measured', s: t0 + 420, e: t0 + 700, eff: 0.884, avg_w: 2441, meter: true },
-                   { dir: 1, w: 3400, state: 'skipped', s: t0 + 700, e: t0 + 900 },
-                   { dir: -1, w: 1440, state: 'current', s: t0 + 900 }, { dir: -1, w: 2520, state: 'pending' }, { dir: -1, w: 3600, state: 'pending' }] }; })()
+        ? (() => { const t0 = Math.round(Date.now() / 1000) - 1800, tr = [], rows = [];
+          const ch = []; for (let w = 200; w < 3400; w += 200) ch.push(w); ch.push(3400);
+          const dis = []; for (let w = 200; w < 3600; w += 200) dis.push(w); dis.push(3600);
+          let t = 0, soc = 38;
+          for (const w of ch) {
+            if (t > 1500) break;
+            const got = w < 300 ? 0 : Math.min(w, 2500), st = w < 300 ? 'no_response' : w > 2600 ? 'limit' : 'measured';
+            const r = { dir: 1, w, state: w > 2800 ? 'skipped' : st };
+            if (w <= 2800) { Object.assign(r, { sp_w: w, got_w: got, s: t0 + t, e: t0 + t + 90 });
+              if (got) Object.assign(r, { plug_w: Math.round(got / (0.95 - 0.05 * 400 / (got + 400))), ratio: +(0.95 - 0.05 * 400 / (got + 400)).toFixed(4) });
+              for (let k = 0; k < 90; k += 10) { tr.push([t0 + t + k, soc, w, k < 25 ? got * k / 25 : got, got ? got * 1.06 : 0]); soc += got * 10 / 3.6e6 / 10 * 100; }
+              t += 90; }
+            rows.push(r);
+          }
+          dis.forEach((w, i) => {
+            if (i < 3) { const pl = w * 0.93; rows.push({ dir: -1, w, state: 'measured', sp_w: w, got_w: w, plug_w: Math.round(pl), ratio: 0.93, s: t0 + t, e: t0 + t + 90 });
+              for (let k = 0; k < 90; k += 10) { tr.push([t0 + t + k, soc, -w, -w, -pl]); soc -= w * 10 / 3.6e6 / 10 * 100; } t += 90; }
+            else if (i === 3) { rows.push({ dir: -1, w, state: 'current', s: t0 + t, phase: 'measure', phase_s: 22 });
+              for (let k = 0; k < 50; k += 10) tr.push([t0 + t + k, soc, -w, -w, -w * 0.93]); }
+            else rows.push({ dir: -1, w, state: 'pending' });
+          });
+          return { state: 'running', step: rows.findIndex(r => r.state === 'current') + 1, steps: rows.length, direction: 'discharge', power_w: 800, step_s: 52, skipped: 0,
+            expected_s: 3150, left_s: 1500, has_plug: true, range: { charge: [400, 2500], discharge: [200, 600] }, conversion: {},
+            run: { running: true, dir: -1, start_soc: 47, soc: 46, target: 3, kwh: 0.11, min: 4.6 }, trace: tr, rows }; })()
         : Object.assign({}, plan.battery.efficiency_test, { state: 'stopped' });
     }
     if (domain === 'number' && data.entity_id === 'number.hp_comfort') plan.loads[0].comfort = data.value;

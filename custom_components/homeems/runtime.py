@@ -42,7 +42,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
-    CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
+    CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
     CONF_SOC_ENTITY, CONF_CHARGE_EFF, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_EFF_HIGH, CONF_DISCHARGE_EFF_LOW, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
@@ -122,6 +122,7 @@ class BatteryRuntime:
     pi: ZeroGridController
     mode: str = MODE_AUTO
     test: EfficiencyTest | None = None  # an efficiency test in progress (or the last one, finished)
+    counter_stats: dict | None = None  # the battery's own counters over the last days: energy in, out, round trip
     ledger: ChargeCostLedger = field(default_factory=ChargeCostLedger)
     decision: BatteryDecision | None = None
     setpoint_w: float = 0.0
@@ -879,7 +880,8 @@ class HomeEMSRuntime:
         if r.power_w is not None and dt < 10:
             ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
             ac_kwh = read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy") if bat.conf.get(CONF_AC_ENERGY) else None
-            bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh)
+            in_kwh, out_kwh = self._battery_counters(bat)
+            bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh, in_kwh, out_kwh)
         tuner = bat.tuner
         if tuner is None:
             return
@@ -971,6 +973,10 @@ class HomeEMSRuntime:
             "plug_w": _r0(read(self.hass, bat.conf.get(CONF_AC_POWER), "power")) if bat.conf.get(CONF_AC_POWER) else None,
             "plug_kwh": _r3(read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy")) if bat.conf.get(CONF_AC_ENERGY) else None,
             "has_plug": bool(bat.conf.get(CONF_AC_POWER) or bat.conf.get(CONF_AC_ENERGY)),
+            # the battery's own counters of energy charged and discharged, and what they say over the last days
+            "counters": [_r3(v) for v in self._battery_counters(bat)] if (
+                bat.conf.get(CONF_BAT_CHARGE_ENERGY) or bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)) else None,
+            "counter_runs": bat.energy.counter_runs, "counter_stats": bat.counter_stats,
             "test_curves": bat.energy.test_curves, "test_range": bat.energy.test_range,
             "test_at": int(bat.energy.test_at * 1000) if bat.energy.test_at else None,
         }
@@ -1391,6 +1397,7 @@ class HomeEMSRuntime:
         tz_now = dt_util.now()
         self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
         await self._seed_battery_fits(tz_now)
+        await self._battery_counter_stats(tz_now)
         days = max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
         end = dt_util.start_of_local_day(tz_now)
         start = end - timedelta(days=days)
@@ -1459,6 +1466,40 @@ class HomeEMSRuntime:
         if self._cons_learned:
             _LOGGER.debug("Consumption forecast learned: %s", self._cons_learned[1])
         self._apply_consumption()
+
+    def _battery_counters(self, bat: BatteryRuntime) -> tuple[float | None, float | None]:
+        """The battery's own counters of energy charged and discharged (kWh), when it has them."""
+        c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
+        return (read(self.hass, c, "energy") if c else None), (read(self.hass, d, "energy") if d else None)
+
+    async def _battery_counter_stats(self, tz_now: datetime, days: int = 30) -> None:
+        """Daily: energy charged and discharged by the battery's own counters over the last days, and the round
+        trip that follows (discharged against charged, corrected for the change of the state of charge)."""
+        bat = self.battery
+        if bat is None:
+            return
+        c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
+        if not c or not d:
+            bat.counter_stats = None
+            return
+        end = dt_util.start_of_local_day(tz_now)
+        start = end - timedelta(days=days)
+        if bat.energy.reset_at:
+            start = max(start, datetime.fromtimestamp(bat.energy.reset_at, tz_now.tzinfo))
+        stats = await hourly_energy(self.hass, [c, d], start, end)
+        hours_in, hours_out = stats.get(c) or {}, stats.get(d) or {}
+        e_in, e_out = sum(hours_in.values()), sum(hours_out.values())
+        out = {"days": round((end - start).total_seconds() / 86400, 1), "in_kwh": round(e_in, 2), "out_kwh": round(e_out, 2)}
+        soc_id = bat.conf.get(CONF_SOC_ENTITY)
+        cap = bat.adapter.reading().capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH)
+        soc = ((await state_series(self.hass, [soc_id], start, end)).get(soc_id) or []) if soc_id else []
+        vals = [v for _t, v in soc if v is not None]
+        if e_in >= 5 and e_out > 0 and len(vals) >= 2 and cap:
+            stored = (vals[-1] - vals[0]) / 100 * cap  # still in the battery at the end, compared with the start
+            if e_in - stored > 0:
+                out["roundtrip"] = round(min(1.0, e_out / (e_in - stored)), 4)
+                out["stored_kwh"] = round(stored, 2)
+        bat.counter_stats = out
 
     async def _seed_battery_fits(self, tz_now: datetime) -> None:
         """Once: learn the power-dependent efficiency from the battery's recorded history."""

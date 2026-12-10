@@ -502,14 +502,18 @@
                 "charge_power_entity": "Charging power (separate sensor)",
                 "discharge_power_entity": "Discharging power (separate sensor)",
                 "ac_power_entity": "Smart plug: power",
-                "ac_energy_entity": "Smart plug: energy meter"
+                "ac_energy_entity": "Smart plug: energy meter",
+                "charge_energy_entity": "Battery: energy charged",
+                "discharge_energy_entity": "Battery: energy discharged"
               },
               "data_description": {
                 "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging.",
                 "charge_power_entity": "Only when there is no battery power sensor with a sign.",
                 "discharge_power_entity": "Only when there is no battery power sensor with a sign.",
                 "ac_power_entity": "Optional: a smart plug in front of the battery (its power, W). A second measurement, at the socket: the efficiency is then learned from what really goes in and comes out.",
-                "ac_energy_entity": "Optional: the energy meter of that plug (kWh). More precise than summing the power; should count both charging and discharging."
+                "ac_energy_entity": "Optional: the energy meter of that plug (kWh). More precise than summing the power; should count both charging and discharging.",
+                "charge_energy_entity": "Optional: the battery's own counter of energy charged (kWh, rising). Measures each run more precisely and, with the next field, gives the round trip over the last 30 days.",
+                "discharge_energy_entity": "Optional: the battery's own counter of energy discharged (kWh, rising)."
               }
             },
             "control": {

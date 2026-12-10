@@ -301,3 +301,20 @@ def test_battery_learner_forgets():
     again = BatteryEnergyLearner()
     again.restore(learner.to_dict())
     assert again.reset_at == 123.0
+
+
+def test_battery_learner_uses_the_batterys_own_counters():
+    from core.autotune import BatteryEnergyLearner
+
+    learner = BatteryEnergyLearner()
+    soc, cin = 20.0, 100.0
+    for _ in range(2000):  # it reports 2000 W, but its counter says 2100 W went in
+        soc += 1800 * 10 / 3600 / 10_000 * 100
+        cin += 2100 * 10 / 3_600_000
+        learner.observe(round(soc), 2000.0, 10, in_kwh=cin, out_kwh=50.0)
+        if learner.charge_runs:
+            break
+    own = BatteryEnergyLearner()
+    _charge_run(own)
+    assert learner.counter_runs == 1 and learner.last_run["source"] == "counter"
+    assert learner.charge_kwh_per_pct > own.charge_kwh_per_pct * 1.03

@@ -423,6 +423,9 @@ class BatteryEnergyLearner:
     meter_runs: int = 0
     reset_at: float = 0.0
     _meter0: float | None = None
+    counter_runs: int = 0  # runs measured with the battery's own energy counters
+    _cnt0: float | None = None
+    _cnt_now: tuple = (None, None)
     last_run: dict | None = None  # the last finished run (not stored): to show what a test measured
     # from the last efficiency test: conversion efficiency per power ({"charge": [[W, eff]], ...}, only with a smart
     # plug whose power differs from the battery's own), and the range of power the battery really follows
@@ -438,11 +441,15 @@ class BatteryEnergyLearner:
                 "target": self.min_delta, "kwh": round(self._energy, 4), "min": round(self._t_h * 60, 1)}
 
     def observe(self, soc: float | None, power_w: float | None, dt: float,
-                ac_w: float | None = None, ac_kwh: float | None = None) -> None:
+                ac_w: float | None = None, ac_kwh: float | None = None,
+                in_kwh: float | None = None, out_kwh: float | None = None) -> None:
         """``power_w``: the battery's own power (+ charging), which gives the direction. With a smart plug in front
-        of it, ``ac_w`` (its power, either sign) and ``ac_kwh`` (its energy meter) measure the energy instead."""
+        of it, ``ac_w`` (its power, either sign) and ``ac_kwh`` (its energy meter) measure the energy instead;
+        without its meter, the battery's own counters of energy charged (``in_kwh``) and discharged (``out_kwh``)
+        do, which beats adding up the power."""
         if soc is None or power_w is None or dt <= 0:
             return
+        self._cnt_now = (in_kwh, out_kwh)
         flow_w = abs(ac_w) if ac_w is not None else abs(power_w)
         direction = 1 if power_w > 100 else -1 if power_w < -100 else 0
         if direction == 0:
@@ -462,11 +469,11 @@ class BatteryEnergyLearner:
             if self._start_soc is None:
                 if direction:
                     self._start_soc, self._dir, self._energy, self._t_h, self._q = soc, direction, 0.0, 0.0, 0.0
-                    self._meter0 = ac_kwh
+                    self._meter0, self._cnt0 = ac_kwh, self._counter()
             elif (soc - self._start_soc) * self._dir >= self.min_delta:
-                self._finish(abs(soc - self._start_soc), ac_kwh)
+                self._finish(abs(soc - self._start_soc), ac_kwh, self._counter())
                 self._start_soc, self._energy, self._t_h, self._q = soc, 0.0, 0.0, 0.0
-                self._meter0 = ac_kwh
+                self._meter0, self._cnt0 = ac_kwh, self._counter()
             elif (soc - self._start_soc) * self._dir < 0:
                 self._abort()
         self._soc = soc
@@ -478,28 +485,40 @@ class BatteryEnergyLearner:
     def forget(self, now: float) -> None:
         """Wipe what was learned (after a test gone wrong, or a new battery); history before ``now`` no longer counts."""
         self.charge_kwh_per_pct = self.discharge_kwh_per_pct = None
-        self.charge_runs = self.discharge_runs = self.meter_runs = 0
+        self.charge_runs = self.discharge_runs = self.meter_runs = self.counter_runs = 0
         self.charge_fit, self.discharge_fit = LossFit(), LossFit()
         self.reset_at = now
         self.test_curves, self.test_range, self.test_at = {}, {}, 0.0
         self._abort()
 
+    def _counter(self) -> float | None:
+        """The battery's own counter for the direction of the run in progress."""
+        c = self._cnt_now
+        return c[0] if self._dir > 0 else c[1] if self._dir < 0 else None
+
     def _abort(self) -> None:
         self._start_soc, self._dir, self._energy, self._t_h, self._q = None, 0, 0.0, 0.0, 0.0
-        self._meter0 = None
+        self._meter0 = self._cnt0 = None
 
-    def _finish(self, delta: float, ac_kwh: float | None = None) -> None:
+    def _finish(self, delta: float, ac_kwh: float | None = None, cnt: float | None = None) -> None:
         # the plug's energy meter counts what really went through the socket: trust it over the summed power,
-        # unless it is far off (a meter that only counts one way, or was reset)
-        if self._meter0 is not None and ac_kwh is not None:
-            metered = ac_kwh - self._meter0
+        # unless it is far off (a meter that only counts one way, or was reset); else the battery's own counter
+        source = None
+        for start, end, kind in ((self._meter0, ac_kwh, "meter"), (self._cnt0, cnt, "counter")):
+            if start is None or end is None:
+                continue
+            metered = end - start
             if self._energy > 0 and 0.6 * self._energy <= metered <= 1.4 * self._energy:
-                self._energy = metered
-                self.meter_runs += 1
+                self._energy, source = metered, kind
+                break
+        if source == "meter":
+            self.meter_runs += 1
+        elif source == "counter":
+            self.counter_runs += 1
         per = self._energy / delta
         self.last_run = {"dir": self._dir, "delta": delta, "kwh": round(self._energy, 4), "h": round(self._t_h, 4),
                          "w": round(self._energy / self._t_h * 1000) if self._t_h > 0 else None,
-                         "kwh_per_pct": per, "meter": self._meter0 is not None and ac_kwh is not None}
+                         "kwh_per_pct": per, "meter": source == "meter", "source": source or "power"}
         if self._dir > 0:
             self.charge_kwh_per_pct = per if self.charge_kwh_per_pct is None else 0.75 * self.charge_kwh_per_pct + 0.25 * per
             self.charge_runs += 1
@@ -529,7 +548,7 @@ class BatteryEnergyLearner:
     def to_dict(self) -> dict:
         return {"charge": self.charge_kwh_per_pct, "discharge": self.discharge_kwh_per_pct,
                 "charge_runs": self.charge_runs, "discharge_runs": self.discharge_runs,
-                "meter_runs": self.meter_runs, "reset_at": self.reset_at,
+                "meter_runs": self.meter_runs, "counter_runs": self.counter_runs, "reset_at": self.reset_at,
                 "test_curves": self.test_curves, "test_range": self.test_range, "test_at": self.test_at,
                 "charge_fit": self.charge_fit.to_dict(), "discharge_fit": self.discharge_fit.to_dict()}
 
@@ -539,6 +558,7 @@ class BatteryEnergyLearner:
         self.charge_runs = int(d.get("charge_runs", 0))
         self.discharge_runs = int(d.get("discharge_runs", 0))
         self.meter_runs = int(d.get("meter_runs", 0))
+        self.counter_runs = int(d.get("counter_runs", 0))
         self.reset_at = float(d.get("reset_at", 0.0))
         self.test_curves = dict(d.get("test_curves") or {})
         self.test_range = dict(d.get("test_range") or {})

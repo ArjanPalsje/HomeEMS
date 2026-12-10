@@ -31,6 +31,7 @@ BATTERY = {
     "preset": "generic", "name": "Battery", "soc_entity": "sensor.bat_soc", "capacity_kwh": 5.0,
     "battery_power_entity": "sensor.bat_power", "control_type": "signed_number",
     "setpoint_entity": "number.bat_setpoint", "max_charge_w": 2000, "max_discharge_w": 2000,
+    "charge_energy_entity": "sensor.bat_in", "discharge_energy_entity": "sensor.bat_out",
 }
 CHARGER = {
     "preset": "generic", "name": "Driveway", "current_entity": "number.charger_current",
@@ -400,3 +401,55 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
     bat.energy.charge_runs = 2
     await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_forget_efficiency")}, blocking=True)
     assert bat.energy.charge_runs == 0 and bat.energy.reset_at > 0
+
+
+async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """The battery's own counters of energy charged and discharged: their round trip over the last days."""
+    from custom_components.homeems import runtime as rt_mod
+
+    await _setup(hass, entry, freezer)
+    hass.states.async_set("sensor.bat_in", "812.5", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    hass.states.async_set("sensor.bat_out", "700.25", {"unit_of_measurement": "kWh", "device_class": "energy"})
+
+    async def energy(_hass, ids, start, end):
+        return {"sensor.bat_in": {0.0: 60.0, 3600.0: 40.0}, "sensor.bat_out": {0.0: 80.0}}
+
+    async def series(_hass, ids, start, end, kind=None):
+        return {"sensor.bat_soc": [(0.0, 30.0), (1.0, 50.0)]}
+
+    monkeypatch.setattr(rt_mod, "hourly_energy", energy)
+    monkeypatch.setattr(rt_mod, "state_series", series)
+    rt = entry.runtime_data
+    await rt._battery_counter_stats(dt_util.now())
+    stats = rt.battery.counter_stats
+    assert stats["in_kwh"] == 100 and stats["out_kwh"] == 80
+    assert stats["roundtrip"] == round(80 / (100 - 1.0), 4)  # 20 % of 5 kWh is still in the battery
+    info = rt.battery_efficiency_info()
+    assert info["counters"] == [812.5, 700.25] and info["counter_stats"] == stats
+
+
+async def test_battery_form_shows_trading_as_set_on_the_dashboard(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                  freezer: FrozenDateTimeFactory) -> None:
+    """Trading changed on the dashboard: the battery's settings form shows it like that, not as first set up."""
+    from homeassistant.config_entries import SOURCE_RECONFIGURE
+
+    await _setup(hass, entry, freezer)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "battery_trading")}, blocking=True)
+    entry.runtime_data.set_battery_trading(margin=0.07, reserve=45)
+    sid = entry.runtime_data.battery.subentry_id
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "battery"), context={"source": SOURCE_RECONFIGURE, "subentry_id": sid})
+    found = {}
+
+    def walk(schema):
+        for key, value in schema.schema.items():
+            sv = (getattr(key, "description", None) or {}).get("suggested_value")
+            if sv is not None:
+                found[str(key)] = sv
+            inner = getattr(value, "schema", None)
+            if inner is not None and hasattr(inner, "schema"):
+                walk(inner)
+
+    walk(result["data_schema"])
+    assert found["allow_export"] is True and found["trade_min_margin"] == 0.07 and found["trade_reserve_soc"] == 45

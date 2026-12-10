@@ -137,7 +137,15 @@ const hass = {
     if (domain === 'switch' && data.entity_id === 'switch.home_battery_efficiency_test') {
       if (service === 'turn_on' && !plan.active) throw new Error('The efficiency test needs HomeEMS to control the devices: turn off shadow mode first.');
       plan.battery.efficiency_test = service === 'turn_on'
-        ? { state: 'running', step: 1, steps: 6, direction: 'charge', power_w: 1360, step_s: 0, skipped: 0, delta: 2, expected_s: 3540, left_s: 3540 }
+        ? (() => { const t0 = Math.round(Date.now() / 1000) - 1500, tr = [], st = [[1, 1360, 0, 420], [1, 2380, 420, 700], [1, 3400, 700, 900], [-1, 1440, 900, 1500]];
+          for (let s = 0; s <= 1500; s += 10) { const k = st.find(x => s >= x[2] && s < x[3]) || st[3], sp = k[0] * k[1];
+            tr.push([t0 + s, 40 + Math.min(s, 900) / 900 * 9 - Math.max(0, s - 900) / 600 * 1.6, sp, s % 420 < 20 ? sp * 0.4 : sp * 0.985, sp > 0 ? sp * 1.06 : sp * 0.93]); }
+          return { state: 'running', step: 4, steps: 6, direction: 'discharge', power_w: 1440, step_s: 600, skipped: 0, delta: 2, expected_s: 3540, left_s: 2040,
+            run: { running: true, dir: -1, start_soc: 49, soc: 48, target: 2, kwh: 0.11, min: 4.6 }, trace: tr,
+            rows: [{ dir: 1, w: 1360, state: 'measured', s: t0, e: t0 + 420, eff: 0.871, avg_w: 1402, meter: true },
+                   { dir: 1, w: 2380, state: 'measured', s: t0 + 420, e: t0 + 700, eff: 0.884, avg_w: 2441, meter: true },
+                   { dir: 1, w: 3400, state: 'skipped', s: t0 + 700, e: t0 + 900 },
+                   { dir: -1, w: 1440, state: 'current', s: t0 + 900 }, { dir: -1, w: 2520, state: 'pending' }, { dir: -1, w: 3600, state: 'pending' }] }; })()
         : Object.assign({}, plan.battery.efficiency_test, { state: 'stopped' });
     }
     if (domain === 'number' && data.entity_id === 'number.hp_comfort') plan.loads[0].comfort = data.value;

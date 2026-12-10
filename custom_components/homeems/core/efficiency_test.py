@@ -25,6 +25,8 @@ TEST_MIN_DELTA = 2.0  # % state of charge, edge to edge: smaller is too coarse w
 TEST_MAX_DELTA = 8.0
 TEST_WAIT_PCT = 1.0  # until the first change of the state of charge, a run cannot start
 TEST_MIN_W = 100.0
+TRACE_EVERY_S = 10.0  # a point of the test's trace (state of charge, setpoint, measured power) this often
+TRACE_MAX = 1500
 
 
 class TestRefused(Exception):
@@ -53,7 +55,26 @@ class EfficiencyTest:
     new_step: bool = True
     started: float = 0.0
     expected_s: float = 0.0
-    log: list[dict] = field(default_factory=list)
+    log: list[dict] = field(default_factory=list)  # per finished step: direction, power, measured, start, end, result
+    trace: list[list] = field(default_factory=list)  # [t, soc, setpoint W, battery W, plug W]
+
+    def sample(self, now: float, soc: float | None, setpoint: float | None, power_w: float | None,
+               plug_w: float | None) -> None:
+        """Keep a point of the trace, at most every ``TRACE_EVERY_S``."""
+        if self.trace and now - self.trace[-1][0] < TRACE_EVERY_S:
+            return
+        r = lambda v: None if v is None else round(v, 1)  # noqa: E731
+        self.trace = (self.trace + [[round(now), r(soc), r(setpoint), r(power_w), r(plug_w)]])[-TRACE_MAX:]
+
+    def record_run(self, run: dict | None, capacity_kwh: float | None) -> None:
+        """What the learner measured for the step that just ended (efficiency against the nominal capacity)."""
+        if not self.log or not self.log[-1]["measured"] or "run" in self.log[-1] or not run:
+            return
+        entry = dict(run)
+        if capacity_kwh and run.get("kwh_per_pct"):
+            stored = capacity_kwh / 100
+            entry["eff"] = round(stored / run["kwh_per_pct"] if run["dir"] > 0 else run["kwh_per_pct"] / stored, 4)
+        self.log[-1]["run"] = entry
 
     @classmethod
     def plan(cls, now: float, soc: float, min_soc: float, max_soc: float, max_charge_w: float,
@@ -118,9 +139,25 @@ class EfficiencyTest:
                 self.runs_at_step = charge_runs if self.steps[self.index][0] > 0 else discharge_runs
         return None
 
-    def info(self, now: float) -> dict:
+    def info(self, now: float, progress: dict | None = None) -> dict:
         step = self.step
+        rows = []
+        for i, (d, w) in enumerate(self.steps):
+            row = {"dir": d, "w": w}
+            if i < len(self.log):
+                e = self.log[i]
+                row.update(state="measured" if e["measured"] else "skipped", s=e["s"], e=e["e"])
+                run = e.get("run") or {}
+                row.update({k: run[k] for k in ("eff", "kwh", "h", "delta", "meter") if k in run})
+                if run.get("w"):
+                    row["avg_w"] = run["w"]
+            elif i == self.index and self.running:
+                row.update(state="current", s=self.step_start)
+            else:
+                row["state"] = "stopped" if i == self.index and self.state == "stopped" else "pending"
+            rows.append(row)
         return {
+            "rows": rows, "trace": self.trace, "run": progress if self.running else None,
             "state": self.state, "step": min(self.index + 1, len(self.steps)), "steps": len(self.steps),
             "direction": "charge" if step and step[0] > 0 else "discharge" if step else None,
             "power_w": step[1] if step else None, "step_s": round(now - self.step_start) if step else None,

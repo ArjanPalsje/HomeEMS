@@ -71,6 +71,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "reason": b.decision.reason if b.decision else None,
             "budget": _budget(rt.battery_budget(time.time())),
             "charge_cost": _r(b.ledger.average, 4),
+            "efficiency": rt.battery_efficiency_info(),
             "cost": _r(bat_plan.cost, 2) if bat_plan else None,
             "cost_without": _r(bat_plan.cost_without_battery, 2) if bat_plan else None,
             "windows": [{"s": _ms(w["start"]), "e": _ms(w["end"]), "kwh": _r(w["energy_kwh"], 2)}

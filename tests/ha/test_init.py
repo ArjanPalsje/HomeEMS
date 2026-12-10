@@ -272,6 +272,11 @@ async def test_websocket_plan(hass: HomeAssistant, entry: MockConfigEntry, freez
     assert data["chargers"][0]["name"] == "Driveway"
     # a measured device: shown with its power, never planned or controlled
     assert [m["name"] for m in data["monitors"]] == ["Washer"] and data["monitors"][0]["power_w"] == 120
+    # the efficiency curves: charge, discharge and round trip against power, up to the battery's maximum
+    eff = data["battery"]["efficiency"]
+    assert eff["points"] and all(len(q) == 4 for q in eff["points"])
+    w, c, dis, rt = eff["points"][-1]
+    assert dis is not None and rt == round(eff["points"][-1][3], 3) and 0.5 <= rt <= 1
     assert [a["name"] for a in data["appliances"]] == ["Dishwasher"]
     app = data["appliances"][0]
     assert app["status"] == "waiting" and app["planned_start"]
@@ -358,4 +363,7 @@ async def test_measured_device_energy_meter(hass: HomeAssistant, entry: MockConf
         await hass.async_block_till_done()
     q = rt.history[-1]
     assert abs(q["loads"][m.subentry_id] - 1000) < 30
+    # the quarter in 5-minute parts, and its peaks (highest use, highest and lowest grid minute)
+    assert q["f"] is not None and len(q["f"]) == 3 and all(len(x) == 5 for x in q["f"] if x)
+    assert q["pk"] is not None and q["pk"][1] >= q["pk"][2]
     assert abs(rt.monitor_today_kwh(m) - 0.25) < 0.005

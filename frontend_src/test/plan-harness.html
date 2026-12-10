@@ -65,6 +65,15 @@ for (let t = t0 - 14 * 3600000; t < t0; t += Q) {
     plan0: { b: h >= 2 && h < 3 ? 2000 : Math.round(bat), soc: +Math.min(100, hsoc + (h >= 3 ? 8 : 0)).toFixed(1), h: Math.round(Math.max(150, 380 + 820 * Math.exp(-((h - 18) ** 2) / 2.5))), g: Math.round(house + bat - solar), ip: +ip.toFixed(4) },
     plan1: { b: h >= 2 && h < 3 ? 2000 : Math.round(bat), soc: +hsoc.toFixed(1), h: Math.round(Math.max(150, 380 + 820 * Math.exp(-((h - 18) ** 2) / 2.5))), g: Math.round(house + bat - solar), ip: +ip.toFixed(4) } });
 }
+// 5-minute parts and minute peaks: now and then a kettle (2 kW for 3 minutes) in one part of a quarter
+for (const q of hist) {
+  const dev = Object.values(q.loads).reduce((a, b) => a + b, 0);
+  const kettle = Math.random() < 0.15 ? Math.floor(Math.random() * 3) : -1;
+  q.f = [0, 1, 2].map(k => { const extra = k === kettle ? 1200 : 0, wob = (k - 1) * 60;
+    return [q.grid + extra + wob, q.house + extra + wob, q.solar, q.bat, dev]; });
+  const use = q.house + dev;
+  q.pk = [use + (kettle >= 0 ? 2000 : 120), q.grid + (kettle >= 0 ? 2000 : 120), q.grid - 100];
+}
 const nextAt = (pred) => (slots.find(s => s.s >= now && pred(s)) || {}).s || null;
 const plan = {
   entry_id: 'x', title: 'HomeEMS', now, currency: 'EUR', status: 'shadow', active: false, valid: true, reason: null,
@@ -72,6 +81,9 @@ const plan = {
   live: { solar_w: 2140, grid_w: 412, battery_w: -650, ev_w: 0, devices_w: 320, house_w: 2882, has_solar: true },
   grid_w: 412, free_current_a: 14.6, max_import_w: 17250, savings_total: 12.34,
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
+    efficiency: (() => { const cc = w => 0.86, dd = w => Math.max(0.5, w / (w + 28 + 0.066 * w)), pts = [];
+      for (let k = 1; k <= 40; k++) { const w = 3600 * k / 40, c = w <= 3400 ? cc(w) : null, d = dd(w); pts.push([Math.round(w), c, +d.toFixed(3), +(0.86 * d).toFixed(3)]); }
+      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, charge_seen: [2537, 3392], discharge_seen: [265, 3391], learned: true, roundtrip_now: 0.74 }; })(),
     reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
     budget: { capacity_kwh: 10, soc: 46, min_soc: 10, max_soc: 95, house_kwh: 4.1, buffer_kwh: 2.6, extra_kwh: 0.6, trend: 1.18,
       trade_room_kwh: 1.8, trade_kwh: 0, stored_kwh: 3.6, recharge: nextAt(s => s.action === 'charge_grid'), sold: false, reserve_soc: 36 },

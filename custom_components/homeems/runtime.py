@@ -174,6 +174,10 @@ class ChargerRuntime:
         return max(0.0, (self.target_soc - soc) / 100 * cap / eff)
 
 
+def _r3(v: float | None) -> float | None:
+    return round(v, 3) if v is not None else None
+
+
 @dataclass
 class MonitorRuntime:
     """A device that is only measured: shown apart, and learned apart in the forecast when that helps."""
@@ -636,7 +640,8 @@ class HomeEMSRuntime:
             plan_valid=slot is not None, grid_headroom_w=headroom,
             current_import_price=self.import_price, current_export_price=self.export_price,
             avg_charge_cost=bat.ledger.average,
-            roundtrip_efficiency=self.battery_efficiencies()[0] * self.battery_efficiencies()[2],
+            roundtrip_efficiency=self.battery_roundtrip(
+                -slot.battery_w if slot and slot.battery_w is not None and slot.battery_w < 0 else None),
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)), protected_load_w=self._protected_load_w(),
             trade_reserve_soc=self.trade_buffer(now)[0],
             keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
@@ -824,6 +829,57 @@ class HomeEMSRuntime:
             if dc is not None:
                 lo, hi = dc[0][1], dc[-1][1]
         return ch, lo, hi
+
+    def battery_eff_curves(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+        """The (charge, discharge) efficiency against AC power as the plan uses it: learned, else from the options."""
+        bat = self.battery
+        assert bat is not None
+        r = bat.adapter.reading()
+        ch, lo, hi = self.battery_efficiencies()
+        cc, dc = self.battery_curves()
+        top = r.max_discharge_w or 0.0
+        return list(cc or [(0.0, ch)]), list(dc or ([(top * 0.2, lo), (top, hi)] if top > 0 else [(0.0, hi)]))
+
+    def battery_roundtrip(self, discharge_w: float | None = None) -> float:
+        """Share of a kWh taken from the grid that comes back out: charged at full power (as the plan does when it
+        charges from the grid), given back at ``discharge_w``; by default at what the house uses now."""
+        bat = self.battery
+        assert bat is not None
+        r = bat.adapter.reading()
+        cc, dc = self.battery_eff_curves()
+        if discharge_w is None:
+            discharge_w = self.consumption.base_power_at(time.time()) if self.consumption.days else 0.0
+            discharge_w = discharge_w or (r.max_discharge_w or 0.0) / 2
+        if r.max_discharge_w:
+            discharge_w = min(discharge_w, r.max_discharge_w)
+        return interp_curve(cc, r.max_charge_w or cc[-1][0]) * interp_curve(dc, max(1.0, discharge_w))
+
+    def battery_efficiency_info(self) -> dict | None:
+        """The efficiency curves for the dashboard: charge, discharge and round trip against power."""
+        bat = self.battery
+        if bat is None:
+            return None
+        r = bat.adapter.reading()
+        cc_l, dc_l = self.battery_curves()
+        cc, dc = self.battery_eff_curves()
+        max_c, max_d = r.max_charge_w or 0.0, r.max_discharge_w or 0.0
+        top = max(max_c, max_d)
+        if top <= 0:
+            return None
+        rt_c = interp_curve(cc, max_c or cc[-1][0])  # the round trip: charged at full power, given back at P
+        points = []
+        for k in range(1, 41):
+            w = top * k / 40
+            ec = interp_curve(cc, w) if w <= max_c + 1 else None
+            ed = interp_curve(dc, w) if w <= max_d + 1 else None
+            points.append([round(w), _r3(ec), _r3(ed), _r3(rt_c * ed if ed is not None else None)])
+        return {
+            "points": points, "max_charge_w": round(max_c), "max_discharge_w": round(max_d),
+            # where it was measured (the rest is held flat, or comes from the options)
+            "charge_seen": [round(cc_l[0][0]), round(cc_l[-1][0])] if cc_l else None,
+            "discharge_seen": [round(dc_l[0][0]), round(dc_l[-1][0])] if dc_l else None,
+            "learned": bool(cc_l or dc_l), "roundtrip_now": _r3(self.battery_roundtrip()),
+        }
 
     def battery_curves(self) -> tuple[list[tuple[float, float]] | None, list[tuple[float, float]] | None]:
         """The learned (charge, discharge) efficiency against power, None per direction while still learning."""
@@ -1116,14 +1172,18 @@ class HomeEMSRuntime:
             h = None
         if h is None:
             h = self._hist = {"s": q0, "t": 0.0, "grid": 0.0, "bat": 0.0, "solar": 0.0, "loads": {},
-                              "ip": self.import_price, "ep": self.export_price, "e0": {}, "e0_t": now, "pw": {}}
+                              "ip": self.import_price, "ep": self.export_price, "e0": {}, "e0_t": now, "pw": {},
+                              # per 5 minutes [t, grid, bat, solar, devices] (W·s), the minute running now and the
+                              # highest / lowest minute means: so short peaks still show in the history
+                              "f": [[0.0] * 5 for _ in range(3)], "m": None, "pk": None}
         self._track_monitor_energy(now, h)
         if dt <= 0:
             return
+        solar_w = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") or 0.0
         h["t"] += dt
         h["grid"] += grid_w * dt
         h["bat"] += battery_w * dt
-        h["solar"] += (read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") or 0.0) * dt
+        h["solar"] += solar_w * dt
         devices = [(c.subentry_id, c.adapter.power_w()) for c in self.chargers.values()]
         devices += [(a.subentry_id, a.adapter.power_w()) for a in self.appliances.values()]
         devices += [(f.subentry_id, f.adapter.power_w()) for f in self.loads.values()]
@@ -1135,6 +1195,29 @@ class HomeEMSRuntime:
         for sid, w in devices:
             if w:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
+        dev_w = sum(max(0.0, w) for _sid, w in devices if w)
+        fine = h["f"][min(2, int((now - h["s"]) // 300))]
+        for k, v in enumerate((dt, grid_w * dt, battery_w * dt, solar_w * dt, dev_w * dt)):
+            fine[k] += v
+        minute = int(now // 60)
+        if h["m"] is not None and h["m"][0] != minute:
+            self._close_minute(h)
+        if h["m"] is None:
+            h["m"] = [minute, 0.0, 0.0, 0.0]  # minute, t, grid, house
+        h["m"][1] += dt
+        h["m"][2] += grid_w * dt
+        h["m"][3] += max(0.0, grid_w + solar_w - battery_w) * dt  # all use, devices included
+
+    @staticmethod
+    def _close_minute(h: dict) -> None:
+        """A minute ended: keep the highest use (devices included) and the highest and lowest grid power (minute means)."""
+        _m, t, grid, house = h["m"]
+        h["m"] = None
+        if t < 20:
+            return
+        grid, house = grid / t, house / t
+        pk = h["pk"]
+        h["pk"] = [house, grid, grid] if pk is None else [max(pk[0], house), max(pk[1], grid), min(pk[2], grid)]
 
     def _track_monitor_energy(self, now: float, h: dict) -> None:
         """Energy meters of measured devices: the reading at the start of the quarter and of the day."""
@@ -1153,6 +1236,16 @@ class HomeEMSRuntime:
         t = h["t"]
         if t < 60:
             return
+        if h.get("m") is not None:
+            self._close_minute(h)
+        # per 5 minutes: [grid, house, solar, battery, devices] (W), None for a part that was not measured
+        fine = []
+        for ft, fg, fb, fs, fd in h.get("f") or []:
+            if ft < 60:
+                fine.append(None)
+                continue
+            g, b, so, dv = fg / ft, fb / ft, fs / ft, fd / ft
+            fine.append([round(g), round(max(0.0, g + so - b - dv)), round(so), round(b), round(dv)])
         loads = {k: round(v / t) for k, v in h["loads"].items() if v / t >= 1}
         # a measured device whose power meter missed part of the quarter: its energy meter tells what it used
         wall = time.time() - h.get("e0_t", time.time())
@@ -1183,6 +1276,9 @@ class HomeEMSRuntime:
             "fc": round(expected) if expected is not None else None, "fc_meas": round(fc_meas),
             # what was planned for this quarter: first (usually the day ahead) and just before it began
             "plan0": self._plan_first.get(int(h["s"])), "plan1": self._plan_last.get(int(h["s"])),
+            "f": fine if any(x is not None for x in fine) else None,
+            # the highest minute of all use (devices included), the highest and lowest minute of the grid
+            "pk": [round(v) for v in h["pk"]] if h.get("pk") else None,
         })
         cutoff = h["s"] - 48 * 3600
         self.history = [x for x in self.history if x["s"] >= cutoff]
@@ -1315,8 +1411,7 @@ class HomeEMSRuntime:
         if self.battery is None or self.tariff is None:
             return None
         prices = [imp for _b0, _b1, imp, _exp in self.tariff.blocks(now, now + 24 * 3600)]
-        ch, _lo, hi = self.battery_efficiencies()
-        return reserve_quantile(prices, ch * hi, _f(self.battery.conf, CONF_WEAR_COST))
+        return reserve_quantile(prices, self.battery_roundtrip(), _f(self.battery.conf, CONF_WEAR_COST))
 
     def consumption_check(self, hours: float = 24.0) -> dict | None:
         """How well the expectation matched what the house really used, over the last ``hours``."""
@@ -1342,13 +1437,11 @@ class HomeEMSRuntime:
         r = bat.adapter.reading()
         if r.soc is None or not r.capacity_kwh:
             return None
-        ch_eff, lo, hi = self.battery_efficiencies()
-        cc, dc = self.battery_curves()
+        cc, dc = self.battery_eff_curves()
         return BatterySpec(
             capacity_kwh=r.capacity_kwh, soc=r.soc, min_soc=r.min_soc, max_soc=r.max_soc,
             max_charge_w=r.max_charge_w, max_discharge_w=r.max_discharge_w,
-            charge_efficiency=cc or ch_eff,
-            discharge_efficiency=dc or ((r.max_discharge_w * 0.2, lo), (r.max_discharge_w, hi)),
+            charge_efficiency=cc, discharge_efficiency=dc,
             allow_grid_charge=bool(bat.conf.get(CONF_ALLOW_GRID_CHARGE, True)),
             allow_export=bat.trading,
             trade_min_margin=bat.trade_margin,

@@ -122,7 +122,7 @@ const I18N = {
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
     t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
-    t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
+    eff_title: 'Efficiency by power', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged at full power, given back at this power. Now about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Efficiency charge / discharge', t_eff_v: '{c} / {d}', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
@@ -235,7 +235,7 @@ const I18N = {
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
-    t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
+    eff_title: 'Rendement per vermogen', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen op vol vermogen, teruggegeven op dit vermogen. Nu ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement laden / ontladen', t_eff_v: '{c} / {d}', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{y}{c}.', t_cons_year: ', dezelfde tijd van het jaar telt ook mee', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
@@ -364,6 +364,87 @@ function timeline(d, hours, pan = 0) {
   return { x0, x1, slots: past.concat(fut), pan: shift, back, fwd };
 }
 
+// The battery's efficiency against power: charging, discharging and the round trip (charged at full power,
+// given back at that power). Solid where it was measured, dashed where it is held flat or comes from the options.
+function effChart(e, f, p) {
+  if (!e || !e.points || !e.points.length) return '';
+  const W = 320, H = 168, L = 34, R = 10, T = 10, B = 24, iw = W - L - R, ih = H - T - B;
+  const pts = e.points, top = pts[pts.length - 1][0] / 1000;
+  const vals = pts.flatMap(q => q.slice(1)).filter(v => v != null);
+  const lo = Math.max(0, Math.floor((Math.min(...vals) - 0.02) * 20) / 20), hi = 1;
+  const X = kw => L + kw / top * iw, Y = v => T + (hi - v) / (hi - lo) * ih;
+  const xt = niceTicks(0, top, 4).filter(v => v <= top + 1e-9), yt = niceTicks(lo, hi, 4).filter(v => v >= lo - 1e-9 && v <= hi + 1e-9);
+  const out = [];
+  for (const v of yt) out.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${p.grid}"/>`,
+    `<text x="${L - 5}" y="${(Y(v) + 3.5).toFixed(1)}" font-size="10" text-anchor="end" fill="${p.ink2}">${Math.round(v * 100)}%</text>`);
+  for (const v of xt) out.push(`<text x="${X(v).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="${p.ink2}">${f.n1(v)}</text>`);
+  const line = (k, color, seen, w) => {
+    const inSeen = q => !!seen && q[0] >= seen[0] - 1 && q[0] <= seen[1] + 1;
+    let solid = '', dash = '', prev = null;
+    for (const q of pts) {
+      if (q[k] == null) { prev = null; continue; }
+      const pt = `${X(q[0] / 1000).toFixed(1)},${Y(q[k]).toFixed(1)}`;
+      if (prev) { const seg = `M${prev.pt}L${pt}`; if (inSeen(q) && prev.seen) solid += seg; else dash += seg; }
+      prev = { pt, seen: inSeen(q) };
+    }
+    return (dash ? `<path d="${dash}" fill="none" stroke="${color}" stroke-width="${w}" stroke-dasharray="4 3" stroke-linecap="round" opacity=".9"/>` : '')
+      + (solid ? `<path d="${solid}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>` : '');
+  };
+  out.push(line(1, p.battery, e.charge_seen, 2), line(2, p.discharge, e.discharge_seen, 2),
+    line(3, p.ink, e.charge_seen && e.discharge_seen ? [Math.max(0, e.discharge_seen[0]), e.discharge_seen[1]] : null, 2));
+  out.push(`<line class="ex" x1="0" x2="0" y1="${T}" y2="${T + ih}" stroke="${p.ink2}" stroke-width="1" visibility="hidden"/>`);
+  const key = (c, t) => `<span><i class="swl" style="border-color:${c}"></i>${esc(t)}</span>`;
+  const data = esc(JSON.stringify({ pts, L, iw, top: pts[pts.length - 1][0], W }));
+  return `<div class="effc"><div class="sect">${esc(f.s('eff_title'))}</div>
+    <div class="legend">${key(p.battery, f.s('eff_charge'))}${key(p.discharge, f.s('eff_discharge'))}${key(p.ink, f.s('eff_rt'))}</div>
+    <div style="position:relative"><svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;max-width:520px" data-eff="${data}" role="img"
+      aria-label="${esc(f.s('eff_title'))}">${out.join('')}</svg><div class="tip"></div></div>
+    <div class="why" style="font-size:.8em">${esc(f.s('eff_power'))} (kW) · ${esc(f.s('eff_key'))}${e.roundtrip_now != null ? '<br>' + esc(f.s('eff_rt_note', { v: f.pct(e.roundtrip_now * 100) })) : ''}</div></div>`;
+}
+
+function wireEffCharts(root, f, p) {
+  for (const svg of root.querySelectorAll('svg[data-eff]')) {
+    const cfg = JSON.parse(svg.dataset.eff), tip = svg.parentElement.querySelector('.tip'), ex = svg.querySelector('.ex');
+    const pc = v => v == null ? '—' : f.pct(v * 100);
+    svg.addEventListener('mousemove', ev => {
+      const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * cfg.W;
+      const w = clamp((x - cfg.L) / cfg.iw, 0, 1) * cfg.top;
+      const q = cfg.pts.reduce((a, b) => Math.abs(b[0] - w) < Math.abs(a[0] - w) ? b : a);
+      const qx = cfg.L + q[0] / cfg.top * cfg.iw;
+      ex.setAttribute('x1', qx); ex.setAttribute('x2', qx); ex.setAttribute('visibility', 'visible');
+      const row = (c, k, v) => `<div class="row"><span class="k"><i class="sw" style="background:${c}"></i>${esc(f.s(k))}</span><b>${esc(pc(v))}</b></div>`;
+      tip.innerHTML = `<div><b>${esc(f.watt(q[0]))}</b></div>${row(p.battery, 'eff_charge', q[1])}${row(p.discharge, 'eff_discharge', q[2])}${row(p.ink, 'eff_rt', q[3])}`;
+      tip.style.display = 'block';
+      const px = qx / cfg.W * r.width;
+      tip.style.left = `${px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10}px`; tip.style.top = '8px';
+    });
+    svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; ex.setAttribute('visibility', 'hidden'); });
+  }
+}
+
+// Measured quarters in their 5-minute parts (``f``: [grid, house, solar, battery, devices]), so a short peak is not
+// averaged away; a part that was not measured keeps the quarter's value. The rest is passed on unchanged.
+function fineSlots(slots) {
+  const out = [];
+  for (const s of slots) {
+    if (!s.m || !Array.isArray(s.f)) { out.push(s); continue; }
+    const n = s.f.length, len = (s.e - s.s) / n;
+    s.f.forEach((v, k) => {
+      const part = Object.assign({}, s, { s: s.s + k * len, e: s.s + (k + 1) * len, _f: true, pk: k === 0 ? s.pk : null });
+      if (v) Object.assign(part, { grid: v[0], house: v[1], solar: v[2], bat: v[3], dev: v[4] });
+      out.push(part);
+    });
+  }
+  return out;
+}
+
+// a short bar across a measured quarter at its highest (or lowest) minute: where a peak went beyond the line
+function peakCap(x0, x1, y, color) {
+  return `<line x1="${(x0 + 1.5).toFixed(1)}" x2="${Math.max(x0 + 2.5, x1 - 1.5).toFixed(1)}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="2" stroke-linecap="round" opacity=".55"/>`
+    + `<line x1="${((x0 + x1) / 2).toFixed(1)}" x2="${((x0 + x1) / 2).toFixed(1)}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}"/>`;
+}
+const PEAK_MIN_W = 150; // a peak shows only when it goes this far beyond the 5-minute line
+
 // earlier / now / later buttons for a scrollable time chart (none when everything fits)
 function panNav(f, t) {
   if (t.back < 60000 && t.fwd < 60000) return '';
@@ -446,6 +527,8 @@ const BASE_CSS = `
   th:first-child,td:first-child{text-align:left}
   th{color:var(--secondary-text-color);font-weight:500;position:sticky;top:0;background:var(--card-background-color)}
   button.lnk{background:none;border:none;color:var(--primary-color);cursor:pointer;font:inherit;font-size:1em;padding:0}
+  .effc .sect{font-size:.78em;text-transform:uppercase;letter-spacing:.05em;color:var(--secondary-text-color);margin:6px 0 2px}
+  .effc .legend{font-size:.8em;margin:2px 0 4px}
   .pan{display:inline-flex;gap:3px;margin-left:8px;vertical-align:middle}
   .pan button{border:1px solid var(--divider-color,rgba(127,127,127,.3));background:none;color:var(--primary-text-color);font:inherit;font-size:.92em;
     line-height:1.3;padding:1px 8px;border-radius:8px;cursor:pointer} .pan button:hover:not(:disabled){background:rgba(127,127,127,.12)}
@@ -567,6 +650,7 @@ class HomeEMSBase extends HTMLElement {
     if (this._style.textContent !== css) this._style.textContent = css;
     this._card.innerHTML = body;
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
+    if (d && !d.error) wireEffCharts(this.shadowRoot, f, this.pal);
     this._applyCommon();
     if (h) this.style.minHeight = '';
   }
@@ -776,6 +860,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
       hasSolar ? line(p.solar, f.s('solar')) : '', hasBat ? line(p.battery, f.s('bat_charge')) + line(p.discharge, f.s('bat_discharge')) : '',
       line(p.ink, f.s('grid_series')),
       `<span class="sep"></span>`, line(p.ink2, f.s('measured_line')), line(p.ink2, f.s('expected_line'), true),
+      slots.some(s => s.m && s.pk) ? `<span><i class="swl" style="border-color:${p.ink2};border-top-width:2px;width:9px;opacity:.7"></i>${esc(f.s('peak_lbl'))}</span>` : '',
     ].join('');
     const saving = d.battery && d.battery.cost != null && d.battery.cost_without != null ? d.battery.cost_without - d.battery.cost : null;
     const kpi = saving != null && saving > 0.005
@@ -844,7 +929,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
   }
   _draw(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const { x0, x1, slots } = timeline(d, this.hours, this._pan);
+    const { x0, x1, slots: quarters } = timeline(d, this.hours, this._pan), slots = fineSlots(quarters);
     if (!svg) return;
     const p = this.pal, W = Math.max(280, this.clientWidth - 32), narrow = W < 520;
     const hasBat = !!d.battery;
@@ -951,6 +1036,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
       for (let k = 0; k < passes; k++) {
         v = v.map((x, i) => {
           if (x == null) return null;
+          if (slots[i] && slots[i]._f) return x; // measured in 5-minute parts: shown as it was
           const a = v[i - 1] ?? x, b = v[i + 1] ?? x;
           return (a + 2 * x + b) / 4;
         });
@@ -963,7 +1049,7 @@ class HomeEMSPlanCard extends HomeEMSBase {
     const fillB = this.dark ? 0.28 : 0.22;
     const series = [
       { key: 'house', color: p.house, w: 2.5, vals: smooth(slots.map(s => s.house), 2) },
-      { key: 'devices', color: p.devices, w: 2, vals: smooth(slots.map(s => sum(s.loads) || 0)), show: slots.some(s => sum(s.loads) > 0) },
+      { key: 'devices', color: p.devices, w: 2, vals: smooth(slots.map(s => (s.dev ?? sum(s.loads)) || 0)), show: slots.some(s => (s.dev ?? sum(s.loads)) > 0) },
       { key: 'solar', color: p.solar, w: 2, fill: 0.12, vals: smooth(slots.map(s => s.solar)), show: slots.some(s => s.solar > 0) },
       { key: 'charge', color: p.battery, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.max(0, v)))), show: hasBat },
       { key: 'discharge', color: p.discharge, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.min(0, v)))), show: hasBat },
@@ -1019,6 +1105,14 @@ class HomeEMSPlanCard extends HomeEMSBase {
         if (sr.fill) parts.push(`<path d="${pathOf(pts)}L${pts[pts.length - 1][0].toFixed(1)},${YW(0)}L${pts[0][0].toFixed(1)},${YW(0)}Z" fill="${sr.color}" fill-opacity="${m ? sr.fill : sr.fill * 0.7}"/>`);
         parts.push(`<path d="${pathOf(pts)}" fill="none" stroke="${sr.color}" stroke-width="${sr.w}" ${m ? '' : `stroke-dasharray="${DASH}"`} stroke-linejoin="round" stroke-linecap="${m ? 'round' : 'butt'}"/>`);
       }
+    }
+    // grid peaks: the highest (and lowest) minute of a measured quarter, where it went beyond the line
+    for (const s of quarters) {
+      if (!s.m || !s.pk || s.e <= x0 || s.s >= x1) continue;
+      const parts5 = slots.filter(q => q._f && q.s >= s.s && q.e <= s.e).map(q => q.grid);
+      const hi = Math.max(s.grid, ...parts5), lo = Math.min(s.grid, ...parts5);
+      if (s.pk[1] > hi + PEAK_MIN_W) parts.push(peakCap(X(s.s), X(s.e), YW(s.pk[1] / 1000), p.ink));
+      if (s.pk[2] < lo - PEAK_MIN_W) parts.push(peakCap(X(s.s), X(s.e), YW(s.pk[2] / 1000), p.ink));
     }
 
     // ---- battery charge panel
@@ -1340,6 +1434,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         <span class="k">${esc(f.s('t_' + t.state))}</span></div>
       <div class="why">${esc(f.s('t_intro'))}</div>
       ${rows.map(([k, v]) => `<div class="row"><span class="l">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}
+      ${d.battery ? effChart(d.battery.efficiency, f, this.pal) : ''}
       ${notes.length ? `<div class="why">${notes.map(esc).join('<br>')}</div>` : t.state === 'learning' ? `<div class="why">${esc(f.s('t_wait'))}</div>` : ''}
       ${hub.self_tuning ? `<div class="row"><span class="l">${esc(f.s('tuning'))}</span><button class="tg ${t.enabled ? 'on' : ''}" aria-pressed="${t.enabled}" data-act="toggle|${hub.self_tuning}|${t.enabled}"></button></div>` : ''}
       ${hub.reset_tuning && t.state !== 'off' ? `<div class="btns"><button class="btn" data-act="press|${hub.reset_tuning}">${esc(f.s('t_reset'))}</button></div>` : ''}</div>`;
@@ -1706,6 +1801,7 @@ class HomeEMSBatteryCard extends HomeEMSSingleCard {
       ${saving != null && saving > 0.005 ? this._row(f.s('saves_plan'), `<b>${esc(f.money(saving))}</b>`) : ''}
       ${d.savings_total ? this._row(f.s('savings'), esc(f.money(d.savings_total))) : ''}
       ${b.charge_cost != null ? this._row(f.s('stored_cost'), esc(f.price(b.charge_cost) + '/kWh')) : ''}
+      ${effChart(b.efficiency, f, p)}
       <div class="sect">${esc(f.s('next_hours', { h: this.hours }))}</div>
       ${this._strip(d, f, slots, { val: s => s.soc == null ? null : s.soc / 100,
         color: s => kind(s.action) === 'charge' ? p.battery : kind(s.action) === 'out' ? p.discharge : p.axis,
@@ -2656,9 +2752,15 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
     for (const h of d.history || []) {
       if (h.s < t0 || h.s >= t1) continue;
       seen.add(h.s);
-      out.push({ s: h.s, e: h.e, m: true, solar: h.solar || 0, use: (h.house || 0) + loads(h), bat: Math.max(0, h.bat || 0), dev: loads(h), ip: h.ip,
+      const base = { m: true, ip: h.ip, pk: h.pk || null, q0: h.s, q1: h.e,
         // what was expected for this quarter beforehand (house as the forecast sees it, plus what really ran on top)
-        exp: h.fc != null && h.fc_meas != null ? Math.max(0, h.fc + ((h.house || 0) + loads(h) - h.fc_meas)) : null });
+        exp: h.fc != null && h.fc_meas != null ? Math.max(0, h.fc + ((h.house || 0) + loads(h) - h.fc_meas)) : null };
+      const quarter = { solar: h.solar || 0, use: (h.house || 0) + loads(h), bat: Math.max(0, h.bat || 0), dev: loads(h) };
+      if (Array.isArray(h.f)) { // in its 5-minute parts, so a short peak is not averaged away
+        const len = (h.e - h.s) / h.f.length;
+        h.f.forEach((v, k) => out.push(Object.assign({ s: h.s + k * len, e: h.s + (k + 1) * len }, base, v
+          ? { solar: v[2], use: v[1] + v[4], bat: Math.max(0, v[3]), dev: v[4] } : quarter)));
+      } else out.push(Object.assign({ s: h.s, e: h.e }, base, quarter));
     }
     for (const q of d.slots || []) {
       if (q.s < t0 || q.s >= t1 || seen.has(q.s) || q.e <= d.now - 900000) continue;
@@ -2733,8 +2835,15 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
         parts.push(`<rect x="${(x0 + 0.3).toFixed(1)}" y="${T + ih + 4}" width="${Math.max(0.5, x1 - x0 - 0.6).toFixed(1)}" height="5" rx="1" fill="${ramp[lvl(x.ip)]}" opacity="${x.m ? 0.55 : 1}"><title>${esc(f.time(x.s))}: ${esc(f.price(x.ip))}</title></rect>`);
       }
     }
+    // peaks of use: the highest minute of a measured quarter, where it went beyond the line
+    let peaks = 0;
+    for (const x of q) {
+      if (!x.m || !x.pk || x.s !== x.q0) continue;
+      const hi = Math.max(...q.filter(y => y.q0 === x.q0).map(y => y.use));
+      if (x.pk[0] > hi + PEAK_MIN_W) { parts.push(peakCap(X(x.q0), X(x.q1), Y(Math.min(top, x.pk[0])), '#5b93f0')); peaks++; }
+    }
     // the check: what was expected beforehand for the quarters that are measured now
-    const expPts = q.filter(x => x.m && x.exp != null).map(x => [X((x.s + x.e) / 2), Y(x.exp)]);
+    const expPts = q.filter(x => x.m && x.exp != null && x.s === x.q0).map(x => [X((x.q0 + x.q1) / 2), Y(x.exp)]);
     if (expPts.length >= 2) parts.push(`<path d="${curve(expPts)}" fill="none" stroke="#5b93f0" stroke-width="1.5" stroke-dasharray="2 3" opacity=".75"/>`);
     parts.push(`<line id="cross" y1="${T}" y2="${T + ih}" stroke="${p.ink2}" visibility="hidden"/><g id="dots"></g><rect id="hit" x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>`);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
@@ -2743,6 +2852,7 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2"/></svg>${esc(f.s('en_measured'))}</span>`
       + `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>${esc(f.s('en_expected'))}</span>`
       + (expPts.length >= 2 ? `<span class="ls"><svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="#5b93f0" stroke-width="1.5" stroke-dasharray="2 3"/></svg>${esc(f.s('en_expect_line'))}</span>` : '')
+      + (peaks ? `<span class="ls"><svg width="18" height="6"><line x1="3" x2="15" y1="3" y2="3" stroke="#5b93f0" stroke-width="2" stroke-linecap="round" opacity=".55"/></svg>${esc(f.s('peak_lbl'))}</span>` : '')
       + (showPrice ? `<span class="ls"><svg width="30" height="6">${PRICE_RAMP[this.dark ? 'dark' : 'light'].map((c, i) => `<rect x="${i * 6}" y="0.5" width="5.4" height="5" rx="1" fill="${c}"/>`).join('')}</svg>${esc(f.s('en_price'))}</span>` : '');
     // hover: a line and a dot per series, with the values of that quarter
     const hit = svg.querySelector('#hit'), cross = svg.querySelector('#cross'), dots = svg.querySelector('#dots');

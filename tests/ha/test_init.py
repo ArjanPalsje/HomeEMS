@@ -440,6 +440,29 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     assert stats["roundtrip"] == round(80 / (100 - 1.0), 4)  # 20 % of 5 kWh is still in the battery
     info = rt.battery_efficiency_info()
     assert info["counters"] == [812.5, 700.25] and info["counter_stats"] == stats
+    # the counters' round trip sets the level of the curves the plan uses (charged at full power, given back at half)
+    r = rt.battery.adapter.reading()
+    cc, dc = rt.battery_eff_curves()
+    from custom_components.homeems.core.timeline import interp_curve
+    got = interp_curve(cc, r.max_charge_w) * interp_curve(dc, r.max_discharge_w / 2)
+    assert abs(got - stats["roundtrip"]) < 0.01 and info["rt_meas"]["roundtrip"] == round(stats["roundtrip"], 3)
+
+
+async def test_battery_plug_meter_counting_one_way_still_measures_both(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                       freezer: FrozenDateTimeFactory) -> None:
+    """A plug whose meter only counts what goes into the battery: what comes out is added up from its power."""
+    from custom_components.homeems.runtime import BatteryRuntime, HomeEMSRuntime
+
+    await _setup(hass, entry, freezer)
+    bat = entry.runtime_data.battery
+    meter = 100.0
+    for _ in range(360):  # an hour charging at 1 kW: the meter counts it
+        meter += 1000 * 10 / 3_600_000
+        HomeEMSRuntime._add_plug_energy(bat, 950.0, 10.0, 1000.0, meter)
+    for _ in range(360):  # an hour discharging at 800 W: the meter stands still
+        HomeEMSRuntime._add_plug_energy(bat, -850.0, 10.0, -800.0, meter)
+    assert abs(bat.plug_io[0] - 1.0) < 0.01 and abs(bat.plug_io[1] - 0.8) < 0.01
+    assert isinstance(bat, BatteryRuntime)
 
 
 async def test_battery_form_shows_trading_as_set_on_the_dashboard(hass: HomeAssistant, entry: MockConfigEntry,

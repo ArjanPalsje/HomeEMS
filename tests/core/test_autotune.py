@@ -349,3 +349,46 @@ def test_efficiency_test_waits_for_a_battery_that_wakes_up_slowly():
     first = test.results[0]
     assert first["state"] == "measured" and first["got_w"] == 200
     assert first["e"] - first["s"] >= 80 + TEST_SETTLE_TURN_S + 60 - 5
+
+
+def _cycle(lr, soc0=50.0, cap=7.0, rt=0.88, kwh_in=4.0, soc_noise=0.0, source="counter", start=(10.0, 20.0)):
+    """Charge ``kwh_in`` then give back what comes out, in small steps; the state of charge follows the energy."""
+    e_in, e_out = start
+    soc = soc0
+    eta = rt ** 0.5
+    for _ in range(40):
+        e_in += kwh_in / 40
+        soc += kwh_in / 40 * eta / cap * 100
+        lr.observe(soc + soc_noise, cap, e_in, e_out, source)
+    for _ in range(40):
+        e_out += kwh_in * rt / 40
+        soc -= kwh_in * rt / 40 / eta / cap * 100
+        lr.observe(soc + soc_noise, cap, e_in, e_out, source)
+    return e_in, e_out
+
+
+def test_roundtrip_is_measured_with_meters_over_whole_cycles():
+    from core.autotune import RoundTripLearner
+
+    lr = RoundTripLearner()
+    lr.observe(50, 7.0, 10.0, 20.0, "counter")
+    end = _cycle(lr)
+    assert lr.cycles == 1 and abs(lr.roundtrip - 0.88) < 0.01
+    # a state of charge 2 % off at the close changes the result only a little: the meters carry it
+    lr2 = RoundTripLearner()
+    lr2.observe(50, 7.0, 10.0, 20.0, "counter")
+    _cycle(lr2, soc_noise=2.0)
+    assert lr2.cycles == 1 and abs(lr2.roundtrip - 0.88) < 0.05
+    # too little energy for a cycle: nothing yet
+    lr3 = RoundTripLearner()
+    lr3.observe(50, 7.0, 10.0, 20.0, "counter")
+    _cycle(lr3, kwh_in=2.0)
+    assert lr3.cycles == 0 and lr3.roundtrip is None
+    # a meter that was reset does not count as energy, another source starts again
+    lr.observe(50, 7.0, 0.0, 0.0, "counter")
+    assert lr.e_in == 0.0
+    lr.observe(50, 7.0, 1.0, 1.0, "plug")
+    assert lr.roundtrip is None and lr.cycles == 0
+    restored = RoundTripLearner()
+    restored.restore({"source": "counter", "roundtrip": 0.88, "cycles": 1})
+    assert restored.roundtrip == 0.88 and end[0] > 10

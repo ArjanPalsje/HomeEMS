@@ -755,8 +755,19 @@ class HomeEMSBase extends HTMLElement {
     const d = this.data, f = new Fmt(this._hass, d);
     const key = [d, this.dark, f.lang, this.clientWidth, this._table, this.extraKey ? this.extraKey() : ''].map(x => typeof x === 'object' ? x : String(x));
     if (this._key && key.every((v, i) => v === this._key[i])) return;
-    const editing = this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === 'INPUT';
-    if (this._hovering || editing) { this._pendingRender = true; return; }
+    // not while typing in a field or with a drop-down open: rebuilding the card would replace (and close) it
+    const ae = this.shadowRoot.activeElement, editing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
+    if (this._hovering || editing) {
+      this._pendingRender = true;
+      if (editing && !ae._emsWait) {
+        ae._emsWait = true;
+        ae.addEventListener('blur', () => {
+          ae._emsWait = false;
+          if (this._pendingRender && !this._hovering) { this._pendingRender = false; this._render(); }
+        }, { once: true });
+      }
+      return;
+    }
     this._key = key;
     let body;
     if (!d) body = `<div class="msg">${esc(f.s('no_data'))}</div>`;
@@ -3556,7 +3567,7 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
   afterRender(d, f) {
     super.afterRender(d, f);
     const sel = this.shadowRoot.querySelector('.rp-sel'), dl = this.shadowRoot.querySelector('.rp-dl');
-    if (sel) sel.addEventListener('change', () => { this._period = sel.value; this._fetch(d, sel.value); });
+    if (sel) sel.addEventListener('change', () => { this._period = sel.value; sel.blur(); this._fetch(d, sel.value); });
     if (dl) dl.addEventListener('click', async () => {
       if (this._busy || !this._rep) return;
       this._busy = true; this.rerender();

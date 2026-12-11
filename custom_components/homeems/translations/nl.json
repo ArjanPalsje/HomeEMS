@@ -1665,6 +1665,10 @@
     "net_metering_ending": {
       "title": "Salderen stopt over {days} dagen",
       "description": "Vanaf {date} wordt teruggeleverde energie niet meer verrekend met wat je afneemt. Dan levert het {price} per kWh op ({cost} terugleverkosten meegerekend). Controleer de terugleververgoeding en terugleverkosten van je contract onder HomeEMS → Configureren → Tarief, zodat de planning met de juiste prijzen rekent. HomeEMS slaat dan meer zonnestroom op in de accu voor de avond in plaats van die terug te leveren."
+    },
+    "solar_forecast_unused": {
+      "title": "Zonneverwachting niet gebruikt: geen sensor voor de opwek",
+      "description": "HomeEMS heeft een zonneverwachting maar geen sensor voor wat de panelen opwekken. Het leert het verbruik van het huis uit de meter en de accu, dus zonnestroom achter de meter zit daar al in; de verwachting erbij tellen zou de zon dubbel tellen, of zon meetellen die deze meter nooit bereikt. De planning laat de verwachting daarom weg; een echt overschot wordt nog steeds in de accu opgeslagen, dat wordt aan de meter gemeten. Heb je zonnepanelen op deze aansluiting? Kies hun vermogenssensor bij HomeEMS → Configureren → Verbruik en zonnevoorspelling. Geen panelen hier? Haal daar de zonneverwachting weg."
     }
   }
 }

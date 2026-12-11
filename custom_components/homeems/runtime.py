@@ -72,6 +72,7 @@ from .core.battery_control import (
 )
 from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_health import BatteryHealth
+from .core.solar import SolarForecast
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
 from .core.report import EnergyLedger
@@ -388,6 +389,7 @@ class HomeEMSRuntime:
         self.export_price_nonet: float | None = None  # what export would earn without net metering
         self.limiter = SolarLimiter()  # the solar inverter at prices below zero
         self._battery_w = 0.0  # the battery's power in this control step (+ charging)
+        self._surplus_est: tuple[float, float] | None = None  # (time, smoothed solar surplus W)
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
         self.ledger = EnergyLedger()  # energy and money per day, for the month and year reports
         self.last_tick = 0.0
@@ -724,6 +726,8 @@ class HomeEMSRuntime:
             trade_reserve_soc=self.trade_buffer(now)[0],
             keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
             trading=bat.trading,
+            plan_grid_charge_w=slot.grid_charge_w if slot else None,
+            surplus_w=self._measured_surplus(now, r.power_w, grid_w),
             bridge_w=sum(1.2 * _f(fl.conf, CONF_BRIDGE_W) for fl in self.loads.values() if fl.bridge.state == BRIDGING),
         )
         decision = self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs)
@@ -1485,6 +1489,20 @@ class HomeEMSRuntime:
                     load.surplus_active = False
         return load.surplus_active or bridged
 
+    def _measured_surplus(self, now: float, battery_w: float | None, grid_w: float | None) -> float | None:
+        """Solar surplus measured now: battery − grid (= solar − house), with no solar sensor needed. Smoothed over
+        ~30 s: the battery and the meter report at different moments, so one sample may mix old and new."""
+        if battery_w is None or grid_w is None:
+            return None
+        raw = battery_w - grid_w
+        last = self._surplus_est
+        if last is None or now - last[0] > 120:
+            self._surplus_est = (now, raw)
+        else:
+            dt = max(0.0, now - last[0])
+            self._surplus_est = (now, last[1] + (raw - last[1]) * dt / (dt + 30.0))
+        return self._surplus_est[1]
+
     def _bridge_state(self, now: float, load: FlexRuntime, surplus_w: float, power_w: float, delay: float) -> bool:
         """The sun gives a little too little for this load: may the full battery make up the difference?"""
         help_w = _f(load.conf, CONF_BRIDGE_W)
@@ -2160,6 +2178,24 @@ class HomeEMSRuntime:
                 "export_after": self.export_price_nonet, "export_cost": _f(self.conf, CONF_EXPORT_COST),
                 "by_law": not self.conf.get(CONF_NET_METERING_END) and end is not None}
 
+    def _usable_solar(self, solar: SolarForecast) -> SolarForecast:
+        """The solar forecast the plan may use.
+
+        Without a sensor for what the panels produce, the house use is learned from the meter and the battery
+        (grid − battery): any solar power behind the meter is already in it. Adding a forecast on top would count
+        that sun twice, or invent sun the meter never sees (a forecast set up for panels that are not on this
+        connection). Then the forecast is left out, with a notice.
+        """
+        from homeassistant.helpers import issue_registry as ir
+
+        iid = f"{self.entry.entry_id}_solar_forecast_unused"
+        if solar.available and not self.conf.get(CONF_SOLAR_POWER):
+            ir.async_create_issue(self.hass, DOMAIN, iid, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                                  translation_key="solar_forecast_unused")
+            return SolarForecast([], solar.method, solar.scale)
+        ir.async_delete_issue(self.hass, DOMAIN, iid)
+        return solar
+
     def _net_metering_issue(self) -> None:
         """A notice in the month before net metering ends: check the export compensation and costs."""
         from homeassistant.helpers import issue_registry as ir
@@ -2322,7 +2358,7 @@ class HomeEMSRuntime:
                 self._history_day = dt_util.now().date().isoformat()
             self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             self._price_sig = price_signature(self.hass, self.conf)
-            solar = await build_solar(self.hass, self.conf)
+            solar = self._usable_solar(await build_solar(self.hass, self.conf))
             for ch in self.chargers.values():
                 ch.connected = ch.adapter.connected()
             cfg = PlannerConfig(

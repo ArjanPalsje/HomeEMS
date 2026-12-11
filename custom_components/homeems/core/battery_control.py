@@ -131,6 +131,11 @@ class BatteryInputs:
     # a surplus load runs with the battery making up what the sun lacks: it may discharge this much, whatever the
     # plan (the sun refills it the same day)
     bridge_w: float = 0.0
+    # grid charging: the part the plan takes from the grid, and the solar surplus measured now (battery − grid, W;
+    # no solar sensor needed). The battery charges the planned grid part plus the surplus that is really there,
+    # not a fixed power that counted on forecast sun the meter does not see
+    plan_grid_charge_w: float | None = None
+    surplus_w: float | None = None
 
 
 @dataclass(slots=True)
@@ -195,6 +200,10 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
         action = "discharge"  # trading turned off since the plan: cover the house, sell nothing
     if action == "charge_grid" and can_charge:
         planned = max(0.0, i.plan_battery_w or 0.0)
+        if i.plan_grid_charge_w is not None and i.surplus_w is not None:
+            grid_part = max(0.0, min(i.plan_grid_charge_w, planned, i.grid_headroom_w))
+            sp = max(0.0, min(i.max_charge_w, grid_part + max(0.0, i.surplus_w)))
+            return BatteryDecision("fixed", sp, reason="plan_grid_charge", details={"grid_part": grid_part})
         sp = max(0.0, min(i.max_charge_w, planned, i.grid_headroom_w))
         return BatteryDecision("fixed", sp, reason="plan_grid_charge")
     if action == "export" and can_discharge:

@@ -37,6 +37,17 @@ class EMSBinary(HomeEMSEntity, BinarySensorEntity):
         return bool(self._fn(self.runtime, self._obj))
 
 
+class NegativePrice(EMSBinary):
+    """On while the import or export price is below zero; the next such period in its attributes, for automations."""
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        super().__init__(rt, "negative_price", lambda r, _: r.negative_price_now())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.runtime.negative_price_info()
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([
@@ -44,6 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         EMSBinary(rt, "grid_measurement_ok", lambda r, _: r.grid_w is not None,
                   device_class=BinarySensorDeviceClass.CONNECTIVITY),
         EMSBinary(rt, "charge_window_active", lambda r, _: _window_active(r)),
+        NegativePrice(rt),
     ])
     for sid, c in rt.chargers.items():
         async_add_entities([

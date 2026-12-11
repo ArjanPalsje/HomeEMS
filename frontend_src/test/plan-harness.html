@@ -83,7 +83,7 @@ const plan = {
   battery: { id: 'bat1', name: 'Home battery', mode: 'auto', soc: 46, capacity_kwh: 10, min_soc: 10, max_soc: 100, power_w: 0, setpoint_w: 0,
     efficiency: (() => { const cc = w => 0.86, dd = w => Math.max(0.5, w / (w + 28 + 0.066 * w)), pts = [];
       for (let k = 1; k <= 40; k++) { const w = 3600 * k / 40, c = w <= 3400 ? cc(w) : null, d = dd(w); pts.push([Math.round(w), +(0.86 * d).toFixed(3)]); }
-      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, seen: [265, 3391], learned: true, roundtrip_now: 0.74, source: 'roundtrip', mode: 'roundtrip', learning: true, learned_rt: 0.812, test_pct: 10, curve_pct: 5, device: 'Anker SOLIX Solarbank Max AC', model: { name: 'Anker SOLIX Solarbank Max AC (A17E2)', points: [[0, 0.85]], sources: ['https://id.nl/'], note: '' }, test_results: { roundtrip: { at: Date.now() / 1000 - 86400, kind: 'roundtrip', source: 'plug', pct: 10, complete: true, points: [[350, 0.734], [800, 0.793], [2500, 0.81], [3344, 0.8]], total: { in_kwh: 2.94, out_kwh: 2.33, lost_kwh: 0.61, roundtrip: 0.79 }, curves: null, agreement: null } }, runs: [5, 4], meter_runs: 3, counter_runs: 2, counters: [812.53, 700.21], counter_stats: { days: 30, in_kwh: 104.2, out_kwh: 82.7, stored_kwh: 1.3, roundtrip: 0.8037 }, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
+      return { points: pts, max_charge_w: 3400, max_discharge_w: 3600, seen: [265, 3391], learned: true, roundtrip_now: 0.74, source: 'roundtrip', mode: 'roundtrip', learning: true, learned_rt: 0.812, test_pct: 10, curve_pct: 5, wear: { cost: 0.0476, source: 'price', price: 4000, cycles: 6000 }, health: (() => { const t0 = Date.now() / 1000 - 200 * 86400, pts = []; for (let k = 0; k < 40; k++) pts.push([t0 + k * 5 * 86400, +(7.05 - k * 0.006 + Math.sin(k) * 0.03).toFixed(3)]); return { start_kwh: 7.05, now_kwh: 6.82, health: 0.967, since: t0, days: 200, trend_year: -0.06, warn: false, points: pts }; })(), device: 'Anker SOLIX Solarbank Max AC', model: { name: 'Anker SOLIX Solarbank Max AC (A17E2)', points: [[0, 0.85]], sources: ['https://id.nl/'], note: '' }, test_results: { roundtrip: { at: Date.now() / 1000 - 86400, kind: 'roundtrip', source: 'plug', pct: 10, complete: true, points: [[350, 0.734], [800, 0.793], [2500, 0.81], [3344, 0.8]], total: { in_kwh: 2.94, out_kwh: 2.33, lost_kwh: 0.61, roundtrip: 0.79 }, curves: null, agreement: null } }, runs: [5, 4], meter_runs: 3, counter_runs: 2, counters: [812.53, 700.21], counter_stats: { days: 30, in_kwh: 104.2, out_kwh: 82.7, stored_kwh: 1.3, roundtrip: 0.8037 }, has_plug: true, plug_w: -1180, plug_kwh: 412.37 }; })(),
     reason: 'plan_hold', trading: true, trade_margin: 0.02, trade_reserve: 30, charge_cost: 0.19, cost: 3.10, cost_without: 4.25,
     budget: { capacity_kwh: 10, soc: 46, min_soc: 10, max_soc: 95, house_kwh: 4.1, buffer_kwh: 2.6, extra_kwh: 0.6, trend: 1.18,
       trade_room_kwh: 1.8, trade_kwh: 0, stored_kwh: 3.6, recharge: nextAt(s => s.action === 'charge_grid'), sold: false, reserve_soc: 36 },
@@ -103,7 +103,8 @@ const plan = {
   ],
   monitors: [{ id: 'mon1', name: 'Fridge', power_w: 92, today_kwh: 1.1, apart: false }, { id: 'mon2', name: 'Cooker', power_w: 0, today_kwh: 1.9, apart: true }],
   temperature_unit: '°C',
-  tuning: { enabled: true, state: 'tuned',
+  solar_limit: location.search.includes('curtail') ? { state: 'limit', reason: 'export_negative', limit_w: 1240, peak_w: 4200 } : null,
+  tuning: { enabled: true, state: 'tuned', checks: [{ check: 'grid', name: null, state: 'ok', delay_s: 5 }, { check: 'battery_power', name: 'Home battery', state: 'ok' }, { check: 'setpoint', name: 'Home battery', state: 'battery_slow', delay_s: 34 }, { check: 'health', name: 'Home battery', state: 'ok' }, { check: 'charger', name: 'Car', state: null }],
     battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
       roundtrip_efficiency: 0.79, charge_runs: 4, discharge_runs: 3,
       roundtrip_curve: [[265, 0.734], [1516, 0.793], [3391, 0.8]] },
@@ -125,10 +126,26 @@ const plan = {
 };
 // ?lag=1: the plan started a while ago and the last measurements are not in yet (as in Home Assistant)
 if (location.search.includes("lag")) plan.now += 40 * 60000;
+function reportMock(period) {
+  period = period || '2026-12';
+  const month = period.length === 7, y = +period.slice(0, 4), m = month ? +period.slice(5) : 0;
+  const day = (d) => { const imp = 6 + 4 * Math.sin(d), exp = 2 + 1.5 * Math.cos(d * 1.3);
+    return { day: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, imp, exp, cost: imp * 0.27, rev: exp * 0.2, sol: 9 + 3 * Math.cos(d), bin: 4, bout: 3.2, sav: 0.45 }; };
+  const rows = month ? Array.from({ length: 11 }, (_, k) => day(k + 1)) : Array.from({ length: 12 }, (_, k) => k < 10 ? { month: k + 1, days: 0 } : { month: k + 1, days: k === 10 ? 20 : 11, imp: 150 + k * 20, exp: 40 - k, cost: 45, rev: 8, sol: 120 });
+  const sum = k => (month ? rows : rows.filter(r => r.days)).reduce((a, r) => a + (r[k] || 0), 0);
+  const data = { kind: month ? 'month' : 'year', year: y, month: m, length: month ? 31 : 365, days: month ? 11 : 31,
+    imp: sum('imp'), exp: sum('exp'), cost: sum('cost'), rev: sum('rev'), sol: sum('sol'), bin: 44, bout: 35, sav: 4.95,
+    net: 1.2, neg_s: 3 * 3600, nearn: 0.42, ncost: 0.08, cut_s: 5400, rows };
+  data.net_cost = data.cost - data.rev; data.avg_imp = data.cost / data.imp; data.self_use = 1 - data.exp / data.sol;
+  return { period, periods: ['2026-12', '2026-11', '2026'], data, has_solar: true, has_battery: true,
+    net_metering: { end: '2027-01-01', days: 21, active: true, export_after: 0.07, export_cost: 0.0, by_law: true } };
+}
 const hass = {
   language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },
   themes: { darkMode: false }, states: {}, entities: {},
-  callWS: async msg => { if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1; return Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }); },
+  fetchWithAuth: async url => { window.lastDownload = url; return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' })); },
+  callWS: async msg => { if (msg.type === 'homeems/report') return reportMock(msg.period);
+    if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1; return Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }); },
   callService: async (domain, service, data) => {
     window.calls = (window.calls || []).concat([[domain, service, data]]);
     if (domain === 'switch' && data.entity_id === 'switch.homeems_control') { plan.active = service === 'turn_on'; plan.status = plan.active ? 'active' : 'shadow'; }

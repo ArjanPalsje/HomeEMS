@@ -122,11 +122,15 @@ class BatteryInputs:
     current_export_price: float | None = None
     avg_charge_cost: float | None = None  # cost of the energy in the battery per kWh (incl. losses)
     roundtrip_efficiency: float = 0.9
+    wear_cost: float = 0.0  # per kWh discharged: what using the battery costs in lifetime
     economic_gate: bool = True
     protected_load_w: float = 0.0  # load the battery may not supply (EV, protected appliances)
     trade_reserve_soc: float = 0.0  # never sell to the grid below this state of charge
     keep_reserve_soc: float = 0.0  # after a sale: the house may not use the battery below this until it is recharged
     trading: bool = True  # selling to the grid allowed now (a plan made before it was turned off may still sell)
+    # a surplus load runs with the battery making up what the sun lacks: it may discharge this much, whatever the
+    # plan (the sun refills it the same day)
+    bridge_w: float = 0.0
 
 
 @dataclass(slots=True)
@@ -142,6 +146,15 @@ class BatteryDecision:
 
 def decide(i: BatteryInputs) -> BatteryDecision:
     """What the battery should do right now."""
+    d = _decide(i)
+    if (i.bridge_w > 0 and d.kind == "pi" and i.mode in (MODE_AUTO, MODE_ZERO_GRID) and i.soc > i.min_soc
+            and d.max_discharge_w < i.bridge_w):
+        d.max_discharge_w = min(i.max_discharge_w, i.bridge_w)
+        d.details["bridge"] = True
+    return d
+
+
+def _decide(i: BatteryInputs) -> BatteryDecision:
     can_charge = i.soc < i.max_soc
     can_discharge = i.soc > i.min_soc
     max_ch = i.max_charge_w if can_charge else 0.0
@@ -164,7 +177,8 @@ def decide(i: BatteryInputs) -> BatteryDecision:
     gate_blocked = False
     if i.economic_gate and i.current_import_price is not None and i.avg_charge_cost is not None:
         # discharging is only worth it when grid energy now costs more than the stored energy
-        gate_blocked = i.current_import_price <= i.avg_charge_cost / max(0.01, i.roundtrip_efficiency)
+        # (with the wear of discharging: the charging wear is paid already)
+        gate_blocked = i.current_import_price <= i.avg_charge_cost / max(0.01, i.roundtrip_efficiency) + i.wear_cost
 
     if i.mode == MODE_ZERO_GRID or not i.plan_valid:
         reason = "zero_grid" if i.mode == MODE_ZERO_GRID else "no_plan"

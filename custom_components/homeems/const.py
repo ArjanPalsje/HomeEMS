@@ -32,6 +32,10 @@ CONF_FUSE_A = "fuse_a"
 CONF_VOLTAGE = "voltage"
 CONF_SAFETY_MARGIN_A = "safety_margin_a"
 CONF_EXPORT_LIMIT_W = "export_limit_w"
+# at prices below zero: limit the solar inverter (a number: W, kW or %; or a switch), run flexible loads extra
+CONF_PV_LIMIT_ENTITY = "pv_limit_entity"
+CONF_PV_PEAK_W = "pv_peak_w"
+CONF_NEGATIVE_LOADS = "negative_price_loads"
 CONF_GRID_POWER = "grid_power_entity"
 CONF_GRID_POWER_INVERT = "grid_power_invert"
 CONF_GRID_DELAY_S = "grid_delay_s"
@@ -88,6 +92,7 @@ CONF_LOW_END = "low_end"
 CONF_WEEKEND_LOW = "weekend_low"
 CONF_NET_METERING = "net_metering"
 CONF_NET_METERING_END = "net_metering_end"
+CONF_EXPORT_COST = "export_cost"  # per kWh delivered (a supplier's fee), also while net metering applies
 
 # ---------------------------------------------------------------- forecast
 CONF_HOUSE_SOURCE = "house_source"
@@ -190,6 +195,8 @@ CONF_WRITE_MIN_INTERVAL_S = "write_min_interval_s"
 CONF_RESPONSE_S = "response_s"
 CONF_MEASURE_DELAY_S = "measure_delay_s"
 CONF_WEAR_COST = "wear_cost"
+CONF_BATTERY_PRICE = "battery_price"  # what the battery cost: with its cycles, the wear per kWh
+CONF_BATTERY_CYCLES = "battery_cycles"
 CONF_ALLOW_GRID_CHARGE = "allow_grid_charge"
 CONF_ALLOW_EXPORT = "allow_export"
 CONF_TRADE_MIN_MARGIN = "trade_min_margin"
@@ -283,6 +290,8 @@ CONF_EXPENSIVE_PCT = "expensive_share_pct"
 CONF_USE_SURPLUS = "use_solar_surplus"
 CONF_SURPLUS_W = "surplus_threshold_w"
 CONF_SURPLUS_DELAY_S = "surplus_delay_s"
+# a surplus load may run when the sun gives a little too little: the full battery supplies up to this much (W)
+CONF_BRIDGE_W = "battery_bridge_w"
 CONF_DAILY_HOURS = "daily_hours"
 CONF_READY_BY = "ready_by_time"
 CONF_HYSTERESIS = "hysteresis"
@@ -333,6 +342,7 @@ DEFAULTS: dict[str, object] = {
     CONF_EXPORT_ADJUST: 0.0,
     CONF_EXPORT_INCLUDE_VAT: False,
     CONF_EXPORT_FLOOR_ZERO: False,
+    CONF_EXPORT_COST: 0.0,
     CONF_FIXED_NORMAL: 0.30,
     CONF_FIXED_DUAL: False,
     CONF_FIXED_LOW: 0.25,
@@ -359,6 +369,7 @@ DEFAULTS: dict[str, object] = {
     CONF_PI_DEADBAND: 0.0,
     CONF_SETTLE_S: 3.0,
     CONF_ECONOMIC_GATE: True,
+    CONF_NEGATIVE_LOADS: True,
     CONF_TERMINAL_FACTOR: 0.9,
     CONF_SLOT_MINUTES: 15,
     CONF_HORIZON_H: 48,
@@ -376,6 +387,8 @@ DEFAULTS: dict[str, object] = {
     CONF_RESPONSE_S: 3.0,
     CONF_MEASURE_DELAY_S: 1.0,
     CONF_WEAR_COST: 0.0,
+    CONF_BATTERY_PRICE: 0.0,
+    CONF_BATTERY_CYCLES: 6000,
     CONF_ALLOW_GRID_CHARGE: True,
     CONF_ALLOW_EXPORT: False,
     CONF_TRADE_MIN_MARGIN: 0.02,
@@ -438,6 +451,7 @@ SERVICE_CANCEL = "cancel_appliance"
 SERVICE_SET_EV_TARGET = "set_ev_target"
 SERVICE_SET_EV_SOC = "set_ev_soc"
 SERVICE_REPLAN = "replan"
+SERVICE_SAVE_REPORT = "save_report"
 
 
 def roundtrip_setting(conf: dict) -> dict:

@@ -7,7 +7,7 @@ consumption, and keeps the grid connection within its limits.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     ATTR_DEPARTURE, ATTR_DURATION, ATTR_EARLIEST_START, ATTR_ENERGY, ATTR_FINISH_BY, ATTR_SOC, ATTR_TARGET_SOC,
     DOMAIN, NAME, PLATFORMS, SERVICE_CANCEL, SERVICE_REPLAN, SERVICE_SCHEDULE, SERVICE_SET_EV_SOC,
-    SERVICE_SET_EV_TARGET, VERSION,
+    SERVICE_SAVE_REPORT, SERVICE_SET_EV_TARGET, VERSION,
 )
 from .core.ev import EV_MODES
 from .runtime import HomeEMSRuntime
@@ -51,6 +51,7 @@ EV_TARGET_SCHEMA = vol.Schema({
 })
 EV_SOC_SCHEMA = vol.Schema({_DEVICE: cv.string, vol.Required(ATTR_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))})
 REPLAN_SCHEMA = vol.Schema({})
+REPORT_SCHEMA = vol.Schema({vol.Optional("period"): vol.Match(r"^\d{4}(-(0[1-9]|1[0-2]))?$")})
 
 
 def _resolve(hass: HomeAssistant, device_id: str) -> tuple[HomeEMSRuntime, str]:
@@ -126,9 +127,39 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_SET_EV_SOC, set_ev_soc, EV_SOC_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_REPLAN, replan, REPLAN_SCHEMA)
 
+    async def save_report(call: ServiceCall) -> ServiceResponse:
+        """Write the report of a month or year as PDF into the configuration folder (not served on the web)."""
+        period = call.data.get("period")
+        if not period:
+            first = dt_util.now().date().replace(day=1)
+            period = (first - timedelta(days=1)).strftime("%Y-%m")  # last month
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
+        rt = entries[0].runtime_data
+        folder = hass.config.path("homeems", "reports")
+        path = f"{folder}/homeems-{period}.pdf"
+
+        def _write() -> None:
+            import os  # noqa: PLC0415
+
+            os.makedirs(folder, exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(rt.report_pdf(period))
+
+        await hass.async_add_executor_job(_write)
+        return {"path": path, "period": period}
+
+    hass.services.async_register(DOMAIN, SERVICE_SAVE_REPORT, save_report, REPORT_SCHEMA,
+                                 supports_response=SupportsResponse.OPTIONAL)
+
     from .websocket import async_register as register_ws  # noqa: PLC0415
 
     register_ws(hass)  # data source of the bundled cards
+    if "http" in hass.config.components:
+        from .http import async_register as register_http  # noqa: PLC0415
+
+        register_http(hass)  # the reports as PDF
     if "frontend" in hass.config.components:
         # The bundled cards; skipped in setups without a frontend (e.g. tests).
         from .frontend import async_register_card  # noqa: PLC0415

@@ -11,13 +11,19 @@
           "safety_margin_a": "Safety margin",
           "grid_power_entity": "Grid power (accurate meter)",
           "grid_power_invert": "Invert grid power sign",
-          "export_limit_w": "Export limit"
+          "export_limit_w": "Export limit",
+          "pv_limit_entity": "Solar inverter limit",
+          "pv_peak_w": "Solar peak power",
+          "negative_price_loads": "Extra use at negative prices"
         },
         "data_description": {
           "safety_margin_a": "Kept free below the main fuse.",
           "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
           "grid_power_invert": "Enable when the meter reports export as positive.",
-          "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid."
+          "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
+          "pv_limit_entity": "Optional. A number (power limit in W, kW or %) or a switch of your solar inverter. HomeEMS uses it only when control is on and delivering costs money: at an export price below zero it limits the panels to what the house and the battery take; at an import price below zero it turns them off (you are then paid for what you take). Without it nothing is limited.",
+          "pv_peak_w": "Optional. The most your inverter delivers, to turn a limit in % into watts. Empty: learned from the solar power sensor.",
+          "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money."
         },
         "description": "Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page."
       },
@@ -84,6 +90,7 @@
           "export_value_key": "Export price field",
           "export_include_vat": "Add VAT to export price",
           "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
@@ -91,8 +98,9 @@
           "export_fixed_price": "Used when the export compensation is fixed.",
           "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
           "export_adjust": "Added to the export price (negative for a feed-in cost).",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
-          "net_metering_end": "From this date the export compensation applies."
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
         }
       },
       "tariff_fixed": {
@@ -103,14 +111,16 @@
           "export_fixed_price": "Export price per kWh",
           "export_below_import": "Below the import price, per kWh",
           "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
           "export_fixed_price": "Used when the export compensation is fixed.",
           "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
-          "net_metering_end": "From this date the export compensation applies."
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
         }
       },
       "tariff_day_night": {
@@ -125,14 +135,16 @@
           "export_fixed_price": "Export price per kWh",
           "export_below_import": "Below the import price, per kWh",
           "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
           "export_fixed_price": "Used when the export compensation is fixed.",
           "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
-          "net_metering_end": "From this date the export compensation applies."
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
         }
       },
       "forecast": {
@@ -198,13 +210,19 @@
           "safety_margin_a": "Safety margin",
           "grid_power_entity": "Grid power (accurate meter)",
           "grid_power_invert": "Invert grid power sign",
-          "export_limit_w": "Export limit"
+          "export_limit_w": "Export limit",
+          "pv_limit_entity": "Solar inverter limit",
+          "pv_peak_w": "Solar peak power",
+          "negative_price_loads": "Extra use at negative prices"
         },
         "data_description": {
           "safety_margin_a": "Kept free below the main fuse.",
           "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
           "grid_power_invert": "Enable when the meter reports export as positive.",
-          "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid."
+          "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
+          "pv_limit_entity": "Optional. A number (power limit in W, kW or %) or a switch of your solar inverter. HomeEMS uses it only when control is on and delivering costs money: at an export price below zero it limits the panels to what the house and the battery take; at an import price below zero it turns them off (you are then paid for what you take). Without it nothing is limited.",
+          "pv_peak_w": "Optional. The most your inverter delivers, to turn a limit in % into watts. Empty: learned from the solar power sensor.",
+          "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money."
         }
       },
       "meters": {
@@ -290,6 +308,7 @@
           "export_value_key": "Export price field",
           "export_include_vat": "Add VAT to export price",
           "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
@@ -297,8 +316,9 @@
           "export_fixed_price": "Used when the export compensation is fixed.",
           "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
           "export_adjust": "Added to the export price (negative for a feed-in cost).",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
-          "net_metering_end": "From this date the export compensation applies."
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
         }
       },
       "tariff_fixed": {
@@ -309,14 +329,16 @@
           "export_fixed_price": "Export price per kWh",
           "export_below_import": "Below the import price, per kWh",
           "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
           "export_fixed_price": "Used when the export compensation is fixed.",
           "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
-          "net_metering_end": "From this date the export compensation applies."
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
         }
       },
       "tariff_day_night": {
@@ -331,14 +353,16 @@
           "export_fixed_price": "Export price per kWh",
           "export_below_import": "Below the import price, per kWh",
           "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
           "net_metering": "Net metering",
           "net_metering_end": "Net metering ends on"
         },
         "data_description": {
           "export_fixed_price": "Used when the export compensation is fixed.",
           "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
           "net_metering": "Exported energy offsets imported energy at the import price.",
-          "net_metering_end": "From this date the export compensation applies."
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
         }
       },
       "forecast": {
@@ -541,6 +565,8 @@
               "name": "Advanced",
               "data": {
                 "roundtrip_efficiency": "Round trip efficiency",
+                "battery_price": "Purchase price of the battery",
+                "battery_cycles": "Number of cycles",
                 "wear_cost": "Wear cost per kWh",
                 "write_min_delta_w": "Minimum change before writing",
                 "write_min_interval_s": "Minimum time between writes",
@@ -549,7 +575,9 @@
               },
               "data_description": {
                 "roundtrip_efficiency": "Share of the energy taken in that comes back out (charged and given back). Only a starting value: HomeEMS measures the real round trip at every power itself (with a smart plug when there is one, else with the battery).",
-                "wear_cost": "Cost of cycling the battery; a cycle must save more than this.",
+                "battery_price": "Optional: what the battery cost (in your currency). With the number of cycles, HomeEMS works out what each kWh through the battery costs in lifetime, and only charges and discharges when the price difference pays for the losses plus that wear. 0: use the wear cost below.",
+                "battery_cycles": "How many full cycles the battery lasts, as the manufacturer states (often 4000-8000). A cycle is the whole capacity in and out again.",
+                "wear_cost": "Cost of using the battery per kWh in or out, when no purchase price is set; a charge cycle must earn more than this.",
                 "response_s": "Time the device needs to reach a new setpoint.",
                 "measure_delay_s": "Time before the device's own power sensor shows a change."
               }
@@ -797,13 +825,15 @@
                 "expensive_share_pct": "Save in the most expensive",
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
-                "surplus_threshold_w": "Surplus needed"
+                "surplus_threshold_w": "Surplus needed",
+                "battery_bridge_w": "Battery may help up to"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
-                "surplus_threshold_w": "Leave empty to use the power when running."
+                "surplus_threshold_w": "Leave empty to use the power when running.",
+                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off."
               }
             },
             "advanced": {
@@ -866,13 +896,15 @@
                 "expensive_share_pct": "Save in the most expensive",
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
-                "surplus_threshold_w": "Surplus needed"
+                "surplus_threshold_w": "Surplus needed",
+                "battery_bridge_w": "Battery may help up to"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
-                "surplus_threshold_w": "Leave empty to use the power when running."
+                "surplus_threshold_w": "Leave empty to use the power when running.",
+                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off."
               }
             },
             "advanced": {
@@ -936,6 +968,7 @@
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
                 "surplus_threshold_w": "Surplus needed",
+                "battery_bridge_w": "Battery may help up to",
                 "daily_hours": "Running time per day",
                 "ready_by_time": "Ready by"
               },
@@ -944,6 +977,7 @@
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
+                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar."
               }
             },
@@ -990,11 +1024,13 @@
               "name": "Solar",
               "data": {
                 "use_solar_surplus": "Use solar surplus",
-                "surplus_threshold_w": "Surplus needed"
+                "surplus_threshold_w": "Surplus needed",
+                "battery_bridge_w": "Battery may help up to"
               },
               "data_description": {
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
-                "surplus_threshold_w": "Leave empty to use the power when running."
+                "surplus_threshold_w": "Leave empty to use the power when running.",
+                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off."
               }
             },
             "advanced": {
@@ -1437,6 +1473,9 @@
       },
       "ev_connected": {
         "name": "Car connected"
+      },
+      "negative_price": {
+        "name": "Negative price"
       }
     }
   },
@@ -1517,6 +1556,16 @@
       "name": "Plan now",
       "description": "Recalculates the plan.",
       "fields": {}
+    },
+    "save_report": {
+      "name": "Save report as PDF",
+      "description": "Writes the energy report of a month or year as PDF into the folder homeems/reports of your configuration (not reachable from the web). Returns the path, e.g. to mail it.",
+      "fields": {
+        "period": {
+          "name": "Period",
+          "description": "A month (2026-11) or a year (2026). Empty: last month."
+        }
+      }
     }
   },
   "exceptions": {
@@ -1555,6 +1604,67 @@
     },
     "efficiency_test_not_paused": {
       "message": "There is no paused battery test to resume."
+    },
+    "not_loaded": {
+      "message": "HomeEMS is not loaded."
+    }
+  },
+  "issues": {
+    "check_grid_blind": {
+      "title": "Grid meter does not see the battery",
+      "description": "When the battery charges or discharges at a fixed power, the grid meter {entity} hardly changes (ratio {ratio}, about 1 expected). Check that it is the meter of the whole house (all phases, also the phase the battery is on) and that its unit is right (W, not kW without a unit). HomeEMS controls the battery on this meter: until this is right it cannot keep the grid at zero."
+    },
+    "check_grid_sign": {
+      "title": "Grid meter has the wrong sign",
+      "description": "When the battery charges, the grid meter {entity} goes down instead of up (ratio {ratio}). HomeEMS expects import from the grid positive. Turn on \"Invert grid power sign\" in the HomeEMS settings."
+    },
+    "check_grid_part": {
+      "title": "Grid meter sees only part of the battery",
+      "description": "When the battery changes power, the grid meter {entity} moves by only {ratio} of it. It may measure one phase only, or a different point than the battery. Use a meter of the whole connection."
+    },
+    "check_grid_scale": {
+      "title": "Grid meter shows too much",
+      "description": "When the battery changes power, the grid meter {entity} moves {ratio} times as much. Check its unit and whether it adds something up twice."
+    },
+    "check_grid_slow": {
+      "title": "Grid meter is slow",
+      "description": "The grid meter {entity} takes about {delay} seconds to show a change of the battery. HomeEMS then controls slowly and may overshoot. A faster meter (a P1 reader that reports every second) helps; otherwise set \"Delay of the accurate meter\" in the HomeEMS settings."
+    },
+    "check_battery_sign": {
+      "title": "Battery power has the wrong sign",
+      "description": "The power of {name} ({entity}) is negative while it charges. HomeEMS expects charging positive. Turn on \"Sensor shows discharging as positive\" in the battery's settings."
+    },
+    "check_battery_unit": {
+      "title": "Battery power has the wrong unit",
+      "description": "The power of {name} ({entity}) does not match how fast its state of charge changes (ratio {ratio}, about 1 expected). It is probably in kW without a unit, or in another unit. Check its unit."
+    },
+    "check_setpoint_sign": {
+      "title": "Battery does the opposite of what HomeEMS asks",
+      "description": "After HomeEMS asked {name} to charge, it discharged (or the other way round): its setpoint ({entity}) works the other way round. Change \"Setting: discharging is positive\" in the battery's settings, or switch HomeEMS to shadow mode until this is fixed."
+    },
+    "check_battery_slow": {
+      "title": "Battery responds slowly",
+      "description": "{name} takes about {delay} seconds to follow a new setpoint. HomeEMS still works, but keeps the grid at zero less tightly. Set \"Response time\" in the battery's advanced settings."
+    },
+    "check_charger_sign": {
+      "title": "Charger power has the wrong sign",
+      "description": "The power of {name} ({entity}) is negative while the car charges. HomeEMS expects charging positive. Check the sensor or use one that shows the power taken."
+    },
+    "check_charger_unit": {
+      "title": "Charger power has the wrong unit",
+      "description": "The power of {name} ({entity}) is about a thousand times smaller than its current should give: probably kW without a unit. Check its unit."
+    },
+    "check_charger_scale": {
+      "title": "Charger shows more power than possible",
+      "description": "The power of {name} ({entity}) is much higher than its current can give. Check its unit, and the number of phases and the voltage in the settings."
+    },
+    "check_battery_health": {
+      "title": "Battery capacity is going down",
+      "description": "{name} now holds about {now} kWh, {ratio}% of the {start} kWh it held when HomeEMS began measuring. Some loss is normal over the years; a fast drop can mean a fault or a cell that is wearing out. Check with the supplier, especially while it is under warranty."
+    },
+    "net_metering_ending": {
+      "title": "Net metering ends in {days} days",
+      "description": "From {date} exported energy is no longer offset against the energy you use. It then earns {price} per kWh ({cost} export costs included). Check the export compensation and export costs of your contract under HomeEMS → Configure → Tariff, so the plan counts with the right prices. HomeEMS then stores more solar power in the battery for the evening instead of delivering it."
     }
   }
 }

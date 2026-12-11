@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from ..const import (
     CONF_ENERGY_TAX, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES, CONF_EXPORT_FIXED, CONF_EXPORT_FLOOR_ZERO,
-    CONF_EXPORT_INCLUDE_VAT, CONF_EXPORT_MODE, CONF_EXPORT_VALUE_KEY, CONF_FIXED_DUAL, CONF_FIXED_LOW,
+    CONF_EXPORT_COST, CONF_EXPORT_INCLUDE_VAT, CONF_EXPORT_MODE, CONF_EXPORT_VALUE_KEY, CONF_FIXED_DUAL, CONF_FIXED_LOW,
     CONF_FIXED_NORMAL, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY, CONF_MARKUP_FIXED, CONF_MARKUP_PCT,
     CONF_NET_METERING, CONF_NET_METERING_END, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_ENTITIES,
     CONF_PRICE_SCALE, CONF_PRICE_VALUE_KEY, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES,
@@ -32,8 +32,17 @@ from . import as_float
 _LOGGER = logging.getLogger(__name__)
 
 
+# when net metering ends by law, per country, for when no end date is set
+NET_METERING_LAW_END = {"NL": "2027-01-01"}
+
+
+def net_metering_end(hass: HomeAssistant, conf: dict[str, Any]) -> str | None:
+    """The end date of net metering: as set, else the end by law in the country Home Assistant is set to."""
+    return conf.get(CONF_NET_METERING_END) or NET_METERING_LAW_END.get(str(hass.config.country or "").upper())
+
+
 def _net_metering(hass: HomeAssistant, conf: dict[str, Any]) -> NetMetering:
-    end = conf.get(CONF_NET_METERING_END)
+    end = net_metering_end(hass, conf)
     end_ts = None
     if end:
         try:
@@ -203,6 +212,7 @@ def build_tariff(
             export_mode=EXPORT_IMPORT_MINUS if mode == EXPORT_IMPORT_MINUS else EXPORT_FIXED,
             export_below=float(conf.get(CONF_EXPORT_BELOW) or 0),
             export_floor_zero=bool(conf.get(CONF_EXPORT_FLOOR_ZERO)),
+            export_cost=float(conf.get(CONF_EXPORT_COST) or 0),
         )
     scale = float(conf.get(CONF_PRICE_SCALE) or 1.0)
     value_key = conf.get(CONF_PRICE_VALUE_KEY)
@@ -248,6 +258,7 @@ def build_tariff(
         ),
         export_rule=_export_rule(conf, mode),
         net_metering=nm,
+        export_cost=float(conf.get(CONF_EXPORT_COST) or 0),
     )
 
 

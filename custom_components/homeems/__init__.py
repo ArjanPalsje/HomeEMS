@@ -51,7 +51,9 @@ EV_TARGET_SCHEMA = vol.Schema({
 })
 EV_SOC_SCHEMA = vol.Schema({_DEVICE: cv.string, vol.Required(ATTR_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))})
 REPLAN_SCHEMA = vol.Schema({})
-REPORT_SCHEMA = vol.Schema({vol.Optional("period"): vol.Match(r"^\d{4}(-(0[1-9]|1[0-2]))?$")})
+from .core.report import PERIOD_RE  # noqa: E402
+
+REPORT_SCHEMA = vol.Schema({vol.Optional("period"): vol.Match(PERIOD_RE)})
 
 
 def _resolve(hass: HomeAssistant, device_id: str) -> tuple[HomeEMSRuntime, str]:
@@ -140,12 +142,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         folder = hass.config.path("homeems", "reports")
         path = f"{folder}/homeems-{period}.pdf"
 
+        build = rt.report_job(period)  # the numbers are taken here, on the event loop
+
         def _write() -> None:
             import os  # noqa: PLC0415
 
             os.makedirs(folder, exist_ok=True)
             with open(path, "wb") as fh:
-                fh.write(rt.report_pdf(period))
+                fh.write(build())
 
         await hass.async_add_executor_job(_write)
         return {"path": path, "period": period}

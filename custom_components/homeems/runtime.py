@@ -388,6 +388,7 @@ class HomeEMSRuntime:
         self.export_price: float | None = None
         self.export_price_nonet: float | None = None  # what export would earn without net metering
         self.limiter = SolarLimiter()  # the solar inverter at prices below zero
+        self.pv_limited = False  # HomeEMS limited or switched off the inverter (and must give it back)
         self._battery_w = 0.0  # the battery's power in this control step (+ charging)
         self._surplus_est: tuple[float, float] | None = None  # (time, smoothed solar surplus W)
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
@@ -516,6 +517,7 @@ class HomeEMSRuntime:
                     if self.battery is not None:
                         await self.battery.adapter.async_stop()
                     await self._restore_thermostats()
+                    await self._release_solar()
                 except Exception as err:  # noqa: BLE001 - unloading must go on
                     _LOGGER.warning("Leaving the devices in a neutral state failed: %s", err)
         await self._save()
@@ -668,6 +670,8 @@ class HomeEMSRuntime:
                 ch.controller.current_a = ch.controller.limits.min_current_a
                 ch.current_a = ch.controller.current_a
                 await ch.adapter.async_apply(ch.current_a)
+        # without the meter the limit cannot follow the house: the panels get their full power back
+        await self._release_solar()
 
     # ------------------------------------------------------------- battery
     def _protected_load_w(self) -> float:
@@ -1416,31 +1420,44 @@ class HomeEMSRuntime:
         domain = ent.split(".", 1)[0]
         bat = self.battery
         room = False
+        slot = self.plan.slot_at(now) if self.plan is not None else None
+        expected = max(0.0, slot.solar_w - slot.load_w - slot.fixed_load_w) if slot is not None else 0.0
         if bat is not None and self.active and bat.mode != "off":
             r = bat.adapter.reading()
             d = bat.decision
             max_ch = d.max_charge_w if d is not None and d.max_charge_w is not None else (r.max_charge_w or 0.0)
-            room = r.soc is not None and r.soc < r.max_soc - 1 and battery_w < 0.85 * max_ch
+            room = r.soc is not None and r.soc < r.max_soc - 1
+            # a number limit follows the battery: room while it can take more. A switch is all or nothing: judged
+            # on the expected surplus, else switching off empties the room and the next check switches on again
+            room = room and (battery_w < 0.85 * max_ch if domain != "switch" else expected <= 0.85 * max_ch)
         peak = _f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w
         attrs = state.attributes
         unit = str(attrs.get("unit_of_measurement") or "W")
         top = float(attrs.get("max") or 0) or None
         if not peak and top and unit in ("W", "kW"):
             peak = top * (1000 if unit == "kW" else 1)
-        slot = self.plan.slot_at(now) if self.plan is not None else None
         i = CurtailInputs(now, self.import_price, self.export_price, grid_w, solar_w, room, peak or 0.0,
                           use_w=max(0.0, grid_w + (solar_w or 0.0) - battery_w),
-                          surplus_w=max(0.0, slot.solar_w - slot.load_w - slot.fixed_load_w) if slot is not None else 0.0)
+                          surplus_w=expected)
         if domain == "switch":
             want = self.limiter.switch(i)
-            if self.active and (state.state == "on") != want:
-                await self.hass.services.async_call("switch", "turn_on" if want else "turn_off", {"entity_id": ent})
+            if not self.active:
+                return
+            if not want and state.state == "on":
+                await self.hass.services.async_call("switch", "turn_off", {"entity_id": ent})
+                self.pv_limited = True
+                self._schedule_save()
+            elif want and self.pv_limited:
+                await self._release_solar()
             return
         if not peak:
             return  # without the peak power the limit cannot be put in the entity's unit
         limit = self.limiter.number(i)
         if limit is None:
-            value = top if top is not None else (peak / 1000 if unit == "kW" else 100.0 if unit == "%" else peak)
+            # free: give back only a limit of our own (a limit the user or the grid operator set stays)
+            if self.active and self.pv_limited:
+                await self._release_solar()
+            return
         else:
             value = limit / 1000 if unit == "kW" else 100 * limit / peak if unit == "%" else limit
             value = min(value, top) if top is not None else value
@@ -1455,6 +1472,37 @@ class HomeEMSRuntime:
         if not self.active or (now_v is not None and abs(now_v - value) < max(step or 0.0, 1e-6)):
             return
         await self.hass.services.async_call(domain, "set_value", {"entity_id": ent, "value": value})
+        if not self.pv_limited:
+            self.pv_limited = True
+            self._schedule_save()
+
+    async def _release_solar(self, entity: str | None = None) -> None:
+        """Give the inverter its full power back after a limit of our own (also when control stops)."""
+        ent = entity or self.conf.get(CONF_PV_LIMIT_ENTITY)
+        if not self.pv_limited or not ent:
+            return
+        state = self.hass.states.get(ent)
+        if state is None or state.state in ("unavailable", "unknown"):
+            return  # try again when it is back
+        domain = ent.split(".", 1)[0]
+        try:
+            if domain == "switch":
+                await self.hass.services.async_call("switch", "turn_on", {"entity_id": ent})
+            else:
+                attrs = state.attributes
+                unit = str(attrs.get("unit_of_measurement") or "W")
+                top = float(attrs.get("max") or 0) or None
+                peak = _f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w
+                value = top if top is not None else 100.0 if unit == "%" else (peak / 1000 if unit == "kW" else peak)
+                if not value:
+                    return
+                await self.hass.services.async_call(domain, "set_value", {"entity_id": ent, "value": value})
+        except Exception as err:  # noqa: BLE001 - try again next time
+            _LOGGER.warning("Giving the solar inverter its power back failed: %s", err)
+            return
+        self.pv_limited = False
+        self.limiter = SolarLimiter()
+        self._schedule_save()
 
     def solar_limit_info(self) -> dict | None:
         """For the dashboard: is the inverter limited now, why, and to how much."""
@@ -1698,7 +1746,7 @@ class HomeEMSRuntime:
         dev_w = sum(max(0.0, w) for _sid, w in devices if w)
         self.ledger.add(dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat(), dt, grid_w, battery_w,
                         solar_raw, self.import_price, self.export_price,
-                        self.export_price_nonet, dict(devices), curtailed=self.limiter.state != FREE)
+                        self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited)
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
         for k, v in enumerate((dt, grid_w * dt, battery_w * dt, solar_w * dt, dev_w * dt)):
             fine[k] += v
@@ -2250,7 +2298,14 @@ class HomeEMSRuntime:
         return self.ledger.year(int(period[:4]))
 
     def report_pdf(self, period: str) -> bytes:
+        return self.report_job(period)()
+
+    def report_job(self, period: str):
+        """Take the report's numbers now (on the event loop: the ledger changes while the loop runs) and return
+        the PDF builder, safe to run in an executor."""
+        import copy  # noqa: PLC0415
         from datetime import date as _date
+        from functools import partial as _partial
 
         from .core.report_pdf import ReportContext, build_report
 
@@ -2261,7 +2316,7 @@ class HomeEMSRuntime:
             today=dt_util.now().date(), devices=self.device_names(), has_battery=self.battery is not None,
             has_solar=self.ledger.has_solar or bool(self.conf.get(CONF_SOLAR_POWER)),
             net_end=_date.fromisoformat(info["end"]) if info and info["end"] else None, net_enabled=info is not None)
-        return build_report(self.report_data(period), ctx)
+        return _partial(build_report, copy.deepcopy(self.report_data(period)), ctx)
 
     def tuning_info(self) -> dict:
         """What self-tuning has learned so far (for the sensor and the dashboard)."""
@@ -2454,6 +2509,7 @@ class HomeEMSRuntime:
         self.ledger.restore(data.get("ledger") or {})
         self.ledger.seed(self.history, lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat())
         self.pv_peak_w = float(data.get("pv_peak_w", 0.0))
+        self.pv_limited = bool(data.get("pv_limited", False))
         plans = data.get("plans") or {}
         self._plan_first = {int(k): v for k, v in (plans.get("first") or {}).items()}
         self._plan_last = {int(k): v for k, v in (plans.get("last") or {}).items()}
@@ -2536,6 +2592,7 @@ class HomeEMSRuntime:
             "history": self.history,
             "ledger": self.ledger.to_dict(),
             "pv_peak_w": self.pv_peak_w,
+            "pv_limited": self.pv_limited,
             "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
                       "last": {str(k): v for k, v in self._plan_last.items()}},
             "tuning": {
@@ -2597,6 +2654,7 @@ class HomeEMSRuntime:
                 if self.battery is not None:
                     await self.battery.adapter.async_stop()
                 await self._restore_thermostats()
+                await self._release_solar()
         self._schedule_save()
         self._notify()
 

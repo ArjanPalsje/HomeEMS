@@ -180,8 +180,9 @@ class BatteryAdapter:
             interval = float(self._c(CONF_WRITE_MIN_INTERVAL_S) or 0)
             # the first write after a start always goes out: the entity may show a value the device no longer
             # (or not yet) runs, e.g. 0 W after a restart while it still charges at the last power
-            if not force and self._last_written is not None:
-                if reference is not None and abs(watts - reference) < delta and not (watts == 0 and reference != 0):
+            if not force:
+                if (self._last_written is not None and reference is not None and abs(watts - reference) < delta
+                        and not (watts == 0 and reference != 0)):
                     return False
                 if now - self._last_write_t < interval:
                     return False
@@ -193,6 +194,7 @@ class BatteryAdapter:
                     await self._write_number(value)
             except (HomeAssistantError, ValueError) as err:
                 self.last_error = str(err)
+                self._last_write_t = now  # the next try waits the normal interval, not every control step
                 _LOGGER.warning("Writing battery setpoint failed: %s", err)
                 return False
             self.last_error = None

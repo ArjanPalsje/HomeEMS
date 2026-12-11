@@ -179,6 +179,9 @@
     },
     "replan": {
       "service": "mdi:refresh"
+    },
+    "save_report": {
+      "service": "mdi:file-chart"
     }
   }
 }

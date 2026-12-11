@@ -789,6 +789,40 @@ async def test_negative_prices_limit_the_panels(hass: HomeAssistant, entry: Mock
     assert switches and switches[-1].data["entity_id"] == "switch.inverter"
     attrs = hass.states.get(_entity(hass, "negative_price")).attributes
     assert "next_start" in attrs
+    # shadow mode: the panels get their power back
+    ons = async_mock_service(hass, "switch", "turn_on")
+    hass.states.async_set("switch.inverter", "off")
+    assert rt.pv_limited
+    await rt.async_set_active(False)
+    assert ons and ons[-1].data["entity_id"] == "switch.inverter" and not rt.pv_limited
+
+
+async def test_solar_limit_given_back_and_left_alone(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """A limit of HomeEMS's own is given back when it stops or loses the meter; a limit someone else set stays."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    writes = async_mock_service(hass, "number", "set_value")
+    attrs = {"unit_of_measurement": "W", "min": 0, "max": 4000, "step": 1}
+    hass.states.async_set("number.pv_limit", "2500", attrs)  # set by the user or the grid operator
+    rt.conf = {**rt.conf, "pv_limit_entity": "number.pv_limit", "pv_peak_w": 4000}
+    rt.active = True
+    rt.import_price, rt.export_price = 0.25, 0.05
+    now = time.time()
+    await rt._control_solar(now, -1500.0, 0.0)
+    assert not writes and not rt.pv_limited  # free: not ours to change
+    rt.import_price = -0.01
+    await rt._control_solar(now + 10, 300.0, 0.0)
+    assert float(writes[-1].data["value"]) == 0 and rt.pv_limited
+    hass.states.async_set("number.pv_limit", "0", attrs)
+    await rt._safe_state()  # the meter went quiet
+    assert float(writes[-1].data["value"]) == 4000 and not rt.pv_limited
+    n = len(writes)
+    hass.states.async_set("number.pv_limit", "4000", attrs)
+    await rt._control_solar(now + 20, 300.0, 0.0)  # still negative: limited again
+    hass.states.async_set("number.pv_limit", "0", attrs)
+    assert len(writes) == n + 1 and rt.pv_limited
+    await rt.async_stop()
+    assert float(writes[-1].data["value"]) == 4000
 
 
 async def test_net_metering_ending_notice(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:

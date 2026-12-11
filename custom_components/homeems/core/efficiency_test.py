@@ -1,7 +1,7 @@
 """Battery efficiency tests: charging and discharging a fixed share of the state of charge at a few powers.
 
-Two kinds, at the test powers (350, 800, 2500 and 3500 W, as far as the battery
-goes):
+Two kinds, at the test powers (100, 350, 800, 2500 and 3500 W, as far as the
+battery goes):
 
 * the round-trip test (``roundtrip``): at each power the battery charges
   ``pct`` percent and then discharges the same ``pct`` (or the other way round
@@ -41,11 +41,12 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields
 
-TEST_POWERS = (350.0, 800.0, 2500.0, 3500.0)  # W; above the battery's maximum: its maximum
+TEST_POWERS = (100.0, 350.0, 800.0, 2500.0, 3500.0)  # W; above the battery's maximum: its maximum
 TEST_PCT = 10.0  # % state of charge charged and discharged per part (2-20 may be chosen)
 KIND_ROUNDTRIP, KIND_CURVE = "roundtrip", "curve"
 TEST_MIN_W = 100.0
 TEST_WAIT_S = 180.0  # most time a battery gets to respond to a new power (some wake up slowly from standby)
+TEST_NO_RESPONSE_S = 600.0  # still not following after this (beyond the wait): below its minimum, given up
 TEST_SLOW = 3.0  # a part that takes this many times longer than expected (plus half an hour) is given up
 TEST_RUN_DELTA = 3.0  # % state of charge per learner run while the test runs (learning goes on meanwhile)
 FOLLOW_OK = 0.9  # the battery follows when it reaches this share of the power asked
@@ -93,6 +94,7 @@ class EfficiencyTest:
     started: float = 0.0
     expected_s: float = 0.0
     results: list[dict] = field(default_factory=list)  # per finished part
+    no_response: list = field(default_factory=list)  # [direction, W] the battery did not follow: skipped from then on
     trace: list[list] = field(default_factory=list)  # [t, soc, setpoint W, battery W, plug W]
     phase: str = "wait"  # wait (for the battery to follow), start (for the state of charge to change), measure
     _last: float | None = None
@@ -182,6 +184,7 @@ class EfficiencyTest:
         names = {f.name for f in fields(cls)}
         t = cls(**{k: v for k, v in d.items() if k in names})
         t.plan_steps = [(int(a), float(b)) for a, b in t.plan_steps]
+        t.no_response = [[int(a), float(b)] for a, b in t.no_response]
         t._energy = tuple(t._energy) if t._energy else (None, None)
         if t.state == "running":
             t.state, t.paused_at = "paused", now
@@ -202,8 +205,10 @@ class EfficiencyTest:
         seen = battery_w if battery_w is not None else (step[0] * abs(plug_w) if plug_w is not None else None)
         if seen is not None:
             self._now_w = seen
-            target = setpoint_w if setpoint_w is not None else step[0] * step[1]
-            if self._resp_t is None and abs(seen - target) <= 0.5 * abs(target - self._from_w):
+            # what was asked: the setpoint sent (the grid connection may hold it back), when it is in this part's
+            # direction; before the first one is sent, the part's own power
+            target = setpoint_w if setpoint_w is not None and setpoint_w * step[0] > 0 else step[0] * step[1]
+            if self._resp_t is None and seen * step[0] > 0 and abs(seen - target) <= 0.5 * abs(target - self._from_w):
                 self._resp_t = now
 
     def _expected(self, i: int) -> float:
@@ -222,6 +227,14 @@ class EfficiencyTest:
                 continue
             if now - self.step_start > TEST_SLOW * self._expected(self.index) + 1800:
                 self._skip("too_slow", now)  # held back (grid connection, export limit) or not following
+                continue
+            if [d, w] in self.no_response:
+                self._skip("no_response", now)  # did not follow this power before: no use waiting again
+                continue
+            if self._resp_t is None and now > self.step_start + TEST_WAIT_S + TEST_NO_RESPONSE_S and (
+                    abs(self._now_w) < 0.3 * w or self._now_w * d < 0):
+                self.no_response.append([d, w])  # e.g. 100 W below what the battery can do
+                self._skip("no_response", now)
                 continue
             energy = self._energy[0] if d > 0 else self._energy[1]
             if self.phase == "wait":
@@ -393,7 +406,7 @@ class EfficiencyTest:
             "state": self.state, "step": min(self.index + 1, len(self.plan_steps)), "steps": len(self.plan_steps),
             "direction": "charge" if step and step[0] > 0 else "discharge" if step else None,
             "power_w": step[1] if step else None, "paused_at": self.paused_at if self.state == "paused" else None, "step_s": round(now - self.step_start) if step else None,
-            "skipped": sum(1 for r in self.results if r["state"] in ("no_data", "soc_limit", "too_slow")),
+            "skipped": sum(1 for r in self.results if r["state"] in ("no_data", "soc_limit", "too_slow", "no_response")),
             "started": self.started, "expected_s": round(self.expected_s),
             "elapsed_s": round(now - self.started - self.paused_s - (now - self.paused_at if self.state == "paused" else 0.0)),
             "left_s": round(left), "pct": self.pct, "source": self.source, "has_plug": self.has_plug,

@@ -751,7 +751,8 @@ class HomeEMSRuntime:
         if self.active:
             await bat.adapter.async_set(setpoint)
             if bat.mode != "off":
-                msg = await bat.adapter.async_check_stall(now, setpoint, r)
+                msg = (await bat.adapter.async_check_runaway(now, setpoint, r)
+                       or await bat.adapter.async_check_stall(now, setpoint, r))
                 if msg:
                     bat.last_message = msg
                     _LOGGER.info("%s", msg)

@@ -78,3 +78,28 @@ async def test_backoff_and_disabled(hass: HomeAssistant) -> None:
     assert await off.async_check_stall(0, 3000, _reading(0)) is None
     assert await off.async_check_stall(500, 3000, _reading(0)) is None
     assert len(calls) == n
+
+
+async def test_restart_while_charging_sends_stop(hass: HomeAssistant) -> None:
+    """After a restart the power entity shows 0 W while the battery still charges at the last command: the first
+    write goes out anyway, and a battery that keeps doing more than asked gets the setpoint again."""
+    calls = await _setup(hass)
+    hass.states.async_set("number.bat_power", "0")
+    ad = BatteryAdapter(hass, CONF)
+    assert await ad.async_set(0.0)  # the first write after a start always goes out
+    stops = lambda: [c for c in calls if c == ("number.set_value", {"entity_id": "number.bat_power", "value": 0})]
+    assert len(stops()) == 1
+    assert not await ad.async_set(0.0)  # after that only changes
+    # the battery ignored it and still charges at 1050 W
+    assert await ad.async_check_runaway(1000, 0.0, _reading(1050)) is None
+    msg = await ad.async_check_runaway(1046, 0.0, _reading(1050))
+    assert msg and "1050" in msg and len(stops()) == 2
+    assert await ad.async_check_runaway(1080, 0.0, _reading(1050)) is None  # waits before trying again
+    assert await ad.async_check_runaway(1110, 0.0, _reading(1050))
+    # following (or doing less, e.g. a full battery) is fine
+    assert await ad.async_check_runaway(1200, 0.0, _reading(0)) is None
+    assert await ad.async_check_runaway(1300, 800.0, _reading(820)) is None
+    assert await ad.async_check_runaway(1400, 800.0, _reading(0)) is None
+    for t in range(1500, 1700, 20):  # the wrong way round
+        msg = await ad.async_check_runaway(t, 800.0, _reading(-600)) or msg
+    assert "-600" in msg

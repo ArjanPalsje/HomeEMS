@@ -62,6 +62,9 @@ class BatteryAdapter:
         self.conf = {**DEFAULTS, **conf}
         self._last_write_t = 0.0
         self._last_written: float | None = None
+        self._runaway_since: float | None = None  # the battery does more than asked, since
+        self._runaway_t: float | None = None  # last time the setpoint was sent again for it
+        self._runaway_backoff = 60.0
         self._lock = asyncio.Lock()
         self._custom_since: float | None = None
         self._last_restore_t = 0.0
@@ -175,7 +178,9 @@ class BatteryAdapter:
             reference = current if current is not None else self._last_written
             delta = float(self._c(CONF_WRITE_MIN_DELTA_W) or 0)
             interval = float(self._c(CONF_WRITE_MIN_INTERVAL_S) or 0)
-            if not force:
+            # the first write after a start always goes out: the entity may show a value the device no longer
+            # (or not yet) runs, e.g. 0 W after a restart while it still charges at the last power
+            if not force and self._last_written is not None:
                 if reference is not None and abs(watts - reference) < delta and not (watts == 0 and reference != 0):
                     return False
                 if now - self._last_write_t < interval:
@@ -247,6 +252,35 @@ class BatteryAdapter:
 
     # ----------------------------------------------------------------- stall
     STALL_MIN_W = 200.0  # smaller requests are not checked
+
+    async def async_check_runaway(self, now: float, setpoint: float, reading: BatteryReading) -> str | None:
+        """Send the setpoint again when the battery does clearly more than asked, or the opposite.
+
+        The entity can show the value HomeEMS wants while the device still runs an older one (after a restart, a
+        lost command, an app or a schedule of the maker), so the normal "only write changes" rule would never
+        correct it. Doing less than asked is the stall check's job (a full or empty battery cannot follow).
+        """
+        measured = reading.power_w
+        runaway = measured is not None and (
+            abs(measured) > abs(setpoint) + max(150.0, 0.3 * abs(setpoint))
+            or (abs(setpoint) >= 50 and measured * setpoint < 0 and abs(measured) > 150.0)
+        )
+        if not runaway:
+            self._runaway_since = None
+            if measured is not None and self._runaway_backoff > 60.0 and abs(measured - setpoint) < 150.0:
+                self._runaway_backoff = 60.0  # follows again
+            return None
+        if self._runaway_since is None:
+            self._runaway_since = now
+        if now - self._runaway_since < 45.0:
+            return None
+        if self._runaway_t is not None and now - self._runaway_t < self._runaway_backoff:
+            return None
+        if self._runaway_t is not None:
+            self._runaway_backoff = min(900.0, self._runaway_backoff * 2)
+        self._runaway_t = now
+        await self.async_set(setpoint, force=True)
+        return f"battery ran at {measured:.0f} W instead of {setpoint:.0f} W: sent {setpoint:.0f} W again"
 
     async def async_check_stall(self, now: float, setpoint: float, reading: BatteryReading) -> str | None:
         """Re-select the control mode when the battery ignores a real setpoint. Returns a log message."""

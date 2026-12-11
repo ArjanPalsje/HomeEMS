@@ -2579,13 +2579,15 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       {
         const art = parts.splice(g0).join(''), xb = P(Xp, 0, 0)[0], r = `x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${VB[3]}"`;
         parts.push(`<defs><g id="${id('semi')}">${art}</g>`
-          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb - 60).toFixed(1)}" x2="${(xb + 10).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
+          // the blurred copy lies fully opaque under the whole change (two half-masked copies over each other would
+          // only cover ~75 % there and let the trees and the sun behind the roof shine through); the sharp copy on top
+          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb + 10).toFixed(1)}" x2="${(xb + 16).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
           + `<linearGradient id="${id('dofs')}" gradientUnits="userSpaceOnUse" x1="${(xb - 60).toFixed(1)}" x2="${(xb + 10).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`
           + `<mask id="${id('soft')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofg')})"/></mask>`
           + `<mask id="${id('sharp')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofs')})"/></mask>`
           + `<filter id="${id('dof')}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.8"/></filter></defs>`
-          + `<use href="#${id('semi')}" mask="url(#${id('sharp')})"/>`
-          + `<g mask="url(#${id('soft')})"><use href="#${id('semi')}" filter="url(#${id('dof')})"/></g>`);
+          + `<g mask="url(#${id('soft')})"><use href="#${id('semi')}" filter="url(#${id('dof')})"/></g>`
+          + `<use href="#${id('semi')}" mask="url(#${id('sharp')})"/>`);
       }
       // the open carport on the right under a flat roof: the meter cupboard on its back wall by the house, further
       // along two light garage doors with the home battery between them, two downlights

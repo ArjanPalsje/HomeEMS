@@ -8,15 +8,15 @@
     "panel_custom",
     "websocket_api"
   ],
-  "codeowners": [],
+  "codeowners": ["@ArjanPalsje"],
   "config_flow": true,
   "dependencies": [
     "recorder"
   ],
-  "documentation": "https://github.com/OWNER/homeems",
+  "documentation": "https://github.com/ArjanPalsje/HomeEMS",
   "integration_type": "hub",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/OWNER/homeems/issues",
+  "issue_tracker": "https://github.com/ArjanPalsje/HomeEMS/issues",
   "requirements": [],
   "version": "1.0.0"
 }

@@ -3516,7 +3516,9 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
     }).catch(() => { this._rep = { error: true, t: Date.now() }; }).finally(() => { this._loading = false; this.rerender(); });
   }
   body(d, f) {
-    const rep = this._rep, stale = !rep || (rep.period !== this._period && this._period) || Date.now() - rep.t > 120000;
+    // after an error: try again after 30 s, not on every refresh
+    const rep = this._rep, stale = !rep || (rep.error ? Date.now() - rep.t > 30000
+      : (rep.period !== this._period && this._period) || Date.now() - rep.t > 120000);
     if (stale) this._fetch(d, this._period);
     const head = '';
     const head0 = this._head(f.s('rp_title'));

@@ -166,3 +166,13 @@ def month_back(today: date) -> tuple[int, int]:
     """The month before ``today``'s month."""
     first = today.replace(day=1) - timedelta(days=1)
     return first.year, first.month
+
+
+PERIOD_RE = r"^(19|20|21)\d{2}(-(0[1-9]|1[0-2]))?$"
+
+
+def valid_period(period: str) -> bool:
+    """A year ``2026`` or a month ``2026-11`` (months 01-12, years 1900-2199)."""
+    import re  # noqa: PLC0415
+
+    return bool(re.match(PERIOD_RE, period or ""))

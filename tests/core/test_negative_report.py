@@ -125,3 +125,12 @@ def test_report_pdf_in_both_languages():
     # the euro sign and accents are written in the Windows encoding (\200 is the euro)
     pdf = build_report(led.month(2026, 11), ReportContext(lang="nl", has_battery=True))
     assert b"\\200" in pdf
+
+
+def test_report_periods_are_checked():
+    from custom_components.homeems.core.report import valid_period
+
+    for ok in ("2026", "2026-01", "2026-12", "1999-06"):
+        assert valid_period(ok), ok
+    for bad in ("2026-00", "2026-13", "0000", "9999", "2026-1", "../x", "", "2026-11.pdf"):
+        assert not valid_period(bad), bad

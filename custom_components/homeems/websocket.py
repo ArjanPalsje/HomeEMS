@@ -15,6 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
+from .core.report import PERIOD_RE
 from .const import CONF_COVERS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
 
@@ -172,7 +173,7 @@ def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/report", vol.Optional("entry_id"): str,
-                                  vol.Optional("period"): vol.Match(r"^\d{4}(-\d{2})?$")})
+                                  vol.Optional("period"): vol.Match(PERIOD_RE)})
 @callback
 def ws_report(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The totals of a month or year (the newest month by default) and the periods there are."""

@@ -400,8 +400,8 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
         await hass.async_block_till_done()
     assert hass.states.get(switch).state == "on"
     bat = entry.runtime_data.battery
-    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 350  # charging first, at the lowest power
-    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 350
+    assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 100  # charging first, at the lowest power
+    assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 100
     with pytest.raises(HomeAssistantError):  # one test at a time
         await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "battery_curve_test")}, blocking=True)
     # paused: HomeEMS controls as usual meanwhile; resumed with the button

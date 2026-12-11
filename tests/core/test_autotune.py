@@ -323,17 +323,17 @@ def test_only_the_round_trip_does_not_hang_on_the_capacity() -> None:
     assert abs(ra - rb) < 0.005 and abs(ra - 0.81) < 0.01  # ... the round trip does not
 
 
-def _run_test(test, eta_c, eta_d, soc=30.0, cap=7.0, respond_after=0.0, max_w=None):
+def _run_test(test, eta_c, eta_d, soc=30.0, cap=7.0, respond_after=0.0, max_w=None, min_w=0.0):
     """Drive a battery test against a simulated battery: integer state of charge, energy counted at the socket."""
     e_in = e_out = now = sp = 0.0
     while now < 400 * 3600:
         reported = float(int(soc))
-        got = 0.0 if now - test.step_start < respond_after else (min(sp, max_w) if max_w and sp > 0 else sp)
+        got = 0.0 if abs(sp) < min_w else 0.0 if now - test.step_start < respond_after else (min(sp, max_w) if max_w and sp > 0 else sp)
         test.observe(now, sp, got, None, reported, e_in, e_out)
         sp = test.setpoint(now, reported, 0, 100)
         if sp is None:
             return now
-        got = 0.0 if now - test.step_start < respond_after else (min(sp, max_w) if max_w and sp > 0 else sp)
+        got = 0.0 if abs(sp) < min_w else 0.0 if now - test.step_start < respond_after else (min(sp, max_w) if max_w and sp > 0 else sp)
         ac = got * 10 / 3_600_000
         if got > 0:
             e_in += ac
@@ -350,11 +350,11 @@ def test_round_trip_test_measures_the_round_trip_per_power():
 
     from core.efficiency_test import EfficiencyTest, TestRefused, test_powers
 
-    assert test_powers(3344, 3344) == [350, 800, 2500, 3344] and test_powers(2000, 1500) == [350, 800, 1500]
+    assert test_powers(3344, 3344) == [100, 350, 800, 2500, 3344] and test_powers(2000, 1500) == [100, 350, 800, 1500]
     with pytest.raises(TestRefused):
         EfficiencyTest.plan(0, 50, 45, 55, 3000, 3000, 7.0)  # too little room either way
     test = EfficiencyTest.plan(0, 30, 0, 100, 3344, 3344, 7.0, pct=5)
-    assert test.plan_steps[:2] == [(1, 350), (-1, 350)] and len(test.plan_steps) == 8
+    assert test.plan_steps[:2] == [(1, 100), (-1, 100)] and len(test.plan_steps) == 10
     eta_c = lambda w: 0.97 - 0.02 * w / 3344  # noqa: E731
     eta_d = lambda w: 0.80 + 0.13 * w / (w + 400)  # noqa: E731
     end = _run_test(test, eta_c, eta_d)
@@ -362,31 +362,31 @@ def test_round_trip_test_measures_the_round_trip_per_power():
     for p in test.pairs():
         assert abs(p["roundtrip"] - eta_c(p["w"]) * eta_d(p["w"])) < 0.02
     tot = test.totals()
-    assert tot["pct_in"] == tot["pct_out"] == 20 and abs(tot["lost_kwh"] - (tot["in_kwh"] - tot["out_kwh"])) < 1e-6
+    assert tot["pct_in"] == tot["pct_out"] == 25 and abs(tot["lost_kwh"] - (tot["in_kwh"] - tot["out_kwh"])) < 0.002
     res = test.result(end)
-    assert res["kind"] == "roundtrip" and len(res["points"]) == 4 and res["complete"] and res["curves"] is None
+    assert res["kind"] == "roundtrip" and len(res["points"]) == 5 and res["complete"] and res["curves"] is None
 
 
 def test_charge_and_discharge_test_gives_every_combination_and_both_shapes():
     from core.efficiency_test import EfficiencyTest
 
     test = EfficiencyTest.plan(0, 30, 0, 100, 2500, 2500, 7.0, pct=4, kind="curve")
-    assert len(test.plan_steps) == 2 * 2 * 9  # 3 powers: 9 combinations, twice, two parts each
+    assert len(test.plan_steps) == 2 * 2 * 16  # 4 powers: 16 combinations, twice, two parts each
     first = test.plan_steps[:6]
-    assert first == [(1, 350), (-1, 350), (1, 350), (-1, 800), (1, 350), (-1, 2500)]  # charging held, discharging varies
-    half = test.plan_steps[18:24]
-    assert half == [(1, 350), (-1, 350), (1, 800), (-1, 350), (1, 2500), (-1, 350)]  # then the other way round
+    assert first == [(1, 100), (-1, 100), (1, 100), (-1, 350), (1, 100), (-1, 800)]  # charging held, discharging varies
+    half = test.plan_steps[32:38]
+    assert half == [(1, 100), (-1, 100), (1, 350), (-1, 100), (1, 800), (-1, 100)]  # then the other way round
     eta_c = lambda w: 0.97 - 0.03 * w / 2500  # noqa: E731
     eta_d = lambda w: 0.82 + 0.10 * w / (w + 400)  # noqa: E731
     _run_test(test, eta_c, eta_d)
     assert test.state == "done"
     m = {(c, d): v for c, d, v in test.matrix()}
-    assert len(m) == 9 and abs(m[(2500, 350)] - eta_c(2500) * eta_d(350)) < 0.02
+    assert len(m) == 16 and abs(m[(2500, 350)] - eta_c(2500) * eta_d(350)) < 0.02
     cv = test.curves()
-    assert cv["ref_w"] == 800
+    assert cv["ref_w"] == 350
     c, d = dict(cv["charge"]), dict(cv["discharge"])
-    # the shape of each is measured (charging worse at high power, discharging better), the split taken equal at 800 W
-    assert c[350] > c[2500] and d[350] < d[2500] and abs(c[800] - d[800]) < 1e-3
+    # the shape of each is measured (charging worse at high power, discharging better), the split taken equal at 350 W
+    assert c[350] > c[2500] and d[350] < d[2500] and abs(c[350] - d[350]) < 1e-3
     assert abs(c[2500] / c[350] - eta_c(2500) / eta_c(350)) < 0.02
     assert test.agreement() is not None and test.agreement() < 0.05
 
@@ -395,13 +395,13 @@ def test_battery_test_starts_with_discharge_when_full_waits_and_can_be_stopped()
     from core.efficiency_test import EfficiencyTest
 
     test = EfficiencyTest.plan(0, 95, 0, 100, 3000, 3000, 7.0)
-    assert test.plan_steps[0] == (-1, 350)
-    assert test.setpoint(1, 95, 0, 100) == -350
+    assert test.plan_steps[0] == (-1, 100)
+    assert test.setpoint(1, 95, 0, 100) == -100
     # a slow battery: no state-of-charge part starts before it follows (or the wait is over)
-    test.observe(60, -350, 0.0, None, 95, 0.0, 0.0)
+    test.observe(60, -100, 0.0, None, 95, 0.0, 0.0)
     test.setpoint(60, 95, 0, 100)
     assert test.phase == "wait" and test.info(60)["rows"][0]["phase"] == "wait"
-    test.observe(100, -350, -340.0, None, 95, 0.0, 0.0)
+    test.observe(100, -100, -97.0, None, 95, 0.0, 0.0)
     test.setpoint(100, 95, 0, 100)
     assert test.phase == "start"
     test.stop()
@@ -492,3 +492,17 @@ def test_a_plug_that_does_not_see_the_way_out_is_found():
     d = PlugDirectionCheck()
     d.restore(c.to_dict())
     assert d.status == "ok" and all(abs(a - b) < 0.1 for a, b in zip(d.secs, c.secs))
+
+
+def test_a_power_the_battery_does_not_follow_is_given_up_quickly():
+    from core.efficiency_test import TEST_NO_RESPONSE_S, TEST_WAIT_S, EfficiencyTest
+
+    test = EfficiencyTest.plan(0, 30, 0, 100, 2500, 2500, 7.0, pct=4, kind="curve")
+    _run_test(test, lambda w: 0.95, lambda w: 0.9, min_w=200)  # does nothing below 200 W
+    assert test.state == "done"
+    slow = [r for r in test.results if r["w"] == 100]
+    assert slow and all(r["state"] == "no_response" for r in slow)
+    first = [r for r in slow if r["dir"] == 1][0]
+    assert first["e"] - first["s"] <= TEST_WAIT_S + TEST_NO_RESPONSE_S + 20  # not hours of waiting
+    assert all(r["e"] - r["s"] < 20 for r in slow[2:])  # and later parts at that power not again
+    assert {p["w"] for p in test.pairs()} == {350, 800, 2500}

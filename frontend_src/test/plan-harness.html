@@ -143,7 +143,7 @@ const hass = {
       const kind = data.entity_id.includes('curve') ? 'curve' : 'roundtrip';
       plan.battery.efficiency_test = service === 'turn_on'
         ? (() => { const t0 = Math.round(Date.now() / 1000) - 5 * 3600, tr = [], rows = [];
-          const powers = [350, 800, 2500, 3344], steps = kind === 'curve'
+          const powers = [100, 350, 800, 2500, 3344], steps = kind === 'curve'
             ? [...powers.flatMap(c => powers.flatMap(d => [[1, c], [-1, d]])), ...powers.flatMap(d => powers.flatMap(c => [[1, c], [-1, d]]))]
             : powers.flatMap(w => [[1, w], [-1, w]]);
           let t = 0, soc = 30;

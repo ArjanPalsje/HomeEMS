@@ -850,3 +850,22 @@ async def test_surplus_load_with_the_battery_bridging(hass: HomeAssistant, entry
     load.conf = {**load.conf, "battery_bridge_w": 0}
     rt._surplus_state(now + 100, load, 0.0)
     assert not rt._surplus_state(now + 200, load, 0.0)
+
+
+async def test_solar_forecast_needs_a_solar_sensor(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """Without a sensor for what the panels make, the house use learned from the meter already holds any sun:
+    the forecast is left out of the plan (else counted twice, or sun the meter never sees), with a notice."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.homeems.core.solar import SolarForecast
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    fc = SolarForecast([[(time.time(), time.time() + 3600, 1000.0)]])
+    iid = f"{entry.entry_id}_solar_forecast_unused"
+    rt.conf = {k: v for k, v in rt.conf.items() if k != "solar_power_entity"}
+    assert not rt._usable_solar(fc).available
+    assert ir.async_get(hass).async_get_issue("homeems", iid)
+    rt.conf = {**rt.conf, "solar_power_entity": "sensor.solar"}
+    assert rt._usable_solar(fc) is fc
+    assert ir.async_get(hass).async_get_issue("homeems", iid) is None

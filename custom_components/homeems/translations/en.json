@@ -1665,6 +1665,10 @@
     "net_metering_ending": {
       "title": "Net metering ends in {days} days",
       "description": "From {date} exported energy is no longer offset against the energy you use. It then earns {price} per kWh ({cost} export costs included). Check the export compensation and export costs of your contract under HomeEMS → Configure → Tariff, so the plan counts with the right prices. HomeEMS then stores more solar power in the battery for the evening instead of delivering it."
+    },
+    "solar_forecast_unused": {
+      "title": "Solar forecast not used: no solar power sensor",
+      "description": "HomeEMS has a solar forecast but no sensor for what the panels produce. It learns the house use from the grid meter and the battery, so any solar power behind the meter is already in it; adding the forecast would count the sun twice, or count sun that never reaches this meter. The plan therefore leaves the forecast out; a real surplus is still stored in the battery, it is measured at the meter. Do you have solar panels on this connection? Choose their power sensor under HomeEMS → Configure → Consumption and solar forecast. No panels here? Remove the solar forecast there."
     }
   }
 }

@@ -61,3 +61,14 @@ def test_the_battery_may_discharge_for_it_whatever_the_plan():
     assert d.max_discharge_w == 300.0 and d.details.get("bridge")
     # a manual hold stays a hold
     assert decide(BatteryInputs(MODE_HOLD, bridge_w=300.0, **base)).max_discharge_w == 0
+
+
+def test_grid_charging_takes_only_the_planned_grid_part_plus_real_sun():
+    base = dict(soc=80.0, min_soc=10.0, max_soc=100.0, max_charge_w=2000.0, max_discharge_w=2000.0, plan_valid=True,
+                plan_action="charge_grid", plan_battery_w=960.0, grid_headroom_w=5000.0, plan_grid_charge_w=321.0)
+    # the plan counted on 640 W of sun; the meter sees none (house 514 W, battery at 960 W -> grid 1474 W)
+    assert decide(BatteryInputs(MODE_AUTO, surplus_w=960.0 - 1474.0, **base)).setpoint_w == 321.0
+    # the sun is really there: grid part plus the real surplus
+    assert decide(BatteryInputs(MODE_AUTO, surplus_w=700.0, **base)).setpoint_w == 1021.0
+    # nothing measured: the planned power as before
+    assert decide(BatteryInputs(MODE_AUTO, **base)).setpoint_w == 960.0

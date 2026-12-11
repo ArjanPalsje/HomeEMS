@@ -47,7 +47,7 @@ from .const import (
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
-    CONF_EV_SOLAR_PRIORITY, CONF_EXPORT_LIMIT_W, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
+    CONF_EV_SOLAR_PRIORITY, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
     CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S, CONF_GRID_POWER,
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
@@ -55,7 +55,7 @@ from .const import (
     CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_HISTORY_DAYS, TARIFF_CURRENT,
     CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
-    CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST,
+    CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES,
     CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY,
     SUBENTRY_CHARGER, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
@@ -71,7 +71,12 @@ from .core.battery_control import (
     MODE_AUTO, MODE_OFF, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
 from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
+from .core.battery_health import BatteryHealth
+from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
+from .core.curtail import FREE, CurtailInputs, SolarLimiter
+from .core.report import EnergyLedger
 from .core.battery_plan import BatterySpec
+from .core.sensor_check import BatterySignCheck, ChargerCheck, GridResponseCheck, SetpointCheck
 from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
 from .core.flexload import (
     LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
@@ -139,6 +144,9 @@ class BatteryRuntime:
     plug_io: list = field(default_factory=lambda: [0.0, 0.0])  # the plug's energy in and out (kWh), added up here
     _plug_meter: float | None = None
     plug_check: PlugDirectionCheck = field(default_factory=PlugDirectionCheck)  # does the plug see the way out?
+    sign_check: BatterySignCheck = field(default_factory=BatterySignCheck)  # the battery power's sign and unit
+    sp_check: SetpointCheck = field(default_factory=SetpointCheck)  # does it follow the setpoint, which way, how fast
+    health: BatteryHealth = field(default_factory=BatteryHealth)  # its capacity over the months
     _plug_dir: list = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])  # meter in/out, power in/out per direction
     power_io: list = field(default_factory=lambda: [0.0, 0.0])  # the battery's own power added up, in and out (kWh)
     test_results: dict = field(default_factory=dict)  # per kind of test (roundtrip, curve): what it last measured
@@ -175,6 +183,7 @@ class ChargerRuntime:
     plan_power: list[tuple[float, float, float]] = field(default_factory=list)  # (start, end, W)
     # measured power / power the commanded current should give (0.33: the car charges on 1 of 3 phases)
     power_ratio: PowerLearner = field(default_factory=lambda: PowerLearner(0.2, 1.15, min_s=900))
+    check: ChargerCheck = field(default_factory=ChargerCheck)  # its power sensor's sign and unit
     last_t: float = 0.0
 
     @property
@@ -283,6 +292,7 @@ class FlexRuntime:
     planned_s: float = 0.0
     shortfall_s: float = 0.0
     restored: bool = True  # thermostat is back at comfort (after control was switched off)
+    bridge: BatteryBridge = field(default_factory=BatteryBridge)  # running on surplus with the battery's help
 
     @property
     def thermal(self) -> bool:
@@ -369,9 +379,17 @@ class HomeEMSRuntime:
         self.savings_total = 0.0
         self.status = "starting"
         self.grid_w: float | None = None
+        self.grid_check = GridResponseCheck()  # does the grid meter see the battery, right way round, in time?
+        self._issues: set[str] = set()  # repair notices raised by the sensor checks
+        self._checks_t = 0.0
         self.free_current_a: float | None = None
         self.import_price: float | None = None
         self.export_price: float | None = None
+        self.export_price_nonet: float | None = None  # what export would earn without net metering
+        self.limiter = SolarLimiter()  # the solar inverter at prices below zero
+        self._battery_w = 0.0  # the battery's power in this control step (+ charging)
+        self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
+        self.ledger = EnergyLedger()  # energy and money per day, for the month and year reports
         self.last_tick = 0.0
         self.last_plan_t = 0.0
         self._price_sig: tuple = ()
@@ -599,6 +617,8 @@ class HomeEMSRuntime:
         if self.tariff is not None:
             prices = self.tariff.prices(now)
             self.import_price, self.export_price = prices if prices else (None, None)
+            nonet = self.tariff.prices(now, netting=False)
+            self.export_price_nonet = nonet[1] if nonet else None
         fresh = self.grid_channel.fresh(now)
         grid_w = self.grid_channel.value(now) if fresh else None
         self.grid_w = grid_w
@@ -611,6 +631,11 @@ class HomeEMSRuntime:
         self.status = "active" if self.active else "shadow"
 
         battery_w = await self._control_battery(now, grid_w, phase_i)
+        self._battery_w = battery_w
+        try:
+            await self._control_solar(now, grid_w, battery_w)
+        except Exception:  # noqa: BLE001 - the inverter must not stop the rest
+            _LOGGER.exception("Limiting the solar inverter failed")
         for ch in self.chargers.values():
             await self._control_charger(now, ch, grid_w, phase_i, battery_w)
         for app in self.appliances.values():
@@ -622,6 +647,11 @@ class HomeEMSRuntime:
                 _LOGGER.exception("Control of %s failed", load.name)
         self._bookkeeping(now, dt, grid_w, battery_w)
         self._record(now, dt, grid_w, battery_w)
+        if now - self._checks_t >= 60:
+            self._checks_t = now
+            self._track_health(now)
+            self._update_issues()
+            self._net_metering_issue()
 
     async def _safe_state(self) -> None:
         """Stale grid data: battery to 0 W, chargers to their minimum current."""
@@ -690,9 +720,11 @@ class HomeEMSRuntime:
             roundtrip_efficiency=self.battery_roundtrip(
                 -slot.battery_w if slot and slot.battery_w is not None and slot.battery_w < 0 else None),
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)), protected_load_w=self._protected_load_w(),
+            wear_cost=self.battery_wear()[0],
             trade_reserve_soc=self.trade_buffer(now)[0],
             keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
             trading=bat.trading,
+            bridge_w=sum(1.2 * _f(fl.conf, CONF_BRIDGE_W) for fl in self.loads.values() if fl.bridge.state == BRIDGING),
         )
         decision = self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs)
         bat.decision = decision
@@ -712,6 +744,10 @@ class HomeEMSRuntime:
                 now, grid_w, feedback, decision.max_charge_w, decision.max_discharge_w, decision.target_w,
             )
         bat.setpoint_w = setpoint
+        # a fixed power (plan, test, manual charging) does not react to the grid: then the meter's answer shows
+        fixed = self.active and decision.kind == "fixed"
+        self.grid_check.observe(now, r.power_w, grid_w, fixed)
+        bat.sp_check.observe(now, setpoint, r.power_w, fixed)
         if self.active:
             await bat.adapter.async_set(setpoint)
             if bat.mode != "off":
@@ -1019,6 +1055,7 @@ class HomeEMSRuntime:
         """Self-tuning: identify the battery -> grid loop and the real efficiencies."""
         dt = now - bat.last_t if bat.last_t else 0.0
         bat.last_t = now
+        bat.sign_check.observe(r.soc, r.power_w, dt)
         if r.power_w is not None and dt < 10:
             bat.power_io[0 if r.power_w > 0 else 1] += abs(r.power_w) * dt / 3_600_000
             ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
@@ -1139,6 +1176,18 @@ class HomeEMSRuntime:
         half = [(w, min(1.0, max(0.3, v)) ** 0.5) for w, v in curve]
         return half, list(half)
 
+    def battery_wear(self) -> tuple[float, str]:
+        """What a kWh into or out of the battery costs in lifetime (currency per kWh), and where that comes from:
+        ``price`` (what it cost, over its cycles: a cycle is the capacity in and out again) or ``setting``."""
+        bat = self.battery
+        if bat is None:
+            return 0.0, "setting"
+        price, cycles = _f(bat.conf, CONF_BATTERY_PRICE), _f(bat.conf, CONF_BATTERY_CYCLES)
+        cap = bat.adapter.reading().capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH)
+        if price > 0 and cycles > 0 and cap:
+            return price / (2 * cycles * cap), "price"
+        return _f(bat.conf, CONF_WEAR_COST), "setting"
+
     def battery_measured_roundtrip(self) -> float | None:
         """The round trip measured with energy meters: the smart plug, else the battery's own counters (live cycles,
         else their last days); None without such meters, or before a whole cycle was measured."""
@@ -1213,6 +1262,10 @@ class HomeEMSRuntime:
             if self._has_plug(bat) or (bat.conf.get(CONF_BAT_CHARGE_ENERGY) and bat.conf.get(CONF_BAT_DISCHARGE_ENERGY))
             else None,
             "test_results": bat.test_results, "test_pct": bat.test_pct, "curve_pct": bat.curve_pct,
+            "health": self.battery_health(),
+            # what using the battery costs in lifetime, per kWh in or out (a full cycle: twice the capacity)
+            "wear": {"cost": round(self.battery_wear()[0], 4), "source": self.battery_wear()[1],
+                     "price": _f(bat.conf, CONF_BATTERY_PRICE), "cycles": _f(bat.conf, CONF_BATTERY_CYCLES)},
         }
 
     # ------------------------------------------------------------- chargers
@@ -1235,6 +1288,7 @@ class HomeEMSRuntime:
         ch.last_t = now
         if self.active and ch.current_a > 0 and dt < 10:
             ch.power_ratio.observe(power, ch.current_a * v * ch.phases, dt, settle_s=60)
+            ch.check.observe(power, ch.current_a * v * ch.phases, dt)
         per_amp_w = v * ch.phases * self.charger_ratio(ch)
         charger_w = power or 0.0
         # solar surplus available to the car (+ what the battery is absorbing, if the car has priority)
@@ -1333,6 +1387,78 @@ class HomeEMSRuntime:
             self._schedule_save()
 
     # ------------------------------------------------------------- flexible loads
+    def _negative_for(self, load: FlexRuntime, grid_w: float) -> bool:
+        """Running this load now earns money: the import price is below zero, or the export price is and the load
+        would use power that is delivered now."""
+        if not self.conf.get(CONF_NEGATIVE_LOADS, True) or self.import_price is None:
+            return False
+        if self.import_price < 0:
+            return True
+        own = load.adapter.power_w() or 0.0
+        return self.export_price is not None and self.export_price < 0 and -grid_w + own >= 0.5 * self.load_power(load)
+
+    async def _control_solar(self, now: float, grid_w: float, battery_w: float) -> None:
+        """Limit the solar inverter when delivering (or at a negative import price even producing) costs money."""
+        solar_w = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power")
+        if solar_w is not None and solar_w > self.pv_peak_w and self.limiter.state == FREE:
+            self.pv_peak_w = solar_w
+        ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
+        if not ent:
+            return
+        state = self.hass.states.get(ent)
+        if state is None or state.state in ("unavailable", "unknown"):
+            return
+        domain = ent.split(".", 1)[0]
+        bat = self.battery
+        room = False
+        if bat is not None and self.active and bat.mode != "off":
+            r = bat.adapter.reading()
+            d = bat.decision
+            max_ch = d.max_charge_w if d is not None and d.max_charge_w is not None else (r.max_charge_w or 0.0)
+            room = r.soc is not None and r.soc < r.max_soc - 1 and battery_w < 0.85 * max_ch
+        peak = _f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w
+        attrs = state.attributes
+        unit = str(attrs.get("unit_of_measurement") or "W")
+        top = float(attrs.get("max") or 0) or None
+        if not peak and top and unit in ("W", "kW"):
+            peak = top * (1000 if unit == "kW" else 1)
+        slot = self.plan.slot_at(now) if self.plan is not None else None
+        i = CurtailInputs(now, self.import_price, self.export_price, grid_w, solar_w, room, peak or 0.0,
+                          use_w=max(0.0, grid_w + (solar_w or 0.0) - battery_w),
+                          surplus_w=max(0.0, slot.solar_w - slot.load_w - slot.fixed_load_w) if slot is not None else 0.0)
+        if domain == "switch":
+            want = self.limiter.switch(i)
+            if self.active and (state.state == "on") != want:
+                await self.hass.services.async_call("switch", "turn_on" if want else "turn_off", {"entity_id": ent})
+            return
+        if not peak:
+            return  # without the peak power the limit cannot be put in the entity's unit
+        limit = self.limiter.number(i)
+        if limit is None:
+            value = top if top is not None else (peak / 1000 if unit == "kW" else 100.0 if unit == "%" else peak)
+        else:
+            value = limit / 1000 if unit == "kW" else 100 * limit / peak if unit == "%" else limit
+            value = min(value, top) if top is not None else value
+            value = max(value, float(attrs.get("min") or 0))
+        try:
+            now_v = float(state.state)
+        except ValueError:
+            now_v = None
+        step = float(attrs.get("step") or 0) or None
+        if step:
+            value = round(value / step) * step
+        if not self.active or (now_v is not None and abs(now_v - value) < max(step or 0.0, 1e-6)):
+            return
+        await self.hass.services.async_call(domain, "set_value", {"entity_id": ent, "value": value})
+
+    def solar_limit_info(self) -> dict | None:
+        """For the dashboard: is the inverter limited now, why, and to how much."""
+        if not self.conf.get(CONF_PV_LIMIT_ENTITY):
+            return None
+        lim = self.limiter
+        return {"state": lim.state, "reason": lim.reason, "limit_w": round(lim.limit_w) if lim.limit_w is not None else None,
+                "entity": self.conf.get(CONF_PV_LIMIT_ENTITY), "peak_w": round(_f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w)}
+
     def _surplus_state(self, now: float, load: FlexRuntime, grid_w: float) -> bool:
         """Live solar surplus (export plus what this load already uses), with a start/stop delay."""
         if not load.conf.get(CONF_USE_SURPLUS):
@@ -1340,8 +1466,11 @@ class HomeEMSRuntime:
             return False
         threshold = float(load.conf.get(CONF_SURPLUS_W) or load.conf.get(CONF_RATED_POWER_W) or 0)
         own = (load.adapter.power_w() or (float(load.conf.get(CONF_RATED_POWER_W) or 0) if load.adapter.is_on() else 0.0))
-        available = -grid_w + own
+        # a battery that discharges is not surplus: else a load would keep running on the battery behind a cloud
+        # (charging is: the battery goes first, surplus loads get what it leaves)
+        available = -grid_w + own + min(0.0, self._battery_w)
         delay = _f(load.conf, CONF_SURPLUS_DELAY_S)
+        bridged = self._bridge_state(now, load, available, threshold, delay)
         if available >= threshold > 0:
             load.surplus_low_since = None
             load.surplus_since = load.surplus_since or now
@@ -1353,7 +1482,31 @@ class HomeEMSRuntime:
                 load.surplus_low_since = load.surplus_low_since or now
                 if now - load.surplus_low_since >= delay:
                     load.surplus_active = False
-        return load.surplus_active
+        return load.surplus_active or bridged
+
+    def _bridge_state(self, now: float, load: FlexRuntime, surplus_w: float, power_w: float, delay: float) -> bool:
+        """The sun gives a little too little for this load: may the full battery make up the difference?"""
+        help_w = _f(load.conf, CONF_BRIDGE_W)
+        bat = self.battery
+        if help_w <= 0 or bat is None or not self.active or bat.mode not in ("auto", "zero_grid"):
+            load.bridge.state, load.bridge.help_w = "idle", 0.0
+            return False
+        r = bat.adapter.reading()
+        cap = r.capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH)
+        return load.bridge.step(BridgeInputs(now, r.soc, r.max_soc, cap or 0.0, surplus_w, power_w, help_w,
+                                             self._rest_surplus_kwh(now), delay))
+
+    def _rest_surplus_kwh(self, now: float) -> float:
+        """The solar surplus the plan still expects today (after the house and the planned loads)."""
+        if self.plan is None:
+            return 0.0
+        end = dt_util.start_of_local_day(dt_util.as_local(dt_util.utc_from_timestamp(now)) + timedelta(days=1)).timestamp()
+        out = 0.0
+        for s in self.plan.slots:
+            a, b = max(now, s.start), min(end, s.end)
+            if b > a:
+                out += max(0.0, s.solar_w - s.load_w - s.fixed_load_w) * (b - a) / 3_600_000
+        return out
 
     @staticmethod
     def _load_period(now: float, load: FlexRuntime) -> None:
@@ -1373,7 +1526,7 @@ class HomeEMSRuntime:
         pw = load.adapter.power_w()
         load.power.observe(pw if on and pw and pw > 30 else None, 1.0, dt, settle_s=120)
         level = load.planned_level(now)
-        if self._surplus_state(now, load, grid_w) and level not in RUN_LEVELS:
+        if (self._surplus_state(now, load, grid_w) or self._negative_for(load, grid_w)) and level not in RUN_LEVELS:
             level = LEVEL_BOOST if load.thermal and not load.daily else LEVEL_SURPLUS
         if load.daily and load.run_today_s >= load.daily_hours * 3600 and level == LEVEL_ON:
             level = LEVEL_OFF  # done for today
@@ -1506,7 +1659,8 @@ class HomeEMSRuntime:
         self._track_monitor_energy(now, h)
         if dt <= 0:
             return
-        solar_w = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") or 0.0
+        solar_raw = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power")
+        solar_w = solar_raw or 0.0
         h["t"] += dt
         h["grid"] += grid_w * dt
         h["bat"] += battery_w * dt
@@ -1523,6 +1677,9 @@ class HomeEMSRuntime:
             if w:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
         dev_w = sum(max(0.0, w) for _sid, w in devices if w)
+        self.ledger.add(dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat(), dt, grid_w, battery_w,
+                        solar_raw, self.import_price, self.export_price,
+                        self.export_price_nonet, dict(devices), curtailed=self.limiter.state != FREE)
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
         for k, v in enumerate((dt, grid_w * dt, battery_w * dt, solar_w * dt, dev_w * dt)):
             fine[k] += v
@@ -1834,7 +1991,7 @@ class HomeEMSRuntime:
         if self.battery is None or self.tariff is None:
             return None
         prices = [imp for _b0, _b1, imp, _exp in self.tariff.blocks(now, now + 24 * 3600)]
-        return reserve_quantile(prices, self.battery_roundtrip(), _f(self.battery.conf, CONF_WEAR_COST))
+        return reserve_quantile(prices, self.battery_roundtrip(), self.battery_wear()[0])
 
     def consumption_check(self, hours: float = 24.0) -> dict | None:
         """How well the expectation matched what the house really used, over the last ``hours``."""
@@ -1871,7 +2028,7 @@ class HomeEMSRuntime:
             trade_reserve_soc=self.trade_buffer(time.time())[0],
             sold_since_charge=bat.sold,
             trade_max_export_w=_f(bat.conf, CONF_TRADE_MAX_EXPORT_W),
-            wear_cost=_f(bat.conf, CONF_WEAR_COST),
+            wear_cost=self.battery_wear()[0],
             terminal_factor=_f(self.conf, CONF_TERMINAL_FACTOR),
         )
 
@@ -1921,6 +2078,154 @@ class HomeEMSRuntime:
         learned = load.power.get() if self.self_tuning else None
         return learned if learned is not None else _f(load.conf, CONF_RATED_POWER_W)
 
+    def sensor_checks(self) -> list[dict]:
+        """What the sensor checks found: per check its sensor, and ``state`` None (not judged yet), ``ok`` or a
+        problem code, with details (the ratio seen, the delay)."""
+        out: list[dict] = []
+        bat = self.battery
+        if bat is not None:
+            r = bat.adapter.reading()
+            b_code, b_det = bat.sign_check.verdict(r.capacity_kwh)
+            g_code, g_det = self.grid_check.verdict()
+            if b_code == "battery_sign" and g_code == "grid_sign":
+                g_code, g_det = None, {}  # the battery's own sign explains it
+            s_code, s_det = bat.sp_check.verdict()
+            out += [
+                {"check": "grid", "name": None, "entity": self.conf.get(CONF_GRID_POWER), "state": g_code, **g_det},
+                {"check": "battery_power", "name": bat.name, "entity": bat.conf.get(CONF_BATTERY_POWER), "state": b_code, **b_det},
+                {"check": "setpoint", "name": bat.name, "entity": bat.conf.get(CONF_SETPOINT_ENTITY), "state": s_code, **s_det},
+            ]
+        hs = self.battery_health() if bat is not None else None
+        if hs is not None:
+            out.append({"check": "health", "name": bat.name, "entity": None,
+                        "state": "battery_health" if hs["warn"] else "ok" if len(hs["points"]) >= 14 else None,
+                        "ratio": round(hs["health"] * 100) if hs["health"] else None, "start": hs["start_kwh"],
+                        "now": hs["now_kwh"]})
+        for ch in self.chargers.values():
+            c_code, c_det = ch.check.verdict()
+            out.append({"check": "charger", "name": ch.name, "entity": ch.conf.get(CONF_CHARGER_POWER), "state": c_code, **c_det})
+        return out
+
+    def _track_health(self, now: float) -> None:
+        """A point a day for the battery's health, from the energy per percent learned with the meter in use."""
+        bat = self.battery
+        if bat is None:
+            return
+        e = bat.energy
+        if e.charge_runs < 3 or e.discharge_runs < 3:
+            return
+        src = "plug" if self._has_plug(bat) else "counter" if all(v is not None for v in self._battery_counters(bat)) else "power"
+        if bat.health.add(now, e.charge_kwh_per_pct, e.discharge_kwh_per_pct, src, e.charge_runs + e.discharge_runs):
+            self._schedule_save()
+
+    def battery_health(self) -> dict | None:
+        bat = self.battery
+        if bat is None:
+            return None
+        return bat.health.summary(bat.adapter.reading().capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH) or None)
+
+    def _update_issues(self) -> None:
+        """Turn what the sensor checks found into repair notices in Home Assistant; gone once it is right."""
+        from homeassistant.helpers import issue_registry as ir
+
+        now_ids: set[str] = set()
+        for c in self.sensor_checks():
+            code = c["state"]
+            if not code or code == "ok":
+                continue
+            iid = f"{self.entry.entry_id}_{code}_{c['entity'] or c['check']}".replace(".", "_")
+            now_ids.add(iid)
+            if iid in self._issues:
+                continue
+            ph = {"entity": c["entity"] or "-", "name": c["name"] or "-", "ratio": str(c.get("ratio", "-")),
+                  "delay": str(c.get("delay_s", "-")), "start": str(c.get("start", "-")), "now": str(c.get("now", "-"))}
+            ir.async_create_issue(
+                self.hass, DOMAIN, iid, is_fixable=False, translation_key=f"check_{code}", translation_placeholders=ph,
+                severity=ir.IssueSeverity.ERROR if code == "setpoint_sign" else ir.IssueSeverity.WARNING)
+            _LOGGER.warning("Sensor check: %s (%s)", code, c["entity"])
+        for iid in self._issues - now_ids:
+            ir.async_delete_issue(self.hass, DOMAIN, iid)
+        self._issues = now_ids
+
+    # ------------------------------------------------------------- net metering and reports
+    def net_metering_info(self) -> dict | None:
+        """Whether net metering applies, until when, and what export earns without it now."""
+        nm = getattr(self.tariff, "net_metering", None)
+        if nm is None or not nm.enabled:
+            return None
+        end = dt_util.as_local(dt_util.utc_from_timestamp(nm.end_ts)).date() if nm.end_ts else None
+        days = (end - dt_util.now().date()).days if end else None
+        return {"end": end.isoformat() if end else None, "days": days, "active": nm.active(time.time()),
+                "export_after": self.export_price_nonet, "export_cost": _f(self.conf, CONF_EXPORT_COST),
+                "by_law": not self.conf.get(CONF_NET_METERING_END) and end is not None}
+
+    def _net_metering_issue(self) -> None:
+        """A notice in the month before net metering ends: check the export compensation and costs."""
+        from homeassistant.helpers import issue_registry as ir
+
+        info = self.net_metering_info()
+        iid = f"{self.entry.entry_id}_net_metering_ending"
+        if info and info["days"] is not None and 0 < info["days"] <= 31:
+            cur = self.hass.config.currency
+            fmt = (lambda v: f"{v:.3f} {cur}") if info["export_after"] is not None else (lambda v: "-")
+            ir.async_create_issue(self.hass, DOMAIN, iid, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                                  translation_key="net_metering_ending", translation_placeholders={
+                                      "days": str(info["days"]), "date": info["end"],
+                                      "price": fmt(info["export_after"]) if info["export_after"] is not None else "-",
+                                      "cost": f"{info['export_cost']:.3f} {cur}"})
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, iid)
+
+    def negative_price_now(self) -> bool:
+        return any(p is not None and p < 0 for p in (self.import_price, self.export_price))
+
+    def negative_price_info(self) -> dict:
+        """The next (or current) stretch with a price below zero in the known prices, and the lowest prices then."""
+        if self.tariff is None:
+            return {}
+        now = time.time()
+        start = end = None
+        low_imp = low_exp = None
+        for b0, b1, imp, exp in self.tariff.blocks(now, self.tariff.horizon_end(now)):
+            neg = imp < 0 or exp < 0
+            if neg and (end is None or abs(b0 - end) < 1):
+                start = b0 if start is None else start
+                end = b1
+                low_imp = imp if low_imp is None else min(low_imp, imp)
+                low_exp = exp if low_exp is None else min(low_exp, exp)
+            elif start is not None:
+                break
+        iso = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).isoformat() if ts else None  # noqa: E731
+        return {"next_start": iso(start), "next_end": iso(end), "lowest_import_price": low_imp,
+                "lowest_export_price": low_exp, "solar_limited": self.limiter.state != FREE}
+
+    def device_names(self) -> dict[str, str]:
+        names: dict[str, str] = {}
+        for group in (self.chargers, self.appliances, self.loads, self.monitors):
+            for sid, dev in group.items():
+                names[sid] = dev.name
+        return names
+
+    def report_data(self, period: str) -> dict:
+        """A month (``2026-11``) or a year (``2026``) of the energy ledger."""
+        if len(period) == 7:
+            return self.ledger.month(int(period[:4]), int(period[5:7]))
+        return self.ledger.year(int(period[:4]))
+
+    def report_pdf(self, period: str) -> bytes:
+        from datetime import date as _date
+
+        from .core.report_pdf import ReportContext, build_report
+
+        info = self.net_metering_info()
+        ctx = ReportContext(
+            lang="nl" if str(self.hass.config.language or "").startswith("nl") else "en",
+            currency=self.hass.config.currency or "EUR", title=self.entry.title or "HomeEMS",
+            today=dt_util.now().date(), devices=self.device_names(), has_battery=self.battery is not None,
+            has_solar=self.ledger.has_solar or bool(self.conf.get(CONF_SOLAR_POWER)),
+            net_end=_date.fromisoformat(info["end"]) if info and info["end"] else None, net_enabled=info is not None)
+        return build_report(self.report_data(period), ctx)
+
     def tuning_info(self) -> dict:
         """What self-tuning has learned so far (for the sensor and the dashboard)."""
         out: dict = {"enabled": self.self_tuning}
@@ -1958,6 +2263,7 @@ class HomeEMSRuntime:
         learned = (bool(bat and bat.tuner and bat.tuner.fits) or bool(self._cons_learned)
                    or any(c.power_ratio.ready for c in self.chargers.values())
                    or any(fl.power.ready for fl in self.loads.values()))
+        out["checks"] = self.sensor_checks()
         out["state"] = "off" if not self.self_tuning else ("tuned" if learned else "learning")
         return out
 
@@ -1998,6 +2304,7 @@ class HomeEMSRuntime:
                 expensive_pct=_f(c, CONF_EXPENSIVE_PCT), surplus_w=surplus,
                 daily_s=load.daily_hours * 3600 if load.daily else 0.0, ready_by=load.period_end,
                 done_today_s=load.run_today_s, min_block_s=_f(c, CONF_MIN_ON_MIN) * 60,
+                run_negative=bool(self.conf.get(CONF_NEGATIVE_LOADS, True)),
             ), protected=bool(c.get(CONF_PROTECTED))))
         return out
 
@@ -2107,6 +2414,9 @@ class HomeEMSRuntime:
         self.active = bool(data.get("active", False))
         self.savings_total = float(data.get("savings_total", 0.0))
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
+        self.ledger.restore(data.get("ledger") or {})
+        self.ledger.seed(self.history, lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat())
+        self.pv_peak_w = float(data.get("pv_peak_w", 0.0))
         plans = data.get("plans") or {}
         self._plan_first = {int(k): v for k, v in (plans.get("first") or {}).items()}
         self._plan_last = {int(k): v for k, v in (plans.get("last") or {}).items()}
@@ -2118,9 +2428,14 @@ class HomeEMSRuntime:
             self.battery.tuner.restore(tune.get("loop") or {})
             self.battery.energy.restore(tune.get("battery_energy") or {})
             self.battery.roundtrip.restore(tune.get("battery_roundtrip") or {})
+            chk = tune.get("checks") or {}
+            self.grid_check.restore(chk.get("grid") or {})
+            self.battery.sign_check.restore(chk.get("battery_power") or {})
+            self.battery.sp_check.restore(chk.get("setpoint") or {})
             self._apply_gains()
         for sid, ch in self.chargers.items():
             ch.power_ratio.restore((tune.get("chargers") or {}).get(sid) or {})
+            ch.check.restore(((tune.get("checks") or {}).get("chargers") or {}).get(sid) or {})
         for sid, fl in self.loads.items():
             fl.power.restore((tune.get("loads") or {}).get(sid) or {})
         if self.battery is not None:
@@ -2139,6 +2454,7 @@ class HomeEMSRuntime:
                     _LOGGER.warning("Could not restore the unfinished battery test")
             self.battery.test_pct = float(b.get("test_pct") or TEST_PCT)
             self.battery.curve_pct = float(b.get("curve_pct") or TEST_PCT)
+            self.battery.health.restore(b.get("health") or {})
             pc = b.get("plug_check") or {}
             if pc.get("entity") == self.battery.conf.get(CONF_AC_POWER):  # judged again for another plug
                 self.battery.plug_check.restore(pc)
@@ -2181,6 +2497,8 @@ class HomeEMSRuntime:
             "active": self.active,
             "savings_total": self.savings_total,
             "history": self.history,
+            "ledger": self.ledger.to_dict(),
+            "pv_peak_w": self.pv_peak_w,
             "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
                       "last": {str(k): v for k, v in self._plan_last.items()}},
             "tuning": {
@@ -2188,6 +2506,10 @@ class HomeEMSRuntime:
                 "loop": self.battery.tuner.to_dict() if self.battery and self.battery.tuner else {},
                 "battery_energy": self.battery.energy.to_dict() if self.battery else {},
                 "battery_roundtrip": self.battery.roundtrip.to_dict() if self.battery else {},
+                "checks": {"grid": self.grid_check.to_dict(),
+                           "battery_power": self.battery.sign_check.to_dict() if self.battery else {},
+                           "setpoint": self.battery.sp_check.to_dict() if self.battery else {},
+                           "chargers": {sid: ch.check.to_dict() for sid, ch in self.chargers.items()}},
                 "chargers": {sid: ch.power_ratio.to_dict() for sid, ch in self.chargers.items()},
                 "loads": {sid: fl.power.to_dict() for sid, fl in self.loads.items()},
             },
@@ -2195,6 +2517,7 @@ class HomeEMSRuntime:
                         "test_results": self.battery.test_results, "test_pct": self.battery.test_pct, "curve_pct": self.battery.curve_pct,
                         "test": self.battery.test.to_dict() if self.battery.test and self.battery.test.active else None,
                         "plug_check": {**self.battery.plug_check.to_dict(), "entity": self.battery.conf.get(CONF_AC_POWER)},
+                        "health": self.battery.health.to_dict(),
                         "eff_mode": self.battery.eff_mode, "eff_learning": self.battery.eff_learning,
                         "trade_margin": self.battery.trade_margin, "trade_reserve": self.battery.trade_reserve,
                         "trade_conf": self._trade_conf(), "sold": self.battery.sold,

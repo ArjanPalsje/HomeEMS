@@ -661,3 +661,192 @@ async def test_a_plug_that_misses_the_way_out_is_not_used(hass: HomeAssistant, e
     info = rt.battery_efficiency_info()
     assert info["plug_check"] == "one_way" and info["plug_set"] and not info["has_plug"]
     assert rt._data()["battery"]["plug_check"]["status"] == "one_way"
+
+
+async def test_wear_health_and_sensor_notices(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """The wear follows from the purchase price and cycles; the capacity is followed a point a day and a clear drop,
+    like a sensor with the wrong sign, becomes a repair notice that goes away once it is right."""
+    from homeassistant.helpers import issue_registry as ir
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    assert rt.battery_wear() == (0.0, "setting")
+    bat.conf = {**bat.conf, "battery_price": 3000, "battery_cycles": 6000}
+    cost, src = rt.battery_wear()
+    assert src == "price" and abs(cost - 3000 / (2 * 6000 * 5.0)) < 1e-9
+    assert rt.battery_efficiency_info()["wear"]["source"] == "price"
+
+    # the capacity: nothing before three runs each way, then a point a day while there is something new
+    hass.states.async_set("sensor.bat_in", "812.5", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    hass.states.async_set("sensor.bat_out", "700.25", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    rt._track_health(1_000_000.0)
+    assert bat.health.points == []
+    e = bat.energy
+    e.charge_runs = e.discharge_runs = 3
+    for k in range(20):
+        f = 1 - 0.15 * k / 19
+        e.charge_kwh_per_pct, e.discharge_kwh_per_pct = 0.055 * f, 0.045 * f
+        e.discharge_runs = 3 + k
+        rt._track_health(1_000_000.0 + k * 86400)
+    hs = rt.battery_health()
+    assert len(bat.health.points) == 20 and hs["warn"] and hs["source"] == "counter"
+    assert rt.battery_efficiency_info()["health"]["warn"]
+    rt._update_issues()
+    reg = ir.async_get(hass)
+    ours = [i for (d, i) in reg.issues if d == DOMAIN]
+    assert any("battery_health" in i for i in ours)
+
+    # a battery sensor with the wrong sign: a notice, gone once it is right again
+    bat.sign_check.agree, bat.sign_check.disagree = 0.0, 8.0
+    rt._update_issues()
+    assert any("battery_sign" in i for (d, i) in reg.issues if d == DOMAIN)
+    bat.sign_check.agree, bat.sign_check.disagree = 8.0, 0.0
+    rt._update_issues()
+    assert not any("battery_sign" in i for (d, i) in reg.issues if d == DOMAIN)
+    assert {c["check"] for c in rt.tuning_info()["checks"]} >= {"grid", "battery_power", "setpoint", "health", "charger"}
+
+    # all of it is kept over a restart
+    data = rt._data()["battery"]
+    assert len(data["health"]["points"]) == 20
+
+
+async def test_reports_download_websocket_and_service(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory,
+                                                      hass_client, hass_ws_client) -> None:
+    """The day totals are kept, a month and a year come as totals over the websocket and as a PDF."""
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {})
+    # the sign-in tokens are made at the real time: keep the clock there (no jump to a fixed day)
+    _set_states(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    rt = entry.runtime_data
+    for _ in range(30):
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass, grid_w=800)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    month = dt_util.now().strftime("%Y-%m")
+    m = rt.report_data(month)
+    assert m["days"] == 1 and m["imp"] > 0 and m["cost"] > 0
+
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/report"})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"]["period"] == month and month in msg["result"]["periods"]
+    assert msg["result"]["data"]["imp"] > 0 and "Washer" in msg["result"]["data"]["dev"]
+
+    client = await hass_client()
+    res = await client.get(f"/api/homeems/report/{entry.entry_id}/{month}.pdf")
+    assert res.status == 200 and res.headers["Content-Type"] == "application/pdf"
+    assert (await res.read()).startswith(b"%PDF")
+    assert (await client.get(f"/api/homeems/report/{entry.entry_id}/2026-13.pdf")).status == 400
+    assert (await client.get(f"/api/homeems/report/nope/{month}.pdf")).status == 404
+
+    out = await hass.services.async_call(DOMAIN, "save_report", {"period": month[:4]}, blocking=True, return_response=True)
+    import os
+    assert out["period"] == month[:4] and os.path.exists(out["path"])
+    with open(out["path"], "rb") as fh:
+        assert fh.read(5) == b"%PDF-"
+    os.remove(out["path"])
+    # kept over a restart
+    assert rt._data()["ledger"]["days"]
+
+
+async def test_negative_prices_limit_the_panels(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """At an export price below zero the inverter's power limit follows the grid to zero (only with control on);
+    at an import price below zero the panels go off; the binary sensor shows it."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    writes = async_mock_service(hass, "number", "set_value")
+    hass.states.async_set("number.pv_limit", "4000", {"unit_of_measurement": "W", "min": 0, "max": 4000, "step": 1})
+    rt.conf = {**rt.conf, "pv_limit_entity": "number.pv_limit", "pv_peak_w": 4000}
+    rt.import_price, rt.export_price = 0.20, -0.05
+    assert rt.negative_price_now()
+    now = time.time()
+    for k in range(4):
+        await rt._control_solar(now + 10 * k, -1500.0, 0.0)
+    assert rt.limiter.state == "limit" and not writes  # shadow mode: decided, not written
+    rt.active = True
+    await rt._control_solar(now + 60, -1500.0, 0.0)
+    assert writes and float(writes[-1].data["value"]) < 4000
+    assert rt.solar_limit_info()["state"] == "limit"
+    rt.import_price = -0.01
+    await rt._control_solar(now + 80, 300.0, 0.0)
+    assert float(writes[-1].data["value"]) == 0 and rt.limiter.state == "off"
+    hass.states.async_set("number.pv_limit", "0", {"unit_of_measurement": "W", "min": 0, "max": 4000, "step": 1})
+    rt.import_price, rt.export_price = 0.25, 0.05
+    await rt._control_solar(now + 100, 300.0, 0.0)
+    assert float(writes[-1].data["value"]) == 4000 and rt.limiter.state == "free" and not rt.negative_price_now()
+    # a switch: off at an import price below zero
+    switches = async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.inverter", "on")
+    rt.conf = {**rt.conf, "pv_limit_entity": "switch.inverter"}
+    rt.limiter = type(rt.limiter)()
+    rt.import_price = -0.01
+    await rt._control_solar(now + 500, 300.0, 0.0)
+    assert switches and switches[-1].data["entity_id"] == "switch.inverter"
+    attrs = hass.states.get(_entity(hass, "negative_price")).attributes
+    assert "next_start" in attrs
+
+
+async def test_net_metering_ending_notice(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """In the month before net metering ends a notice asks to check the export compensation and costs; in the
+    Netherlands it ends by law on 1 January 2027 when no date is set."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.homeems.adapters.sources import net_metering_end
+    from custom_components.homeems.core.tariff import FixedTariff, NetMetering
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    hass.config.country = "NL"
+    assert net_metering_end(hass, {"net_metering": True}) == "2027-01-01"
+    assert net_metering_end(hass, {"net_metering_end": "2028-01-01"}) == "2028-01-01"
+    hass.config.country = "BE"
+    assert net_metering_end(hass, {}) is None
+    end = time.time() + 20 * 86400
+    rt.tariff = FixedTariff(normal_price=0.3, export_price=0.05, export_cost=0.1, net_metering=NetMetering(True, end))
+    rt.export_price_nonet = -0.05
+    info = rt.net_metering_info()
+    assert info["active"] and 19 <= info["days"] <= 20
+    rt._net_metering_issue()
+    assert (DOMAIN, f"{entry.entry_id}_net_metering_ending") in ir.async_get(hass).issues
+    rt.tariff = FixedTariff(normal_price=0.3)
+    rt._net_metering_issue()
+    assert (DOMAIN, f"{entry.entry_id}_net_metering_ending") not in ir.async_get(hass).issues
+
+
+async def test_surplus_load_with_the_battery_bridging(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """A surplus load runs on a little too little sun when the battery is full and allowed to help; a discharging
+    battery never counts as surplus (behind a cloud the load stops)."""
+    from custom_components.homeems.runtime import FlexRuntime
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    load = next(iter(rt.loads.values()), None)
+    if load is None:  # the test entry has no controlled load: make one like a heater on a switch
+        from unittest.mock import MagicMock
+        adapter = MagicMock()
+        adapter.power_w.return_value = 0.0
+        adapter.is_on.return_value = False
+        load = FlexRuntime("heater", "Heater", {"use_solar_surplus": True, "rated_power_w": 700, "surplus_delay_s": 60,
+                                                 "battery_bridge_w": 250}, adapter, "switched")
+    rt.active = True
+    bat.mode = "auto"
+    hass.states.async_set("sensor.bat_soc", "100")
+    await hass.async_block_till_done()
+    rt._rest_surplus_kwh = lambda now: 3.0
+    now = time.time()
+    rt._battery_w = 0.0
+    assert not rt._surplus_state(now, load, -500.0)  # 500 W delivered, 700 W needed: within the battery's help
+    assert rt._surplus_state(now + 70, load, -500.0) and load.bridge.state == "bridging"
+    # the battery now supplies the 200 W: the load keeps running, and the battery may discharge for it
+    rt._battery_w = -200.0
+    assert rt._surplus_state(now + 80, load, 0.0)
+    # without the battery's help a discharging battery is not surplus: the load stops after the delay
+    load.conf = {**load.conf, "battery_bridge_w": 0}
+    rt._surplus_state(now + 100, load, 0.0)
+    assert not rt._surplus_state(now + 200, load, 0.0)

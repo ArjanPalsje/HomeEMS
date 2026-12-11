@@ -4,6 +4,8 @@ A tariff answers two questions for any moment: what does importing one kWh
 cost, and what does exporting one kWh earn. Net metering ("salderen") is a
 rule on top: while it applies, exported energy is valued at the import price
 (an approximation that holds as long as yearly export stays below import).
+Export costs (a fee per kWh delivered, as some suppliers charge) come off the
+export price always, also while net metering applies.
 """
 
 from __future__ import annotations
@@ -84,8 +86,9 @@ class Tariff:
 
     kind = "base"
 
-    def prices(self, ts: float) -> tuple[float, float] | None:
-        """(import, export) price at ``ts`` or None when unknown."""
+    def prices(self, ts: float, netting: bool = True) -> tuple[float, float] | None:
+        """(import, export) price at ``ts`` or None when unknown; ``netting=False``: as if net metering had ended
+        (what export would earn without it)."""
         raise NotImplementedError
 
     def horizon_end(self, now: float) -> float:
@@ -108,6 +111,7 @@ class DynamicTariff(Tariff):
     composition: PriceComposition = field(default_factory=PriceComposition)
     export_rule: ExportRule = field(default_factory=ExportRule)
     net_metering: NetMetering = field(default_factory=NetMetering)
+    export_cost: float = 0.0  # per kWh delivered
     kind = "dynamic"
 
     def _find(self, blocks: list[Block] | None, ts: float) -> float | None:
@@ -118,18 +122,18 @@ class DynamicTariff(Tariff):
                 return value
         return None
 
-    def prices(self, ts: float) -> tuple[float, float] | None:
+    def prices(self, ts: float, netting: bool = True) -> tuple[float, float] | None:
         raw = self._find(self.import_blocks, ts)
         if raw is None:
             return None
         imp = self.composition.apply(raw)
-        if self.net_metering.active(ts):
-            return imp, imp
+        if netting and self.net_metering.active(ts):
+            return imp, imp - self.export_cost
         exp_raw = self._find(self.export_blocks, ts)
         if exp_raw is not None:
-            return imp, exp_raw
+            return imp, exp_raw - self.export_cost
         market = self._find(self.market_blocks, ts) if self.market_blocks else raw
-        return imp, self.export_rule.apply(market, imp)
+        return imp, self.export_rule.apply(market, imp) - self.export_cost
 
     def horizon_end(self, now: float) -> float:
         t = now
@@ -188,6 +192,7 @@ class FixedTariff(Tariff):
     export_mode: str = "fixed"
     export_below: float = 0.0
     export_floor_zero: bool = False
+    export_cost: float = 0.0  # per kWh delivered
     kind = "fixed"
 
     def _is_low(self, ts: float) -> bool:
@@ -203,12 +208,12 @@ class FixedTariff(Tariff):
             return start <= now < end
         return now >= start or now < end
 
-    def prices(self, ts: float) -> tuple[float, float]:
+    def prices(self, ts: float, netting: bool = True) -> tuple[float, float]:
         imp = self.low_price if self._is_low(ts) and self.low_price is not None else self.normal_price
-        if self.net_metering.active(ts):
-            return imp, imp
+        if netting and self.net_metering.active(ts):
+            return imp, imp - self.export_cost
         exp = imp - self.export_below if self.export_mode == "import_minus" else self.export_price
-        return imp, max(0.0, exp) if self.export_floor_zero else exp
+        return imp, (max(0.0, exp) if self.export_floor_zero else exp) - self.export_cost
 
     def horizon_end(self, now: float) -> float:
         return now + 48 * HOUR

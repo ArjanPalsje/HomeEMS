@@ -31,6 +31,11 @@ def _budget(b: dict | None) -> dict | None:
     return out
 
 
+def _f_conf(conf: dict) -> bool:
+    """The battery may help this load run on surplus."""
+    return bool(conf.get("battery_bridge_w"))
+
+
 def _r(value: float | None, digits: int = 0) -> float | None:
     return None if value is None else round(value, digits)
 
@@ -119,6 +124,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "run_today_h": _r(fl.run_today_s / 3600, 2), "daily_hours": fl.daily_hours,
             "planned_h": _r(fl.planned_s / 3600, 2), "shortfall_h": _r(fl.shortfall_s / 3600, 2),
             "period_end": _ms(fl.period_end),
+            "bridge": fl.bridge.state if _f_conf(fl.conf) else None, "bridge_w": _r(fl.bridge.help_w),
         })
 
     monitors = []
@@ -146,6 +152,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
         "grid_w": _r(rt.grid_w), "free_current_a": _r(rt.free_current_a, 1),
         "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2),
+        "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info(),
         "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads, "monitors": monitors,
         "slots": slots, "history": history, "tuning": rt.tuning_info(),
         "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},
@@ -164,6 +171,35 @@ def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     connection.send_result(msg["id"], plan_payload(entries[0].runtime_data))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/report", vol.Optional("entry_id"): str,
+                                  vol.Optional("period"): vol.Match(r"^\d{4}(-\d{2})?$")})
+@callback
+def ws_report(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The totals of a month or year (the newest month by default) and the periods there are."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    if not entries:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    rt = entries[0].runtime_data
+    periods = rt.ledger.periods()
+    period = msg.get("period") or (periods[0] if periods else dt_util_now_month())
+    data = rt.report_data(period)
+    names = rt.device_names()
+    data["dev"] = {names.get(k, k): round(v, 3) for k, v in (data.get("dev") or {}).items()}
+    connection.send_result(msg["id"], {"period": period, "periods": periods, "data": data,
+                                       "has_solar": rt.ledger.has_solar, "has_battery": rt.battery is not None,
+                                       "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info()})
+
+
+def dt_util_now_month() -> str:
+    from homeassistant.util import dt as dt_util
+
+    return dt_util.now().strftime("%Y-%m")
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
+    websocket_api.async_register_command(hass, ws_report)

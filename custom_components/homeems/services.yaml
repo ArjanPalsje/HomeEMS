@@ -73,3 +73,10 @@ set_ev_soc:
           unit_of_measurement: "%"
 
 replan:
+
+save_report:
+  fields:
+    period:
+      example: "2026-11"
+      selector:
+        text:

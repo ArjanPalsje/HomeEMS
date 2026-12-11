@@ -158,6 +158,9 @@
       },
       "ev_connected": {
         "default": "mdi:ev-plug-type2"
+      },
+      "negative_price": {
+        "default": "mdi:cash-minus"
       }
     }
   },

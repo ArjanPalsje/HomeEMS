@@ -6,7 +6,8 @@ continuously or every day. HomeEMS shifts *when* they use energy:
 * **thermal** loads (heating, heat pump, air conditioning, boiler) get a
   *level* per time slot: ``boost`` in the cheapest slots or with solar
   surplus (pre-heat / pre-cool / heat water a bit further), ``eco`` in the
-  most expensive slots (allow a bit cooler / warmer), ``normal`` otherwise.
+  most expensive slots (allow a bit cooler / warmer), ``normal`` otherwise,
+  and ``boost`` whenever running would earn money (a price below zero).
   The level becomes a setpoint (comfort ± offset) on a thermostat, or an
   on/off decision with hysteresis on a switch, always within hard limits.
 * **daily** loads (a boiler or pump on a switch, a dehumidifier, …) need a
@@ -59,6 +60,7 @@ class FlexSpec:
     min_block_s: float = 0.0  # minimum run length (planning blocks, switch control)
     boost_duty: float = 0.5  # share of the power expected during boost (thermal planning estimate)
     window_s: float = 24 * 3600.0  # thermal: rank prices within this window from now
+    run_negative: bool = False  # boost / run extra whenever running it would earn money (a price below zero)
 
 
 @dataclass
@@ -100,7 +102,7 @@ def thermal_levels(slots: Sequence[Slot], spec: FlexSpec, now: float) -> list[st
     out = []
     for s in slots:
         p = _effective_price(s, spec.power_w)
-        if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w:
+        if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or spec.run_negative and p < 0:
             out.append(LEVEL_BOOST)
         elif spread < 1e-6:
             out.append(LEVEL_NORMAL)  # flat price: nothing to gain
@@ -183,7 +185,8 @@ def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: f
         if i in chosen:
             plan.levels.append(LEVEL_ON)
             plan.power_w.append(spec.power_w)
-        elif spec.surplus_w is not None and _surplus(s) >= spec.surplus_w:
+        elif spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or \
+                spec.run_negative and _effective_price(s, spec.power_w) < 0:
             plan.levels.append(LEVEL_SURPLUS)
             plan.power_w.append(spec.power_w)
         else:

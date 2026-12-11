@@ -11,13 +11,19 @@
           "safety_margin_a": "Veiligheidsmarge",
           "grid_power_entity": "Netvermogen (geijkte meter)",
           "grid_power_invert": "Teken netvermogen omdraaien",
-          "export_limit_w": "Terugleverlimiet"
+          "export_limit_w": "Terugleverlimiet",
+          "pv_limit_entity": "Begrenzing omvormer",
+          "pv_peak_w": "Piekvermogen zonnepanelen",
+          "negative_price_loads": "Extra verbruik bij negatieve prijzen"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
-          "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net."
+          "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
+          "pv_limit_entity": "Optioneel. Een getal (vermogensgrens in W, kW of %) of een schakelaar van je omvormer. HomeEMS gebruikt dit alleen als de sturing aan staat en terugleveren geld kost: bij een terugleverprijs onder nul beperkt hij de panelen tot wat huis en accu opnemen; bij een afnameprijs onder nul zet hij ze uit (je krijgt dan betaald voor wat je afneemt). Zonder dit wordt niets beperkt.",
+          "pv_peak_w": "Optioneel. Het meeste dat je omvormer levert, om een grens in % om te rekenen naar watt. Leeg: geleerd uit de zonnevermogen-sensor.",
+          "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op."
         },
         "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
       },
@@ -84,6 +90,7 @@
           "export_value_key": "Veld terugleverprijs",
           "export_include_vat": "Btw over terugleverprijs",
           "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
@@ -91,8 +98,9 @@
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
           "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
           "export_adjust": "Opgeteld bij de terugleverprijs (negatief voor terugleverkosten).",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
-          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
         }
       },
       "tariff_fixed": {
@@ -103,14 +111,16 @@
           "export_fixed_price": "Terugleverprijs per kWh",
           "export_below_import": "Onder de afnameprijs, per kWh",
           "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
           "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
-          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
         }
       },
       "tariff_day_night": {
@@ -125,14 +135,16 @@
           "export_fixed_price": "Terugleverprijs per kWh",
           "export_below_import": "Onder de afnameprijs, per kWh",
           "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
           "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
-          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
         }
       },
       "forecast": {
@@ -198,13 +210,19 @@
           "safety_margin_a": "Veiligheidsmarge",
           "grid_power_entity": "Netvermogen (geijkte meter)",
           "grid_power_invert": "Teken netvermogen omdraaien",
-          "export_limit_w": "Terugleverlimiet"
+          "export_limit_w": "Terugleverlimiet",
+          "pv_limit_entity": "Begrenzing omvormer",
+          "pv_peak_w": "Piekvermogen zonnepanelen",
+          "negative_price_loads": "Extra verbruik bij negatieve prijzen"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
-          "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net."
+          "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
+          "pv_limit_entity": "Optioneel. Een getal (vermogensgrens in W, kW of %) of een schakelaar van je omvormer. HomeEMS gebruikt dit alleen als de sturing aan staat en terugleveren geld kost: bij een terugleverprijs onder nul beperkt hij de panelen tot wat huis en accu opnemen; bij een afnameprijs onder nul zet hij ze uit (je krijgt dan betaald voor wat je afneemt). Zonder dit wordt niets beperkt.",
+          "pv_peak_w": "Optioneel. Het meeste dat je omvormer levert, om een grens in % om te rekenen naar watt. Leeg: geleerd uit de zonnevermogen-sensor.",
+          "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op."
         }
       },
       "meters": {
@@ -290,6 +308,7 @@
           "export_value_key": "Veld terugleverprijs",
           "export_include_vat": "Btw over terugleverprijs",
           "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
@@ -297,8 +316,9 @@
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
           "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
           "export_adjust": "Opgeteld bij de terugleverprijs (negatief voor terugleverkosten).",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
-          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
         }
       },
       "tariff_fixed": {
@@ -309,14 +329,16 @@
           "export_fixed_price": "Terugleverprijs per kWh",
           "export_below_import": "Onder de afnameprijs, per kWh",
           "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
           "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
-          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
         }
       },
       "tariff_day_night": {
@@ -331,14 +353,16 @@
           "export_fixed_price": "Terugleverprijs per kWh",
           "export_below_import": "Onder de afnameprijs, per kWh",
           "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
           "net_metering": "Salderen",
           "net_metering_end": "Salderen stopt op"
         },
         "data_description": {
           "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
           "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
           "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
-          "net_metering_end": "Vanaf deze datum geldt de terugleververgoeding."
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
         }
       },
       "forecast": {
@@ -541,6 +565,8 @@
               "name": "Geavanceerd",
               "data": {
                 "roundtrip_efficiency": "Rendement heen en terug",
+                "battery_price": "Aanschafprijs van de accu",
+                "battery_cycles": "Aantal cycli",
                 "wear_cost": "Slijtagekosten per kWh",
                 "write_min_delta_w": "Minimale wijziging voor schrijven",
                 "write_min_interval_s": "Minimale tijd tussen schrijfacties",
@@ -549,7 +575,9 @@
               },
               "data_description": {
                 "roundtrip_efficiency": "Deel van de opgenomen energie dat er weer uit komt (geladen en teruggegeven). Alleen een beginwaarde: HomeEMS meet de echte round-trip op elk vermogen zelf (met een slimme stekker als die er is, anders met de accu).",
-                "wear_cost": "Kosten van het gebruik van de accu; een laadcyclus moet meer opleveren dan dit.",
+                "battery_price": "Optioneel: wat de accu kostte. Met het aantal cycli rekent HomeEMS uit wat elke kWh door de accu kost aan levensduur, en laadt en ontlaadt alleen als het prijsverschil de verliezen plus die slijtage betaalt. 0: gebruik de slijtagekosten hieronder.",
+                "battery_cycles": "Hoeveel volledige cycli de accu meegaat, zoals de fabrikant opgeeft (vaak 4000-8000). Een cyclus is de hele capaciteit erin en er weer uit.",
+                "wear_cost": "Kosten van het gebruik van de accu per kWh erin of eruit, als er geen aanschafprijs is ingevuld; een laadcyclus moet meer opleveren dan dit.",
                 "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
                 "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien."
               }
@@ -797,13 +825,15 @@
                 "expensive_share_pct": "Zuinig in de duurste",
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
-                "surplus_threshold_w": "Benodigd overschot"
+                "surplus_threshold_w": "Benodigd overschot",
+                "battery_bridge_w": "Accu mag bijspringen tot"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
-                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken."
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
+                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit."
               }
             },
             "advanced": {
@@ -866,13 +896,15 @@
                 "expensive_share_pct": "Zuinig in de duurste",
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
-                "surplus_threshold_w": "Benodigd overschot"
+                "surplus_threshold_w": "Benodigd overschot",
+                "battery_bridge_w": "Accu mag bijspringen tot"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
-                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken."
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
+                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit."
               }
             },
             "advanced": {
@@ -936,6 +968,7 @@
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
                 "surplus_threshold_w": "Benodigd overschot",
+                "battery_bridge_w": "Accu mag bijspringen tot",
                 "daily_hours": "Draaitijd per dag",
                 "ready_by_time": "Klaar om"
               },
@@ -944,6 +977,7 @@
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
+                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon."
               }
             },
@@ -990,11 +1024,13 @@
               "name": "Zon",
               "data": {
                 "use_solar_surplus": "Zonne-overschot gebruiken",
-                "surplus_threshold_w": "Benodigd overschot"
+                "surplus_threshold_w": "Benodigd overschot",
+                "battery_bridge_w": "Accu mag bijspringen tot"
               },
               "data_description": {
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
-                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken."
+                "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
+                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit."
               }
             },
             "advanced": {
@@ -1437,6 +1473,9 @@
       },
       "ev_connected": {
         "name": "Auto aangesloten"
+      },
+      "negative_price": {
+        "name": "Negatieve prijs"
       }
     }
   },
@@ -1517,6 +1556,16 @@
       "name": "Nu plannen",
       "description": "Berekent de planning opnieuw.",
       "fields": {}
+    },
+    "save_report": {
+      "name": "Overzicht opslaan als PDF",
+      "description": "Schrijft het energieoverzicht van een maand of jaar als PDF in de map homeems/reports van je configuratie (niet bereikbaar via het web). Geeft het pad terug, bijvoorbeeld om het te mailen.",
+      "fields": {
+        "period": {
+          "name": "Periode",
+          "description": "Een maand (2026-11) of een jaar (2026). Leeg: de vorige maand."
+        }
+      }
     }
   },
   "exceptions": {
@@ -1555,6 +1604,67 @@
     },
     "efficiency_test_not_paused": {
       "message": "Er is geen gepauzeerde accutest om te hervatten."
+    },
+    "not_loaded": {
+      "message": "HomeEMS is niet geladen."
+    }
+  },
+  "issues": {
+    "check_grid_blind": {
+      "title": "Netmeter ziet de accu niet",
+      "description": "Als de accu op een vast vermogen laadt of ontlaadt, verandert de netmeter {entity} nauwelijks (verhouding {ratio}, ongeveer 1 verwacht). Kijk of het de meter van het hele huis is (alle fasen, ook de fase van de accu) en of de eenheid klopt (W, niet kW zonder eenheid). HomeEMS regelt de accu op deze meter: zolang dit niet klopt kan hij het net niet op nul houden."
+    },
+    "check_grid_sign": {
+      "title": "Netmeter heeft het verkeerde teken",
+      "description": "Als de accu laadt, gaat de netmeter {entity} omlaag in plaats van omhoog (verhouding {ratio}). HomeEMS verwacht afname van het net als positief. Zet \"Teken netvermogen omdraaien\" aan in de instellingen van HomeEMS."
+    },
+    "check_grid_part": {
+      "title": "Netmeter ziet maar een deel van de accu",
+      "description": "Als de accu van vermogen verandert, beweegt de netmeter {entity} maar {ratio} daarvan mee. Misschien meet hij één fase, of op een ander punt dan de accu. Gebruik een meter van de hele aansluiting."
+    },
+    "check_grid_scale": {
+      "title": "Netmeter toont te veel",
+      "description": "Als de accu van vermogen verandert, beweegt de netmeter {entity} {ratio} keer zo veel mee. Kijk naar de eenheid en of hij iets dubbel optelt."
+    },
+    "check_grid_slow": {
+      "title": "Netmeter is traag",
+      "description": "De netmeter {entity} heeft ongeveer {delay} seconden nodig om een verandering van de accu te laten zien. HomeEMS regelt dan traag en kan doorschieten. Een snellere meter (een P1-lezer die elke seconde meldt) helpt; anders kun je \"Vertraging geijkte meter\" instellen in de instellingen van HomeEMS."
+    },
+    "check_battery_sign": {
+      "title": "Accuvermogen heeft het verkeerde teken",
+      "description": "Het vermogen van {name} ({entity}) is negatief terwijl hij laadt. HomeEMS verwacht laden als positief. Zet \"Sensor toont ontladen als positief\" aan in de instellingen van de accu."
+    },
+    "check_battery_unit": {
+      "title": "Accuvermogen heeft de verkeerde eenheid",
+      "description": "Het vermogen van {name} ({entity}) past niet bij hoe snel de laadtoestand verandert (verhouding {ratio}, ongeveer 1 verwacht). Waarschijnlijk is het kW zonder eenheid, of een andere eenheid. Kijk naar de eenheid."
+    },
+    "check_setpoint_sign": {
+      "title": "Accu doet het omgekeerde van wat HomeEMS vraagt",
+      "description": "Nadat HomeEMS {name} vroeg te laden, ontlaadde hij (of andersom): het instelpunt ({entity}) werkt omgekeerd. Verander \"Instelling: ontladen is positief\" in de instellingen van de accu, of zet HomeEMS in schaduwmodus tot dit is opgelost."
+    },
+    "check_battery_slow": {
+      "title": "Accu reageert traag",
+      "description": "{name} heeft ongeveer {delay} seconden nodig om een nieuw instelpunt te volgen. HomeEMS werkt nog, maar houdt het net minder strak op nul. Stel \"Reactietijd\" in bij de geavanceerde instellingen van de accu."
+    },
+    "check_charger_sign": {
+      "title": "Vermogen van de laadpaal heeft het verkeerde teken",
+      "description": "Het vermogen van {name} ({entity}) is negatief terwijl de auto laadt. HomeEMS verwacht laden als positief. Kijk naar de sensor, of gebruik er een die het opgenomen vermogen toont."
+    },
+    "check_charger_unit": {
+      "title": "Vermogen van de laadpaal heeft de verkeerde eenheid",
+      "description": "Het vermogen van {name} ({entity}) is ongeveer duizend keer kleiner dan zijn stroom zou geven: waarschijnlijk kW zonder eenheid. Kijk naar de eenheid."
+    },
+    "check_charger_scale": {
+      "title": "Laadpaal toont meer vermogen dan kan",
+      "description": "Het vermogen van {name} ({entity}) is veel hoger dan zijn stroom kan geven. Kijk naar de eenheid, en naar het aantal fasen en de spanning in de instellingen."
+    },
+    "check_battery_health": {
+      "title": "Capaciteit van de accu loopt terug",
+      "description": "{name} houdt nu ongeveer {now} kWh vast, {ratio}% van de {start} kWh toen HomeEMS begon met meten. Wat verlies over de jaren is normaal; een snelle daling kan op een fout of een slijtende cel wijzen. Neem contact op met de leverancier, zeker zolang er garantie op zit."
+    },
+    "net_metering_ending": {
+      "title": "Salderen stopt over {days} dagen",
+      "description": "Vanaf {date} wordt teruggeleverde energie niet meer verrekend met wat je afneemt. Dan levert het {price} per kWh op ({cost} terugleverkosten meegerekend). Controleer de terugleververgoeding en terugleverkosten van je contract onder HomeEMS → Configureren → Tarief, zodat de planning met de juiste prijzen rekent. HomeEMS slaat dan meer zonnestroom op in de accu voor de avond in plaats van die terug te leveren."
     }
   }
 }

@@ -565,7 +565,6 @@
               "name": "Geavanceerd",
               "data": {
                 "roundtrip_efficiency": "Rendement heen en terug",
-                "roundtrip_table": "Eigen rendementstabel",
                 "battery_price": "Aanschafprijs van de accu",
                 "battery_cycles": "Aantal cycli",
                 "wear_cost": "Slijtagekosten per kWh",
@@ -576,7 +575,6 @@
               },
               "data_description": {
                 "roundtrip_efficiency": "Deel van de opgenomen energie dat er weer uit komt (geladen en teruggegeven). Alleen een beginwaarde: HomeEMS meet de echte round-trip op elk vermogen zelf (met een slimme stekker als die er is, anders met de accu).",
-                "roundtrip_table": "Optioneel: het rendement heen en terug per vermogen, als vermogen in W : percentage, gescheiden door puntkomma's. Voorbeeld: 350:68; 800:78; 2500:80; 3500:77. Tussen de punten wordt geïnterpoleerd, daarbuiten vlak gehouden. Na invullen wordt hij gebruikt (Accurendement: Eigen tabel); daar kun je ook terugschakelen.",
                 "battery_price": "Optioneel: wat de accu kostte. Met het aantal cycli rekent HomeEMS uit wat elke kWh door de accu kost aan levensduur, en laadt en ontlaadt alleen als het prijsverschil de verliezen plus die slijtage betaalt. 0: gebruik de slijtagekosten hieronder.",
                 "battery_cycles": "Hoeveel volledige cycli de accu meegaat, zoals de fabrikant opgeeft (vaak 4000-8000). Een cyclus is de hele capaciteit erin en er weer uit.",
                 "wear_cost": "Kosten van het gebruik van de accu per kWh erin of eruit, als er geen aanschafprijs is ingevuld; een laadcyclus moet meer opleveren dan dit.",
@@ -600,8 +598,7 @@
         "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
-        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
-        "roundtrip_table_invalid": "De eigen rendementstabel (Geavanceerd) is niet te lezen. Gebruik vermogen in W : percentage, gescheiden door puntkomma's, bijv. 350:68; 800:78; 2500:80 (percentages tussen 30 en 100, elk vermogen één keer)."
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen.",

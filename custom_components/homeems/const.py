@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 
 from homeassistant.const import Platform
 
@@ -189,26 +188,19 @@ EFF_MODE_ROUNDTRIP = "roundtrip"
 EFF_MODE_CURVE = "curve"
 EFF_MODE_MANUAL = "manual"  # the user's own table: round trip per power
 EFF_MODES = [EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODE_CURVE, EFF_MODE_MANUAL]
-CONF_ROUNDTRIP_TABLE = "roundtrip_table"
-_TABLE_PAIR = re.compile(r"(\d+(?:[.,]\d+)?)\s*w?\s*[:=]\s*(\d+(?:[.,]\d+)?)\s*%?", re.IGNORECASE)
+TABLE_MAX_ROWS = 20
 
 
-def parse_roundtrip_table(text: str | None) -> list[tuple[float, float]] | None:
-    """The user's round-trip table, e.g. ``350:68; 800:78; 2500:80`` (power in W : round trip in %), as (W, share)
-    pairs sorted by power. None when empty; ValueError when it cannot be read."""
-    text = (text or "").strip()
-    if not text:
-        return None
-    pairs: dict[float, float] = {}
-    for m in _TABLE_PAIR.finditer(text):
-        w, v = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
-        share = v / 100 if v > 1 else v
-        if w <= 0 or not 0.3 <= share <= 1 or w in pairs:
-            raise ValueError(m.group(0))
-        pairs[w] = share
-    if not pairs or _TABLE_PAIR.sub("", text).strip(" ;,\n\r\t"):
-        raise ValueError(text)
-    return sorted(pairs.items())
+def check_roundtrip_table(points) -> list[tuple[float, float]]:
+    """The user's own round trip per power, as [(power W, percentage), ...]: sorted (W, share) pairs.
+    ValueError when a power is not above 0, a percentage not between 30 and 100, or a power appears twice."""
+    out: dict[float, float] = {}
+    for row in points or []:
+        w, pct = float(row[0]), float(row[1])
+        if not (0 < w <= 100000) or not (30 <= pct <= 100) or w in out or len(out) >= TABLE_MAX_ROWS:
+            raise ValueError(row)
+        out[w] = pct / 100
+    return sorted(out.items())
 # until 1.0: charging and discharging set apart; now only the round trip (their product) is used
 LEGACY_CHARGE_EFF = "charge_efficiency"
 LEGACY_DISCHARGE_EFF_LOW = "discharge_efficiency_low"

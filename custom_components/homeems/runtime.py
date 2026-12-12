@@ -61,8 +61,7 @@ from .const import (
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
     CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
-    CONF_ROUNDTRIP_EFF, CONF_ROUNDTRIP_TABLE, EFF_MODE_CURVE, EFF_MODE_INTERNET, EFF_MODE_MANUAL, EFF_MODES,
-    parse_roundtrip_table, CONF_SETPOINT_ENTITY, roundtrip_setting,
+    CONF_ROUNDTRIP_EFF, EFF_MODE_CURVE, EFF_MODE_INTERNET, EFF_MODE_MANUAL, EFF_MODES, check_roundtrip_table, CONF_SETPOINT_ENTITY, roundtrip_setting,
 )
 from .core.appliance import (
     ACTIVE_STATES, JOB_CANCELLED, JOB_DONE, JOB_IDLE, JOB_RUNNING, JOB_STARTING, JOB_WAITING, Job, JobTracker,
@@ -156,6 +155,7 @@ class BatteryRuntime:
     curve_pct: float = TEST_PCT  # ... and of the charge and discharge test
     eff_mode: str = EFF_MODE_INTERNET  # which efficiency the plan uses: internet, roundtrip or curve
     eff_learning: bool = True  # adjust it with what everyday use measures
+    eff_table: list = field(default_factory=list)  # the user's own round trip per power: [(W, share), ...]
     last_t: float = 0.0
     sold: bool = False  # energy was sold since the last recharge: keep the buffer for the house
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
@@ -1159,12 +1159,25 @@ class HomeEMSRuntime:
         return curve, seen, src, k
 
     def battery_table(self) -> list[tuple[float, float]] | None:
-        """The round trip per power the user entered in the battery settings (None: none, or unreadable)."""
+        """The round trip per power the user entered on the dashboard (None: none)."""
         bat = self.battery
-        try:
-            return parse_roundtrip_table(bat.conf.get(CONF_ROUNDTRIP_TABLE)) if bat else None
-        except ValueError:
-            return None
+        return [(float(w), float(v)) for w, v in bat.eff_table] if bat and bat.eff_table else None
+
+    def set_battery_table(self, points) -> None:
+        """Store the user's own round trip per power ([(W, %), ...]) and use it; an empty table goes back to the
+        published curve. ValueError when a row is wrong."""
+        bat = self.battery
+        if bat is None:
+            raise ValueError("no battery")
+        table = check_roundtrip_table(points)
+        bat.eff_table = table
+        if table:
+            bat.eff_mode = EFF_MODE_MANUAL
+        elif bat.eff_mode == EFF_MODE_MANUAL:
+            bat.eff_mode = EFF_MODE_INTERNET
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
 
     def battery_learned_roundtrip(self) -> float | None:
         """The round trip everyday use measured: over whole cycles by the energy meter, else from the charge and
@@ -2568,9 +2581,10 @@ class HomeEMSRuntime:
             if pc.get("entity") == self.battery.conf.get(CONF_AC_POWER):  # judged again for another plug
                 self.battery.plug_check.restore(pc)
             self.battery.eff_mode = b.get("eff_mode") if b.get("eff_mode") in EFF_MODES else EFF_MODE_INTERNET
-            table = (self.battery.conf.get(CONF_ROUNDTRIP_TABLE) or "").strip()
-            if table and self.battery_table() and b.get("eff_table") != table:
-                self.battery.eff_mode = EFF_MODE_MANUAL  # a table just entered is used (the user may choose otherwise)
+            try:
+                self.battery.eff_table = check_roundtrip_table([(w, v * 100) for w, v in b.get("eff_table") or []])
+            except (TypeError, ValueError, IndexError):
+                self.battery.eff_table = []
             self.battery.eff_learning = bool(b.get("eff_learning", True))
             self.battery.sold = bool(b.get("sold", False))
             self.battery.buffer = None
@@ -2632,7 +2646,7 @@ class HomeEMSRuntime:
                         "plug_check": {**self.battery.plug_check.to_dict(), "entity": self.battery.conf.get(CONF_AC_POWER)},
                         "health": self.battery.health.to_dict(),
                         "eff_mode": self.battery.eff_mode, "eff_learning": self.battery.eff_learning,
-                        "eff_table": (self.battery.conf.get(CONF_ROUNDTRIP_TABLE) or "").strip(),
+                        "eff_table": [[w, v] for w, v in self.battery.eff_table],
                         "trade_margin": self.battery.trade_margin, "trade_reserve": self.battery.trade_reserve,
                         "trade_conf": self._trade_conf(), "sold": self.battery.sold,
                         "ledger": self.battery.ledger.as_dict()} if self.battery else {},

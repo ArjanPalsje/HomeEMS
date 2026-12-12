@@ -200,7 +200,31 @@ def dt_util_now_month() -> str:
     return dt_util.now().strftime("%Y-%m")
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/battery_table", vol.Optional("entry_id"): str,
+    vol.Required("points"): vol.All([vol.ExactSequence([vol.Coerce(float), vol.Coerce(float)])], vol.Length(max=20)),
+})
+@callback
+def ws_battery_table(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Store the user's own round trip per power ([[W, %], ...]; empty: none) and use it."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    if not entries or entries[0].runtime_data.battery is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry with a battery")
+        return
+    rt = entries[0].runtime_data
+    try:
+        rt.set_battery_table(msg["points"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_format", "Power above 0 W, percentage 30-100, each power once")
+        return
+    connection.send_result(msg["id"], {"table": [[round(w), round(v * 100, 1)] for w, v in rt.battery.eff_table]})
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
     websocket_api.async_register_command(hass, ws_report)
+    websocket_api.async_register_command(hass, ws_battery_table)

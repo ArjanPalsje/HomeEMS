@@ -459,27 +459,36 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     assert cc == dc and abs(interp_curve(cc, mid) ** 2 - stats["roundtrip"]) < 0.01
 
 
-def test_roundtrip_table_parsing() -> None:
-    from custom_components.homeems.const import parse_roundtrip_table
+def test_roundtrip_table_check() -> None:
+    from custom_components.homeems.const import check_roundtrip_table
 
-    assert parse_roundtrip_table("") is None and parse_roundtrip_table(None) is None
-    assert parse_roundtrip_table("2500:80; 350:68\n800 W = 78,5 %") == [(350.0, 0.68), (800.0, 0.785), (2500.0, 0.80)]
-    assert parse_roundtrip_table("800:0.78") == [(800.0, 0.78)]
-    for bad in ("hello", "350:68; 350:70", "350:20", "0:80", "350:68; x"):
+    assert check_roundtrip_table([]) == [] and check_roundtrip_table(None) == []
+    assert check_roundtrip_table([[2500, 80], [350, 68], ["800", "78.5"]]) == [(350.0, 0.68), (800.0, 0.785), (2500.0, 0.80)]
+    for bad in ([[350, 68], [350, 70]], [[350, 20]], [[0, 80]], [[350, 101]], [[w, 80] for w in range(1, 22)]):
         with pytest.raises(ValueError):
-            parse_roundtrip_table(bad)
+            check_roundtrip_table(bad)
 
 
 async def test_battery_own_efficiency_table(hass: HomeAssistant, entry: MockConfigEntry,
                                            freezer: FrozenDateTimeFactory) -> None:
-    """The user's own table (power : percentage) is used as entered once chosen; learning leaves it alone."""
+    """The user's own table (power : percentage), saved from the dashboard, is used as entered; learning leaves it
+    alone; it survives a restart; clearing it goes back to the published curve."""
+    from unittest.mock import MagicMock
+
     from custom_components.homeems.core.timeline import interp_curve
+    from custom_components.homeems.websocket import ws_battery_table
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
     bat = rt.battery
-    bat.conf = {**bat.conf, "roundtrip_table": "350:68; 800:78; 2500:80"}
-    rt.set_efficiency_mode("manual")
+    conn = MagicMock()
+    conn.user.is_admin = True  # the sign-in tokens do not survive the frozen clock: call the handler itself
+    ws_battery_table(hass, conn, {"id": 1, "type": "homeems/battery_table", "points": [[350, 120]]})
+    assert conn.send_error.call_args[0][1] == "invalid_format" and bat.eff_mode != "manual"
+    ws_battery_table(hass, conn, {"id": 2, "type": "homeems/battery_table", "points": [[2500, 80], [350, 68], [800, 78]]})
+    assert conn.send_result.call_args[0][1]["table"] == [[350, 68.0], [800, 78.0], [2500, 80.0]]
+    await hass.async_block_till_done()
+    assert bat.eff_mode == "manual" and hass.states.get(_entity(hass, "battery_efficiency_mode")).state == "manual"
     curve, seen = rt.battery_rt_curve()
     assert seen is None and curve == [(350.0, 0.68), (800.0, 0.78), (2500.0, 0.80)]
     cc, dc = rt.battery_eff_curves()
@@ -489,9 +498,26 @@ async def test_battery_own_efficiency_table(hass: HomeAssistant, entry: MockConf
     assert rt.battery_rt_curve()[0] == curve
     info = rt.battery_efficiency_info()
     assert info["source"] == "manual" and info["table"] == [[350, 0.68], [800, 0.78], [2500, 0.8]]
-    # an unreadable table: back to the other curves
-    bat.conf = {**bat.conf, "roundtrip_table": "nonsense"}
-    assert rt.battery_efficiency_info()["source"] != "manual" and rt.battery_efficiency_info()["table"] is None
+    # stored and restored
+    saved = rt._data()
+    assert saved["battery"]["eff_table"] == [[350.0, 0.68], [800.0, 0.78], [2500.0, 0.8]]
+    await rt._save()
+    bat.eff_table = []
+    await rt._restore()
+    assert rt.battery_table() == [(350.0, 0.68), (800.0, 0.78), (2500.0, 0.80)] and bat.eff_mode == "manual"
+    # the other curves can be chosen again; the table stays
+    rt.set_efficiency_mode("internet")
+    assert rt.battery_efficiency_info()["source"] != "manual" and rt.battery_table()
+    # cleared: back to the published curve
+    rt.set_efficiency_mode("manual")
+    ws_battery_table(hass, conn, {"id": 3, "type": "homeems/battery_table", "points": []})
+    assert conn.send_result.call_args[0][0] == 3 and bat.eff_mode == "internet" and rt.battery_table() is None
+    conn.user.is_admin = False  # only an administrator may change it
+    from homeassistant.exceptions import Unauthorized
+
+    with pytest.raises(Unauthorized):
+        ws_battery_table(hass, conn, {"id": 4, "type": "homeems/battery_table", "points": [[800, 78]]})
+    assert rt.battery_table() is None
 
 
 async def test_battery_efficiency_modes_and_learning(hass: HomeAssistant, entry: MockConfigEntry,

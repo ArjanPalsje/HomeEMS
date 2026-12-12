@@ -145,13 +145,14 @@ const hass = {
   themes: { darkMode: false }, states: {}, entities: {},
   fetchWithAuth: async url => { window.lastDownload = url; return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' })); },
   callWS: async msg => { if (msg.type === 'homeems/report') return reportMock(msg.period);
+    if (msg.type === 'homeems/battery_table') { const e = plan.battery.efficiency; e.table = msg.points.length ? msg.points.map(([w, p]) => [w, p / 100]) : null; e.mode = e.table ? 'manual' : 'internet'; e.source = e.table ? 'manual' : 'internet'; plan.created = Date.now(); return { table: msg.points }; }
     if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1; return Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }); },
   callService: async (domain, service, data) => {
     window.calls = (window.calls || []).concat([[domain, service, data]]);
     if (domain === 'switch' && data.entity_id === 'switch.homeems_control') { plan.active = service === 'turn_on'; plan.status = plan.active ? 'active' : 'shadow'; }
     if (domain === 'select' && data.entity_id === 'select.home_battery_mode') plan.battery.mode = data.option;
     if (domain === 'switch' && data.entity_id === 'switch.home_battery_trading') plan.battery.trading = service === 'turn_on';
-    if (domain === 'select' && data.entity_id === 'select.home_battery_efficiency') { plan.battery.efficiency.mode = data.option; plan.battery.efficiency.source = data.option === 'internet' || !plan.battery.efficiency.test_results[data.option] ? 'internet' : data.option; }
+    if (domain === 'select' && data.entity_id === 'select.home_battery_efficiency') { plan.battery.efficiency.mode = data.option; plan.battery.efficiency.source = data.option === 'manual' ? (plan.battery.efficiency.table ? 'manual' : 'internet') : data.option === 'internet' || !plan.battery.efficiency.test_results[data.option] ? 'internet' : data.option; }
     if (domain === 'switch' && data.entity_id === 'switch.home_battery_efficiency_learning') plan.battery.efficiency.learning = service === 'turn_on';
     if (domain === 'button' && data.entity_id === 'button.home_battery_test_pause' && plan.battery.efficiency_test) plan.battery.efficiency_test.state = 'paused';
     if (domain === 'button' && data.entity_id === 'button.home_battery_test_resume' && plan.battery.efficiency_test) plan.battery.efficiency_test.state = 'running';

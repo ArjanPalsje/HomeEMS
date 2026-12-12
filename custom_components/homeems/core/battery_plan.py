@@ -57,6 +57,12 @@ class BatterySpec:
     trade_max_export_w: float = 0.0  # most power to the grid while selling (0 = no own limit)
     sold_since_charge: bool = False  # sold earlier and not recharged since: the reserve already holds now
     wear_cost: float = 0.0
+    # "only discharge when profitable": the energy and what it cost now (the charge cost ledger) and the round trip.
+    # Set (gate_roundtrip not None): no discharge in a slot whose import price does not beat the cost of the stored
+    # energy (per kWh given back, with wear), following that cost through the charges the plan makes
+    gate_energy_kwh: float = 0.0
+    gate_cost: float = 0.0
+    gate_roundtrip: float | None = None
     terminal_factor: float = 0.9
     energy_step_kwh: float = 0.0  # 0 = automatic
 
@@ -146,7 +152,49 @@ def optimise(
     max_import_w: float,
     max_export_w: float,
 ) -> BatteryPlan:
-    """Cheapest battery schedule for ``slots``."""
+    """Cheapest battery schedule for ``slots``; with the economic gate, without discharging where it does not pay
+    against the cost of the stored energy (which the plan's own charging changes: solved again until it holds)."""
+    plan = _optimise(slots, battery, max_import_w, max_export_w, frozenset())
+    if battery.gate_roundtrip is None or not plan.valid:
+        return plan
+    blocked: frozenset[int] = frozenset()
+    for k in range(4):
+        found = gated_slots(slots, plan, battery)
+        if found == blocked or (k and found <= blocked):
+            break
+        blocked = found if k == 0 else blocked | found  # grows from the second round: always ends
+        plan = _optimise(slots, battery, max_import_w, max_export_w, blocked)
+    return plan
+
+
+def gated_slots(slots: Sequence[Slot], plan: BatteryPlan, b: BatterySpec) -> frozenset[int]:
+    """The slots where discharging does not pay against what the stored energy cost, following that cost through
+    the plan: charging adds energy at the price paid (grid) or the export price missed (sun), discharging takes it
+    out at the average."""
+    rt = max(0.01, b.gate_roundtrip or 1.0)
+    energy, cost = max(0.0, b.gate_energy_kwh), max(0.0, b.gate_cost)
+    out = set()
+    for k, (s, d) in enumerate(zip(slots, plan.dispatch)):
+        if energy > 0.05 and s.import_price <= cost / energy / rt + b.wear_cost:
+            out.add(k)
+        h = s.hours
+        if d.battery_w > 0:
+            cost += (d.solar_charge_w * max(0.0, s.export_price) + d.grid_charge_w * max(0.0, s.import_price)) * h / 1000
+            energy += d.battery_w * h / 1000
+        elif d.battery_w < 0 and energy > 0:
+            take = min(energy, -d.battery_w * h / 1000)
+            cost -= take * cost / energy
+            energy -= take
+    return frozenset(out)
+
+
+def _optimise(
+    slots: Sequence[Slot],
+    battery: BatterySpec,
+    max_import_w: float,
+    max_export_w: float,
+    blocked: frozenset[int],
+) -> BatteryPlan:
     if not slots:
         return BatteryPlan(False, "no_slots")
     b = battery
@@ -209,7 +257,7 @@ def optimise(
     reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
     refilled = reserve + 0.5 * (capacity - reserve)  # charged this far again: the buffer is free for the house
     stages = []
-    for s in slots:
+    for k, s in enumerate(slots):
         h = s.hours
         net = s.load_w + s.fixed_load_w - s.solar_w
         supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
@@ -219,6 +267,8 @@ def optimise(
         if sell:
             limit = b.max_discharge_w if b.trade_max_export_w <= 0 else max(supp, net + b.trade_max_export_w)
             max_dis_w = min(b.max_discharge_w, max(max_dis_w, limit))
+        if k in blocked:
+            max_dis_w = 0.0  # discharging does not pay against what the stored energy cost
         if b.allow_grid_charge:
             max_ch_w = b.max_charge_w
         else:

@@ -218,10 +218,11 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
     if action == "discharge":
         if buffer_hold:
             return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="trade_buffer")
-        return BatteryDecision(
-            "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,
-            target_w=target, reason="economic_hold" if gate_blocked else "plan_discharge",
-        )
+        # no economic gate here: the plan already weighed this slot against refilling later (losses and wear
+        # included). The gate compares with what the stored energy once cost, which says nothing when tonight's
+        # charge is cheaper, and it would leave a planned discharge undone
+        return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target,
+                               reason="plan_discharge")
     # hold / idle / charge_solar: store surplus, keep the energy for later
     return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="plan_hold")
 

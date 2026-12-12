@@ -459,6 +459,41 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     assert cc == dc and abs(interp_curve(cc, mid) ** 2 - stats["roundtrip"]) < 0.01
 
 
+def test_roundtrip_table_parsing() -> None:
+    from custom_components.homeems.const import parse_roundtrip_table
+
+    assert parse_roundtrip_table("") is None and parse_roundtrip_table(None) is None
+    assert parse_roundtrip_table("2500:80; 350:68\n800 W = 78,5 %") == [(350.0, 0.68), (800.0, 0.785), (2500.0, 0.80)]
+    assert parse_roundtrip_table("800:0.78") == [(800.0, 0.78)]
+    for bad in ("hello", "350:68; 350:70", "350:20", "0:80", "350:68; x"):
+        with pytest.raises(ValueError):
+            parse_roundtrip_table(bad)
+
+
+async def test_battery_own_efficiency_table(hass: HomeAssistant, entry: MockConfigEntry,
+                                           freezer: FrozenDateTimeFactory) -> None:
+    """The user's own table (power : percentage) is used as entered once chosen; learning leaves it alone."""
+    from custom_components.homeems.core.timeline import interp_curve
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    bat.conf = {**bat.conf, "roundtrip_table": "350:68; 800:78; 2500:80"}
+    rt.set_efficiency_mode("manual")
+    curve, seen = rt.battery_rt_curve()
+    assert seen is None and curve == [(350.0, 0.68), (800.0, 0.78), (2500.0, 0.80)]
+    cc, dc = rt.battery_eff_curves()
+    assert abs(interp_curve(cc, 800) * interp_curve(dc, 800) - 0.78) < 1e-9
+    bat.energy.charge_runs = bat.energy.discharge_runs = 3
+    bat.energy.charge_kwh_per_pct, bat.energy.discharge_kwh_per_pct = 0.1, 0.06  # learning would say 0.6
+    assert rt.battery_rt_curve()[0] == curve
+    info = rt.battery_efficiency_info()
+    assert info["source"] == "manual" and info["table"] == [[350, 0.68], [800, 0.78], [2500, 0.8]]
+    # an unreadable table: back to the other curves
+    bat.conf = {**bat.conf, "roundtrip_table": "nonsense"}
+    assert rt.battery_efficiency_info()["source"] != "manual" and rt.battery_efficiency_info()["table"] is None
+
+
 async def test_battery_efficiency_modes_and_learning(hass: HomeAssistant, entry: MockConfigEntry,
                                                     freezer: FrozenDateTimeFactory) -> None:
     """Published curve, round-trip test or charge and discharge test; learning from use sets the level in each."""

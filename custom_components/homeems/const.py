@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from homeassistant.const import Platform
 
 DOMAIN = "homeems"
@@ -185,7 +187,28 @@ CONF_ROUNDTRIP_EFF = "roundtrip_efficiency"
 EFF_MODE_INTERNET = "internet"
 EFF_MODE_ROUNDTRIP = "roundtrip"
 EFF_MODE_CURVE = "curve"
-EFF_MODES = [EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODE_CURVE]
+EFF_MODE_MANUAL = "manual"  # the user's own table: round trip per power
+EFF_MODES = [EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODE_CURVE, EFF_MODE_MANUAL]
+CONF_ROUNDTRIP_TABLE = "roundtrip_table"
+_TABLE_PAIR = re.compile(r"(\d+(?:[.,]\d+)?)\s*w?\s*[:=]\s*(\d+(?:[.,]\d+)?)\s*%?", re.IGNORECASE)
+
+
+def parse_roundtrip_table(text: str | None) -> list[tuple[float, float]] | None:
+    """The user's round-trip table, e.g. ``350:68; 800:78; 2500:80`` (power in W : round trip in %), as (W, share)
+    pairs sorted by power. None when empty; ValueError when it cannot be read."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    pairs: dict[float, float] = {}
+    for m in _TABLE_PAIR.finditer(text):
+        w, v = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
+        share = v / 100 if v > 1 else v
+        if w <= 0 or not 0.3 <= share <= 1 or w in pairs:
+            raise ValueError(m.group(0))
+        pairs[w] = share
+    if not pairs or _TABLE_PAIR.sub("", text).strip(" ;,\n\r\t"):
+        raise ValueError(text)
+    return sorted(pairs.items())
 # until 1.0: charging and discharging set apart; now only the round trip (their product) is used
 LEGACY_CHARGE_EFF = "charge_efficiency"
 LEGACY_DISCHARGE_EFF_LOW = "discharge_efficiency_low"

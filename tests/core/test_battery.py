@@ -304,6 +304,8 @@ def test_plan_economic_gate_follows_the_stored_cost():
     eve, night = [0.38, 0.385, 0.37], [0.26, 0.26]
     prices = eve + night + eve
     sl = slots_from(prices, load=900)
+    for x in sl[5:]:
+        x.load_w = 2500  # a busy second evening: worth charging for at night
     gate = dict(soc=45, capacity_kwh=7.0, max_charge_w=3500, max_discharge_w=3500, charge_efficiency=0.89,
                 discharge_efficiency=((0, 0.89),), energy_step_kwh=0.05, terminal_factor=0.0)
     free = optimise(sl, spec(**gate), 10000, 10000)

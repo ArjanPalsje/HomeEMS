@@ -408,7 +408,7 @@
         "data_description": {
           "pi_target_w": "Usually 0 W.",
           "settle_s": "After a change, wait this long before correcting again.",
-          "economic_gate": "Compare the current price with the cost of the stored energy.",
+          "economic_gate": "Without a valid plan or in zero-grid mode: compare the current price with the cost of the stored energy. A plan already weighs each discharge against refilling later.",
           "terminal_factor": "Fraction of the average price that energy still in the battery is worth at the end of the horizon."
         }
       },
@@ -565,6 +565,7 @@
               "name": "Advanced",
               "data": {
                 "roundtrip_efficiency": "Round trip efficiency",
+                "roundtrip_table": "Own efficiency table",
                 "battery_price": "Purchase price of the battery",
                 "battery_cycles": "Number of cycles",
                 "wear_cost": "Wear cost per kWh",
@@ -575,6 +576,7 @@
               },
               "data_description": {
                 "roundtrip_efficiency": "Share of the energy taken in that comes back out (charged and given back). Only a starting value: HomeEMS measures the real round trip at every power itself (with a smart plug when there is one, else with the battery).",
+                "roundtrip_table": "Optional: the round trip per power, as power in W : percentage, separated by semicolons. Example: 350:68; 800:78; 2500:80; 3500:77. Between the points it is interpolated, beyond them held flat. Once entered it is used (Battery efficiency: Own table); you can switch back there.",
                 "battery_price": "Optional: what the battery cost (in your currency). With the number of cycles, HomeEMS works out what each kWh through the battery costs in lifetime, and only charges and discharges when the price difference pays for the losses plus that wear. 0: use the wear cost below.",
                 "battery_cycles": "How many full cycles the battery lasts, as the manufacturer states (often 4000-8000). A cycle is the whole capacity in and out again.",
                 "wear_cost": "Cost of using the battery per kWh in or out, when no purchase price is set; a charge cycle must earn more than this.",
@@ -598,7 +600,8 @@
         "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
-        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
+        "roundtrip_table_invalid": "The own efficiency table (Advanced) cannot be read. Use power in W : percentage, separated by semicolons, e.g. 350:68; 800:78; 2500:80 (percentages between 30 and 100, each power once)."
       },
       "abort": {
         "reconfigure_successful": "Saved.",
@@ -1366,7 +1369,8 @@
         "state": {
           "internet": "Published curve (internet)",
           "roundtrip": "Round-trip test",
-          "curve": "Charge and discharge test"
+          "curve": "Charge and discharge test",
+          "manual": "Own table"
         }
       }
     },

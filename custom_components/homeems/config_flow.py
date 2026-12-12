@@ -63,7 +63,7 @@ from .const import (
     CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN,
     CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_BRIDGE_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
     KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
-    CONF_ROUNDTRIP_EFF, roundtrip_setting,
+    CONF_ROUNDTRIP_EFF, CONF_ROUNDTRIP_TABLE, parse_roundtrip_table, roundtrip_setting,
 )
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
@@ -707,6 +707,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             }, True),
             ("advanced", {
                 _req(CONF_ROUNDTRIP_EFF, c): _num(0.5, 1, 0.01),
+                _opt(CONF_ROUNDTRIP_TABLE, c): TEXT,
                 _req(CONF_BATTERY_PRICE, c): _num(0, 100000, 1),
                 _req(CONF_BATTERY_CYCLES, c): _num(100, 20000, 100),
                 _req(CONF_WEAR_COST, c): _num(0, 1, 0.001),
@@ -727,6 +728,10 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             errors[CONF_DIRECTION_ENTITY] = "direction_required"
         if float(data.get(CONF_MIN_SOC, 0)) >= float(data.get(CONF_MAX_SOC, 100)):
             errors[CONF_MIN_SOC] = "min_above_max"
+        try:
+            parse_roundtrip_table(data.get(CONF_ROUNDTRIP_TABLE))
+        except ValueError:
+            errors[CONF_ROUNDTRIP_TABLE] = "roundtrip_table_invalid"
         return errors
 
 

@@ -109,10 +109,15 @@ def test_decide_modes():
     assert d.max_discharge_w == 0
     d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="charge_grid", plan_battery_w=2500, **base))
     assert d.kind == "fixed" and d.setpoint_w == 2000  # limited by headroom
-    # economic gate: price 0.20 below stored cost 0.20/0.9
-    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", current_import_price=0.20,
-                             avg_charge_cost=0.20, **base))
+    # economic gate: price 0.20 below stored cost 0.20/0.9 blocks only without a plan or in zero-grid mode
+    gate = dict(current_import_price=0.20, avg_charge_cost=0.20, **base)
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=False, **gate))
     assert d.max_discharge_w == 0 and d.reason == "economic_hold"
+    d = decide(BatteryInputs(MODE_ZERO_GRID, **gate))
+    assert d.max_discharge_w == 0 and d.reason == "economic_hold"
+    # a planned discharge goes ahead: the plan already compared it with refilling later
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", **gate))
+    assert d.max_discharge_w == 3000 and d.reason == "plan_discharge"
     d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", protected_load_w=3500, **base))
     assert d.target_w == 3500
 
@@ -290,3 +295,24 @@ def test_an_empty_battery_does_not_jump_to_the_trading_reserve_in_one_slot():
     assert all(d.battery_w <= 3344 + 1e-6 for d in plan.dispatch)
     socs = [0.0] + [d.soc for d in plan.dispatch]
     assert all(b - a <= 3344 * 0.25 / 1000 / 7 * 100 + 1e-6 for a, b in zip(socs, socs[1:]))
+
+
+def test_plan_economic_gate_follows_the_stored_cost():
+    """With the gate on the plan shows no discharge the control would refuse: evening prices below what the stored
+    energy cost (bought at 0.315, round trip 0.79 → 0.399 per kWh back) stay unused until the cheap night charge;
+    after it the cheaper energy covers the next evening."""
+    eve, night = [0.38, 0.385, 0.37], [0.26, 0.26]
+    prices = eve + night + eve
+    sl = slots_from(prices, load=900)
+    gate = dict(soc=45, capacity_kwh=7.0, max_charge_w=3500, max_discharge_w=3500, charge_efficiency=0.89,
+                discharge_efficiency=((0, 0.89),), energy_step_kwh=0.05, terminal_factor=0.0)
+    free = optimise(sl, spec(**gate), 10000, 10000)
+    assert [d.action for d in free.dispatch[:3]] == ["discharge"] * 3  # the plain plan uses it tonight
+    stored = 7.0 * 0.45
+    plan = optimise(sl, spec(**gate, gate_energy_kwh=stored, gate_cost=stored * 0.315, gate_roundtrip=0.79), 10000, 10000)
+    assert all(d.battery_w > -1 for d in plan.dispatch[:3]) and plan.dispatch[0].action == "hold"
+    assert any(d.action == "charge_grid" for d in plan.dispatch[3:5])
+    assert any(d.action == "discharge" for d in plan.dispatch[5:])  # after the charge the average is low enough
+    # cheap stored energy: no gate effect
+    cheap = optimise(sl, spec(**gate, gate_energy_kwh=stored, gate_cost=stored * 0.20, gate_roundtrip=0.79), 10000, 10000)
+    assert [d.action for d in cheap.dispatch[:3]] == ["discharge"] * 3

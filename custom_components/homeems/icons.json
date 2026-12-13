@@ -81,7 +81,7 @@
         "default": "mdi:battery-arrow-up"
       },
       "ev_min_soc": {
-        "default": "mdi:battery-alert"
+        "default": "mdi:battery-arrow-up"
       },
       "ev_energy_target": {
         "default": "mdi:lightning-bolt"
@@ -94,6 +94,15 @@
       },
       "battery_curve_test_step": {
         "default": "mdi:percent"
+      },
+      "ev_max_current": {
+        "default": "mdi:current-ac"
+      },
+      "ev_price_cap": {
+        "default": "mdi:cash-lock"
+      },
+      "ev_priority_kwh": {
+        "default": "mdi:car-electric"
       }
     },
     "time": {

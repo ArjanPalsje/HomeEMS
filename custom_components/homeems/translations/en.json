@@ -494,13 +494,21 @@
                 "min_soc_entity": "Lowest state of charge from the battery",
                 "max_soc": "Highest state of charge",
                 "max_soc_entity": "Highest state of charge from the battery",
-                "allow_grid_charge": "Charge from the grid when cheap"
+                "allow_grid_charge": "Charge from the grid when cheap",
+                "battery_charges_car": "Charge car using battery",
+                "care_mode": "Battery Care Mode",
+                "care_min_soc": "Battery Care Mode: lower limit",
+                "care_max_soc": "Battery Care Mode: upper limit"
               },
               "data_description": {
                 "min_soc": "HomeEMS never discharges below this.",
                 "min_soc_entity": "Optional: follow the discharge limit set in the battery itself. Overrides the value above.",
                 "max_soc": "HomeEMS never charges above this.",
-                "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above."
+                "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above.",
+                "care_mode": "Keep the battery between the two limits below whenever that costs nothing: kind to its lifetime. Going further is still allowed when it saves money. On a day whose sun can clearly fill the battery, it may go down to the lowest state of charge in the night before and be filled to the top by that sun.",
+                "care_min_soc": "Preferred lowest state of charge, e.g. 20 %.",
+                "care_max_soc": "Preferred highest state of charge, e.g. 80 %.",
+                "battery_charges_car": "No: the battery covers only the house; the car is charged from the grid and the sun. Yes: the battery may also help charge the car."
               }
             },
             "grid_guard": {
@@ -511,9 +519,9 @@
                 "battery_phase": "Phase of the battery"
               },
               "data_description": {
-                "grid_guard": "When the house draws more than the connection allows, the EV charger is turned down first. If the current on the battery's phase still goes above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. A car that would have to stop keeps charging at its minimum while the battery covers its phase.",
+                "grid_guard": "When the house draws more than the connection allows, the EV charger is turned down first. If the current on the battery's phase still goes above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. A car that would have to stop keeps charging at its minimum while the battery covers its phase. With three phases set under Grid connection you also choose the battery's phase here.",
                 "grid_guard_a": "The current the battery keeps its phase below, e.g. 27 A on a 1x25 A connection. Empty: the main fuse + 2 A.",
-                "battery_phase": "With three phases coming in: the phase the battery is connected to. It can only relieve that phase, so put the charger on the same phase (or use a three-phase charger)."
+                "battery_phase": "With three phases coming in: the phase the battery is connected to. It can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection is set to three phases."
               }
             },
             "trading": {
@@ -1195,7 +1203,6 @@
       "options": {
         "off": "Off",
         "solar": "Solar only",
-        "min_solar": "Minimum + solar",
         "normal": "Normal",
         "fast": "Fast",
         "smart": "Smart (cheapest)"
@@ -1369,7 +1376,6 @@
         "state": {
           "off": "Off",
           "solar": "Solar only",
-          "min_solar": "Minimum + solar",
           "normal": "Normal",
           "fast": "Fast",
           "smart": "Smart (cheapest)"
@@ -1390,7 +1396,7 @@
         "name": "Target state of charge"
       },
       "ev_min_soc": {
-        "name": "Minimum state of charge"
+        "name": "Priority charge to"
       },
       "ev_energy_target": {
         "name": "Energy to charge"
@@ -1415,6 +1421,15 @@
       },
       "battery_curve_test_step": {
         "name": "Charge and discharge test: step"
+      },
+      "ev_max_current": {
+        "name": "Max charging current"
+      },
+      "ev_price_cap": {
+        "name": "Only charge below"
+      },
+      "ev_priority_kwh": {
+        "name": "Priority charge (kWh, without state of charge)"
       }
     },
     "time": {

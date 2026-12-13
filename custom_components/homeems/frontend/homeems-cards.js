@@ -24,7 +24,7 @@ const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/
 const I18N = {
   en: {
     status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
-    tab_overview: 'Overview', tab_planning: 'Planning', tab_devices: 'Devices', tab_charging: 'Charging sessions', tab_advanced: 'Advanced', adv_battery: 'Home battery', adv_solar: 'Solar panels', adv_charger: 'EV charger', adv_appliance: 'Appliance', adv_load: 'Controlled device', adv_monitor: 'Measured device', adv_none: 'No technical details for this device yet.', adv_empty: 'No devices yet: add them in the HomeEMS settings.',
+    tab_overview: 'Overview', tab_planning: 'Planning', tab_devices: 'Devices', tab_charging: 'EV charger', tab_advanced: 'Advanced', adv_battery: 'Home battery', adv_solar: 'Solar panels', adv_charger: 'EV charger', adv_appliance: 'Appliance', adv_load: 'Controlled device', adv_monitor: 'Measured device', adv_none: 'No technical details for this device yet.', adv_empty: 'No devices yet: add them in the HomeEMS settings.',
     subtitle: 'Home energy management', live: 'Live', today_v: 'Today: {v}', today_imp: 'Today: {i} import', today_exp: ' · {e} export',
     today_charged: 'Today: {v} charged', en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
     en_total: 'Total: {g} generated · {u} used', en_expect: 'Expected: {g} generated · {u} used', en_solar: 'Solar', en_use: 'Use', en_bat: 'Battery (charging)',
@@ -59,7 +59,7 @@ const I18N = {
     ev_charge_at: 'charges from {t}', ev_need: '{v} kWh needed', ev_short: '{v} kWh short before departure',
     soc_est: 'estimated', target: 'target {v}%', comfort: 'Comfort', temp_now: 'Now', target_temp: 'Target',
     run_today: '{a} of {b} h done', run_left: 'ready by {t}', hours_day: 'Hours per day', controlled: 'Controlled by HomeEMS',
-    plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', mode: 'Mode', target_soc: 'Target', dep: 'Departure',
+    plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', mode: 'Mode', target_soc: 'Charge target', dep: 'Departure',
     extra: 'extra', eco: 'saving', on_lbl: 'on',
     grid_series: 'Grid (+ import / − export)', saves_short: 'Saves over the next {h} h:', why_solar: 'with solar surplus',
     why_price: 'power is {l} then ({p})', st_charge_grid: '{n} charges from the grid', st_charge_solar: '{n} stores solar power',
@@ -71,6 +71,8 @@ const I18N = {
     r_plan_grid_charge: 'Charging from the grid: one of the cheapest moments in the plan.',
     r_plan_discharge: 'Supplying the house: the price is high now, so the stored energy is worth most now.',
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
+    r_care_floor: 'Battery Care Mode: at its lower limit; it keeps the rest unless using it pays.',
+    r_care_full: 'Battery Care Mode: at its upper limit; it stores more only when that pays or the sun will fill it anyway.',
     r_grid_guard: 'Helping the grid connection: the current on its phase went above the limit, so it discharges extra.',
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
     r_plan_export: 'Selling to the grid: the house needs little and the export price is high now.',
@@ -82,15 +84,15 @@ const I18N = {
     r_no_plan: 'No plan yet: keeping the grid at zero.', r_full: 'Battery is full.', r_manual_charge: 'Charging (manual mode).',
     r_hold: 'Holding (manual mode).', r_mode_off: 'Battery control is off.', r_soc_unknown: 'Battery charge unknown: standing by.',
     // charger reasons
-    c_not_connected: 'No car connected.', c_mode_off: 'Charging is off.', c_below_min_soc: 'Below the minimum charge: charging at full power.',
-    c_full: 'Car is full.', c_solar: 'Charging with solar surplus.', c_min_solar: 'Charging at minimum current plus solar surplus.',
+    c_not_connected: 'No car connected.', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
+    c_full: 'Car is full.', c_solar: 'Charging with solar surplus.',
     c_target_reached: 'Target reached.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
     c_planned: 'Charging now: a planned cheap moment.', c_waiting_for_cheap_slot: 'Waiting for a cheaper moment.',
     // appliance status
     s_idle: 'Idle', s_waiting: 'Planned', s_starting: 'Starting', s_running: 'Running', s_done: 'Done', s_uncertain: 'Uncertain',
     s_expired: 'Expired', s_failed: 'Failed', s_cancelled: 'Cancelled',
     m_auto: 'Automatic', m_zero_grid: 'Zero on the meter', m_charge: 'Charge', m_hold: 'Hold', m_off: 'Off',
-    e_off: 'Off', e_solar: 'Solar', e_min_solar: 'Min + solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart',
+    e_off: 'Off', e_solar: 'Solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart', md_off: 'Off: the car is not charged, not even the priority charge.', md_solar: 'Solar: charges only on surplus solar power, up to a full battery.', md_smart: 'Smart: reaches the target by the departure time in the cheapest hours, and uses surplus solar power on top.', md_normal: 'Normal: charges right away at full current up to the target.', md_fast: 'Fast: charges right away at full current up to the target; the home battery gives way to the car on the grid connection.',
     cheap_exp: 'cheap → expensive', measured_line: 'measured', expected_line: 'expected', off_scale: 'below the scale', trade_margin: 'Min. profit per kWh', trade_reserve: 'Buffer on top of house use',
     fl_title: 'Right now', fl_solar: 'Solar', fl_grid: 'Grid', fl_bat: 'Battery', fl_house: 'House', fl_ev: 'Car', fl_charger: 'Charger', fl_dev: 'Appliances',
     fl_import: 'import', fl_export: 'export', fl_charging: 'charging', fl_discharging: 'discharging', fl_idle: 'idle',
@@ -143,7 +145,7 @@ const I18N = {
   },
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
-    tab_overview: 'Overzicht', tab_planning: 'Planning', tab_devices: 'Apparaten', tab_charging: 'Laadsessies', tab_advanced: 'Geavanceerd', adv_battery: 'Thuisbatterij', adv_solar: 'Zonnepanelen', adv_charger: 'Laadpaal', adv_appliance: 'Apparaat', adv_load: 'Gestuurd apparaat', adv_monitor: 'Gemeten apparaat', adv_none: 'Nog geen technische details voor dit apparaat.', adv_empty: 'Nog geen apparaten: voeg ze toe in de instellingen van HomeEMS.',
+    tab_overview: 'Overzicht', tab_planning: 'Planning', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_advanced: 'Geavanceerd', adv_battery: 'Thuisbatterij', adv_solar: 'Zonnepanelen', adv_charger: 'Laadpaal', adv_appliance: 'Apparaat', adv_load: 'Gestuurd apparaat', adv_monitor: 'Gemeten apparaat', adv_none: 'Nog geen technische details voor dit apparaat.', adv_empty: 'Nog geen apparaten: voeg ze toe in de instellingen van HomeEMS.',
     subtitle: 'Energie Management Systeem', live: 'Live', today_v: 'Vandaag: {v}', today_imp: 'Vandaag: {i} afname', today_exp: ' · {e} terug',
     today_charged: 'Vandaag: {v} geladen', en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
     en_total: 'Totaal: {g} opgewekt · {u} verbruikt', en_expect: 'Verwacht: {g} opgewekt · {u} verbruik', en_solar: 'Zon', en_use: 'Verbruik', en_bat: 'Accu (laden)',
@@ -178,7 +180,7 @@ const I18N = {
     ev_charge_at: 'laadt vanaf {t}', ev_need: '{v} kWh nodig', ev_short: '{v} kWh tekort voor vertrek',
     soc_est: 'geschat', target: 'doel {v}%', comfort: 'Comfort', temp_now: 'Nu', target_temp: 'Doel',
     run_today: '{a} van {b} uur gedraaid', run_left: 'klaar om {t}', hours_day: 'Uren per dag', controlled: 'Gestuurd door HomeEMS',
-    plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', mode: 'Modus', target_soc: 'Doel', dep: 'Vertrek',
+    plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', mode: 'Modus', target_soc: 'Laaddoel', dep: 'Vertrek',
     extra: 'extra', eco: 'zuinig', on_lbl: 'aan',
     grid_series: 'Net (+ afname / − teruglevering)', saves_short: 'Bespaart de komende {h} uur:', why_solar: 'met zonne-overschot',
     why_price: 'stroom is dan {l} ({p})', st_charge_grid: '{n} laadt van het net', st_charge_solar: '{n} slaat zonnestroom op',
@@ -189,6 +191,8 @@ const I18N = {
     r_plan_grid_charge: 'Laden van het net: een van de goedkoopste momenten in de planning.',
     r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu het meest waard.',
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
+    r_care_floor: 'Battery Care Mode: op de ondergrens; de rest blijft staan tenzij gebruiken loont.',
+    r_care_full: 'Battery Care Mode: op de bovengrens; meer opslaan alleen als dat loont of de zon hem toch vol laadt.',
     r_grid_guard: 'Helpt de netaansluiting: de stroom op zijn fase kwam boven de grens, dus ontlaadt hij extra.',
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
     r_plan_export: 'Verkoopt aan het net: het huis heeft weinig nodig en de terugleverprijs is nu hoog.',
@@ -199,14 +203,14 @@ const I18N = {
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
     r_no_plan: 'Nog geen planning: houdt het net op nul.', r_full: 'Accu is vol.', r_manual_charge: 'Laadt (handmatige modus).',
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
-    c_not_connected: 'Geen auto aangesloten.', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Onder de minimale lading: laadt op vol vermogen.',
-    c_full: 'Auto is vol.', c_solar: 'Laadt met zonne-overschot.', c_min_solar: 'Laadt met minimale stroom plus zonne-overschot.',
+    c_not_connected: 'Geen auto aangesloten.', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
+    c_full: 'Auto is vol.', c_solar: 'Laadt met zonne-overschot.',
     c_target_reached: 'Doel bereikt.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
     c_planned: 'Laadt nu: een gepland goedkoop moment.', c_waiting_for_cheap_slot: 'Wacht op een goedkoper moment.',
     s_idle: 'Inactief', s_waiting: 'Gepland', s_starting: 'Starten', s_running: 'Bezig', s_done: 'Klaar', s_uncertain: 'Onzeker',
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
     m_auto: 'Automatisch', m_zero_grid: 'Nul op de meter', m_charge: 'Laden', m_hold: 'Vasthouden', m_off: 'Uit',
-    e_off: 'Uit', e_solar: 'Zon', e_min_solar: 'Min + zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim',
+    e_off: 'Uit', e_solar: 'Zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim', md_off: 'Uit: de auto wordt niet geladen, ook niet de voorranglading.', md_solar: 'Zon: laadt alleen op overschot aan zonnestroom, tot een volle accu.', md_smart: 'Slim: haalt het doel vóór de vertrektijd in de goedkoopste uren en gebruikt daarnaast overschot aan zonnestroom.', md_normal: 'Normaal: laadt direct op volle stroom tot het doel.', md_fast: 'Snel: laadt direct op volle stroom tot het doel; de thuisaccu maakt ruimte op de netaansluiting voor de auto.',
     cheap_exp: 'goedkoop → duur', measured_line: 'gemeten', expected_line: 'verwacht', off_scale: 'onder de schaal', trade_margin: 'Min. winst per kWh', trade_reserve: 'Buffer bovenop huisverbruik',
     fl_title: 'Nu', fl_solar: 'Zon', fl_grid: 'Net', fl_bat: 'Accu', fl_house: 'Huis', fl_ev: 'Auto', fl_charger: 'Laadpaal', fl_dev: 'Apparaten',
     fl_import: 'afname', fl_export: 'teruglevering', fl_charging: 'laadt', fl_discharging: 'ontlaadt', fl_idle: 'rust',
@@ -291,7 +295,7 @@ const BUDGET_COLORS = {
   dark: { limit: '#ec5d5e', house: '#5b7ff0', buffer: '#e0a800', trade: '#a970e0' },
 };
 const BATTERY_MODES = ['auto', 'zero_grid', 'charge', 'hold', 'off'];
-const EV_MODES = ['off', 'solar', 'min_solar', 'smart', 'normal', 'fast'];
+const EV_MODES = ['off', 'solar', 'smart', 'normal', 'fast'];
 
 /* ------------------------------------------------------------------ shared data store */
 const Store = {
@@ -1931,10 +1935,27 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       ${c.connected ? `<div class="sect">${esc(f.s('next_hours', { h: this.hours }))}</div>${this._strip(d, f, slots, { val: s => kw(s) / peak, color: () => p.devices, mark: c.departure,
         key: [`<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('charging'))}</span>`, c.departure ? `<span>▏${esc(f.s('dep'))} ${esc(f.time(c.departure))}</span>` : ''] })}` : ''}
       ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
+      ${EV_MODES.includes(c.mode) ? `<div class="why" style="font-size:.85em">${esc(f.s('md_' + c.mode))}</div>` : ''}
       ${this._row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`) : esc(f.pct(c.target_soc)))}
-      ${e.ev_min_soc ? this._row(f.s('min_soc'), this._stepper(f.pct(c.min_soc), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`)) : ''}
+      ${e.ev_energy_target && c.soc == null ? this._row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`)) : ''}
+      ${e.ev_min_soc ? this._row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`)) : ''}
       ${this._row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure ? f.hm(c.departure) : '')}" data-act="time|${e.ev_departure}">` : esc(f.time(c.departure)))}
+      ${this._config.settings ? this._evSettings(c, e, f) : ''}
     </div>`;
+  }
+  // the charger's own settings (the charging tab): maximum current, price limit, priority without a state of charge
+  _evSettings(c, e, f) {
+    const rows = [`<div class="sect">${esc(f.s('ev_settings'))}</div>`];
+    if (e.ev_max_current) rows.push(this._row(f.s('max_current'), this._stepper(`${f.n1(c.max_current_a)} A`,
+      `num|${e.ev_max_current}|${c.max_current_a}|1|${c.min_current_a ?? 6}|${c.max_current_conf ?? 32}`)));
+    if (e.ev_price_cap) rows.push(this._row(f.s('price_cap'), this._stepper(c.price_cap > 0 ? f.price(c.price_cap) : f.s('no_limit'),
+      `num|${e.ev_price_cap}|${c.price_cap || 0}|0.01|0|2`)));
+    if (e.ev_priority_kwh) rows.push(this._row(f.s('prio_kwh'), this._stepper(c.priority_kwh > 0 ? `${f.n1(c.priority_kwh)} kWh` : f.s('ev_off'),
+      `num|${e.ev_priority_kwh}|${c.priority_kwh || 0}|1|0|100`)));
+    if (c.connected && c.session_kwh != null) rows.push(this._row(f.s('session_kwh'), esc(`${f.n1(c.session_kwh)} kWh`)));
+    rows.push(this._row(f.s('bat_helps'), esc(f.s(c.battery_helps ? 'ev_yes' : 'ev_no'))));
+    rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('ev_settings_about'))}</div>`);
+    return rows.join('');
   }
 }
 
@@ -3413,12 +3434,28 @@ class HomeEMSPanel extends HTMLElement {
     ctl.style.display = ok && d.entities && d.entities.hub && d.entities.hub.control_active ? '' : 'none';
     ctl.title = f.s(ok && d.active ? 'active_long' : 'shadow_long');
     this.shadowRoot.getElementById('ctl-l').textContent = f.s(ok && d.active ? 'live' : 'shadow');
-    // the charging tab only with a charger and the report card loaded
-    const hasEV = ok && d.chargers.length && customElements.get('homeems-ev-report-card');
+    // the charging tab with a charger: per charger its card (overview, plan, controls and settings), then the reports
+    const hasEV = ok && d.chargers.length;
     if (hasEV && !this._ev) {
-      this._ev = document.createElement('homeems-ev-report-card');
-      try { this._ev.setConfig({ type: 'custom:homeems-ev-report-card' }); this.shadowRoot.getElementById('p-charging').appendChild(this._ev); this._cards.push(this._ev); this._ev.hass = this._hass; }
-      catch (e) { this._ev = null; }
+      this._ev = [];
+      const pane = this.shadowRoot.getElementById('p-charging');
+      for (const ch of d.chargers) {
+        const el = document.createElement('homeems-charger-card');
+        el._navy = true;
+        el.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { device: ch.id, settings: true, hours: 24 }));
+        pane.appendChild(el); this._cards.push(el); el.hass = this._hass; this._ev.push(el);
+      }
+    }
+    // the charging reports under the chargers, also when their script loads later
+    if (this._ev && !this._evReport && customElements.get('homeems-ev-report-card')) {
+      const rep = document.createElement('homeems-ev-report-card');
+      try {
+        rep.setConfig({ type: 'custom:homeems-ev-report-card' });
+        this.shadowRoot.getElementById('p-charging').appendChild(rep); this._cards.push(rep); rep.hass = this._hass; this._evReport = rep;
+      } catch (e) { this._evReport = false; }
+    } else if (this._ev && this._evReport === undefined && !this._evWait && window.customElements.whenDefined) {
+      this._evWait = true;
+      customElements.whenDefined('homeems-ev-report-card').then(() => this._update());
     }
     if (ok) this._advanced(d, f);
     let tab = this._tab;

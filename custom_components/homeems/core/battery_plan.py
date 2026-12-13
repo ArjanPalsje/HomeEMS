@@ -63,6 +63,13 @@ class BatterySpec:
     gate_energy_kwh: float = 0.0
     gate_cost: float = 0.0
     gate_roundtrip: float | None = None
+    # Battery Care Mode: keep the state of charge between these when it costs nothing (care_min_soc None: off).
+    # Every kWh outside the band costs care_cost per hour, so the plan leaves it only when that saves more. On a day
+    # whose sun can clearly fill the battery, it may go down to the minimum the night before and up to full on sun.
+    care_min_soc: float | None = None
+    care_max_soc: float = 100.0
+    care_cost: float = 0.002
+    care_sun_margin: float = 1.25  # "clearly": the expected surplus is this much more than a full charge needs
     terminal_factor: float = 0.9
     energy_step_kwh: float = 0.0  # 0 = automatic
 
@@ -82,6 +89,8 @@ class DispatchSlot:
     solar_charge_w: float
     soc: float
     action: str
+    care_lo: float = 0.0  # the Battery Care Mode band for this slot (state of charge, %)
+    care_hi: float = 100.0
 
     def as_dict(self) -> dict:
         return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in {
@@ -89,7 +98,7 @@ class DispatchSlot:
             "export_price": self.export_price, "load_w": self.load_w, "fixed_load_w": self.fixed_load_w,
             "solar_w": self.solar_w, "battery_w": self.battery_w, "grid_w": self.grid_w,
             "grid_charge_w": self.grid_charge_w, "solar_charge_w": self.solar_charge_w,
-            "soc": self.soc, "action": self.action}.items()}
+            "soc": self.soc, "action": self.action, "care_lo": self.care_lo, "care_hi": self.care_hi}.items()}
 
 
 @dataclass
@@ -188,6 +197,39 @@ def gated_slots(slots: Sequence[Slot], plan: BatteryPlan, b: BatterySpec) -> fro
     return frozenset(out)
 
 
+def care_bands(slots: Sequence[Slot], b: BatterySpec, charge_eff: float) -> list[tuple[float, float]] | None:
+    """Per slot the Battery Care Mode band as state of charge (%), or None when the mode is off.
+
+    The band is (care_min, care_max). A stretch of solar surplus that clearly fills the battery from empty (the
+    surplus is care_sun_margin times what a full charge takes) opens the top during that stretch and the bottom
+    from the previous stretch of sun (or now) until it ends: empty in the night, full on the sun."""
+    if b.care_min_soc is None:
+        return None
+    lo = max(b.min_soc, min(b.care_min_soc, b.max_soc))
+    hi = max(lo, min(b.care_max_soc, b.max_soc))
+    bands = [[lo, hi] for _ in slots]
+    full_kwh = b.capacity_kwh * (b.max_soc - b.min_soc) / 100 / max(0.01, charge_eff)
+    runs: list[list[int]] = []
+    for k, s in enumerate(slots):
+        if s.solar_w - s.load_w - s.fixed_load_w <= 50:
+            continue
+        if runs and s.start - slots[runs[-1][-1]].end <= 2 * 3600 + 1:
+            runs[-1].append(k)  # a cloud or a short load: still the same stretch of sun
+        else:
+            runs.append([k])
+    prev_end = -1
+    for run in runs:
+        surplus = sum(max(0.0, slots[k].solar_w - slots[k].load_w - slots[k].fixed_load_w) * slots[k].hours / 1000
+                      for k in range(run[0], run[-1] + 1))
+        if surplus >= full_kwh * b.care_sun_margin:
+            for k in range(prev_end + 1, run[-1] + 1):
+                bands[k][0] = b.min_soc  # the sun fills it again: it may be used down to the minimum
+            for k in range(run[0], run[-1] + 1):
+                bands[k][1] = b.max_soc  # and filled to the top by that sun
+        prev_end = run[-1]
+    return [(a, z) for a, z in bands]
+
+
 def _optimise(
     slots: Sequence[Slot],
     battery: BatterySpec,
@@ -254,6 +296,10 @@ def _optimise(
             return values[min(i, n)]
         return values[i] * (1 - f) + values[i + 1] * f
 
+    care_soc = care_bands(slots, b, eta_c(b.max_charge_w))
+    # the band as stored energy above the minimum (kWh)
+    care = [(min(capacity, max(0.0, b.capacity_kwh * a / 100 - low)), min(capacity, max(0.0, b.capacity_kwh * z / 100 - low)))
+            for a, z in care_soc] if care_soc else None
     reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
     refilled = reserve + 0.5 * (capacity - reserve)  # charged this far again: the buffer is free for the house
     stages = []
@@ -273,11 +319,11 @@ def _optimise(
             max_ch_w = b.max_charge_w
         else:
             max_ch_w = min(b.max_charge_w, max(0.0, -net))
-        stages.append((s, h, net, max_ch_w, max_dis_w, supp))
+        stages.append((s, h, net, max_ch_w, max_dis_w, supp, k))
 
     def decisions(e: float, stage, sold: bool) -> list[tuple[float, float]]:
         """Candidate (end_energy, battery_w) pairs from energy ``e``."""
-        s, h, net, max_ch_w, max_dis_w, supp = stage
+        s, h, net, max_ch_w, max_dis_w, supp, k = stage
         if h <= 0:
             return [(e, 0.0)]
         gain = min(max_ch_w * h / 1000 * eta_c(max_ch_w), capacity - e)
@@ -291,6 +337,8 @@ def _optimise(
             ends.add(max(lo, e - dc))
         if net < 0 and max_ch_w > 0:
             ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c(min(-net, max_ch_w))))
+        if care:
+            ends.update(x for x in care[k] if lo <= x <= hi)  # exactly to the edge of the care band
         if lo < reserve < e:
             ends.add(reserve)  # sell, or after selling supply the house, down to the reserve
         house = e - min(supp, max_dis_w) * h / 1000 / eta_d(min(supp, max_dis_w)) if supp > 0 and max_dis_w > 0 else e
@@ -323,7 +371,7 @@ def _optimise(
         return sold
 
     def stage_cost(e: float, stage, nxt: tuple[list[float], list[float]], sold: bool) -> tuple[float, float, float, bool]:
-        s, h, net, _, _, supp = stage
+        s, h, net, _, _, supp, k = stage
         best = (INF, e, 0.0, sold)
         for end, bw in decisions(e, stage, sold):
             grid = net + bw
@@ -335,6 +383,9 @@ def _optimise(
                 cost += UNCOVERED_AFTER_SALE * max(0.0, supp + min(0.0, bw)) * h / 1000
             flag = next_sold(sold, bw, net, end)
             cost += b.wear_cost * abs(end - e) + interp(nxt[flag], end) + abs(end - e) * 1e-7
+            if care:
+                outside = max(0.0, end - care[k][1]) + max(0.0, care[k][0] - end)
+                cost += b.care_cost * outside * h
             if cost < best[0] - 1e-12:
                 best = (cost, end, bw, flag)
         return best
@@ -356,7 +407,7 @@ def _optimise(
     dispatch: list[DispatchSlot] = []
     total = 0.0
     for k, stage in enumerate(stages):
-        s, h, net, _, _, _ = stage
+        s, h, net, *_ = stage
         _, end, bw, sold = stage_cost(energy, stage, values[k + 1], sold)
         grid = net + bw
         total += _grid_cost(grid, h, s, max_import_w, max_export_w)
@@ -379,5 +430,6 @@ def _optimise(
         dispatch.append(DispatchSlot(
             s.start, s.end, s.import_price, s.export_price, s.load_w, s.fixed_load_w, s.solar_w,
             bw, grid, grid_charge, solar_charge, 100 * (low + energy) / b.capacity_kwh, action,
+            *(care_soc[k] if care_soc else (b.min_soc, b.max_soc)),
         ))
     return BatteryPlan(True, None, dispatch, total, baseline_cost(slots, max_import_w, max_export_w))

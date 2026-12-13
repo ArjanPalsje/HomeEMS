@@ -238,7 +238,11 @@ CONF_CHARGER_PHASE = "charger_phase"
 # grid connection guard: the battery discharges to keep the current on its phase below a limit
 CONF_GRID_GUARD = "grid_guard"
 CONF_GRID_GUARD_A = "grid_guard_a"  # empty: the main fuse + GRID_GUARD_OVER_A
-CONF_BATTERY_PHASE = "battery_phase"  # the phase the battery is on (with three phases coming in)
+CONF_BATTERY_PHASE = "battery_phase"
+# Battery Care Mode: keep the state of charge between two values when that costs nothing
+CONF_CARE_MODE = "care_mode"
+CONF_CARE_MIN_SOC = "care_min_soc"
+CONF_CARE_MAX_SOC = "care_max_soc"  # the phase the battery is on (with three phases coming in)
 GRID_GUARD_OVER_A = 2.0
 CONF_MIN_A = "min_current_a"
 CONF_MAX_A = "max_current_a"
@@ -254,6 +258,8 @@ CONF_EV_EFFICIENCY = "ev_charge_efficiency"
 CONF_DEFAULT_TARGET_SOC = "default_target_soc"
 CONF_DEFAULT_DEPARTURE = "default_departure"
 CONF_BATTERY_MAY_SUPPLY = "battery_may_supply"
+# on the battery: it may help charge the car (else it covers the house only); overrides the old per-charger setting
+CONF_BATTERY_CHARGES_CAR = "battery_charges_car"
 CONF_EV_SOLAR_PRIORITY = "ev_solar_priority"
 
 # ---------------------------------------------------------------- appliance subentry
@@ -411,6 +417,9 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_CYCLES: 6000,
     CONF_ALLOW_GRID_CHARGE: True,
     CONF_GRID_GUARD: False,
+    CONF_CARE_MODE: False,
+    CONF_CARE_MIN_SOC: 20.0,
+    CONF_CARE_MAX_SOC: 80.0,
     CONF_BATTERY_PHASE: 1,
     CONF_ALLOW_EXPORT: False,
     CONF_TRADE_MIN_MARGIN: 0.02,

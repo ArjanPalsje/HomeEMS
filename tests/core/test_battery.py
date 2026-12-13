@@ -318,3 +318,54 @@ def test_plan_economic_gate_follows_the_stored_cost():
     # cheap stored energy: no gate effect
     cheap = optimise(sl, spec(**gate, gate_energy_kwh=stored, gate_cost=stored * 0.20, gate_roundtrip=0.79), 10000, 10000)
     assert [d.action for d in cheap.dispatch[:3]] == ["discharge"] * 3
+
+
+def test_care_mode_keeps_the_band_unless_it_pays():
+    """Battery Care Mode: a tiny spread is not worth sitting above 80 % for hours; a big one is."""
+    sl = slots_from([0.30] * 2 + [0.315] * 6 + [0.31] * 3, load=500)
+    for x in sl[2:8]:
+        x.load_w = 0.0  # nobody home during the day
+    for x in sl[8:]:
+        x.load_w = 2000  # the evening needs the whole battery (3 x 2 kWh)
+    base = dict(soc=50, wear_cost=0.0)
+    plain = optimise(sl, spec(**base), 10000, 10000)
+    assert max(d.soc for d in plain.dispatch) > 95  # without care: fill up for a cent
+    cared = optimise(sl, spec(**base, care_min_soc=20, care_max_soc=80), 10000, 10000)
+    assert max(d.soc for d in cared.dispatch) <= 80 + 1e-6
+    assert all(d.care_lo == 20 and d.care_hi == 80 for d in cared.dispatch)
+    big = slots_from([0.10] * 2 + [0.40] * 3, load=2000)
+    cared = optimise(big, spec(soc=50, care_min_soc=20, care_max_soc=80), 10000, 10000)
+    assert max(d.soc for d in cared.dispatch) > 95  # 30 cents a kWh: worth leaving the band
+    assert min(d.soc for d in cared.dispatch) < 5
+
+
+def test_care_mode_opens_up_for_a_sunny_day():
+    from core.battery_plan import care_bands
+
+    # night, then a day whose surplus (5 h x 3 kW = 15 kWh) clearly fills 5 kWh, then the evening
+    night, day, eve = [0.0] * 6, [3500.0] * 5, [0.0] * 4
+    sl = slots_from([0.30] * 15, load=500, solar=night + day + eve, export=[0.05] * 15)
+    bands = care_bands(sl, spec(soc=50, care_min_soc=20, care_max_soc=80), 1.0)
+    assert all(b == (0, 80) for b in bands[:6])  # the night before: down to the minimum
+    assert all(b == (0, 100) for b in bands[6:11])  # the sun fills it to the top
+    assert all(b == (20, 80) for b in bands[11:])  # after it: the band again (no sunny day follows)
+    # a grey day (1 kWh of surplus) opens nothing
+    grey = slots_from([0.30] * 15, load=500, solar=night + [700.0] * 5 + eve)
+    assert all(b == (20, 80) for b in care_bands(grey, spec(soc=50, care_min_soc=20, care_max_soc=80), 1.0))
+    assert care_bands(sl, spec(soc=50), 1.0) is None
+
+
+def test_care_mode_in_the_control():
+    base = dict(soc=20, min_soc=10, max_soc=100, max_charge_w=3000, max_discharge_w=3000, grid_headroom_w=2000,
+                care_min_soc=20, care_max_soc=80)
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", plan_soc=19.5, **base))
+    assert d.max_discharge_w == 0 and d.reason == "care_floor"
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="discharge", plan_soc=12, **base))
+    assert d.max_discharge_w == 3000  # the plan means to go lower: it pays
+    full = {**base, "soc": 80}
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="hold", plan_soc=80, **full))
+    assert d.max_charge_w == 0 and d.reason == "care_full"
+    d = decide(BatteryInputs(MODE_AUTO, plan_valid=True, plan_action="charge_solar", plan_soc=90, **full))
+    assert d.max_charge_w == 3000  # the sun fills it: allowed
+    d = decide(BatteryInputs(MODE_ZERO_GRID, **base))
+    assert d.max_discharge_w == 0 and d.reason == "care_floor"

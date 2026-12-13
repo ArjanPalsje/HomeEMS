@@ -215,7 +215,7 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
          "allow_grid_charge": True,
         "allow_export": False, "wear_cost": 0, "write_min_delta_w": 15, "write_min_interval_s": 1, "response_s": 3,
         "measure_delay_s": 1, "mode_restore_s": 60,
-        "grid_guard": True, "grid_guard_a": 27, "battery_phase": "2",
+        "grid_guard": True, "grid_guard_a": 27, "battery_phase": "2", "battery_charges_car": True,
     }
     assert "grid_guard" in {str(k) for k in result["data_schema"].schema}
     with _no_setup():
@@ -223,6 +223,7 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
     assert result["type"] is FlowResultType.CREATE_ENTRY
     bsub = next(s for s in entry.subentries.values() if s.subentry_type == "battery")
     assert bsub.data["grid_guard"] is True and bsub.data["grid_guard_a"] == 27 and bsub.data["battery_phase"] == 2
+    assert bsub.data["battery_charges_car"] is True  # asked because a charger is set up
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "battery"), context={"source": "user"})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "battery_exists"
 
@@ -246,6 +247,7 @@ async def test_single_phase_needs_no_phase_choice(recorder_mock, hass: HomeAssis
         assert phase_key not in fields(result)
         if kind == "battery":
             assert {"grid_guard", "grid_guard_a"} <= fields(result)
+            assert "battery_charges_car" not in fields(result)  # no charger set up: nothing to ask
 
 
 async def test_subentry_appliance_requires_start_entity(recorder_mock, hass: HomeAssistant) -> None:

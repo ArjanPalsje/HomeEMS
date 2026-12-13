@@ -5,11 +5,11 @@ from __future__ import annotations
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfEnergy, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import LOAD_MODELS, CONF_COMFORT_ENTITY, CONF_EV_SOC_ENTITY, CONF_MAX_TEMP, CONF_MIN_TEMP
+from .const import LOAD_MODELS, CONF_MAX_A, CONF_COMFORT_ENTITY, CONF_EV_SOC_ENTITY, CONF_MAX_TEMP, CONF_MIN_TEMP
 from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
@@ -19,24 +19,24 @@ class ChargerNumber(HomeEMSEntity, NumberEntity):
     _attr_mode = NumberMode.BOX
 
     def __init__(self, rt: HomeEMSRuntime, sid: str, key: str, attr: str, unit: str, maximum: float,
-                 step: float = 1.0) -> None:
+                 step: float = 1.0, minimum: float = 0.0) -> None:
         c = rt.chargers[sid]
         super().__init__(rt, key, sid, c.name, "EV charger")
         self._attr_name_attr = attr
         self._attr_native_unit_of_measurement = unit
-        self._attr_native_min_value = 0
+        self._attr_native_min_value = minimum
         self._attr_native_max_value = maximum
         self._attr_native_step = step
-        if unit == PERCENTAGE:
-            self._attr_device_class = NumberDeviceClass.BATTERY
-        else:
-            self._attr_device_class = NumberDeviceClass.ENERGY
+        self._attr_device_class = {PERCENTAGE: NumberDeviceClass.BATTERY, UnitOfEnergy.KILO_WATT_HOUR: NumberDeviceClass.ENERGY,
+                                   UnitOfElectricCurrent.AMPERE: NumberDeviceClass.CURRENT}.get(unit)
 
     @property
     def native_value(self) -> float | None:
         c = self.runtime.chargers[self.subentry_id]
         if self._attr_name_attr == "manual_soc":
             return round(c.soc.soc, 1) if c.soc.soc is not None else None
+        if self._attr_name_attr == "max_current_a":
+            return c.controller.limits.max_current_a  # 0 means "the charger's maximum": show what that is
         return getattr(c, self._attr_name_attr)
 
     async def async_set_native_value(self, value: float) -> None:
@@ -133,6 +133,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             ChargerNumber(rt, sid, "ev_target_soc", "target_soc", PERCENTAGE, 100),
             ChargerNumber(rt, sid, "ev_min_soc", "min_soc", PERCENTAGE, 100),
             ChargerNumber(rt, sid, "ev_energy_target", "energy_target_kwh", UnitOfEnergy.KILO_WATT_HOUR, 200, 0.5),
+            ChargerNumber(rt, sid, "ev_max_current", "max_current_a", UnitOfElectricCurrent.AMPERE,
+                          float(c.conf.get(CONF_MAX_A) or 32), 1, c.controller.limits.min_current_a),
+            ChargerNumber(rt, sid, "ev_price_cap", "price_cap", f"{rt.hass.config.currency}/{UnitOfEnergy.KILO_WATT_HOUR}", 2, 0.01),
+            ChargerNumber(rt, sid, "ev_priority_kwh", "priority_kwh", UnitOfEnergy.KILO_WATT_HOUR, 100, 1),
         ]
         if not c.conf.get(CONF_EV_SOC_ENTITY):
             entities.append(ChargerNumber(rt, sid, "ev_manual_soc", "manual_soc", PERCENTAGE, 100))

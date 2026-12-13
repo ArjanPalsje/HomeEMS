@@ -235,6 +235,11 @@ CONF_CONNECTED_ENTITY = "connected_entity"
 CONF_CONNECTED_STATES = "connected_states"
 CONF_CHARGER_PHASES = "charger_phases"
 CONF_CHARGER_PHASE = "charger_phase"
+# grid connection guard: the battery discharges to keep the current on its phase below a limit
+CONF_GRID_GUARD = "grid_guard"
+CONF_GRID_GUARD_A = "grid_guard_a"  # empty: the main fuse + GRID_GUARD_OVER_A
+CONF_BATTERY_PHASE = "battery_phase"  # the phase the battery is on (with three phases coming in)
+GRID_GUARD_OVER_A = 2.0
 CONF_MIN_A = "min_current_a"
 CONF_MAX_A = "max_current_a"
 CONF_UPSCALE_DELAY_S = "upscale_delay_s"
@@ -405,6 +410,8 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_PRICE: 0.0,
     CONF_BATTERY_CYCLES: 6000,
     CONF_ALLOW_GRID_CHARGE: True,
+    CONF_GRID_GUARD: False,
+    CONF_BATTERY_PHASE: 1,
     CONF_ALLOW_EXPORT: False,
     CONF_TRADE_MIN_MARGIN: 0.02,
     CONF_TRADE_RESERVE_SOC: 30.0,

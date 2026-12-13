@@ -181,7 +181,7 @@ def _nested(result, flat: dict) -> dict:
 
 
 async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power"})
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 3})
     entry.add_to_hass(hass)
 
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "ev_charger"), context={"source": "user"})
@@ -215,12 +215,37 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
          "allow_grid_charge": True,
         "allow_export": False, "wear_cost": 0, "write_min_delta_w": 15, "write_min_interval_s": 1, "response_s": 3,
         "measure_delay_s": 1, "mode_restore_s": 60,
+        "grid_guard": True, "grid_guard_a": 27, "battery_phase": "2",
     }
+    assert "grid_guard" in {str(k) for k in result["data_schema"].schema}
     with _no_setup():
         result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, battery))
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    bsub = next(s for s in entry.subentries.values() if s.subentry_type == "battery")
+    assert bsub.data["grid_guard"] is True and bsub.data["grid_guard_a"] == 27 and bsub.data["battery_phase"] == 2
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "battery"), context={"source": "user"})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "battery_exists"
+
+
+async def test_single_phase_needs_no_phase_choice(recorder_mock, hass: HomeAssistant) -> None:
+    """With one phase coming in, the charger and battery forms ask for no phase."""
+    from homeassistant.data_entry_flow import section  # noqa: PLC0415
+
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1})
+    entry.add_to_hass(hass)
+
+    def fields(result) -> set[str]:
+        out = set()
+        for key, val in result["data_schema"].schema.items():
+            out |= {str(k) for k in val.schema.schema} if isinstance(val, section) else {str(key)}
+        return out
+
+    for kind, phase_key in (("ev_charger", "charger_phase"), ("battery", "battery_phase")):
+        result = await hass.config_entries.subentries.async_init((entry.entry_id, kind), context={"source": "user"})
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
+        assert phase_key not in fields(result)
+        if kind == "battery":
+            assert {"grid_guard", "grid_guard_a"} <= fields(result)
 
 
 async def test_subentry_appliance_requires_start_entity(recorder_mock, hass: HomeAssistant) -> None:

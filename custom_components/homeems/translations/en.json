@@ -503,6 +503,19 @@
                 "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above."
               }
             },
+            "grid_guard": {
+              "name": "Grid connection guard",
+              "data": {
+                "grid_guard": "Battery helps against overload",
+                "grid_guard_a": "Most current per phase",
+                "battery_phase": "Phase of the battery"
+              },
+              "data_description": {
+                "grid_guard": "When the house draws more than the connection allows, the EV charger is turned down first. If the current on the battery's phase still goes above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. A car that would have to stop keeps charging at its minimum while the battery covers its phase.",
+                "grid_guard_a": "The current the battery keeps its phase below, e.g. 27 A on a 1x25 A connection. Empty: the main fuse + 2 A.",
+                "battery_phase": "With three phases coming in: the phase the battery is connected to. It can only relieve that phase, so put the charger on the same phase (or use a three-phase charger)."
+              }
+            },
             "trading": {
               "name": "Trading",
               "data": {
@@ -639,7 +652,8 @@
           "data_description": {
             "current_entity": "Number entity for the charging current in A.",
             "charger_energy_entity": "Cumulative kWh; used for the SOC estimate and charging reports.",
-            "connected_entity": "Sensor that shows whether a car is plugged in."
+            "connected_entity": "Sensor that shows whether a car is plugged in.",
+            "charger_phase": "With three phases coming in and a one-phase charger: the phase it is on. For help from the battery against overload it must be the battery's phase."
           },
           "sections": {
             "car": {

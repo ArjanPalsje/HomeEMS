@@ -459,6 +459,51 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     assert cc == dc and abs(interp_curve(cc, mid) ** 2 - stats["roundtrip"]) < 0.01
 
 
+async def test_grid_guard_battery_helps_the_connection(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """1x25 A with the guard on (empty limit: 27 A): above it the battery discharges extra, whatever the plan;
+    once the load is gone it gives the help back. A car that would have to stop keeps its minimum on that phase."""
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS", options=OPTIONS,
+        subentries_data=[
+            ConfigSubentryData(subentry_type="battery", title="Battery", data={**BATTERY, "grid_guard": True}, unique_id=None),
+            ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
+        ],
+    )
+    e.add_to_hass(hass)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    bat = rt.battery
+    assert bat.guard is not None and bat.guard.limit_a == 27.0
+
+    async def ticks(n: int, grid_w: float) -> None:
+        for _ in range(n):
+            freezer.tick(timedelta(seconds=1))
+            _set_states(hass, grid_w=grid_w)
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+
+    await ticks(5, 5000)  # 21.7 A: nothing to do
+    assert not bat.guard.active and bat.decision.reason != "grid_guard"
+    await ticks(5, 30 * 230)  # 30 A, no car charging: the battery helps at once
+    assert bat.guard.active and bat.decision.reason == "grid_guard" and bat.setpoint_w <= -600
+    assert bat.decision.details["limit_a"] == 27.0 and bat.decision.details["phase"] == 1
+    await ticks(2, 2000)  # the load is gone: the help goes back step by step, not at once
+    assert bat.guard.active
+    await ticks(120, 2000)
+    assert not bat.guard.active and bat.decision.reason != "grid_guard"
+
+    # the car at its minimum with too little room: it keeps charging when the battery can cover its phase
+    ch = next(iter(rt.chargers.values()))
+    ch.controller.current_a = 6.0
+    bat.setpoint_w = 0.0  # the battery has room left
+    assert rt._guard_charger_free(ch, [26.0], -1.0) == 6.0
+    bat.setpoint_w = -2000.0  # already giving all it can: the car stops as before
+    assert rt._guard_charger_free(ch, [26.0], -1.0) == -1.0
+    bat.setpoint_w = 0.0
+    hass.states.async_set("sensor.bat_soc", "0", {"unit_of_measurement": "%"})
+    assert rt._guard_charger_free(ch, [26.0], -1.0) == -1.0  # an empty battery cannot help
+
+
 def test_roundtrip_table_check() -> None:
     from custom_components.homeems.const import check_roundtrip_table
 

@@ -90,7 +90,7 @@ const plan = {
     windows: [{ s: nextAt(s => s.action === 'charge_grid'), e: nextAt(s => s.action === 'charge_grid') + 2.5 * 3600000, kwh: 6.2 }] },
   chargers: [{ id: 'ev1', name: 'Car', mode: 'smart', connected: true, soc: 38, soc_estimated: true, target_soc: 80, min_soc: 20,
     departure: nextAt(s => hourOf(s.s) === 7.5), capacity_kwh: 60, current_a: 0, wanted_a: 0, reason: 'waiting_for_cheap_slot', power_w: 0,
-    needed_kwh: 25.2, planned_kwh: 25.2, shortfall_kwh: 0, next_start: nextAt(s => s.loads.ev1) }],
+    needed_kwh: 25.2, planned_kwh: 25.2, shortfall_kwh: 0, next_start: nextAt(s => s.loads.ev1), max_current_a: 16, min_current_a: 6, max_current_conf: 16, price_cap: 0.3, priority_kwh: 10, session_kwh: 3.4, battery_helps: false }],
   appliances: [{ id: 'app1', name: 'Dishwasher', status: 'waiting', planned_start: nextAt(s => s.loads.app1), finish_by: nextAt(s => hourOf(s.s) === 17),
     duration_s: 5400, energy_kwh: 1.2, planned_cost: 0.16, cost_if_now: 0.27, started: null, message: null },
     { id: 'app2', name: 'Washing machine', status: 'idle', planned_start: null, finish_by: null, duration_s: 7200, energy_kwh: 0.9, planned_cost: null, cost_if_now: null, started: null, message: null }],
@@ -116,7 +116,7 @@ const plan = {
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
     bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve', battery_efficiency_test: 'switch.home_battery_efficiency_test', battery_curve_test: 'switch.home_battery_curve_test', battery_efficiency_mode: 'select.home_battery_efficiency', battery_efficiency_learning: 'switch.home_battery_efficiency_learning', battery_test_step: 'number.home_battery_test_step', battery_curve_test_step: 'number.home_battery_curve_test_step', battery_test_pause: 'button.home_battery_test_pause', battery_test_resume: 'button.home_battery_test_resume', battery_forget_efficiency: 'button.home_battery_forget_efficiency' },
-    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure' },
+    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure', ev_max_current: 'number.car_max_current', ev_price_cap: 'number.car_price_cap', ev_priority_kwh: 'number.car_priority_kwh' },
     app1: { appliance_finish_by: 'datetime.dw_ready', appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
     app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },
     hp1: { load_comfort_temperature: 'number.hp_comfort', load_control: 'switch.hp_control' },
@@ -177,6 +177,7 @@ const hass = {
             pairs: [{ w: 350, got_w: 350, roundtrip: 0.734 }], total: null, matrix: null, agreement: null }; })()
         : Object.assign({}, plan.battery.efficiency_test, { state: 'stopped' });
     }
+    if (domain === 'number' && data.entity_id.startsWith('number.car_')) { const k = { 'number.car_max_current': 'max_current_a', 'number.car_price_cap': 'price_cap', 'number.car_priority_kwh': 'priority_kwh', 'number.car_min': 'min_soc', 'number.car_target': 'target_soc' }[data.entity_id]; if (k) plan.chargers[0][k] = data.value; }
     if (domain === 'number' && data.entity_id === 'number.hp_comfort') plan.loads[0].comfort = data.value;
   },
 };

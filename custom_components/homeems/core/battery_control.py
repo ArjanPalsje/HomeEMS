@@ -136,6 +136,11 @@ class BatteryInputs:
     # not a fixed power that counted on forecast sun the meter does not see
     plan_grid_charge_w: float | None = None
     surplus_w: float | None = None
+    # Battery Care Mode: the band for now (None: off) and the state of charge the plan expects at the end of the
+    # slot. At an edge the battery stops there, unless the plan means to go past it (it pays, or the sun refills it)
+    care_min_soc: float | None = None
+    care_max_soc: float | None = None
+    plan_soc: float | None = None
 
 
 @dataclass(slots=True)
@@ -168,6 +173,10 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
     if buffer_hold:
         max_dis = 0.0  # energy was sold: the last part stays as a buffer until the next charge
     target = i.protected_load_w  # import the protected load from the grid, cover the rest
+    care_floor = (i.care_min_soc is not None and i.soc <= i.care_min_soc
+                  and (i.plan_soc is None or i.plan_soc >= i.care_min_soc - 1))
+    care_full = (i.care_max_soc is not None and i.soc >= i.care_max_soc
+                 and (i.plan_soc is None or i.plan_soc <= i.care_max_soc + 1))
 
     if i.mode == MODE_OFF:
         return BatteryDecision("off", 0.0, reason="mode_off")
@@ -189,6 +198,10 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
         reason = "zero_grid" if i.mode == MODE_ZERO_GRID else "no_plan"
         if buffer_hold:
             reason = "trade_buffer"
+        if care_floor:
+            max_dis, reason = 0.0, "care_floor"
+        if care_full:
+            max_ch = 0.0
         return BatteryDecision(
             "pi", max_charge_w=max_ch, max_discharge_w=0.0 if gate_blocked else max_dis,
             target_w=target, reason="economic_hold" if gate_blocked and not buffer_hold else reason,
@@ -216,6 +229,8 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
         sp = -min(i.max_discharge_w, abs(i.plan_battery_w or 0.0))
         return BatteryDecision("fixed", sp, reason="plan_export")
     if action == "discharge":
+        if care_floor:
+            return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="care_floor")
         if buffer_hold:
             return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="trade_buffer")
         # no economic gate here: the plan already weighed this slot against refilling later (losses and wear
@@ -224,6 +239,8 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
         return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=max_dis, target_w=target,
                                reason="plan_discharge")
     # hold / idle / charge_solar: store surplus, keep the energy for later
+    if care_full:
+        return BatteryDecision("pi", max_charge_w=0.0, max_discharge_w=0.0, target_w=target, reason="care_full")
     return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="plan_hold")
 
 

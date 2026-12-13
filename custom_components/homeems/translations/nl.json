@@ -494,13 +494,21 @@
                 "min_soc_entity": "Laagste laadtoestand uit de accu",
                 "max_soc": "Hoogste laadtoestand",
                 "max_soc_entity": "Hoogste laadtoestand uit de accu",
-                "allow_grid_charge": "Laden van het net als het goedkoop is"
+                "allow_grid_charge": "Laden van het net als het goedkoop is",
+                "battery_charges_car": "Auto laden met accu",
+                "care_mode": "Battery Care Mode",
+                "care_min_soc": "Battery Care Mode: ondergrens",
+                "care_max_soc": "Battery Care Mode: bovengrens"
               },
               "data_description": {
                 "min_soc": "HomeEMS ontlaadt de accu nooit verder dan dit.",
                 "min_soc_entity": "Optioneel: volg de ontlaadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
                 "max_soc": "HomeEMS laadt de accu nooit verder dan dit.",
-                "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven."
+                "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
+                "care_mode": "Houd de accu tussen de twee grenzen hieronder zolang dat niets kost: goed voor zijn levensduur. Verder laden of ontladen mag nog steeds als dat geld oplevert. Op een dag waarop de zon de accu duidelijk helemaal vol kan laden, mag hij de nacht ervoor tot de laagste laadtoestand ontladen en op die zon tot 100 % laden.",
+                "care_min_soc": "Liefst niet lager dan deze laadtoestand, bijv. 20 %.",
+                "care_max_soc": "Liefst niet hoger dan deze laadtoestand, bijv. 80 %.",
+                "battery_charges_car": "Nee: de accu dekt alleen het huisverbruik; de auto laadt van het net en de zon. Ja: de accu mag ook helpen de auto te laden."
               }
             },
             "grid_guard": {
@@ -511,9 +519,9 @@
                 "battery_phase": "Fase van de accu"
               },
               "data_description": {
-                "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag. Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Een auto die anders zou moeten stoppen blijft op zijn minimum laden zolang de accu zijn fase opvangt.",
+                "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag. Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Een auto die anders zou moeten stoppen blijft op zijn minimum laden zolang de accu zijn fase opvangt. Staan bij Netaansluiting drie fasen ingesteld, dan kies je hier ook de fase van de accu.",
                 "grid_guard_a": "De stroom waar de accu zijn fase onder houdt, bijv. 27 A bij een aansluiting van 1x25 A. Leeg: de hoofdzekering + 2 A.",
-                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten. De accu kan alleen die fase ontlasten, dus sluit de laadpaal op dezelfde fase aan (of gebruik een driefasige laadpaal)."
+                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten. De accu kan alleen die fase ontlasten, dus sluit de laadpaal op dezelfde fase aan (of gebruik een driefasige laadpaal). Alleen zichtbaar als bij Netaansluiting drie fasen is ingesteld."
               }
             },
             "trading": {
@@ -1195,7 +1203,6 @@
       "options": {
         "off": "Uit",
         "solar": "Alleen zon",
-        "min_solar": "Minimum + zon",
         "normal": "Normaal",
         "fast": "Snel",
         "smart": "Slim (goedkoopst)"
@@ -1369,7 +1376,6 @@
         "state": {
           "off": "Uit",
           "solar": "Alleen zon",
-          "min_solar": "Minimum + zon",
           "normal": "Normaal",
           "fast": "Snel",
           "smart": "Slim (goedkoopst)"
@@ -1390,7 +1396,7 @@
         "name": "Doel laadtoestand"
       },
       "ev_min_soc": {
-        "name": "Minimale laadtoestand"
+        "name": "Voorrang laden tot"
       },
       "ev_energy_target": {
         "name": "Te laden energie"
@@ -1415,6 +1421,15 @@
       },
       "battery_curve_test_step": {
         "name": "Losse laad- en ontlaadtest: stap"
+      },
+      "ev_max_current": {
+        "name": "Maximale laadstroom"
+      },
+      "ev_price_cap": {
+        "name": "Alleen laden onder"
+      },
+      "ev_priority_kwh": {
+        "name": "Voorrang laden (kWh, zonder laadtoestand)"
       }
     },
     "time": {

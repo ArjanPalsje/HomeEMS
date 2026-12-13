@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .core.report import PERIOD_RE
-from .const import CONF_COVERS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import CONF_COVERS, CONF_MAX_A, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
 
 
@@ -97,6 +97,10 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),
             "planned_kwh": _r(ch.planned_kwh, 2), "shortfall_kwh": _r(ch.shortfall_kwh, 2),
             "next_start": _ms(ch.next_start),
+            "max_current_a": _r(ch.controller.limits.max_current_a, 1), "min_current_a": _r(ch.controller.limits.min_current_a, 1),
+            "max_current_conf": _r(float(ch.conf.get(CONF_MAX_A) or 0), 1), "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
+            "energy_target_kwh": ch.energy_target_kwh,
+            "session_kwh": _r(ch.session_kwh, 2), "battery_helps": rt.battery_may_charge_car(ch),
         })
 
     appliances = []

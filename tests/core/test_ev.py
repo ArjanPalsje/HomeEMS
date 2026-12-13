@@ -139,3 +139,20 @@ def test_current_controller_solar_keeps_minimum_for_stop_delay():
         t += 1
         c.step(t, free_a=20, wanted_a=3)
     assert c.current_a == 0
+
+
+def test_ev_plan_respects_the_price_limit():
+    from core.ev import EVPlanRequest, plan_ev
+    from core.timeline import Slot
+
+    H = 3600.0
+    prices = [0.40, 0.25, 0.35, 0.20]
+    solar = [0.0, 0.0, 4000.0, 0.0]
+    slots = [Slot(i * H, (i + 1) * H, p, 0.05, load_w=300, fixed_load_w=0, solar_w=solar[i]) for i, p in enumerate(prices)]
+    plan = plan_ev(slots, EVPlanRequest(20.0, None, 1400, 3700, price_cap=0.30), 10000)
+    assert plan.power_by_slot[0] == 0  # 0.40: above the limit
+    assert plan.power_by_slot[1] > 0 and plan.power_by_slot[3] > 0
+    assert plan.power_by_slot[2] > 0  # 0.35, but the sun gives it
+    assert plan.shortfall_kwh > 0  # not all 20 kWh fit under the limit
+    free = plan_ev(slots, EVPlanRequest(20.0, None, 1400, 3700), 10000)
+    assert free.power_by_slot[0] > 0 or free.shortfall_kwh == 0

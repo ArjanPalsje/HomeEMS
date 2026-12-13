@@ -44,7 +44,8 @@ from .adapters.sources import (
 from .const import (
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
     CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_BATTERY_PHASE, CONF_GRID_GUARD,
-    CONF_GRID_GUARD_A, GRID_GUARD_OVER_A,
+    CONF_BATTERY_CHARGES_CAR,
+    CONF_GRID_GUARD_A, GRID_GUARD_OVER_A, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
@@ -179,6 +180,11 @@ class ChargerRuntime:
     min_soc: float = 0.0
     departure: dtime = dtime(7, 0)
     energy_target_kwh: float = 10.0  # used when the SOC is unknown
+    max_current_a: float = 0.0  # the user's limit on the charging current (0: the charger's maximum from the settings)
+    price_cap: float = 0.0  # charge from the grid only below this import price (0: no limit); priority and sun always
+    priority_kwh: float = 0.0  # without a state of charge: this much right after connecting, whatever the price
+    session_kwh: float = 0.0  # charged since the car was connected
+    was_connected: bool = False
     wanted_a: float = 0.0
     current_a: float = 0.0
     connected: bool = False
@@ -201,7 +207,8 @@ class ChargerRuntime:
         cap = _f(self.conf, CONF_EV_CAPACITY_KWH)
         eff = max(0.5, min(1.0, _f(self.conf, CONF_EV_EFFICIENCY)))
         if soc is None or cap <= 0:
-            return max(0.0, self.energy_target_kwh)
+            # without a state of charge: the charge target in kWh, less what this session already charged
+            return max(0.0, self.energy_target_kwh - self.session_kwh)
         return max(0.0, (self.target_soc - soc) / 100 * cap / eff)
 
 
@@ -685,7 +692,7 @@ class HomeEMSRuntime:
     def _protected_load_w(self) -> float:
         load = 0.0
         for ch in self.chargers.values():
-            if not ch.conf.get(CONF_BATTERY_MAY_SUPPLY):
+            if not self.battery_may_charge_car(ch):
                 load += ch.adapter.power_w() or 0.0
         for app in self.appliances.values():
             if app.conf.get(CONF_PROTECTED) and app.status == JOB_RUNNING:
@@ -740,6 +747,7 @@ class HomeEMSRuntime:
             trading=bat.trading,
             plan_grid_charge_w=slot.grid_charge_w if slot else None,
             surplus_w=self._measured_surplus(now, r.power_w, grid_w),
+            **self._care_inputs(bat, slot),
             bridge_w=sum(1.2 * _f(fl.conf, CONF_BRIDGE_W) for fl in self.loads.values() if fl.bridge.state == BRIDGING),
         )
         decision = self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs)
@@ -779,6 +787,14 @@ class HomeEMSRuntime:
                     self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_stall_kick", "message": msg})
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
+
+    def _care_inputs(self, bat: BatteryRuntime, slot) -> dict:
+        """Battery Care Mode for now: the plan's band for this slot (it knows the sun), else the set band."""
+        if not bat.conf.get(CONF_CARE_MODE):
+            return {}
+        if slot is not None:
+            return {"care_min_soc": slot.care_lo, "care_max_soc": slot.care_hi, "plan_soc": slot.soc}
+        return {"care_min_soc": _f(bat.conf, CONF_CARE_MIN_SOC), "care_max_soc": _f(bat.conf, CONF_CARE_MAX_SOC)}
 
     def _battery_phase(self, phases: int) -> int:
         """Index of the phase the battery is on (0 with one phase coming in)."""
@@ -1373,6 +1389,10 @@ class HomeEMSRuntime:
         self, now: float, ch: ChargerRuntime, grid_w: float, phase_i: list[float], battery_w: float
     ) -> None:
         ch.connected = ch.adapter.connected()
+        if ch.connected and not ch.was_connected:
+            ch.session_kwh = 0.0  # a new charging session
+        ch.was_connected = ch.connected
+        self._apply_charger_max(ch)
         soc, reported = ch.adapter.soc()
         ch.soc.reading(now, soc, reported)
         ch.soc.meter(ch.adapter.energy_kwh())
@@ -1386,6 +1406,8 @@ class HomeEMSRuntime:
         v = self._voltage()
         dt = now - ch.last_t if ch.last_t else 0.0
         ch.last_t = now
+        if dt < 10 and power:
+            ch.session_kwh += max(0.0, power) * dt / 3_600_000
         if self.active and ch.current_a > 0 and dt < 10:
             ch.power_ratio.observe(power, ch.current_a * v * ch.phases, dt, settle_s=60)
             ch.check.observe(power, ch.current_a * v * ch.phases, dt)
@@ -1399,14 +1421,17 @@ class HomeEMSRuntime:
         solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
         cur_soc = ch.soc.soc
-        target_reached = cur_soc is not None and cur_soc >= ch.target_soc - 0.2
+        target_reached = (cur_soc >= ch.target_soc - 0.2 if cur_soc is not None
+                          else ch.energy_target_kwh > 0 and ch.session_kwh >= ch.energy_target_kwh)
         below_min = cur_soc is not None and ch.min_soc > 0 and cur_soc < ch.min_soc
+        # without a state of charge: the first kWh of a session right away
+        priority_kwh = cur_soc is None and ch.priority_kwh > 0 and ch.session_kwh < ch.priority_kwh
         if below_min:
             wanted, reason = lim.max_current_a, "below_min_soc"
+        elif priority_kwh:
+            wanted, reason = lim.max_current_a, "priority_kwh"
         elif ch.mode == EV_MODE_SOLAR:
             wanted, reason = (0.0, "full") if cur_soc is not None and cur_soc >= 99.5 else (solar_a, "solar")
-        elif ch.mode == EV_MODE_MIN_SOLAR:
-            wanted, reason = max(lim.min_current_a, solar_a), "min_solar"
         elif target_reached:
             wanted, reason = 0.0, "target_reached"
         elif ch.mode in (EV_MODE_NORMAL, EV_MODE_FAST):
@@ -1418,10 +1443,28 @@ class HomeEMSRuntime:
                 planned_a = lim.min_current_a
             wanted = max(planned_a, solar_a if solar_a >= lim.min_current_a else 0.0)
             reason = "planned" if planned_a else ("solar" if wanted else "waiting_for_cheap_slot")
+        if (ch.price_cap > 0 and self.import_price is not None and self.import_price > ch.price_cap
+                and reason in (EV_MODE_NORMAL, EV_MODE_FAST, "planned")):
+            # above the price limit: only what the sun gives
+            wanted = solar_a if solar_a >= lim.min_current_a else 0.0
+            reason = "solar" if wanted else "price_above_cap"
         ch.wanted_a, ch.reason = wanted, reason
         free = self._guard_charger_free(ch, phase_i, self._free_for_charger(now, ch, phase_i))
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
+
+    def _apply_charger_max(self, ch: ChargerRuntime) -> None:
+        """The user's maximum charging current, within what the charger allows (from its settings)."""
+        top = _f(ch.conf, CONF_MAX_A)
+        lim = ch.controller.limits
+        lim.max_current_a = max(lim.min_current_a, min(top, ch.max_current_a)) if ch.max_current_a > 0 else top
+
+    def battery_may_charge_car(self, ch: ChargerRuntime) -> bool:
+        """The battery may help charge this car (the battery's setting, else the charger's older one)."""
+        bat = self.battery
+        if bat is not None and CONF_BATTERY_CHARGES_CAR in bat.conf:
+            return bool(bat.conf[CONF_BATTERY_CHARGES_CAR])
+        return bool(ch.conf.get(CONF_BATTERY_MAY_SUPPLY))
 
     def charger_ratio(self, ch: ChargerRuntime) -> float:
         """Learned share of the nominal charging power the car really takes (1.0 while learning)."""
@@ -2207,6 +2250,8 @@ class HomeEMSRuntime:
             wear_cost=self.battery_wear()[0],
             # the same check the control makes before discharging: the plan shows no discharge it would not do
             gate_energy_kwh=bat.ledger.energy_kwh, gate_cost=bat.ledger.cost,
+            care_min_soc=_f(bat.conf, CONF_CARE_MIN_SOC) if bat.conf.get(CONF_CARE_MODE) else None,
+            care_max_soc=_f(bat.conf, CONF_CARE_MAX_SOC),
             gate_roundtrip=self.battery_roundtrip() if self.conf.get(CONF_ECONOMIC_GATE) else None,
             terminal_factor=_f(self.conf, CONF_TERMINAL_FACTOR),
         )
@@ -2231,8 +2276,9 @@ class HomeEMSRuntime:
             if ch.mode == EV_MODE_SOLAR:
                 needed = max(needed, (100 - (ch.soc.soc or 0)) / 100 * _f(ch.conf, CONF_EV_CAPACITY_KWH))
             out.append(EVInput(
-                ch.subentry_id, EVPlanRequest(needed, deadline, min_w, max_w, solar_only),
-                protected=not ch.conf.get(CONF_BATTERY_MAY_SUPPLY),
+                ch.subentry_id, EVPlanRequest(needed, deadline, min_w, max_w, solar_only,
+                                              price_cap=ch.price_cap if ch.price_cap > 0 else None),
+                protected=not self.battery_may_charge_car(ch),
             ))
         return out
 
@@ -2676,9 +2722,17 @@ class HomeEMSRuntime:
         for sid, ch in self.chargers.items():
             c = (data.get("chargers") or {}).get(sid, {})
             ch.mode = c.get("mode", ch.mode)
+            if ch.mode == EV_MODE_MIN_SOLAR:
+                ch.mode = EV_MODE_SMART  # this mode is gone
             ch.target_soc = c.get("target_soc", ch.target_soc)
             ch.min_soc = c.get("min_soc", ch.min_soc)
             ch.energy_target_kwh = c.get("energy_target_kwh", ch.energy_target_kwh)
+            ch.max_current_a = float(c.get("max_current_a") or 0.0)
+            ch.price_cap = float(c.get("price_cap") or 0.0)
+            ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
+            ch.session_kwh = float(c.get("session_kwh") or 0.0)
+            ch.was_connected = bool(c.get("was_connected", False))
+            self._apply_charger_max(ch)
             if c.get("departure"):
                 ch.departure = _parse_time(c["departure"], "07:00:00")
             ch.soc.restore(c.get("soc") or {})
@@ -2736,6 +2790,8 @@ class HomeEMSRuntime:
             "chargers": {
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
+                      "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
+                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected,
                       "soc": ch.soc.to_dict()}
                 for sid, ch in self.chargers.items()
             },
@@ -2810,6 +2866,7 @@ class HomeEMSRuntime:
                 ch.soc.manual(time.time(), float(value))
             else:
                 setattr(ch, key, value)
+        self._apply_charger_max(ch)
         self.request_replan()
         self._schedule_save()
         self._notify()

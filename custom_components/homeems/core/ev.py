@@ -121,11 +121,11 @@ class SocEstimator:
 
 EV_MODE_OFF = "off"
 EV_MODE_SOLAR = "solar"
-EV_MODE_MIN_SOLAR = "min_solar"
+EV_MODE_MIN_SOLAR = "min_solar"  # retired: a stored one becomes smart
 EV_MODE_NORMAL = "normal"
 EV_MODE_FAST = "fast"
 EV_MODE_SMART = "smart"
-EV_MODES = [EV_MODE_OFF, EV_MODE_SOLAR, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_FAST, EV_MODE_SMART]
+EV_MODES = [EV_MODE_OFF, EV_MODE_SOLAR, EV_MODE_NORMAL, EV_MODE_FAST, EV_MODE_SMART]
 
 
 @dataclass(slots=True)
@@ -135,6 +135,7 @@ class EVPlanRequest:
     min_power_w: float
     max_power_w: float
     solar_only: bool = False
+    price_cap: float | None = None  # never charge from the grid above this import price (sun always counts)
 
 
 @dataclass
@@ -151,6 +152,10 @@ class EVPlan:
             if s.start <= ts < s.end:
                 return p
         return 0.0
+
+
+def _under_cap(s: Slot, req: EVPlanRequest) -> bool:
+    return req.price_cap is None or s.import_price <= req.price_cap
 
 
 def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> EVPlan:
@@ -180,9 +185,9 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         surplus = max(0.0, s.solar_w - other)
         if surplus >= req.min_power_w:
             options.append((s.export_price, k, min(cap, surplus)))
-            if not req.solar_only and cap > surplus:
+            if not req.solar_only and cap > surplus and _under_cap(s, req):
                 options.append((s.import_price, k, cap - surplus))
-        elif not req.solar_only:
+        elif not req.solar_only and _under_cap(s, req):
             options.append((s.import_price, k, cap))
     options.sort(key=lambda o: (o[0], slots[o[1]].start))
     remaining = req.energy_kwh

@@ -64,6 +64,7 @@ from .const import (
     CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_BRIDGE_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
     KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
     CONF_ROUNDTRIP_EFF, roundtrip_setting, CONF_BATTERY_PHASE, CONF_GRID_GUARD, CONF_GRID_GUARD_A,
+    CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE, CONF_BATTERY_CHARGES_CAR,
 )
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
@@ -584,6 +585,13 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         except Exception:  # noqa: BLE001 - no entry (yet): show everything
             return 3
 
+    def _chargers(self) -> list:
+        """The EV chargers set up in this HomeEMS entry."""
+        try:
+            return [s for s in self._get_entry().subentries.values() if s.subentry_type == "ev_charger"]
+        except Exception:  # noqa: BLE001
+            return []
+
     """Common steps: choose a preset (+ device), then fill in the details."""
 
     presets: list[str] = [PRESET_GENERIC]
@@ -684,6 +692,12 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_MAX_SOC, c): _num(0, 100, 1, "%"),
                 _opt(CONF_MAX_SOC_ENTITY, c): _ent(SENSOR),
                 _req(CONF_ALLOW_GRID_CHARGE, c): BOOL,
+                # only with a charger: may the battery help charge the car, or cover the house only
+                **({vol.Required(CONF_BATTERY_CHARGES_CAR, default=bool(c.get(CONF_BATTERY_CHARGES_CAR, any(
+                    s.data.get(CONF_BATTERY_MAY_SUPPLY) for s in self._chargers())))): BOOL} if self._chargers() else {}),
+                _req(CONF_CARE_MODE, c): BOOL,
+                _req(CONF_CARE_MIN_SOC, c): _num(0, 100, 1, "%"),
+                _req(CONF_CARE_MAX_SOC, c): _num(0, 100, 1, "%"),
             }, False),
             ("grid_guard", {
                 _req(CONF_GRID_GUARD, c): BOOL,
@@ -741,6 +755,8 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             errors[CONF_DIRECTION_ENTITY] = "direction_required"
         if float(data.get(CONF_MIN_SOC, 0)) >= float(data.get(CONF_MAX_SOC, 100)):
             errors[CONF_MIN_SOC] = "min_above_max"
+        if data.get(CONF_CARE_MODE) and float(data.get(CONF_CARE_MIN_SOC, 20)) >= float(data.get(CONF_CARE_MAX_SOC, 80)):
+            errors[CONF_CARE_MIN_SOC] = "min_above_max"
         return errors
 
 
@@ -769,7 +785,6 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_DEFAULT_DEPARTURE, c): TIME,
                 _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
                 _req(CONF_EV_SOLAR_PRIORITY, c): BOOL,
-                _req(CONF_BATTERY_MAY_SUPPLY, c): BOOL,
             }, False),
             ("switching", {
                 _opt(CONF_ENABLE_ENTITY, c): _ent(["switch", "input_boolean", "select", "input_select"]),

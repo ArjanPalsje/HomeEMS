@@ -504,6 +504,72 @@ async def test_grid_guard_battery_helps_the_connection(hass: HomeAssistant, free
     assert rt._guard_charger_free(ch, [26.0], -1.0) == -1.0  # an empty battery cannot help
 
 
+async def test_charger_priority_price_limit_and_max_current(hass: HomeAssistant, entry: MockConfigEntry,
+                                                            freezer: FrozenDateTimeFactory) -> None:
+    """Priority kWh without a state of charge first, whatever the price; above the price limit only the sun; the
+    user's maximum current; whether the battery helps charge the car comes from the battery's setting."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+
+    async def ticks(n: int = 2) -> None:
+        for _ in range(n):
+            freezer.tick(timedelta(seconds=1))
+            _set_states(hass)
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+
+    async def setn(key: str, value: float) -> None:
+        await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, key), "value": value}, blocking=True)
+
+    assert ch.soc.soc is None and ch.connected
+    await setn("ev_max_current", 10)
+    assert ch.controller.limits.max_current_a == 10 and float(hass.states.get(_entity(hass, "ev_max_current")).state) == 10
+    await setn("ev_energy_target", 30)
+    # priority: the first 10 kWh right away
+    await setn("ev_priority_kwh", 10)
+    await ticks()
+    assert ch.reason == "priority_kwh" and ch.wanted_a == 10
+    ch.session_kwh = 10.5
+    await ticks()
+    assert ch.reason != "priority_kwh"
+    # normal mode at 0.35 with a limit of 0.30: waits; a higher limit lets it charge
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "ev_mode"), "option": "normal"}, blocking=True)
+    await setn("ev_price_cap", 0.30)
+    await ticks()
+    assert ch.reason == "price_above_cap" and ch.wanted_a == 0
+    await setn("ev_price_cap", 0.40)
+    await ticks()
+    assert ch.reason == "normal" and ch.wanted_a == 10
+    # a new session starts the count again
+    ch.was_connected = False
+    await ticks(1)
+    assert ch.session_kwh < 1
+    # back to the charger's own maximum
+    await setn("ev_max_current", 16)
+    assert ch.controller.limits.max_current_a == 16
+    # the battery's setting decides whether it helps charge the car
+    assert rt.battery_may_charge_car(ch) is False
+    rt.battery.conf = {**rt.battery.conf, "battery_charges_car": True}
+    assert rt.battery_may_charge_car(ch) is True
+    # without a state of charge the charge target in kWh counts down and stops the charging when reached
+    await setn("ev_priority_kwh", 0)
+    await setn("ev_energy_target", 8)
+    ch.session_kwh = 5.0
+    assert ch.energy_needed_kwh() == 3.0
+    ch.session_kwh = 8.2
+    await ticks()
+    assert ch.energy_needed_kwh() == 0.0 and ch.reason == "target_reached" and ch.wanted_a == 0
+    # kept over a restart
+    saved = rt._data()["chargers"][ch.subentry_id]
+    assert saved["price_cap"] == 0.40 and saved["energy_target_kwh"] == 8
+    # the retired "minimum + solar" mode comes back as smart
+    from unittest.mock import AsyncMock
+    rt.store.async_load = AsyncMock(return_value={"chargers": {ch.subentry_id: {**saved, "mode": "min_solar"}}})
+    await rt._restore()
+    assert ch.mode == "smart"
+
+
 def test_roundtrip_table_check() -> None:
     from custom_components.homeems.const import check_roundtrip_table
 

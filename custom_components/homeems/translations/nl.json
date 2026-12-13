@@ -503,6 +503,19 @@
                 "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven."
               }
             },
+            "grid_guard": {
+              "name": "Netaansluiting bewaken",
+              "data": {
+                "grid_guard": "Accu helpt bij overbelasting",
+                "grid_guard_a": "Maximale stroom per fase",
+                "battery_phase": "Fase van de accu"
+              },
+              "data_description": {
+                "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag. Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Een auto die anders zou moeten stoppen blijft op zijn minimum laden zolang de accu zijn fase opvangt.",
+                "grid_guard_a": "De stroom waar de accu zijn fase onder houdt, bijv. 27 A bij een aansluiting van 1x25 A. Leeg: de hoofdzekering + 2 A.",
+                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten. De accu kan alleen die fase ontlasten, dus sluit de laadpaal op dezelfde fase aan (of gebruik een driefasige laadpaal)."
+              }
+            },
             "trading": {
               "name": "Handelen",
               "data": {
@@ -639,7 +652,8 @@
           "data_description": {
             "current_entity": "Getal-entiteit voor de laadstroom in A.",
             "charger_energy_entity": "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten.",
-            "connected_entity": "Sensor die laat zien of er een auto is aangesloten."
+            "connected_entity": "Sensor die laat zien of er een auto is aangesloten.",
+            "charger_phase": "Bij drie fasen en een eenfasige laadpaal: de fase waarop hij zit. Voor hulp van de accu bij overbelasting moet dit de fase van de accu zijn."
           },
           "sections": {
             "car": {

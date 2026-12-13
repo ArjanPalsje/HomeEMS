@@ -63,7 +63,7 @@ from .const import (
     CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN,
     CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_BRIDGE_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
     KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
-    CONF_ROUNDTRIP_EFF, roundtrip_setting,
+    CONF_ROUNDTRIP_EFF, roundtrip_setting, CONF_BATTERY_PHASE, CONF_GRID_GUARD, CONF_GRID_GUARD_A,
 )
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
@@ -107,7 +107,7 @@ SENSOR = ["sensor", "input_number", "number"]
 POWER = _ent(["sensor"], device_class="power")
 
 
-_INT_CHOICES = (CONF_PHASES, CONF_SLOT_MINUTES, CONF_CHARGER_PHASES, CONF_CHARGER_PHASE)
+_INT_CHOICES = (CONF_PHASES, CONF_SLOT_MINUTES, CONF_CHARGER_PHASES, CONF_CHARGER_PHASE, CONF_BATTERY_PHASE)
 
 
 def _value(key: str, conf: dict[str, Any]) -> Any:
@@ -528,7 +528,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("limits", "trading", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
+SECTIONS = ("limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -576,6 +576,14 @@ async def _default_name(hass: HomeAssistant, key: str, fallback: str) -> str:
 
 
 class _DeviceSubentryFlow(ConfigSubentryFlow):
+    def _hub_phases(self) -> int:
+        """The number of phases coming in (the grid connection of the HomeEMS entry)."""
+        try:
+            entry = self._get_entry()
+            return int({**entry.data, **entry.options}.get(CONF_PHASES) or 1)
+        except Exception:  # noqa: BLE001 - no entry (yet): show everything
+            return 3
+
     """Common steps: choose a preset (+ device), then fill in the details."""
 
     presets: list[str] = [PRESET_GENERIC]
@@ -677,6 +685,12 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_MAX_SOC_ENTITY, c): _ent(SENSOR),
                 _req(CONF_ALLOW_GRID_CHARGE, c): BOOL,
             }, False),
+            ("grid_guard", {
+                _req(CONF_GRID_GUARD, c): BOOL,
+                _opt(CONF_GRID_GUARD_A, c): _num(1, 200, 1, "A"),
+                # with one phase coming in there is nothing to choose
+                **({_req(CONF_BATTERY_PHASE, c): _choice(["1", "2", "3"], "charger_phase")} if self._hub_phases() > 1 else {}),
+            }, True),
             ("trading", {
                 _req(CONF_ALLOW_EXPORT, c): BOOL,
                 _req(CONF_TRADE_MIN_MARGIN, c): _num(0, 1, 0.005),
@@ -741,7 +755,7 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 vol.Required(CONF_NAME, default=name): TEXT,
                 vol.Required(CONF_CURRENT_ENTITY): _ent(["number", "input_number"]),
                 _req(CONF_CHARGER_PHASES, c): _choice(["1", "3"], "phases"),
-                _req(CONF_CHARGER_PHASE, c): _choice(["1", "2", "3"], "charger_phase"),
+                **({_req(CONF_CHARGER_PHASE, c): _choice(["1", "2", "3"], "charger_phase")} if self._hub_phases() > 1 else {}),
                 _req(CONF_MIN_A, c): _num(1, 32, 1, "A"),
                 _req(CONF_MAX_A, c): _num(1, 80, 1, "A"),
                 _opt(CONF_CHARGER_POWER, c): POWER,

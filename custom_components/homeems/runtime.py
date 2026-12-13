@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 from functools import partial
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time as dtime, timedelta
 import logging
 import math
@@ -43,7 +43,8 @@ from .adapters.sources import (
 )
 from .const import (
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
-    CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES,
+    CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_BATTERY_PHASE, CONF_GRID_GUARD,
+    CONF_GRID_GUARD_A, GRID_GUARD_OVER_A,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
@@ -74,6 +75,7 @@ from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, Roun
 from .core.battery_health import BatteryHealth
 from .core.solar import SolarForecast
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
+from .core.grid_guard import GridGuard
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
 from .core.report import EnergyLedger
 from .core.battery_plan import BatterySpec
@@ -159,6 +161,8 @@ class BatteryRuntime:
     last_t: float = 0.0
     sold: bool = False  # energy was sold since the last recharge: keep the buffer for the house
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
+    guard: GridGuard | None = None  # keeps the current on its phase below a limit (when set up)
+    guard_base: float | None = None  # the setpoint when the guard started helping (the PI rests meanwhile)
 
 
 @dataclass
@@ -446,6 +450,9 @@ class HomeEMSRuntime:
         rt.trading = bool(conf.get(CONF_ALLOW_EXPORT))
         rt.trade_margin = _f(conf, CONF_TRADE_MIN_MARGIN)
         rt.trade_reserve = _f(conf, CONF_TRADE_RESERVE_SOC)
+        if conf.get(CONF_GRID_GUARD):
+            limit = conf.get(CONF_GRID_GUARD_A) or self.grid.fuse_a + GRID_GUARD_OVER_A
+            rt.guard = GridGuard(float(limit), self.grid.voltage)
         rt.tuner = LoopTuner(Gains(pi.config.kp, pi.config.ki, pi.config.settle_s),
                              sample_s=max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S)))
         return rt
@@ -736,14 +743,15 @@ class HomeEMSRuntime:
             bridge_w=sum(1.2 * _f(fl.conf, CONF_BRIDGE_W) for fl in self.loads.values() if fl.bridge.state == BRIDGING),
         )
         decision = self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs)
-        bat.decision = decision
-        self._track_sale(bat, r, decision)
+        guarding = bat.guard is not None and bat.guard.active and bat.guard_base is not None
         if decision.kind == "off":
             setpoint = 0.0
             bat.pi.state = None
         elif decision.kind == "fixed":
             setpoint = decision.setpoint_w
             bat.pi.state = None  # restart bumpless from 0 when leaving forced charging
+        elif guarding:
+            setpoint = bat.guard_base  # the guard helps the grid connection: the PI waits, it would work against it
         else:
             feedback = r.setpoint_w if r.setpoint_w is not None else measured
             if bat.pi.state is None and bat.setpoint_w > 0:
@@ -752,6 +760,9 @@ class HomeEMSRuntime:
             setpoint = bat.pi.step(
                 now, grid_w, feedback, decision.max_charge_w, decision.max_discharge_w, decision.target_w,
             )
+        setpoint, decision = self._guard_battery(now, bat, r, setpoint, decision, grid_w, phase_i)
+        bat.decision = decision
+        self._track_sale(bat, r, decision)
         bat.setpoint_w = setpoint
         # a fixed power (plan, test, manual charging) does not react to the grid: then the meter's answer shows
         fixed = self.active and decision.kind == "fixed"
@@ -768,6 +779,60 @@ class HomeEMSRuntime:
                     self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_stall_kick", "message": msg})
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
+
+    def _battery_phase(self, phases: int) -> int:
+        """Index of the phase the battery is on (0 with one phase coming in)."""
+        bat = self.battery
+        if phases <= 1 or bat is None:
+            return 0
+        return max(0, min(phases - 1, int(bat.conf.get(CONF_BATTERY_PHASE) or 1) - 1))
+
+    def _charger_on_phase(self, ch: ChargerRuntime, p: int, phases: int) -> bool:
+        if phases <= 1 or ch.phases >= phases:
+            return True
+        return max(0, min(phases - 1, int(ch.conf.get(CONF_CHARGER_PHASE) or 1) - 1)) == p
+
+    def _charger_can_reduce(self, now: float, p: int, phases: int) -> bool:
+        """A charging car on phase ``p`` can still go lower, or is still reacting to a lower current."""
+        for ch in self.chargers.values():
+            c = ch.controller
+            if not ch.connected or c.current_a <= 0 or not self._charger_on_phase(ch, p, phases):
+                continue
+            if c.current_a > c.limits.min_current_a + 1e-6 or now - c.last_change_t < c.config.response_s:
+                return True
+        return False
+
+    def _guard_battery(self, now: float, bat: BatteryRuntime, r, setpoint: float, decision: BatteryDecision,
+                       grid_w: float, phase_i: list[float]) -> tuple[float, BatteryDecision]:
+        """The grid connection guard: when the current on the battery's phase goes above the limit (and the car
+        cannot go lower), the battery discharges extra, also when that does not pay or the plan holds."""
+        g = bat.guard
+        if g is None:
+            return setpoint, decision
+        if bat.mode == "off" or not phase_i:
+            if g.active and decision.kind == "pi":
+                bat.pi.reset(now, setpoint)
+            g.reset()
+            bat.guard_base = None
+            return setpoint, decision
+        g.voltage = self._voltage()
+        p = self._battery_phase(len(phase_i))
+        phase_a = phase_i[p] if grid_w > 0 else 0.0  # exporting: no help needed (and none possible)
+        can_dis = r.soc is not None and r.soc > r.min_soc
+        max_dis = float(r.max_discharge_w or 0.0) if can_dis else 0.0
+        was = g.active
+        help_w = g.step(now, phase_a, self._charger_can_reduce(now, p, len(phase_i)), max(0.0, setpoint) + max_dis)
+        if not g.active:
+            if was:
+                bat.guard_base = None
+                if decision.kind == "pi":
+                    bat.pi.reset(now, setpoint)  # carry on smoothly from where the guard leaves it
+            return setpoint, decision
+        if not was or bat.guard_base is None:
+            bat.guard_base = setpoint
+        new = max(-max_dis, setpoint - help_w)
+        details = {**decision.details, "guard_w": round(help_w), "phase": p + 1, "limit_a": g.limit_a}
+        return new, replace(decision, reason="grid_guard", details=details)
 
     def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, headroom_w: float,
                                   grid_w: float | None) -> BatteryDecision | None:
@@ -1354,7 +1419,7 @@ class HomeEMSRuntime:
             wanted = max(planned_a, solar_a if solar_a >= lim.min_current_a else 0.0)
             reason = "planned" if planned_a else ("solar" if wanted else "waiting_for_cheap_slot")
         ch.wanted_a, ch.reason = wanted, reason
-        free = self._free_for_charger(now, ch, phase_i)
+        free = self._guard_charger_free(ch, phase_i, self._free_for_charger(now, ch, phase_i))
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
 
@@ -1362,6 +1427,24 @@ class HomeEMSRuntime:
         """Learned share of the nominal charging power the car really takes (1.0 while learning)."""
         r = ch.power_ratio.get() if self.self_tuning else None
         return r if r is not None else 1.0
+
+    def _guard_charger_free(self, ch: ChargerRuntime, phase_i: list[float], free: float) -> float:
+        """With the grid connection guard, a car that would have to stop keeps charging at its minimum when the
+        battery can make up the difference on its phase (the battery guard then keeps the phase below its limit)."""
+        bat, lim = self.battery, ch.controller.limits
+        if (bat is None or bat.guard is None or bat.mode == "off" or not phase_i or free >= lim.min_current_a
+                or ch.controller.current_a < lim.min_current_a):
+            return free
+        r = bat.adapter.reading()
+        if r.soc is None or r.soc <= r.min_soc:
+            return free
+        p = self._battery_phase(len(phase_i))
+        if len(phase_i) > 1 and ch.phases >= len(phase_i):
+            return free  # a three-phase car: the battery helps one phase only, the others decide
+        if not self._charger_on_phase(ch, p, len(phase_i)):
+            return free
+        spare_a = max(0.0, float(r.max_discharge_w or 0.0) - max(0.0, -bat.setpoint_w)) / self._voltage()
+        return max(free, min(lim.min_current_a, free + spare_a))
 
     def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """Free current on the charger's phases, excluding what the charger draws itself.

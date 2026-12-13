@@ -492,16 +492,12 @@ async def test_grid_guard_battery_helps_the_connection(hass: HomeAssistant, free
     await ticks(120, 2000)
     assert not bat.guard.active and bat.decision.reason != "grid_guard"
 
-    # the car at its minimum with too little room: it keeps charging when the battery can cover its phase
+    # a car at its minimum can still stop (it charges on later): the battery waits for that first
     ch = next(iter(rt.chargers.values()))
-    ch.controller.current_a = 6.0
-    bat.setpoint_w = 0.0  # the battery has room left
-    assert rt._guard_charger_free(ch, [26.0], -1.0) == 6.0
-    bat.setpoint_w = -2000.0  # already giving all it can: the car stops as before
-    assert rt._guard_charger_free(ch, [26.0], -1.0) == -1.0
-    bat.setpoint_w = 0.0
-    hass.states.async_set("sensor.bat_soc", "0", {"unit_of_measurement": "%"})
-    assert rt._guard_charger_free(ch, [26.0], -1.0) == -1.0  # an empty battery cannot help
+    ch.connected, ch.controller.current_a, ch.controller.last_change_t = True, ch.controller.limits.min_current_a, 0.0
+    assert rt._charger_can_reduce(time.time(), 1, 1)
+    ch.controller.current_a = 0.0
+    assert not rt._charger_can_reduce(time.time(), 1, 1)
 
 
 async def test_charger_priority_price_limit_and_max_current(hass: HomeAssistant, entry: MockConfigEntry,

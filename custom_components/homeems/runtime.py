@@ -809,12 +809,12 @@ class HomeEMSRuntime:
         return max(0, min(phases - 1, int(ch.conf.get(CONF_CHARGER_PHASE) or 1) - 1)) == p
 
     def _charger_can_reduce(self, now: float, p: int, phases: int) -> bool:
-        """A charging car on phase ``p`` can still go lower, or is still reacting to a lower current."""
+        """A car charging on phase ``p``: it can still go lower or stop (it charges on later), or is still reacting."""
         for ch in self.chargers.values():
             c = ch.controller
-            if not ch.connected or c.current_a <= 0 or not self._charger_on_phase(ch, p, phases):
+            if not ch.connected or not self._charger_on_phase(ch, p, phases):
                 continue
-            if c.current_a > c.limits.min_current_a + 1e-6 or now - c.last_change_t < c.config.response_s:
+            if c.current_a > 0 or now - c.last_change_t < c.config.response_s:
                 return True
         return False
 
@@ -1449,7 +1449,7 @@ class HomeEMSRuntime:
             wanted = solar_a if solar_a >= lim.min_current_a else 0.0
             reason = "solar" if wanted else "price_above_cap"
         ch.wanted_a, ch.reason = wanted, reason
-        free = self._guard_charger_free(ch, phase_i, self._free_for_charger(now, ch, phase_i))
+        free = self._free_for_charger(now, ch, phase_i)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
 
@@ -1470,24 +1470,6 @@ class HomeEMSRuntime:
         """Learned share of the nominal charging power the car really takes (1.0 while learning)."""
         r = ch.power_ratio.get() if self.self_tuning else None
         return r if r is not None else 1.0
-
-    def _guard_charger_free(self, ch: ChargerRuntime, phase_i: list[float], free: float) -> float:
-        """With the grid connection guard, a car that would have to stop keeps charging at its minimum when the
-        battery can make up the difference on its phase (the battery guard then keeps the phase below its limit)."""
-        bat, lim = self.battery, ch.controller.limits
-        if (bat is None or bat.guard is None or bat.mode == "off" or not phase_i or free >= lim.min_current_a
-                or ch.controller.current_a < lim.min_current_a):
-            return free
-        r = bat.adapter.reading()
-        if r.soc is None or r.soc <= r.min_soc:
-            return free
-        p = self._battery_phase(len(phase_i))
-        if len(phase_i) > 1 and ch.phases >= len(phase_i):
-            return free  # a three-phase car: the battery helps one phase only, the others decide
-        if not self._charger_on_phase(ch, p, len(phase_i)):
-            return free
-        spare_a = max(0.0, float(r.max_discharge_w or 0.0) - max(0.0, -bat.setpoint_w)) / self._voltage()
-        return max(free, min(lim.min_current_a, free + spare_a))
 
     def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """Free current on the charger's phases, excluding what the charger draws itself.

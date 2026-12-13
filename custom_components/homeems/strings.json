@@ -519,7 +519,7 @@
                 "battery_phase": "Phase of the battery"
               },
               "data_description": {
-                "grid_guard": "When the house draws more than the connection allows, the EV charger is turned down first. If the current on the battery's phase still goes above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. A car that would have to stop keeps charging at its minimum while the battery covers its phase. With three phases set under Grid connection you also choose the battery's phase here.",
+                "grid_guard": "When the house asks more than the connection allows, the EV charger goes down first and the car may stop (it charges on later). If the current on the battery's phase is then still above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. If three phases are set under Grid connection, you also choose the battery's phase here.",
                 "grid_guard_a": "The current the battery keeps its phase below, e.g. 27 A on a 1x25 A connection. Empty: the main fuse + 2 A.",
                 "battery_phase": "With three phases coming in: the phase the battery is connected to. It can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection is set to three phases."
               }

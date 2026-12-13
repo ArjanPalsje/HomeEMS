@@ -519,7 +519,7 @@
                 "battery_phase": "Fase van de accu"
               },
               "data_description": {
-                "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag. Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Een auto die anders zou moeten stoppen blijft op zijn minimum laden zolang de accu zijn fase opvangt. Staan bij Netaansluiting drie fasen ingesteld, dan kies je hier ook de fase van de accu.",
+                "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag en mag de auto stoppen met laden (die laadt later verder). Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Staan bij Netaansluiting drie fasen ingesteld, dan kies je hier ook de fase van de accu.",
                 "grid_guard_a": "De stroom waar de accu zijn fase onder houdt, bijv. 27 A bij een aansluiting van 1x25 A. Leeg: de hoofdzekering + 2 A.",
                 "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten. De accu kan alleen die fase ontlasten, dus sluit de laadpaal op dezelfde fase aan (of gebruik een driefasige laadpaal). Alleen zichtbaar als bij Netaansluiting drie fasen is ingesteld."
               }

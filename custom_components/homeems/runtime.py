@@ -188,6 +188,7 @@ class ChargerRuntime:
     departure: dtime = dtime(7, 0)
     energy_target_kwh: float = 10.0  # used when the SOC is unknown
     max_current_a: float = 0.0  # the user's limit on the charging current (0: the charger's maximum from the settings)
+    paused: bool = False  # paused by hand: no charging until resumed (the mode stays as it was)
     price_cap: float = 0.0  # charge from the grid only below this import price (0: no limit); priority and sun always
     priority_kwh: float = 0.0  # without a state of charge: this much right after connecting, whatever the price
     session_kwh: float = 0.0  # charged since the car was connected
@@ -1773,8 +1774,8 @@ class HomeEMSRuntime:
         ch.soc.power(now, power)
         if await self._response_test_charger(now, ch, phase_i):
             return
-        if not ch.connected or ch.mode == EV_MODE_OFF:
-            ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "mode_off"
+        if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
+            ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
             await self._apply_charger(ch, new)
             return
@@ -3123,6 +3124,7 @@ class HomeEMSRuntime:
             ch.min_soc = c.get("min_soc", ch.min_soc)
             ch.energy_target_kwh = c.get("energy_target_kwh", ch.energy_target_kwh)
             ch.max_current_a = float(c.get("max_current_a") or 0.0)
+            ch.paused = bool(c.get("paused", False))
             ch.price_cap = float(c.get("price_cap") or 0.0)
             ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
             ch.session_kwh = float(c.get("session_kwh") or 0.0)
@@ -3189,7 +3191,7 @@ class HomeEMSRuntime:
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
-                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected,
+                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused,
                       "soc": ch.soc.to_dict()}
                 for sid, ch in self.chargers.items()
             },

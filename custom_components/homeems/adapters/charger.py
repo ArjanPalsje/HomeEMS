@@ -23,6 +23,16 @@ from . import call_service, as_float, domain_of, read, reported_at, state_in
 _LOGGER = logging.getLogger(__name__)
 
 
+CHARGING_W = 200.0  # above this the charger is charging a car
+# car states that mean no car is plugged in, of the common charger integrations (lower case, without separators)
+NOT_CONNECTED = {"idle", "available", "disconnected", "notconnected", "unplugged", "nocar", "nocarconnected",
+                 "nocarplugged", "carnotconnected", "standby", "disconnectednocar", "free", "notplugged", "statea"}
+
+
+def _normal(value: str) -> str:
+    return "".join(ch for ch in value.lower() if ch.isalnum())
+
+
 class ChargerAdapter:
     def __init__(self, hass: HomeAssistant, conf: dict[str, Any]) -> None:
         self.hass = hass
@@ -40,9 +50,23 @@ class ChargerAdapter:
 
     def connected(self) -> bool:
         """Vehicle plugged in. Without a connection sensor a car is assumed present."""
-        if not self.conf.get(CONF_CONNECTED_ENTITY):
+        entity = self.conf.get(CONF_CONNECTED_ENTITY)
+        if not entity:
             return True
-        return bool(state_in(self.hass, self.conf[CONF_CONNECTED_ENTITY], self.conf.get(CONF_CONNECTED_STATES)))
+        power = self.power_w()
+        if power is not None and power > CHARGING_W:
+            return True  # it charges: a car is plugged in, whatever the connection sensor says
+        states = [s for s in (self.conf.get(CONF_CONNECTED_STATES) or []) if str(s).strip()]
+        if states:
+            return bool(state_in(self.hass, entity, states))
+        st = self.hass.states.get(entity)
+        if st is None:
+            return False
+        value = st.state.strip().lower()
+        if value in ("on", "off", "true", "false", "unavailable", "unknown", ""):
+            return value in ("on", "true")
+        # a text state (a car state sensor) and no connected states set: plugged in unless it says otherwise
+        return _normal(value) not in NOT_CONNECTED
 
     def power_w(self) -> float | None:
         return read(self.hass, self.conf.get(CONF_CHARGER_POWER), "power")

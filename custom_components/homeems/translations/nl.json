@@ -1562,6 +1562,9 @@
       },
       "battery_efficiency_learning": {
         "name": "Rendement bijleren uit gebruik"
+      },
+      "ev_paused": {
+        "name": "Laden gepauzeerd"
       }
     },
     "button": {

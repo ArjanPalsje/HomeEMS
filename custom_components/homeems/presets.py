@@ -103,7 +103,8 @@ _MAPS: dict[str, dict[str, tuple[str, ...]]] = {
     PRESET_GOE: {
         CONF_CURRENT_ENTITY: ("_amp",),
         CONF_ENABLE_ENTITY: ("_frc",),
-        CONF_CONNECTED_ENTITY: ("_car_value",),
+        # "Car connected" (on/off); the car state text sensor only as a fallback
+        CONF_CONNECTED_ENTITY: ("binary_sensor:_car_0", "_car_value"),
         CONF_CHARGER_POWER: ("_nrg_11",),
         CONF_CHARGER_ENERGY: ("_eto",),
     },

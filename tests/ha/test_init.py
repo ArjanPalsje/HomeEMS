@@ -983,14 +983,18 @@ async def test_solar_limit_given_back_and_left_alone(hass: HomeAssistant, entry:
     assert float(writes[-1].data["value"]) == 0 and rt.pv_limited
     hass.states.async_set("number.pv_limit", "0", attrs)
     await rt._safe_state()  # the meter went quiet
-    assert float(writes[-1].data["value"]) == 4000 and not rt.pv_limited
+    # back to the limit it had before ours (the user's 2500 W), not to the maximum
+    assert float(writes[-1].data["value"]) == 2500 and not rt.pv_limited
     n = len(writes)
     hass.states.async_set("number.pv_limit", "4000", attrs)
     await rt._control_solar(now + 20, 300.0, 0.0)  # still negative: limited again
     hass.states.async_set("number.pv_limit", "0", attrs)
     assert len(writes) == n + 1 and rt.pv_limited
     await rt.async_stop()
-    assert float(writes[-1].data["value"]) == 4000
+    pv = [w for w in writes if w.data["entity_id"] == "number.pv_limit"]
+    assert float(pv[-1].data["value"]) == 4000  # what it had before this limit
+    # the charger as without HomeEMS: its maximum current
+    assert float([w for w in writes if w.data["entity_id"] == "number.charger_current"][-1].data["value"]) == 16
 
 
 async def test_net_metering_ending_notice(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
@@ -1298,3 +1302,30 @@ async def test_three_phases_battery_and_charger_room(hass: HomeAssistant, freeze
     finally:
         ch.power_buffer = buf
     assert free == pytest.approx(24 - 4000 / (3 * 230), abs=0.2)  # was 24 - (11.1 - 16) = 28.9 A
+
+
+async def test_charging_paused_by_hand(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """The pause switch stops charging whatever the mode; resuming charges on in the mode that was chosen."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "ev_mode"), "option": "fast"},
+                                   blocking=True)
+    pause = _entity(hass, "ev_paused")
+
+    async def tick() -> None:
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass, grid_w=300)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    for _ in range(3):
+        await tick()
+    assert ch.wanted_a > 0
+    await hass.services.async_call("switch", "turn_on", {"entity_id": pause}, blocking=True)
+    await tick()
+    assert ch.paused and ch.wanted_a == 0 and ch.reason == "paused" and ch.mode == "fast"
+    assert hass.states.get(pause).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": pause}, blocking=True)
+    await tick()
+    assert not ch.paused and ch.wanted_a > 0

@@ -66,7 +66,7 @@ const I18N = {
     plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', mode: 'Mode', target_soc: 'Charge target', dep: 'Departure',
     extra: 'extra', eco: 'saving', on_lbl: 'on',
     grid_series: 'Grid (+ import / − export)', saves_short: 'Saves over the next {h} h:', why_solar: 'with solar surplus',
-    why_price: 'power is {l} then ({p})', st_charge_grid: '{n} charges from the grid', st_charge_solar: '{n} stores solar power',
+    why_price: 'power is {l} then ({p})', st_spread: 'spread over {h} h, {k} kWh', st_charge_grid: '{n} charges from the grid', st_charge_solar: '{n} stores solar power',
     st_discharge: '{n} supplies the house', st_export: '{n} sells to the grid', why_sell: 'the grid pays {p}',
     band_export: 'sell', trading: 'Trading (sell to the grid)', st_ev: '{n} charges', st_none: 'Nothing special planned: the battery keeps the grid at zero.',
     st_none_nobat: 'Nothing planned.', band_charge: 'charge', band_discharge: 'discharge', lowest: 'lowest {p} · {t}',
@@ -193,7 +193,7 @@ const I18N = {
     plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', mode: 'Modus', target_soc: 'Laaddoel', dep: 'Vertrek',
     extra: 'extra', eco: 'zuinig', on_lbl: 'aan',
     grid_series: 'Net (+ afname / − teruglevering)', saves_short: 'Bespaart de komende {h} uur:', why_solar: 'met zonne-overschot',
-    why_price: 'stroom is dan {l} ({p})', st_charge_grid: '{n} laadt van het net', st_charge_solar: '{n} slaat zonnestroom op',
+    why_price: 'stroom is dan {l} ({p})', st_spread: 'verspreid, samen {h} uur, {k} kWh', st_charge_grid: '{n} laadt van het net', st_charge_solar: '{n} slaat zonnestroom op',
     st_discharge: '{n} levert aan het huis', st_export: '{n} verkoopt aan het net', why_sell: 'het net betaalt {p}',
     band_export: 'verkopen', trading: 'Handelen (verkopen aan het net)', st_ev: '{n} laadt', st_none: 'Niets bijzonders gepland: de accu houdt het net op nul.',
     st_none_nobat: 'Niets gepland.', band_charge: 'laden', band_discharge: 'ontladen', lowest: 'laagst {p} · {t}',
@@ -1063,36 +1063,42 @@ class HomeEMSPlanCard extends HomeEMSBase {
   _story(d, f, kpi) {
     const p = this.pal, fut = d.slots.filter(s => s.e > d.now), rows = [];
     const avg = run => { const v = run.ps.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    const runs = (pick) => {
+    // runs of the same action; pauses up to ``gap`` are taken in (a battery charging in loose quarters during the
+    // night reads as one window, with how long and how much it really charges)
+    const runs = (pick, gap = 15 * 60000, watt = null) => {
       const out = [];
       for (const s of fut) {
         const v = pick(s), last = out[out.length - 1];
         if (!v) continue;
-        if (last && last.v === v && Math.abs(last.e - s.s) < 1000) { last.e = s.e; last.ps.push(s.ip); }
-        else out.push({ v, s: s.s, e: s.e, ps: [s.ip] });
+        const ms = s.e - Math.max(s.s, d.now), kwh = watt ? Math.max(0, watt(s)) * ms / 3600000 / 1000 : 0;
+        if (last && last.v === v && s.s - last.e < gap + 1000) { last.e = s.e; last.ps.push(s.ip); last.on += ms; last.kwh += kwh; }
+        else out.push({ v, s: s.s, e: s.e, ps: [s.ip], on: ms, kwh });
       }
-      return out.filter(r => r.e - r.s >= 30 * 60000);
+      // a short run only when it is going on now (else it is noise)
+      return out.filter(r => r.on >= 30 * 60000 || r.s <= d.now);
     };
+    const spread = r => r.on < r.e - Math.max(r.s, d.now) - 1000
+      ? ' · ' + f.s('st_spread', { h: f.n1(r.on / 3600000), k: f.n1(r.kwh) }) : '';
     const all = fut.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
     const level = v => { if (v == null || all.length < 4) return ''; const q = all.filter(x => x < v - 1e-9).length / all.length; return q < 0.33 ? f.s('cheap') : q > 0.67 ? f.s('expensive') : f.s('normal'); };
     const ct = v => v == null ? '' : f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v);
     if (d.battery) {
-      for (const r of runs(s => ['charge_grid', 'charge_solar', 'discharge', 'export'].includes(s.action) ? s.action : null)) {
+      for (const r of runs(s => ['charge_grid', 'charge_solar', 'discharge', 'export'].includes(s.action) ? s.action : null, 75 * 60000, s => Math.abs(s.bat || 0))) {
         const a = avg(r);
         const eps = fut.filter(s => s.s >= r.s && s.e <= r.e && s.ep != null).map(s => s.ep);
         const why = r.v === 'charge_solar' ? f.s('why_solar')
           : r.v === 'export' ? f.s('why_sell', { p: ct(eps.length ? eps.reduce((x, y) => x + y, 0) / eps.length : null) })
-          : f.s('why_price', { l: level(a), p: ct(a) });
+          : f.s('why_price', { l: level(a), p: ct(a) }) + spread(r);
         const out = ['discharge', 'export'].includes(r.v);
         rows.push({ t: r.s, icon: r.v === 'export' ? '€' : r.v === 'discharge' ? '↓' : r.v === 'charge_solar' ? '☀' : '↑', color: out ? p.discharge : p.battery,
           text: f.s('st_' + r.v, { n: d.battery.name }), when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why });
       }
     }
     for (const c of d.chargers) {
-      for (const r of runs(s => ((s.loads || {})[c.id] || 0) > 0 ? 'on' : null)) {
+      for (const r of runs(s => ((s.loads || {})[c.id] || 0) > 0 ? 'on' : null, 75 * 60000, s => (s.loads || {})[c.id] || 0)) {
         const a = avg(r);
         rows.push({ t: r.s, icon: '⚡', color: p.devices, text: f.s('st_ev', { n: c.name }),
-          when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why: f.s('why_price', { l: level(a), p: ct(a) }) });
+          when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why: f.s('why_price', { l: level(a), p: ct(a) }) + spread(r) });
       }
     }
     rows.sort((a, b) => a.t - b.t);

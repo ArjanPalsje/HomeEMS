@@ -52,3 +52,15 @@ def test_no_more_than_the_battery_can_give():
     g = GridGuard(27.0)
     phase, _ = _run(g, 40.0, 30, max_w=1000.0)
     assert g.help_w == 1000.0 and phase > 27
+
+
+def test_exporting_gives_room_it_is_not_load() -> None:
+    """Without phase meters: export spreads as negative current, so a charger may take the export plus the limit."""
+    from custom_components.homeems.core.grid import GridConnection
+
+    g = GridConnection(phases=1, fuse_a=35, safety_margin_a=1)
+    i = g.phase_currents_from_power(-6900, 230)
+    assert i == [-30.0]
+    assert g.headroom_a(i) == [64.0]
+    g3 = GridConnection(phases=3, fuse_a=25, safety_margin_a=1)
+    assert g3.headroom_a(g3.phase_currents_from_power(6900, 230)) == [14.0, 14.0, 14.0]

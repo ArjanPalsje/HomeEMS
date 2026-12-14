@@ -282,7 +282,7 @@ class MidEvChargingReportCard extends HTMLElement {
         raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs }, () => {
           if (this._loading && this._loading.token === token) { this._loading.done++; this._progress(); }
         });
-        if (this._loading.token !== token) return;     // superseded
+        if (!this._loading || this._loading.token !== token) return;     // superseded
       }
       this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now() };
       this._normalize();

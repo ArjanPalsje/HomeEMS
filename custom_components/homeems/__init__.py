@@ -187,7 +187,7 @@ async def _migrate_solar(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None
     from .config_flow import _default_name  # noqa: PLC0415
 
     title = await _default_name(hass, "solar", "Solar panels")
-    data = {k: opts.pop(k) for k in SOLAR_KEYS if k in opts}
+    data = {k: v for k in SOLAR_KEYS if k in opts and (v := opts.pop(k)) not in (None, "", [])}
     data[CONF_NAME] = title
     hass.config_entries.async_add_subentry(entry, ConfigSubentry(
         data=MappingProxyType(data), subentry_type=SUBENTRY_SOLAR, title=title, unique_id=None))

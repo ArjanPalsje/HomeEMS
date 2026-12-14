@@ -40,7 +40,7 @@ from ..const import (
     CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_STALL_S, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
 )
 from ..core.measurement import FusedChannel
-from . import as_float, read, reported_at
+from . import call_service, as_float, read, reported_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,11 +88,13 @@ class BatteryAdapter:
 
     def measured_power(self) -> float | None:
         """Battery power (+ = charging); with a fast meter, the battery power plus what the fast meter moved since."""
-        if self.channel is not None:
+        raw = self.raw_power()
+        # only while the battery's own meter gives a value: unavailable, the last value must not stay forever
+        if self.channel is not None and raw is not None:
             value = self.channel.value(time.time())
             if value is not None:
                 return value
-        return self.raw_power()
+        return raw
 
     def raw_power(self) -> float | None:
         signed = read(self.hass, self._c(CONF_BATTERY_POWER), "power")
@@ -155,13 +157,23 @@ class BatteryAdapter:
         for discharge in (False, True):
             ent = self._setpoint_entity(discharge) or ""
             sp = self.hass.states.get(ent)
-            attr_max = as_float(sp.attributes.get("max")) if sp is not None else None
-            if attr_max:
-                attr_max *= self._kw_scale(ent)  # a number in kW has its max in kW
-            if attr_max and discharge:
-                max_dis = min(max_dis, attr_max)
-            elif attr_max:
-                max_ch = min(max_ch, attr_max)
+            if sp is None:
+                continue
+            scale = self._kw_scale(ent)  # a number in kW has its limits in kW
+            if self._c(CONF_CONTROL_TYPE) == CONTROL_DIRECTION:
+                attr_max = as_float(sp.attributes.get("max"))  # a magnitude per direction
+                top = attr_max * scale if attr_max else None
+            else:
+                # one signed number: charging takes the positive side, discharging the negative one (the other
+                # way round when inverted); a side the number cannot reach is a limit of 0 W
+                invert = bool(self._c(CONF_SETPOINT_INVERT))
+                use_min = discharge != invert
+                edge = as_float(sp.attributes.get("min" if use_min else "max"))
+                top = None if edge is None else max(0.0, -edge if use_min else edge) * scale
+            if top is not None and discharge:
+                max_dis = min(max_dis, top)
+            elif top is not None:
+                max_ch = min(max_ch, top)
         return BatteryReading(
             soc=read(self.hass, self._c(CONF_SOC_ENTITY)),
             capacity_kwh=cap,
@@ -175,7 +187,7 @@ class BatteryAdapter:
 
     # ----------------------------------------------------------------- write
     async def _call(self, domain: str, service: str, data: dict) -> None:
-        await self.hass.services.async_call(domain, service, data, blocking=True)
+        await call_service(self.hass, domain, service, data, blocking=True)
 
     def _kw_scale(self, entity: str | None) -> float:
         """1000 for a number in kW (its values and limits are in kW), else 1."""
@@ -189,6 +201,14 @@ class BatteryAdapter:
         domain = entity.split(".", 1)[0]
         scale = self._kw_scale(entity)
         out = round(value / scale, 3) if scale != 1.0 else round(value)
+        # within the number's own range: out of range is refused (number), or raises (input_number)
+        state = self.hass.states.get(entity)
+        if state is not None:
+            lo, hi = as_float(state.attributes.get("min")), as_float(state.attributes.get("max"))
+            if hi is not None:
+                out = min(out, hi)
+            if lo is not None:
+                out = max(out, lo)
         await self._call(domain, "set_value", {"entity_id": entity, "value": out})
 
     async def async_set(self, watts: float, force: bool = False) -> bool:
@@ -216,7 +236,7 @@ class BatteryAdapter:
                 else:
                     value = -watts if self._c(CONF_SETPOINT_INVERT) else watts
                     await self._write_number(value)
-            except (HomeAssistantError, ValueError) as err:
+            except Exception as err:  # noqa: BLE001 - any refusal (input_number raises vol.Invalid): try again later
                 self.last_error = str(err)
                 self._last_write_t = now  # the next try waits the normal interval, not every control step
                 _LOGGER.warning("Writing battery setpoint failed: %s", err)
@@ -238,7 +258,8 @@ class BatteryAdapter:
         if state is not None and state.state != want:
             if current is not None and current != 0:
                 await self._write_number(0, self._setpoint_entity(current < 0))  # direction change: first 0 W
-            await self._call("select", "select_option", {"entity_id": dir_entity, "option": want})
+            # a select or an input_select
+            await self._call(dir_entity.split(".", 1)[0], "select_option", {"entity_id": dir_entity, "option": want})
         await self._write_number(abs(watts), self._setpoint_entity(watts < 0))
 
     async def _select_mode(self, entity: str, option: str) -> None:

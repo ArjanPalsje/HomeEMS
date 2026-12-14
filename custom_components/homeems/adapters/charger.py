@@ -13,13 +13,12 @@ import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 
 from ..const import (
     CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CURRENT_ENTITY,
     CONF_CURRENT_WRITE_INTERVAL_S, CONF_ENABLE_ENTITY, CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_EV_SOC_ENTITY, DEFAULTS,
 )
-from . import as_float, domain_of, read, reported_at, state_in
+from . import call_service, as_float, domain_of, read, reported_at, state_in
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,11 +61,27 @@ class ChargerAdapter:
         return read(self.hass, self.conf.get(CONF_CURRENT_ENTITY), "current")
 
     async def _call(self, domain: str, service: str, data: dict) -> None:
-        await self.hass.services.async_call(domain, service, data, blocking=True)
+        await call_service(self.hass, domain, service, data, blocking=True)
+
+    def _enabled_now(self) -> bool | None:
+        """What the enable entity shows now (None: unknown)."""
+        entity = self.conf.get(CONF_ENABLE_ENTITY)
+        state = self.hass.states.get(entity or "")
+        if state is None or state.state in ("unavailable", "unknown"):
+            return None
+        if domain_of(entity) in ("select", "input_select"):
+            on, off = self.conf.get(CONF_ENABLE_ON), self.conf.get(CONF_ENABLE_OFF)
+            return True if state.state == on else False if state.state == off else None
+        return state.state == "on"
 
     async def _set_enabled(self, enabled: bool) -> None:
         entity = self.conf.get(CONF_ENABLE_ENTITY)
-        if not entity or self._last_enabled == enabled:
+        if not entity:
+            return
+        shown = self._enabled_now()
+        # sent before and the charger shows it (or cannot say): nothing to do; after a reboot, the maker's app or a
+        # schedule it shows something else: send it again
+        if self._last_enabled == enabled and shown in (None, enabled):
             return
         domain = domain_of(entity)
         if domain in ("select", "input_select"):
@@ -96,11 +111,13 @@ class ChargerAdapter:
                         await self._write_current(lowest)
                     self._last_current = lowest
             else:
-                if self._last_current != amps:
+                shown = self.current_setting()
+                # the charger may have gone back to another current (a reboot, its app): then send it again
+                if self._last_current != amps or (shown is not None and abs(shown - amps) >= 1.0):
                     await self._write_current(amps)
                     self._last_current = amps
                 await self._set_enabled(True)
-        except (HomeAssistantError, ValueError) as err:
+        except Exception as err:  # noqa: BLE001 - any refusal (input_number raises vol.Invalid): try again later
             self.last_error = str(err)
             _LOGGER.warning("Writing charger current failed: %s", err)
             return False
@@ -108,10 +125,17 @@ class ChargerAdapter:
         self._last_write_t = now
         return True
 
+    def _ma_scale(self) -> float:
+        """1000 for a current setting in mA (its value and limits are in mA), else 1."""
+        state = self.hass.states.get(self.conf.get(CONF_CURRENT_ENTITY) or "")
+        unit = str(state.attributes.get("unit_of_measurement") or "") if state is not None else ""
+        return 1000.0 if unit.strip() == "mA" else 1.0
+
     def _lowest_current(self) -> float:
         """The lowest current the setting takes: 0 A, or its minimum (then charging cannot be paused)."""
         state = self.hass.states.get(self.conf.get(CONF_CURRENT_ENTITY) or "")
         low = as_float(state.attributes.get("min")) if state is not None else None
+        low = low / self._ma_scale() if low is not None else None
         if low and low > 0:
             if not self._warned_no_pause:
                 self._warned_no_pause = True
@@ -124,4 +148,11 @@ class ChargerAdapter:
         entity = self.conf.get(CONF_CURRENT_ENTITY)
         if not entity:
             return
-        await self._call(domain_of(entity), "set_value", {"entity_id": entity, "value": amps})
+        scale = self._ma_scale()
+        value = round(amps * scale) if scale != 1.0 else amps
+        state = self.hass.states.get(entity)
+        if state is not None:  # within the setting's own range (input_number raises outside it)
+            lo, hi = as_float(state.attributes.get("min")), as_float(state.attributes.get("max"))
+            value = min(value, hi) if hi is not None else value
+            value = max(value, lo) if lo is not None else value
+        await self._call(domain_of(entity), "set_value", {"entity_id": entity, "value": value})

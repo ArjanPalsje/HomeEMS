@@ -144,7 +144,7 @@
         }
       },
       "forecast": {
-        "title": "Verbruik en zonnevoorspelling",
+        "title": "Verbruiksvoorspelling",
         "data": {
           "house_source": "Huisverbruik",
           "house_entity": "Sensor huisverbruik",
@@ -185,7 +185,7 @@
           "grid": "Netaansluiting",
           "meters": "Meters en vertragingen",
           "tariff_type": "Stroomprijs",
-          "forecast": "Verbruik en zonnevoorspelling",
+          "forecast": "Verbruiksvoorspelling",
           "control": "Regeling en planning",
           "display": "Weergave"
         }
@@ -216,6 +216,7 @@
           "grid_delay_s": "Vertraging geijkte meter",
           "grid_max_age_s": "Maximale leeftijd meting",
           "grid_fast_power_entity": "Netvermogen (snelle meter)",
+          "grid_fast_invert": "Snelle meter: teken omdraaien",
           "grid_fast_delay_s": "Vertraging snelle meter",
           "phase_current_entities": "Fasestromen (geijkt)",
           "phase_current_fast_entities": "Fasestromen (snel)",
@@ -226,7 +227,8 @@
           "grid_max_age_s": "Oudere metingen gelden als verouderd: accu en laadpalen gaan naar een veilige stand.",
           "grid_fast_power_entity": "Optionele meter op dezelfde aansluiting die snel bijwerkt (bijv. 10×/s). Wordt gebruikt om veranderingen te zien; de geijkte meter blijft de referentie.",
           "phase_current_entities": "Eén sensor per fase, in volgorde van de fasen.",
-          "phase_current_fast_entities": "Zelfde volgorde als de geijkte fasestromen."
+          "phase_current_fast_entities": "Zelfde volgorde als de geijkte fasestromen.",
+          "grid_fast_invert": "Zet aan als de snelle meter andersom telt dan de geijkte: na deze instelling moet afname positief zijn. Een verkeerd teken laat de snelle bijregeling de verkeerde kant op duwen."
         },
         "description": "Voeg eventueel een snelle meter toe naast de geijkte meter. HomeEMS gebruikt de snelle meter om veranderingen te zien en de geijkte meter om precies te regelen."
       },
@@ -351,7 +353,7 @@
         }
       },
       "forecast": {
-        "title": "Verbruik en zonnevoorspelling",
+        "title": "Verbruiksvoorspelling",
         "data": {
           "house_source": "Huisverbruik",
           "house_entity": "Sensor huisverbruik",
@@ -509,7 +511,7 @@
               "data_description": {
                 "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag en mag de auto stoppen met laden (die laadt later verder). Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Staan bij Netaansluiting drie fasen ingesteld, dan kies je hier ook de fase van de accu.",
                 "grid_guard_a": "De stroom waar de accu zijn fase onder houdt, bijv. 27 A bij een aansluiting van 1x25 A. Leeg: de hoofdzekering + 2 A.",
-                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten. De accu kan alleen die fase ontlasten, dus sluit de laadpaal op dezelfde fase aan (of gebruik een driefasige laadpaal). Alleen zichtbaar als bij Netaansluiting drie fasen is ingesteld."
+                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten, of alle drie bij een driefase (hybride) omvormer. Een accu op één fase kan alleen die fase ontlasten, dus zet de laadpaal op dezelfde fase (of gebruik een driefase-laadpaal). Alleen zichtbaar als de netaansluiting op drie fasen staat."
               }
             },
             "trading": {
@@ -1174,6 +1176,9 @@
       "abort": {
         "reconfigure_successful": "Opgeslagen.",
         "solar_exists": "Er zijn al zonnepanelen ingesteld."
+      },
+      "error": {
+        "solar_power_required": "Kies de sensor voor het zonnevermogen: de voorspelling en de omvormerbegrenzing werken met wat de panelen nu leveren."
       }
     }
   },
@@ -1331,6 +1336,14 @@
         "combined": "Gecombineerd (geijkt + snel)",
         "accurate": "Geijkte meter",
         "fast": "Snelle meter"
+      }
+    },
+    "battery_phase": {
+      "options": {
+        "1": "L1",
+        "2": "L2",
+        "3": "L3",
+        "0": "Alle drie (driefase-omvormer)"
       }
     }
   },

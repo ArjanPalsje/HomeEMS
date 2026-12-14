@@ -86,7 +86,8 @@ class BatteryTradeNumber(HomeEMSEntity, NumberEntity):
             self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = 0, 100, 1
         else:
             self._attr_native_unit_of_measurement = f"{rt.hass.config.currency}/{UnitOfEnergy.KILO_WATT_HOUR}"
-            self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = 0, 1, 0.005
+            # wide: a margin per kWh differs a lot per currency (EUR 0.05, SEK 0.5, HUF 20)
+            self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = 0, 1000, 0.001
 
     @property
     def native_value(self) -> float | None:
@@ -135,7 +136,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             ChargerNumber(rt, sid, "ev_energy_target", "energy_target_kwh", UnitOfEnergy.KILO_WATT_HOUR, 200, 0.5),
             ChargerNumber(rt, sid, "ev_max_current", "max_current_a", UnitOfElectricCurrent.AMPERE,
                           float(c.conf.get(CONF_MAX_A) or 32), 1, c.controller.limits.min_current_a),
-            ChargerNumber(rt, sid, "ev_price_cap", "price_cap", f"{rt.hass.config.currency}/{UnitOfEnergy.KILO_WATT_HOUR}", 2, 0.01),
+            ChargerNumber(rt, sid, "ev_price_cap", "price_cap", f"{rt.hass.config.currency}/{UnitOfEnergy.KILO_WATT_HOUR}", 1000, 0.001),
             ChargerNumber(rt, sid, "ev_priority_kwh", "priority_kwh", UnitOfEnergy.KILO_WATT_HOUR, 100, 1),
         ]
         if not c.conf.get(CONF_EV_SOC_ENTITY):

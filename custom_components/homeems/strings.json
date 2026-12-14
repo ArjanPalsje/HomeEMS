@@ -381,13 +381,15 @@
           "pi_deadband_w": "Deadband",
           "settle_s": "Settle time",
           "economic_gate": "Only discharge when profitable",
-          "terminal_factor": "Value of energy left at the end"
+          "terminal_factor": "Value of energy left at the end",
+          "pi_fast_step_w": "Fast step (fast meter)"
         },
         "data_description": {
           "pi_target_w": "Usually 0 W.",
           "settle_s": "After a change, wait this long before correcting again.",
           "economic_gate": "Without a valid plan or in zero-grid mode: compare the current price with the cost of the stored energy. A plan already weighs each discharge against refilling later.",
-          "terminal_factor": "Fraction of the average price that energy still in the battery is worth at the end of the horizon."
+          "terminal_factor": "Fraction of the average price that energy still in the battery is worth at the end of the horizon.",
+          "pi_fast_step_w": "With a fast grid meter: a change in power of at least this much is answered at once with the full correction, instead of step by step, and the next control step comes right away. The battery then holds for its reaction time. 0 = off. Without a fast meter this does nothing."
         }
       },
       "display": {

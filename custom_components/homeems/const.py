@@ -136,6 +136,7 @@ CONF_PI_MAX_STEP = "pi_max_step_w_per_s"
 CONF_PI_TARGET = "pi_target_w"
 CONF_PI_DEADBAND = "pi_deadband_w"
 CONF_SETTLE_S = "settle_s"
+CONF_PI_FAST_STEP = "pi_fast_step_w"  # with a fast grid meter: answer a jump this large at once (0: off)
 CONF_ECONOMIC_GATE = "economic_gate"
 CONF_TERMINAL_FACTOR = "terminal_factor"
 CONF_SLOT_MINUTES = "slot_minutes"
@@ -417,6 +418,7 @@ DEFAULTS: dict[str, object] = {
     CONF_PI_TARGET: 0.0,
     CONF_PI_DEADBAND: 0.0,
     CONF_SETTLE_S: 3.0,
+    CONF_PI_FAST_STEP: 300.0,
     CONF_ECONOMIC_GATE: True,
     CONF_NEGATIVE_LOADS: True,
     CONF_TERMINAL_FACTOR: 0.9,

@@ -42,6 +42,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
     CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_BATTERY_PHASE, CONF_GRID_GUARD,
@@ -424,6 +425,7 @@ class HomeEMSRuntime:
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
         self.ledger = EnergyLedger()  # energy and money per day, for the month and year reports
         self.last_tick = 0.0
+        self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
         self.last_plan_t = 0.0
         self._price_sig: tuple = ()
         self._replan_requested = True
@@ -470,6 +472,10 @@ class HomeEMSRuntime:
             max_step_w_per_s=_f(self.conf, CONF_PI_MAX_STEP), target_w=_f(self.conf, CONF_PI_TARGET),
             deadband_w=_f(self.conf, CONF_PI_DEADBAND),
             settle_s=max(_f(self.conf, CONF_SETTLE_S), _f(conf, CONF_RESPONSE_S) + _f(conf, CONF_MEASURE_DELAY_S)),
+            # with a fast grid meter a jump in the house's use is answered at once; then held for the battery's
+            # reaction time plus the fast meter's delay
+            fast_step_w=_f(self.conf, CONF_PI_FAST_STEP) if self.grid_fast is not None else 0.0,
+            fast_hold_s=min(10.0, max(0.5, _f(conf, CONF_RESPONSE_S) + _f(self.conf, CONF_GRID_FAST_DELAY_S))),
         ))
         rt = BatteryRuntime(sub.subentry_id, sub.title, conf, BatteryAdapter(self.hass, conf), pi)
         if conf.get(CONF_BATTERY_FAST_POWER):
@@ -597,7 +603,21 @@ class HomeEMSRuntime:
                 self._price_sig = sig
                 self.request_replan()
             return
-        self._sample(time.time())
+        now = time.time()
+        self._sample(now)
+        if entity_id == self.conf.get(CONF_GRID_FAST_POWER):
+            self._fast_tick(now)
+
+    def _fast_tick(self, now: float) -> None:
+        """The fast grid meter jumped: control now, not at the next tick (the battery answers the jump at once)."""
+        bat = self.battery
+        step = bat.pi.config.fast_step_w if bat is not None else 0.0
+        if step <= 0 or self.grid_w is None or now - self.last_tick < 0.2 or self._tick_lock.locked():
+            return
+        grid_w = self.grid_channel.value(now)
+        if grid_w is not None and abs(grid_w - self.grid_w) >= step:
+            self.fast_ticks += 1
+            self.entry.async_create_background_task(self.hass, self._async_tick(), f"{DOMAIN}_fast_tick")
 
     def request_replan(self) -> None:
         self._replan_requested = True
@@ -799,6 +819,7 @@ class HomeEMSRuntime:
         decision = (self._response_test_decision(now, r, headroom, grid_w)
                     or self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs))
         guarding = bat.guard is not None and bat.guard.active and bat.guard_base is not None
+        bat.pi.fast = False  # set by this step's PI only
         if decision.kind == "off":
             setpoint = 0.0
             bat.pi.state = None
@@ -824,7 +845,8 @@ class HomeEMSRuntime:
         self.grid_check.observe(now, r.power_w, grid_w, fixed)
         bat.sp_check.observe(now, setpoint, r.power_w, fixed)
         if self.active:
-            await bat.adapter.async_set(setpoint)
+            # a fast step goes out at once, past the minimum interval between writes (a hold follows it)
+            await bat.adapter.async_set(setpoint, force=decision.kind == "pi" and bat.pi.fast)
             if bat.mode != "off":
                 msg = (await bat.adapter.async_check_runaway(now, setpoint, r)
                        or await bat.adapter.async_check_stall(now, setpoint, r))

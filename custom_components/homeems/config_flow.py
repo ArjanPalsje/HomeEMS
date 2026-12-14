@@ -22,6 +22,7 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
+    CONF_PI_FAST_STEP,
     SOLAR_PRESETS,
     SUBENTRY_SOLAR,
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
@@ -325,6 +326,7 @@ def control_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_PI_TARGET, c): _num(-5000, 5000, 5, "W"),
         _req(CONF_PI_DEADBAND, c): _num(0, 500, 5, "W"),
         _req(CONF_SETTLE_S, c): _num(0, 60, 0.5, "s"),
+        _req(CONF_PI_FAST_STEP, c): _num(0, 5000, 10, "W"),
         _req(CONF_ECONOMIC_GATE, c): BOOL,
         _req(CONF_TERMINAL_FACTOR, c): _num(0, 1.5, 0.01),
     })

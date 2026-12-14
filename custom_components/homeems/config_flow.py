@@ -22,6 +22,7 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
+    SOLAR_PRESETS,
     SUBENTRY_SOLAR,
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
@@ -588,6 +589,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
     """Common steps: choose a preset (+ device), then fill in the details."""
 
     presets: list[str] = [PRESET_GENERIC]
+    preset_kind: str | None = None  # "solar": the presets of solar inverters
     name_key = "device"
     name_fallback = "Device"
 
@@ -606,7 +608,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
     async def _preset_step(self, step_id: str, user_input: dict[str, Any] | None) -> SubentryFlowResult:
         if user_input is not None or len(self.presets) == 1:
             preset = (user_input or {}).get(CONF_PRESET, PRESET_GENERIC)
-            self._data = {**self._data, **suggestions(self.hass, preset, (user_input or {}).get(CONF_DEVICE))}
+            self._data = {**self._data, **suggestions(self.hass, preset, (user_input or {}).get(CONF_DEVICE), self.preset_kind)}
             self._data[CONF_PRESET] = preset
             return await self.async_step_details()
         fields: dict[Any, Any] = {vol.Required(CONF_PRESET, default=PRESET_GENERIC): _choice(self.presets, "preset")}
@@ -647,6 +649,8 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
 class SolarSubentryFlow(_DeviceSubentryFlow):
     """The solar panels: their power meter (and a fast one), the forecast, and the inverter's limit."""
 
+    presets = [PRESET_GENERIC, *SOLAR_PRESETS]
+    preset_kind = "solar"
     name_key = "solar"
     name_fallback = "Solar panels"
     _entries: dict[str, str] = {}
@@ -655,7 +659,7 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
         if any(s.subentry_type == SUBENTRY_SOLAR for s in self._get_entry().subentries.values()):
             return self.async_abort(reason="solar_exists")
         self._entries = await solar_forecast_entries(self.hass)
-        return await self.async_step_details()
+        return await self._preset_step("user", user_input)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         self._entries = await solar_forecast_entries(self.hass)

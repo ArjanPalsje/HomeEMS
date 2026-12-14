@@ -6,6 +6,7 @@ integration's domain. Each role lists patterns, tried in order:
 
 * ``key``: the entity registry ``translation_key`` (stable across languages);
 * ``_suffix`` / ``-suffix``: the end of the entity id or the unique id;
+* ``~part``: a part anywhere in the unique id (for ids with the serial at the end);
 * either may start with ``platform:`` (``number:``, ``select:``, ...) to only
   look at entities of that platform.
 
@@ -31,7 +32,8 @@ from .const import (
     CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_START_ENTITY,
     CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONTROL_DIRECTION, CONTROL_SIGNED, PRESET_ANKER, PRESET_GOE, PRESET_MARSTEK,
     PRESET_MIELE, PRESET_OCPP, PRESET_PEBLAR, PRESET_SESSY, PRESET_SOLAREDGE, PRESET_WALLBOX, PRESET_ZAPTEC,
-    PRESET_ZENDURE,
+    PRESET_ZENDURE, CONF_SOLAR_POWER, CONF_PV_LIMIT_ENTITY, PRESET_GOODWE, PRESET_ENPHASE, PRESET_SOLAREDGE_CLOUD,
+    PRESET_SMA, PRESET_FRONIUS, PRESET_APSYSTEMS, PRESET_HUAWEI, PRESET_GROWATT,
 )
 
 # config key -> patterns, per preset
@@ -135,6 +137,25 @@ _MAPS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
+# solar inverters: the solar power now (PV, not the battery) and, where there is one, a limit on the output.
+# Checked against the integrations' source; an export limit (GoodWe) is not offered: it works differently.
+_SOLAR_MAPS: dict[str, dict[str, tuple[str, ...]]] = {
+    PRESET_GOODWE: {CONF_SOLAR_POWER: ("sensor:~goodwe-ppv-", "sensor:_ppv", "sensor:-ppv")},
+    PRESET_ENPHASE: {CONF_SOLAR_POWER: ("sensor:current_power_production", "sensor:_production")},
+    PRESET_SOLAREDGE_CLOUD: {CONF_SOLAR_POWER: ("sensor:current_power", "sensor:solar_power")},
+    PRESET_SOLAREDGE: {CONF_SOLAR_POWER: ("sensor:_dc_power", "sensor:_ac_power"),
+                       CONF_PV_LIMIT_ENTITY: ("number:_active_power_limit_set",)},
+    PRESET_SMA: {CONF_SOLAR_POWER: ("sensor:-6100_0046C200_0", "sensor:-6100_40263F00_0")},
+    PRESET_FRONIUS: {CONF_SOLAR_POWER: ("sensor:-power_flow-power_photovoltaics", "sensor:-power_ac"),
+                     CONF_PV_LIMIT_ENTITY: ("number:-modbus-ac_power_limit",)},
+    PRESET_APSYSTEMS: {CONF_SOLAR_POWER: ("sensor:total_power", "sensor:_total_power"),
+                       CONF_PV_LIMIT_ENTITY: ("number:max_output", "number:_output_limit")},
+    PRESET_HUAWEI: {CONF_SOLAR_POWER: ("sensor:_input_power", "sensor:_active_power"),
+                    CONF_PV_LIMIT_ENTITY: ("number:_active_power_fixed_value_derating",)},
+    PRESET_GROWATT: {CONF_SOLAR_POWER: ("sensor:-inverter_internal_wattage", "sensor:-tlx_internal_wattage",
+                                        "sensor:-mix_wattage_pv_all")},
+}
+
 _FIXED: dict[str, dict[str, Any]] = {
     PRESET_ANKER: {
         CONF_CONTROL_TYPE: CONTROL_DIRECTION,
@@ -192,6 +213,8 @@ def _matches(entry: er.RegistryEntry, pattern: str) -> bool:
     platform, _, key = pattern.rpartition(":")
     if platform and entry.domain != platform:
         return False
+    if key[:1] == "~":
+        return key[1:].lower() in (entry.unique_id or "").lower()
     if key[:1] in ("_", "-"):
         return entry.entity_id.endswith(key) or (entry.unique_id or "").lower().endswith(key)
     return entry.translation_key == key
@@ -212,10 +235,14 @@ def _entries(hass: HomeAssistant, device_id: str) -> list[er.RegistryEntry]:
     return [e for e in own if not e.disabled_by] + [e for e in own if e.disabled_by] + others
 
 
-def suggestions(hass: HomeAssistant, preset: str, device_id: str | None) -> dict[str, Any]:
-    """Suggested config values for ``preset`` on ``device_id``."""
-    out: dict[str, Any] = dict(_FIXED.get(preset, {}))
-    mapping = _MAPS.get(preset)
+def suggestions(hass: HomeAssistant, preset: str, device_id: str | None, kind: str | None = None) -> dict[str, Any]:
+    """Suggested config values for ``preset`` on ``device_id`` (``kind`` "solar": the solar inverter maps)."""
+    if kind == "solar":
+        out: dict[str, Any] = {}
+        mapping = _SOLAR_MAPS.get(preset)
+    else:
+        out = dict(_FIXED.get(preset, {}))
+        mapping = _MAPS.get(preset)
     if not mapping or not device_id:
         return out
     entries = _entries(hass, device_id)

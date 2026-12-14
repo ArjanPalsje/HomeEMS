@@ -147,3 +147,28 @@ def test_power_units_are_read_whatever_their_case(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.p", "1.5", {"unit_of_measurement": "KW"})
     hass.states.async_set("sensor.q", "2", {"unit_of_measurement": "mW"})
     assert read(hass, "sensor.p", "power") == 1500.0 and read(hass, "sensor.q", "power") == 0.002
+
+
+async def test_solar_inverter_presets(hass: HomeAssistant) -> None:
+    """GoodWe keeps the serial at the end of its ids, Enphase uses the translation key, APsystems has a limit."""
+    entry = MockConfigEntry(domain="goodwe")
+    entry.add_to_hass(hass)
+    dev = _device(hass, entry, "inverter")
+    _entity(hass, entry, dev, "sensor", "goodwe-pbattery1-123", object_id="battery_power")
+    ppv = _entity(hass, entry, dev, "sensor", "goodwe-ppv-123", object_id="pv_power")
+    assert suggestions(hass, "goodwe", dev, "solar") == {"solar_power_entity": ppv}
+    assert suggestions(hass, "goodwe", dev) == {}  # not the battery maps
+
+    envoy = MockConfigEntry(domain="enphase_envoy")
+    envoy.add_to_hass(hass)
+    dev = _device(hass, envoy, "envoy")
+    _entity(hass, envoy, dev, "sensor", "999_consumption", "current_power_consumption")
+    prod = _entity(hass, envoy, dev, "sensor", "999_production", "current_power_production")
+    assert suggestions(hass, "enphase_envoy", dev, "solar")["solar_power_entity"] == prod
+
+    aps = MockConfigEntry(domain="apsystems")
+    aps.add_to_hass(hass)
+    dev = _device(hass, aps, "ez1")
+    power = _entity(hass, aps, dev, "sensor", "E07_total_power", "total_power")
+    limit = _entity(hass, aps, dev, "number", "E07_output_limit", "max_output")
+    assert suggestions(hass, "apsystems", dev, "solar") == {"solar_power_entity": power, "pv_limit_entity": limit}

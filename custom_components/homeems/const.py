@@ -158,6 +158,17 @@ PRESET_WALLBOX = "wallbox"
 PRESET_ZAPTEC = "zaptec"
 PRESET_PEBLAR = "peblar"
 PRESET_OCPP = "ocpp"
+# solar inverters (the preset is the integration's domain)
+PRESET_GOODWE = "goodwe"
+PRESET_ENPHASE = "enphase_envoy"
+PRESET_SOLAREDGE_CLOUD = "solaredge"
+PRESET_SMA = "sma"
+PRESET_FRONIUS = "fronius"
+PRESET_APSYSTEMS = "apsystems"
+PRESET_HUAWEI = "huawei_solar"
+PRESET_GROWATT = "growatt_server"
+SOLAR_PRESETS = [PRESET_GOODWE, PRESET_ENPHASE, PRESET_SOLAREDGE_CLOUD, PRESET_SOLAREDGE, PRESET_SMA, PRESET_FRONIUS,
+                 PRESET_APSYSTEMS, PRESET_HUAWEI, PRESET_GROWATT]
 CONF_DEVICE = "device_id"
 CONF_SOC_ENTITY = "soc_entity"
 CONF_CAPACITY_KWH = "capacity_kwh"

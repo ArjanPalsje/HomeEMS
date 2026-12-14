@@ -1102,6 +1102,17 @@
       },
       "entry_type": "Zonnepanelen",
       "step": {
+        "user": {
+          "title": "Zonnepanelen",
+          "description": "Kies het merk van je omvormer en het apparaat: HomeEMS vult de bekende entiteiten in. Bij Anders / handmatig kies je ze zelf.",
+          "data": {
+            "preset": "Soort apparaat",
+            "device_id": "Apparaat"
+          },
+          "data_description": {
+            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
+          }
+        },
         "details": {
           "title": "Zonnepanelen",
           "data": {
@@ -1230,11 +1241,19 @@
         "marstek_modbus": "Marstek Venus (Modbus)",
         "sessy": "Sessy",
         "zendure_ha": "Zendure",
-        "solaredge_modbus_multi": "SolarEdge (Modbus, opslagsturing)",
+        "solaredge_modbus_multi": "SolarEdge (Modbus)",
         "wallbox": "Wallbox",
         "zaptec": "Zaptec",
         "peblar": "Peblar",
-        "ocpp": "OCPP-laadpaal"
+        "ocpp": "OCPP-laadpaal",
+        "goodwe": "GoodWe",
+        "enphase_envoy": "Enphase Envoy",
+        "solaredge": "SolarEdge (cloud)",
+        "sma": "SMA",
+        "fronius": "Fronius",
+        "apsystems": "APsystems (local)",
+        "huawei_solar": "Huawei Solar",
+        "growatt_server": "Growatt"
       }
     },
     "actuator": {

@@ -333,6 +333,10 @@ async def test_solar_panels_subentry(recorder_mock, hass: HomeAssistant) -> None
     entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1})
     entry.add_to_hass(hass)
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "solar"), context={"source": "user"})
+    assert result["step_id"] == "user"  # the brand of the inverter first
+    presets = result["data_schema"].schema["preset"].config["options"]
+    assert {"goodwe", "enphase_envoy", "sma", "fronius", "huawei_solar"} <= set(presets)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
     assert result["step_id"] == "details"
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
         "name": "Roof", "solar_power_entity": "sensor.solar",

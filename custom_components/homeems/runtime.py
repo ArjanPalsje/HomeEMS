@@ -145,6 +145,7 @@ class BatteryRuntime:
     last_watchdog: float = 0.0
     last_message: str | None = None
     tuner: LoopTuner | None = None
+    fast_step_w: float = 0.0  # the fast step as set up (the oscillation guard may pause it)
     trading: bool = False  # may sell stored energy to the grid when that pays
     trade_margin: float = 0.0  # earnings per kWh sold before selling is worth it
     trade_reserve: float = 0.0  # never sell below this state of charge (%)
@@ -479,6 +480,7 @@ class HomeEMSRuntime:
             fast_hold_s=min(10.0, max(0.5, _f(conf, CONF_RESPONSE_S) + _f(self.conf, CONF_GRID_FAST_DELAY_S))),
         ))
         rt = BatteryRuntime(sub.subentry_id, sub.title, conf, BatteryAdapter(self.hass, conf), pi)
+        rt.fast_step_w = pi.config.fast_step_w
         if conf.get(CONF_BATTERY_FAST_POWER):
             rt.adapter.channel = FusedChannel(SignalBuffer(_f(conf, CONF_BATTERY_DELAY_S)),
                                               SignalBuffer(_f(conf, CONF_BATTERY_FAST_DELAY_S), max_age=10))
@@ -1447,9 +1449,18 @@ class HomeEMSRuntime:
         if not self.active or decision.kind == "off":
             tuner.reset_signal()  # the setpoint is not ours: nothing to learn from
             return
-        changed = tuner.observe(now, setpoint, grid_w, in_control=decision.kind == "pi", saturated=bat.pi.saturated)
+        was = tuner.last_action
+        changed = tuner.observe(now, setpoint, grid_w, in_control=decision.kind == "pi", saturated=bat.pi.saturated,
+                                # the house = grid − battery only holds with a battery meter as fast as the grid's
+                                battery_w=r.power_w if bat.adapter.channel is not None else None,
+                                fast_step=bat.fast_step_w > 0)
         if changed and self.self_tuning:
             self._apply_gains()
+            if tuner.last_action != was or tuner.last_action in ("fast_step_off", "gains_lowered"):
+                _LOGGER.warning("Battery control was swinging: %s (kp %.3f, ki %.3f, fast step %s)", tuner.last_action,
+                                bat.pi.config.kp, bat.pi.config.ki, "on" if bat.pi.config.fast_step_w else "off")
+                self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "control_stabilised", "action": tuner.last_action})
+                self._schedule_save()
 
     def _apply_gains(self) -> None:
         bat = self.battery
@@ -1457,6 +1468,8 @@ class HomeEMSRuntime:
             return
         g = bat.tuner.current if self.self_tuning else bat.tuner.base
         bat.pi.config.kp, bat.pi.config.ki, bat.pi.config.settle_s = g.kp, g.ki, g.settle_s
+        # the oscillation guard may have turned the fast step off
+        bat.pi.config.fast_step_w = bat.fast_step_w if (bat.tuner.fast_ok or not self.self_tuning) else 0.0
 
     def battery_model(self) -> dict | None:
         """The battery's entry in the list of published round trips, by its device's manufacturer and model."""
@@ -2746,6 +2759,9 @@ class HomeEMSRuntime:
             out["battery"] = {
                 "kp": round(g.kp, 3), "ki": round(g.ki, 3), "settle_s": round(g.settle_s, 1),
                 "fits": bat.tuner.fits, "oscillations": bat.tuner.oscillations,
+                "fast_step": ("off" if not bat.fast_step_w else "on" if bat.pi.config.fast_step_w else "paused"),
+                "fast_trips": bat.tuner.fast_trips, "last_action": bat.tuner.last_action,
+                "last_action_t": bat.tuner.last_action_t or None,
                 "gain": round(m.gain, 2) if m else None, "dead_time_s": round(m.dead_time_s, 1) if m else None,
                 "time_constant_s": round(m.time_constant_s, 1) if m else None,
                 "roundtrip_efficiency": round(interp_curve(curve, (curve[0][0] + curve[-1][0]) / 2), 3),

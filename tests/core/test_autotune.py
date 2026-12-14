@@ -60,8 +60,8 @@ def test_step_model_from_impulse_response():
 def test_oscillation_guard_lowers_gains():
     tuner = LoopTuner(Gains(0.8, 0.3, 3.0))
     for t in range(200):
-        grid = 600.0 if (t // 3) % 2 else -600.0  # swinging with a period of 6 s
-        tuner.observe(1000.0 + t, 0.0, grid, in_control=True)
+        grid = 600.0 if (t // 3) % 2 else -600.0  # swinging with a period of 6 s, the battery with it
+        tuner.observe(1000.0 + t, -grid, grid, in_control=True)
     assert tuner.oscillations >= 1
     assert tuner.current.kp < 0.8 and tuner.current.ki < 0.3
 
@@ -506,3 +506,60 @@ def test_a_power_the_battery_does_not_follow_is_given_up_quickly():
     assert first["e"] - first["s"] <= TEST_WAIT_S + TEST_NO_RESPONSE_S + 20  # not hours of waiting
     assert all(r["e"] - r["s"] < 20 for r in slow[2:])  # and later parts at that power not again
     assert {p["w"] for p in test.pairs()} == {350, 800, 2500}
+
+
+
+def _feed(tuner, t0: float, seconds: float, house, battery, fast_step: bool = True, hz: float = 5.0) -> float:
+    """Control steps at irregular moments (the regular second plus fast-meter steps in between)."""
+    t, changed = t0, False
+    while t < t0 + seconds:
+        bat = battery(t)
+        changed |= tuner.observe(t, bat, house(t) + bat, in_control=True, battery_w=bat, fast_step=fast_step)
+        t = round(t + (1 / hz if int(t * hz) % 3 else 0.35), 3)
+    return t
+
+
+def test_guard_pauses_the_fast_step_when_the_loop_swings():
+    """The loop swings (battery 0 <-> -3000 W every 2 s, the house a steady 1700 W, as seen in a real home): the
+    guard turns the fast step off within about half a minute, then lowers the gains if it keeps swinging."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+    swing = lambda t: -3000.0 if int(t) % 2 else 0.0  # noqa: E731
+    t = _feed(tuner, 1000.0, 40, lambda t: 1700.0, swing)
+    assert not tuner.fast_ok and tuner.last_action == "fast_step_off" and tuner.oscillations == 1
+    assert tuner.current.kp == 0.7  # the gains are not touched for this
+    t = _feed(tuner, t, 90, lambda t: 1700.0, swing)
+    assert tuner.last_action == "gains_lowered" and tuner.current.kp < 0.7
+    # calm for 6 hours: the fast step is tried again
+    _feed(tuner, t + 6 * 3600, 2, lambda t: 1700.0, lambda t: -1700.0)
+    assert tuner.fast_ok and tuner.last_action == "fast_step_retry"
+    # it survives a restart
+    again = LoopTuner(Gains(0.7, 0.09, 3.0))
+    again.restore(tuner.to_dict())
+    assert again.fast_ok and again.fast_trips == 1 and again.last_action == "fast_step_retry"
+
+
+def test_guard_leaves_a_pulsing_load_alone():
+    """An induction hob pulsing 2 kW on and off: the battery follows it and the grid swings a little, but the house
+    itself swings: that is not the loop, nothing is turned off."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+    house = lambda t: 2300.0 if int(t / 2) % 2 else 300.0  # noqa: E731
+    follow = lambda t: -house(t - 0.6)  # noqa: E731
+    _feed(tuner, 1000.0, 120, house, follow)
+    assert tuner.fast_ok and tuner.oscillations == 0
+
+
+def test_guard_gives_up_on_the_fast_step_after_three_times():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+    swing = lambda t: -3000.0 if int(t) % 2 else 0.0  # noqa: E731
+    t = 1000.0
+    for _ in range(3):
+        t = _feed(tuner, t, 40, lambda t: 1700.0, swing)
+        assert not tuner.fast_ok
+        t = _feed(tuner, t + 6 * 3600, 2, lambda t: 1700.0, lambda t: -1700.0)
+    assert not tuner.fast_ok and tuner.fast_trips == 3  # no fourth try

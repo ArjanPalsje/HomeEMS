@@ -1253,6 +1253,13 @@ async def test_fast_meter_jump_controls_at_once(hass: HomeAssistant, freezer: Fr
     assert rt.fast_ticks == ticks + 1
     assert rt.battery.setpoint_w == pytest.approx(before - 1200, abs=60)
     assert any(c.data["entity_id"] == "number.bat_setpoint" for c in writes)
+    # the oscillation guard pauses the fast step; the dashboard says so
+    rt.battery.tuner.fast_ok = False
+    rt._apply_gains()
+    assert rt.battery.pi.config.fast_step_w == 0 and rt.tuning_info()["battery"]["fast_step"] == "paused"
+    rt.battery.tuner.fast_ok = True
+    rt._apply_gains()
+    assert rt.battery.pi.config.fast_step_w == 300
     # a small change waits for the next tick
     freezer.tick(timedelta(seconds=0.4))
     hass.states.async_set("sensor.grid_fast", str(1800 + before), {"unit_of_measurement": "W"})

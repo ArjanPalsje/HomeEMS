@@ -1292,9 +1292,11 @@ async def test_three_phases_battery_and_charger_room(hass: HomeAssistant, freeze
     rt.battery.conf["battery_phase"] = 1
     # 16 A car on L1 plus 4 kW house: grid 7.7 kW. Free on L1 = 24 - (house 4 kW / 3 phases) = 18.2 A
     ch = next(iter(rt.chargers.values()))
-    from types import SimpleNamespace
+    from custom_components.homeems.core.measurement import SignalBuffer
 
-    buf, ch.power_buffer = ch.power_buffer, SimpleNamespace(at=lambda t: 3680.0)
+    own = SignalBuffer()
+    own.add(0.0, 3680.0)
+    buf, ch.power_buffer = ch.power_buffer, own
     try:
         rt.grid_w = 7680.0
         rt.phases_measured = False
@@ -1329,3 +1331,38 @@ async def test_charging_paused_by_hand(hass: HomeAssistant, entry: MockConfigEnt
     await hass.services.async_call("switch", "turn_off", {"entity_id": pause}, blocking=True)
     await tick()
     assert not ch.paused and ch.wanted_a > 0
+
+
+async def test_car_starting_is_not_taken_for_another_load(hass: HomeAssistant, entry: MockConfigEntry,
+                                                          freezer: FrozenDateTimeFactory) -> None:
+    """The car starts: the phase meter (fast) shows +15 A before the charger's own meter (every few seconds). That
+    rise is the car, up to the current it may take: no safety cut. One the charger's meter does not confirm is
+    another load, and after the grace time it counts."""
+    from custom_components.homeems.core.measurement import SignalBuffer
+    from custom_components.homeems.runtime import CHARGER_RISE_GRACE_S
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    buf, ch.power_buffer = ch.power_buffer, SignalBuffer()
+    try:
+        ch.controller.current_a = 16.0
+        rt.phases_measured = True
+        t0 = 1000.0
+        ch.power_buffer.add(t0, 0.0)  # the charger's meter: nothing yet
+        assert rt._free_for_charger(t0 + 1, ch, [2.0]) == pytest.approx(22.0)
+        # the car starts: 2 + 15 A on the phase, the charger still says 0 W
+        v = rt._free_for_charger(t0 + 2, ch, [17.0])
+
+        assert v == pytest.approx(22.0)
+        # the charger's meter shows it: the same room
+        ch.power_buffer.add(t0 + 5, 15 * 230.0)
+        assert rt._free_for_charger(t0 + 5.5, ch, [17.0]) == pytest.approx(22.0)
+        # now a kettle: +9 A the charger's meter does not show; at most the room up to its 16 A counts as the car,
+        # and only for the grace time
+        assert rt._free_for_charger(t0 + 6, ch, [17.0]) == pytest.approx(22.0)  # (the reading describes this now)
+        assert rt._free_for_charger(t0 + 7, ch, [26.0]) == pytest.approx(24 - 26 + 15 + 1)
+        later = t0 + 7 + max(CHARGER_RISE_GRACE_S, 2 * ch.controller.config.response_s) + 1
+        assert rt._free_for_charger(later, ch, [26.0]) == pytest.approx(24 - 26 + 15)
+    finally:
+        ch.power_buffer = buf

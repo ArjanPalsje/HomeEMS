@@ -35,7 +35,7 @@ from homeassistant.util import dt as dt_util
 from .adapters import call_service, read, reported_at
 from .adapters.appliance import ApplianceAdapter
 from .adapters.battery import BatteryAdapter
-from .adapters.charger import ChargerAdapter
+from .adapters.charger import CHARGING_W, ChargerAdapter
 from .adapters.flexload import FlexLoadAdapter
 from .adapters.sources import (
     build_solar, build_tariff, hourly_energy, hourly_means, price_entity_ids, price_profile, price_signature, state_series,
@@ -43,7 +43,7 @@ from .adapters.sources import (
 )
 from .const import (
     CONF_GRID_FAST_INVERT,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_HOUSE, CONF_DISPLAY_SOLAR, METER_COMBINED,
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -93,7 +93,7 @@ from .core.flexload import (
 )
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
-    CurrentControlConfig, CurrentController, EVPlanRequest, SocEstimator,
+    CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, SocEstimator,
 )
 from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
@@ -209,6 +209,9 @@ class ChargerRuntime:
     own_ref_t: float | None = None  # receive time of the charger's last power reading
     own_ref_load: float = 0.0  # the load on its phase then (A)
     rise_since: float | None = None  # since when the phase is higher than then
+    adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
+    base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
+    reaction: ReactionLearner = field(default_factory=ReactionLearner)  # the reaction time seen in normal control
 
     @property
     def phases(self) -> int:
@@ -529,6 +532,7 @@ class HomeEMSRuntime:
         )
         rt.target_soc = _f(conf, CONF_DEFAULT_TARGET_SOC)
         rt.departure = _parse_time(conf.get(CONF_DEFAULT_DEPARTURE), "07:00:00")
+        rt.base_response_s = cfg.response_s
         return rt
 
     def _appliance_runtime(self, sub: ConfigSubentry) -> ApplianceRuntime:
@@ -1443,8 +1447,8 @@ class HomeEMSRuntime:
     def live_power(self) -> dict:
         """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house.
 
-        Grid, solar and battery each show the meter chosen under Display; the house is a sum (grid + solar − battery
-        − EV − appliances) whose terms come from its own choice (by default the fast meters, so it follows at once).
+        Grid, solar and battery each show the meter chosen under Display; the house is the sum of those same values
+        (grid + solar − battery − EV − appliances), so the overview always adds up.
         """
         now = time.time()
 
@@ -1481,11 +1485,9 @@ class HomeEMSRuntime:
         ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values())
         apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
         apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
-        house_meter = choice(CONF_DISPLAY_HOUSE)
-        g = grid(house_meter)
-        house = None if g is None else max(0.0, g + (solar(house_meter) or 0.0) - (battery(house_meter) or 0.0) - ev - apps)
-        return {"solar_w": solar(choice(CONF_DISPLAY_SOLAR)), "grid_w": grid(choice(CONF_DISPLAY_GRID)),
-                "battery_w": battery(choice(CONF_DISPLAY_BATTERY)), "ev_w": ev, "devices_w": apps, "house_w": house}
+        s, g, b = solar(choice(CONF_DISPLAY_SOLAR)), grid(choice(CONF_DISPLAY_GRID)), battery(choice(CONF_DISPLAY_BATTERY))
+        house = None if g is None else max(0.0, g + (s or 0.0) - (b or 0.0) - ev - apps)
+        return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "devices_w": apps, "house_w": house}
 
     def battery_budget(self, now: float) -> dict | None:
         """How the stored energy is divided: house until the next recharge, buffer, tradable."""
@@ -1777,6 +1779,10 @@ class HomeEMSRuntime:
         ch.soc.meter(ch.adapter.energy_kwh())
         power = ch.adapter.power_w()
         ch.soc.power(now, power)
+        self._learn_reaction(now, ch, power)
+        if not ch.adopted:
+            ch.adopted = True
+            self._adopt_charging(now, ch, power)
         if await self._response_test_charger(now, ch, phase_i):
             return
         if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
@@ -1833,6 +1839,18 @@ class HomeEMSRuntime:
         free = self._free_for_charger(now, ch, phase_i)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
+
+    def _adopt_charging(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
+        """A car charging when HomeEMS starts (a restart, a reload, an update): carry on at the current it has,
+        instead of starting from 0 A, which pauses it for the start delay (and some chargers take long to resume)."""
+        if not ch.connected or power is None or power <= CHARGING_W:
+            return
+        lim = ch.controller.limits
+        setting = ch.adapter.current_setting()
+        amps = setting if setting and setting > 0 else power / (self._voltage() * ch.phases)
+        amps = max(lim.min_current_a, min(lim.max_current_a, float(round(amps))))
+        ch.controller.current_a = ch.current_a = amps
+        ch.controller.last_change_t = now
 
     def _apply_charger_max(self, ch: ChargerRuntime) -> None:
         """The user's maximum charging current, within what the charger allows (from its settings)."""
@@ -1906,10 +1924,25 @@ class HomeEMSRuntime:
         return min(rise, room) if now - ch.rise_since <= grace else 0.0
 
     async def _apply_charger(self, ch: ChargerRuntime, amps: float, force: bool = False) -> bool:
+        before = ch.current_a
         ch.current_a = amps
-        if self.active:
-            return await ch.adapter.async_apply(amps, force=force)
-        return False
+        if not self.active:
+            return False
+        sent_t = time.time()
+        sent = await ch.adapter.async_apply(amps, force=force)
+        lo = ch.controller.limits.min_current_a
+        if sent and amps != before and min(amps, before) >= lo:
+            power = ch.adapter.power_w()
+            if power is not None and power > CHARGING_W:
+                ratio = ch.power_ratio.value or 1.0
+                ch.reaction.sent(sent_t, power, (amps - before) * self._voltage() * ch.phases * ratio)
+        return sent
+
+    def _learn_reaction(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
+        """The reaction time seen in normal control: the control waits at least that long after a step (self-tuning)."""
+        ch.reaction.seen(now, power)
+        learned = ch.reaction.value if self.self_tuning else None
+        ch.controller.config.response_s = min(60.0, max(ch.base_response_s, (learned or 0.0) + 1.0))
 
     # ------------------------------------------------------------- appliances
     async def _control_appliance(self, now: float, app: ApplianceRuntime) -> None:
@@ -2958,6 +2991,7 @@ class HomeEMSRuntime:
             self._apply_gains()
         for ch in self.chargers.values():
             ch.power_ratio = PowerLearner(0.2, 1.15, min_s=900)
+            ch.reaction = ReactionLearner()
         for fl in self.loads.values():
             fl.power = PowerLearner(30.0, 100_000.0, min_s=1800)
         self.request_replan()
@@ -3157,6 +3191,7 @@ class HomeEMSRuntime:
             ch.energy_target_kwh = c.get("energy_target_kwh", ch.energy_target_kwh)
             ch.max_current_a = float(c.get("max_current_a") or 0.0)
             ch.paused = bool(c.get("paused", False))
+            ch.reaction.restore(c.get("reaction") or {})
             ch.price_cap = float(c.get("price_cap") or 0.0)
             ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
             ch.session_kwh = float(c.get("session_kwh") or 0.0)
@@ -3224,7 +3259,7 @@ class HomeEMSRuntime:
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused,
-                      "soc": ch.soc.to_dict()}
+                      "soc": ch.soc.to_dict(), "reaction": ch.reaction.to_dict()}
                 for sid, ch in self.chargers.items()
             },
             "appliances": {

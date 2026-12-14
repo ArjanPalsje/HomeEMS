@@ -32,7 +32,7 @@ COMPOSITION = {"price_scale": 1, "price_all_in": True, "markup_pct": 0, "markup_
 EXPORT = {"export_mode": "import_minus", "export_fixed_price": 0, "export_below_import": 0.02, "export_adjust": 0,
           "export_include_vat": False, "export_floor_zero": False, "net_metering": True, "net_metering_end": "2027-01-01"}
 FORECAST = {"house_exclude_planned": True, "history_days": 14, "weekday_weight": 2, "recent_weight": 2,
-            "extra_pct": 10, "fallback_w": 400, "solar_combine": "mean", "solar_scale": 1}
+            "extra_pct": 10, "fallback_w": 400}
 
 
 async def test_flow_price_blocks(recorder_mock, hass: HomeAssistant) -> None:
@@ -326,3 +326,23 @@ async def test_subentry_measured_device_needs_no_control(recorder_mock, hass: Ho
     assert result["type"] is FlowResultType.CREATE_ENTRY
     sub = next(s for s in entry.subentries.values() if s.subentry_type == "appliance")
     assert sub.data["kind"] == "monitor" and sub.data["power_entity"] == "sensor.washer_power"
+
+
+async def test_solar_panels_subentry(recorder_mock, hass: HomeAssistant) -> None:
+    """The solar panels are added like the other devices, once; their settings are their own."""
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "solar"), context={"source": "user"})
+    assert result["step_id"] == "details"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+        "name": "Roof", "solar_power_entity": "sensor.solar",
+        "solar_forecast": {"solar_combine": "mean", "solar_scale": 0.9},
+        "solar_limit": {"pv_peak_w": 4000},
+        "measurement": {"solar_delay_s": 5, "solar_fast_power_entity": "sensor.solar_fast", "solar_fast_delay_s": 0.5},
+    })
+    assert result["type"] == "create_entry"
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "solar")
+    assert sub.data["solar_power_entity"] == "sensor.solar" and sub.data["pv_peak_w"] == 4000
+    assert sub.data["solar_fast_power_entity"] == "sensor.solar_fast" and sub.data["solar_scale"] == 0.9
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "solar"), context={"source": "user"})
+    assert result["type"] == "abort" and result["reason"] == "solar_exists"

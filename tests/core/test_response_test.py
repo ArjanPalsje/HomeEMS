@@ -1,0 +1,65 @@
+from core.measurement import SignalBuffer
+from core.response_test import ResponseTest
+
+
+def _run(test, buf, plant, t_end=200.0, dt=0.5):
+    """Drive the test: the plant gives the meter value for the command history."""
+    t, cmds = 0.0, [(0.0, test.command())]
+    while t < t_end and test.running:
+        buf.add(t, plant(t, cmds))
+        test.step(t, buf.samples)
+        if test.command() != cmds[-1][1]:
+            cmds.append((t, test.command()))
+        t += dt
+    return test
+
+
+def _first_order(dead, tau):
+    """A device that starts reacting after ``dead`` s and then follows with time constant ``tau``."""
+    import math
+
+    def plant(t, cmds):
+        w = cmds[0][1]
+        for k in range(1, len(cmds)):
+            t0, c = cmds[k]
+            prev = cmds[k - 1][1]
+            if t >= t0 + dead:
+                w += (c - prev) * (1 - math.exp(-(t - t0 - dead) / tau))
+        return w
+    return plant
+
+
+def test_reaction_times_of_a_slow_device():
+    buf = SignalBuffer(0.0)
+    test = ResponseTest.begin(0.0, "battery", 0.0, [("charge", 1000.0), ("idle", 0.0), ("discharge", -1000.0), ("idle", 0.0)])
+    _run(test, buf, _first_order(4.0, 2.0))
+    assert test.state == "done" and len(test.results) == 4
+    s = test.summary()
+    assert all(r["state"] == "ok" for r in test.results)
+    assert 3.5 <= s["dead_s"] <= 5.0  # 4 s dead time + the first 10 %
+    assert 7.5 <= s["t90_s"] <= 9.5  # 4 s + 2.3 tau
+    assert s["advice_s"] >= s["t90_max_s"]
+
+
+def test_meter_delay_is_taken_off():
+    buf = SignalBuffer(0.0)
+    test = ResponseTest.begin(0.0, "battery", 0.0, [("charge", 1000.0)], meter_delay=2.0)
+    _run(test, buf, _first_order(4.0, 0.5))
+    assert 2.0 <= test.results[0]["dead_s"] <= 3.0
+
+
+def test_no_reaction():
+    buf = SignalBuffer(0.0)
+    test = ResponseTest.begin(0.0, "charger", 6.0, [("up", 12.0)], timeout_s=30.0)
+    _run(test, buf, lambda t, cmds: 0.0)
+    assert test.state == "done" and test.results[0]["state"] == "no_response" and test.summary()["advice_s"] is None
+
+
+def test_no_meter_fails():
+    buf = SignalBuffer(0.0)
+    test = ResponseTest.begin(0.0, "solar", 0.0, [("limit", 500.0)], timeout_s=20.0)
+    t = 0.0
+    while test.running and t < 60:
+        test.step(t, buf.samples)
+        t += 1
+    assert test.state == "failed" and test.reason == "no_meter"

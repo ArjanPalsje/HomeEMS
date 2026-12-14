@@ -88,6 +88,14 @@ const plan = {
     budget: { capacity_kwh: 10, soc: 46, min_soc: 10, max_soc: 95, house_kwh: 4.1, buffer_kwh: 2.6, extra_kwh: 0.6, trend: 1.18,
       trade_room_kwh: 1.8, trade_kwh: 0, stored_kwh: 3.6, recharge: nextAt(s => s.action === 'charge_grid'), sold: false, reserve_soc: 36 },
     windows: [{ s: nextAt(s => s.action === 'charge_grid'), e: nextAt(s => s.action === 'charge_grid') + 2.5 * 3600000, kwh: 6.2 }] },
+  response: {
+    battery: { unavailable: null, running: null, response_s: 3, last: { device: 'battery', state: 'done', finished: (Date.now() - 3600000) / 1000, step: 4, steps: 4, label: 'idle',
+      results: [{ label: 'charge', from_w: 0, to_w: 985, dead_s: 1.8, t90_s: 4.6, state: 'ok' }, { label: 'idle', from_w: 985, to_w: 4, dead_s: 1.5, t90_s: 3.9, state: 'ok' },
+                { label: 'discharge', from_w: 4, to_w: -990, dead_s: 2.1, t90_s: 5.2, state: 'ok' }, { label: 'idle', from_w: -990, to_w: -3, dead_s: 1.6, t90_s: 4.1, state: 'ok' }],
+      summary: { steps: 4, reacted: 4, dead_s: 1.7, t90_s: 4.4, t90_max_s: 5.2, advice_s: 5.5 } } },
+    solar: { unavailable: 'no_fast_meter', running: null, last: null, response_s: null },
+    ev1: { unavailable: null, running: null, last: null, response_s: 30 },
+  },
   chargers: [{ id: 'ev1', name: 'Car', mode: 'smart', connected: true, soc: 38, soc_estimated: true, target_soc: 80, min_soc: 20,
     departure: nextAt(s => hourOf(s.s) === 7.5), capacity_kwh: 60, current_a: 0, wanted_a: 0, reason: 'waiting_for_cheap_slot', power_w: 0,
     needed_kwh: 25.2, planned_kwh: 25.2, shortfall_kwh: 0, next_start: nextAt(s => s.loads.ev1), max_current_a: 16, min_current_a: 6, max_current_conf: 16, price_cap: 0.3, priority_kwh: 10, session_kwh: 3.4, battery_helps: false }],
@@ -145,6 +153,13 @@ const hass = {
   themes: { darkMode: false }, states: {}, entities: {},
   fetchWithAuth: async url => { window.lastDownload = url; return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' })); },
   callWS: async msg => { if (msg.type === 'homeems/report') return reportMock(msg.period);
+    if (msg.type === 'homeems/response_test') {
+      const x = plan.response[msg.device];
+      if (msg.action === 'start') { if (msg.device === 'ev1') { const e = new Error('not_connected'); e.code = 'not_connected'; throw e; } x.running = { state: 'running', step: 1, steps: 4, label: 'charge', results: [], summary: {} }; }
+      if (msg.action === 'stop') { x.running = null; }
+      if (msg.action === 'apply') { x.response_s = x.last.summary.advice_s; return { response_s: x.response_s }; }
+      plan.created = Date.now(); return {};
+    }
     if (msg.type === 'homeems/battery_table') { const e = plan.battery.efficiency; e.table = msg.points.length ? msg.points.map(([w, p]) => [w, p / 100]) : null; e.mode = e.table ? 'manual' : 'internet'; e.source = e.table ? 'manual' : 'internet'; plan.created = Date.now(); return { table: msg.points }; }
     if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1; return Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }); },
   callService: async (domain, service, data) => {

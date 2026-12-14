@@ -16,7 +16,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .core.report import PERIOD_RE
-from .const import CONF_COVERS, CONF_MAX_A, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .core.response_test import ResponseRefused
+from .const import CONF_COVERS, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime, next_occurrence
 
 
@@ -145,7 +146,21 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             owner = ent.config_subentry_id or "hub"
             entities.setdefault(owner, {})[ent.translation_key] = ent.entity_id
 
+    # reaction tests per device: whether one can be done, the one running, the last result, the setting now
+    response = {}
+    devices = ([("battery", rt.battery.conf)] if rt.battery is not None else []) + (
+        [("solar", None)] if rt.conf.get(CONF_SOLAR_POWER) else []) + [(sid, c.conf) for sid, c in rt.chargers.items()]
+    for dev, conf in devices:
+        test = rt.response_tests.get(dev)
+        response[dev] = {
+            "unavailable": rt.response_unavailable(dev),
+            "running": test.as_dict() if test is not None and test.running else None,
+            "last": rt.response_results.get(dev),
+            "response_s": float(conf.get(CONF_RESPONSE_S, DEFAULTS[CONF_RESPONSE_S])) if conf is not None else None,
+        }
+
     return {
+        "response": response,
         "entities": entities,
         "weather_entity": rt.conf.get(CONF_WEATHER_ENTITY),
         "house_style": rt.conf.get(CONF_HOUSE_STYLE),
@@ -227,8 +242,41 @@ def ws_battery_table(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     connection.send_result(msg["id"], {"table": [[round(w), round(v * 100, 1)] for w, v in rt.battery.eff_table]})
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/response_test", vol.Optional("entry_id"): str,
+    vol.Required("device"): str, vol.Required("action"): vol.In(["start", "stop", "apply"]),
+})
+@websocket_api.async_response
+async def ws_response_test(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Start or stop a device's reaction test, or put its advised reaction time in the device's settings."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    if not entries:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    rt = entries[0].runtime_data
+    dev = msg["device"]
+    if dev not in ("battery", "solar") and dev not in rt.chargers:
+        connection.send_error(msg["id"], "not_found", "Unknown device")
+        return
+    try:
+        if msg["action"] == "start":
+            rt.start_response_test(dev)
+            connection.send_result(msg["id"], {"started": True})
+        elif msg["action"] == "stop":
+            rt.stop_response_test(dev)
+            connection.send_result(msg["id"], {"stopped": True})
+        else:
+            connection.send_result(msg["id"], {"response_s": await rt.async_apply_response(dev)})
+    except ResponseRefused as err:
+        connection.send_error(msg["id"], err.reason, err.reason)
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_battery_table)
+    websocket_api.async_register_command(hass, ws_response_test)

@@ -12,8 +12,6 @@
           "grid_power_entity": "Grid power (accurate meter)",
           "grid_power_invert": "Invert grid power sign",
           "export_limit_w": "Export limit",
-          "pv_limit_entity": "Solar inverter limit",
-          "pv_peak_w": "Solar peak power",
           "negative_price_loads": "Extra use at negative prices"
         },
         "data_description": {
@@ -21,8 +19,6 @@
           "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
           "grid_power_invert": "Enable when the meter reports export as positive.",
           "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
-          "pv_limit_entity": "Optional. A number (power limit in W, kW or %) or a switch of your solar inverter. HomeEMS uses it only when control is on and delivering costs money: at an export price below zero it limits the panels to what the house and the battery take; at an import price below zero it turns them off (you are then paid for what you take). Without it nothing is limited.",
-          "pv_peak_w": "Optional. The most your inverter delivers, to turn a limit in % into watts. Empty: learned from the solar power sensor.",
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money."
         },
         "description": "Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page."
@@ -157,18 +153,11 @@
           "weekday_weight": "Weight of same weekday",
           "recent_weight": "Weight of recent days",
           "extra_pct": "Extra margin",
-          "fallback_w": "Fallback consumption",
-          "solar_power_entity": "Solar power",
-          "solar_forecast_entries": "Solar forecast integrations",
-          "solar_forecast_entities": "Solar forecast sensors",
-          "solar_combine": "Combine sources",
-          "solar_scale": "Solar correction factor"
+          "fallback_w": "Fallback consumption"
         },
         "data_description": {
           "house_exclude_planned": "Subtract EV chargers and planned appliances from the history, so they are not counted twice.",
-          "fallback_w": "Used when there is no history.",
-          "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
-          "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast)."
+          "fallback_w": "Used when there is no history."
         }
       }
     },
@@ -211,8 +200,6 @@
           "grid_power_entity": "Grid power (accurate meter)",
           "grid_power_invert": "Invert grid power sign",
           "export_limit_w": "Export limit",
-          "pv_limit_entity": "Solar inverter limit",
-          "pv_peak_w": "Solar peak power",
           "negative_price_loads": "Extra use at negative prices"
         },
         "data_description": {
@@ -220,8 +207,6 @@
           "grid_power_entity": "Calibrated meter such as the P1 / smart meter. Positive = import.",
           "grid_power_invert": "Enable when the meter reports export as positive.",
           "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
-          "pv_limit_entity": "Optional. A number (power limit in W, kW or %) or a switch of your solar inverter. HomeEMS uses it only when control is on and delivering costs money: at an export price below zero it limits the panels to what the house and the battery take; at an import price below zero it turns them off (you are then paid for what you take). Without it nothing is limited.",
-          "pv_peak_w": "Optional. The most your inverter delivers, to turn a limit in % into watts. Empty: learned from the solar power sensor.",
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money."
         }
       },
@@ -375,18 +360,11 @@
           "weekday_weight": "Weight of same weekday",
           "recent_weight": "Weight of recent days",
           "extra_pct": "Extra margin",
-          "fallback_w": "Fallback consumption",
-          "solar_power_entity": "Solar power",
-          "solar_forecast_entries": "Solar forecast integrations",
-          "solar_forecast_entities": "Solar forecast sensors",
-          "solar_combine": "Combine sources",
-          "solar_scale": "Solar correction factor"
+          "fallback_w": "Fallback consumption"
         },
         "data_description": {
           "house_exclude_planned": "Subtract EV chargers and planned appliances from the history, so they are not counted twice.",
-          "fallback_w": "Used when there is no history.",
-          "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
-          "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast)."
+          "fallback_w": "Used when there is no history."
         }
       },
       "control": {
@@ -544,6 +522,10 @@
               "data": {
                 "battery_power_entity": "Battery power",
                 "battery_power_invert": "Sensor shows discharging as positive",
+                "battery_delay_s": "Delay of the battery power",
+                "battery_fast_power_entity": "Battery power (fast meter)",
+                "battery_fast_invert": "Invert the fast meter",
+                "battery_fast_delay_s": "Delay of the fast meter",
                 "charge_power_entity": "Charging power (separate sensor)",
                 "discharge_power_entity": "Discharging power (separate sensor)",
                 "ac_power_entity": "Smart plug: power",
@@ -558,7 +540,11 @@
                 "ac_power_entity": "Optional: a smart plug in front of the battery (its power, W). A second measurement, at the socket: the efficiency is then learned from what really goes in and comes out. The plug must also show negative power when the battery discharges (power going back through it); many plugs only measure one way. HomeEMS checks this: a plug that does not show the way out is not used, and the battery is measured on its own.",
                 "ac_energy_entity": "Optional: the energy meter of that plug (kWh). More precise than summing the power; should count both charging and discharging.",
                 "charge_energy_entity": "Optional: the battery's own counter of energy charged (kWh, rising). Measures each run more precisely and, with the next field, gives the round trip over the last 30 days.",
-                "discharge_energy_entity": "Optional: the battery's own counter of energy discharged (kWh, rising)."
+                "discharge_energy_entity": "Optional: the battery's own counter of energy discharged (kWh, rising).",
+                "battery_delay_s": "How many seconds the battery power lags reality (a cloud sensor often 10–60 s). Only used with a fast meter.",
+                "battery_fast_power_entity": "Optional meter on the battery that updates quickly (e.g. a plug meter on the battery's socket). HomeEMS uses it to see changes right away; the battery power above stays the reference.",
+                "battery_fast_invert": "On when the fast meter is positive while the battery discharges (the battery counts charging as positive).",
+                "battery_fast_delay_s": "How many seconds the fast meter lags reality."
               }
             },
             "control": {
@@ -1108,6 +1094,66 @@
       "abort": {
         "reconfigure_successful": "Saved."
       }
+    },
+    "solar": {
+      "initiate_flow": {
+        "user": "Add solar panels",
+        "reconfigure": "Edit solar panels"
+      },
+      "entry_type": "Solar panels",
+      "step": {
+        "details": {
+          "title": "Solar panels",
+          "data": {
+            "name": "Name",
+            "solar_power_entity": "Solar power"
+          },
+          "data_description": {},
+          "sections": {
+            "solar_forecast": {
+              "name": "Solar forecast",
+              "data": {
+                "solar_forecast_entries": "Solar forecast integrations",
+                "solar_forecast_entities": "Solar forecast sensors",
+                "solar_combine": "Combine sources",
+                "solar_scale": "Solar correction factor"
+              },
+              "data_description": {
+                "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
+                "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast)."
+              }
+            },
+            "solar_limit": {
+              "name": "Inverter limit",
+              "data": {
+                "pv_limit_entity": "Solar inverter limit",
+                "pv_peak_w": "Solar peak power"
+              },
+              "data_description": {
+                "pv_limit_entity": "Optional. A number (power limit in W, kW or %) or a switch of your solar inverter. HomeEMS uses it only when control is on and delivering costs money: at an export price below zero it limits the panels to what the house and the battery take; at an import price below zero it turns them off (you are then paid for what you take). Without it nothing is limited.",
+                "pv_peak_w": "Optional. The most your inverter delivers, to turn a limit in % into watts. Empty: learned from the solar power sensor."
+              }
+            },
+            "measurement": {
+              "name": "Measurement",
+              "data": {
+                "solar_delay_s": "Delay of the solar power",
+                "solar_fast_power_entity": "Solar power (fast meter)",
+                "solar_fast_delay_s": "Delay of the fast meter"
+              },
+              "data_description": {
+                "solar_delay_s": "How many seconds the solar power sensor lags reality. Only used with a fast meter.",
+                "solar_fast_power_entity": "Optional meter on the solar panels that updates quickly (e.g. a plug or clamp meter). HomeEMS uses it to see changes right away; the solar power above stays the reference.",
+                "solar_fast_delay_s": "How many seconds the fast meter lags reality."
+              }
+            }
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Saved.",
+        "solar_exists": "Solar panels are already set up."
+      }
     }
   },
   "selector": {
@@ -1239,7 +1285,8 @@
         "cooling": "Air conditioning",
         "hot_water": "Boiler",
         "switched": "Switched load",
-        "monitor": "Measured device"
+        "monitor": "Measured device",
+        "solar": "Solar panels"
       }
     },
     "house_style": {

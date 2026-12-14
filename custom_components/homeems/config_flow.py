@@ -22,10 +22,12 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
+    SUBENTRY_SOLAR,
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
     CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
-    CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
+    CONF_BATTERY_POWER_INVERT, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_POWER, CONF_BATTERY_FAST_INVERT, CONF_BATTERY_FAST_DELAY_S,
+    CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_SOLAR_FAST_DELAY_S, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
     CONF_CHARGER_ENERGY, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S,
     CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CONTROL_INTERVAL_S, CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY,
     CONF_CURRENT_WRITE_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH, CONF_DEFAULT_TARGET_SOC,
@@ -152,8 +154,6 @@ def grid_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_GRID_POWER, c): POWER,
         _req(CONF_GRID_POWER_INVERT, c): BOOL,
         _opt(CONF_EXPORT_LIMIT_W, c): _num(0, 100000, 10, "W"),
-        _opt(CONF_PV_LIMIT_ENTITY, c): _ent(["number", "input_number", "switch"]),
-        _opt(CONF_PV_PEAK_W, c): _num(0, 100000, 10, "W"),
         _req(CONF_NEGATIVE_LOADS, c): BOOL,
     })
 
@@ -290,9 +290,8 @@ def check_prices(hass: HomeAssistant, kind: str, data: dict[str, Any]) -> tuple[
     return {}, placeholders
 
 
-def forecast_schema(c: dict[str, Any], solar_entries: dict[str, str]) -> vol.Schema:
-    entry_selector = sel.SelectSelector(sel.SelectSelectorConfig(
-        options=[sel.SelectOptionDict(value=k, label=v) for k, v in solar_entries.items()], multiple=True))
+def forecast_schema(c: dict[str, Any]) -> vol.Schema:
+    """The house's use (the solar panels have their own subentry)."""
     return vol.Schema({
         _req(CONF_HOUSE_SOURCE, c): _choice([HOUSE_DERIVED, HOUSE_SENSOR], "house_source"),
         _opt(CONF_HOUSE_ENTITY, c): POWER,
@@ -302,11 +301,6 @@ def forecast_schema(c: dict[str, Any], solar_entries: dict[str, str]) -> vol.Sch
         _req(CONF_RECENT_WEIGHT, c): _num(1, 10, 0.5),
         _req(CONF_EXTRA_PCT, c): _num(0, 100, 1, "%"),
         _req(CONF_FALLBACK_W, c): _num(0, 20000, 10, "W"),
-        _opt(CONF_SOLAR_POWER, c): POWER,
-        _opt(CONF_SOLAR_ENTRIES, c): entry_selector,
-        _opt(CONF_SOLAR_ENTITIES, c): _ent(["sensor"], True),
-        _req(CONF_SOLAR_COMBINE, c): _choice(COMBINE_METHODS, "solar_combine"),
-        _req(CONF_SOLAR_SCALE, c): _num(0, 2, 0.05),
     })
 
 
@@ -361,6 +355,7 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
         return {
+            SUBENTRY_SOLAR: SolarSubentryFlow,
             SUBENTRY_BATTERY: BatterySubentryFlow,
             SUBENTRY_CHARGER: ChargerSubentryFlow,
             SUBENTRY_APPLIANCE: ApplianceSubentryFlow,
@@ -428,8 +423,7 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._data.update(_clean(user_input))
                 name = self._data.pop(CONF_NAME, NAME)
                 return self.async_create_entry(title=name, data={}, options=self._data)
-        entries = await solar_forecast_entries(self.hass)
-        return self.async_show_form(step_id="forecast", data_schema=forecast_schema(self._data, entries), errors=errors)
+        return self.async_show_form(step_id="forecast", data_schema=forecast_schema(self._data), errors=errors)
 
 
 class HomeEMSOptionsFlow(OptionsFlow):
@@ -512,8 +506,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
         return await self._simple("tariff_day_night", day_night_schema(self._conf), user_input)
 
     async def async_step_forecast(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        entries = await solar_forecast_entries(self.hass)
-        schema = forecast_schema(self._conf, entries)
+        schema = forecast_schema(self._conf)
         errors: dict[str, str] = {}
         if user_input is not None:
             if user_input.get(CONF_HOUSE_SOURCE) == HOUSE_SENSOR and not user_input.get(CONF_HOUSE_ENTITY):
@@ -529,7 +522,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
+SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -651,6 +644,46 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         return await self.async_step_details()
 
 
+class SolarSubentryFlow(_DeviceSubentryFlow):
+    """The solar panels: their power meter (and a fast one), the forecast, and the inverter's limit."""
+
+    name_key = "solar"
+    name_fallback = "Solar panels"
+    _entries: dict[str, str] = {}
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if any(s.subentry_type == SUBENTRY_SOLAR for s in self._get_entry().subentries.values()):
+            return self.async_abort(reason="solar_exists")
+        self._entries = await solar_forecast_entries(self.hass)
+        return await self.async_step_details()
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        self._entries = await solar_forecast_entries(self.hass)
+        return await super().async_step_reconfigure(user_input)
+
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        entry_selector = sel.SelectSelector(sel.SelectSelectorConfig(
+            options=[sel.SelectOptionDict(value=k, label=v) for k, v in self._entries.items()], multiple=True))
+        return _layout(
+            {vol.Required(CONF_NAME, default=name): TEXT, _opt(CONF_SOLAR_POWER, c): POWER},
+            ("solar_forecast", {
+                _opt(CONF_SOLAR_ENTRIES, c): entry_selector,
+                _opt(CONF_SOLAR_ENTITIES, c): _ent(["sensor"], True),
+                _req(CONF_SOLAR_COMBINE, c): _choice(COMBINE_METHODS, "solar_combine"),
+                _req(CONF_SOLAR_SCALE, c): _num(0, 2, 0.05),
+            }, False),
+            ("solar_limit", {
+                _opt(CONF_PV_LIMIT_ENTITY, c): _ent(["number", "input_number", "switch"]),
+                _opt(CONF_PV_PEAK_W, c): _num(0, 100000, 10, "W"),
+            }, True),
+            ("measurement", {
+                _req(CONF_SOLAR_DELAY_S, c): _num(0, 120, 0.1, "s"),
+                _opt(CONF_SOLAR_FAST_POWER, c): POWER,
+                _req(CONF_SOLAR_FAST_DELAY_S, c): _num(0, 30, 0.1, "s"),
+            }, True),
+        )
+
+
 class BatterySubentryFlow(_DeviceSubentryFlow):
     presets = [PRESET_GENERIC, PRESET_ANKER, PRESET_MARSTEK, PRESET_SESSY, PRESET_ZENDURE, PRESET_SOLAREDGE]
     name_key = "battery"
@@ -714,6 +747,10 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             ("measurement", {
                 _opt(CONF_BATTERY_POWER, c): POWER,
                 _req(CONF_BATTERY_POWER_INVERT, c): BOOL,
+                _req(CONF_BATTERY_DELAY_S, c): _num(0, 120, 0.1, "s"),
+                _opt(CONF_BATTERY_FAST_POWER, c): POWER,
+                _req(CONF_BATTERY_FAST_INVERT, c): BOOL,
+                _req(CONF_BATTERY_FAST_DELAY_S, c): _num(0, 30, 0.1, "s"),
                 _opt(CONF_CHARGE_POWER, c): POWER,
                 _opt(CONF_DISCHARGE_POWER, c): POWER,
                 _opt(CONF_AC_POWER, c): POWER,

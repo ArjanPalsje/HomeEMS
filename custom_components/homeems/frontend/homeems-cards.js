@@ -16,7 +16,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -73,7 +73,7 @@ const I18N = {
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
     r_care_floor: 'Battery Care Mode: at its lower limit; it keeps the rest unless using it pays.',
     r_care_full: 'Battery Care Mode: at its upper limit; it stores more only when that pays or the sun will fill it anyway.',
-    r_grid_guard: 'Helping the grid connection: the current on its phase went above the limit, so it discharges extra.',
+    r_response_test: 'Reaction test running: the battery follows fixed steps.', c_response_test: 'Reaction test running: the current follows fixed steps.', r_grid_guard: 'Helping the grid connection: the current on its phase went above the limit, so it discharges extra.',
     r_economic_hold: 'Not discharging: the price now is below what the stored energy cost.',
     r_plan_export: 'Selling to the grid: the house needs little and the export price is high now.',
     r_trade_reserve: 'Stopped selling: the buffer on top of the house use is reached.',
@@ -84,7 +84,7 @@ const I18N = {
     r_no_plan: 'No plan yet: keeping the grid at zero.', r_full: 'Battery is full.', r_manual_charge: 'Charging (manual mode).',
     r_hold: 'Holding (manual mode).', r_mode_off: 'Battery control is off.', r_soc_unknown: 'Battery charge unknown: standing by.',
     // charger reasons
-    c_not_connected: 'No car connected.', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
+    c_not_connected: 'No car connected.', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', rt_title: 'Reaction test', rt_start: 'Start reaction test', rt_stop: 'Stop', rt_apply: 'Use {v} s as reaction time', rt_applied: 'Reaction time set to {v} s.', rt_about_battery: 'Sends the battery a fixed charge step, back to 0, a discharge step and back to 0, and measures on the fast meter how long it takes to follow. Takes 1–3 minutes.', rt_about_solar: 'Limits the inverter to half of what it produces now and then releases it, and measures on the fast meter how long it takes to follow. Needs at least 600 W of sun.', rt_about_charger: 'Raises the charging current a few amps from the minimum and lowers it again, and measures on the grid\'s fast meter how long the car takes to follow. A car must be charging.', rt_busy: 'Running: step {i} of {n} ({l})…', rt_step: 'Step', rt_change: 'Change', rt_dead: 'Dead time', rt_t90: 'To 90 %', rt_none: 'no reaction', rt_l_start: 'steady start', rt_l_charge: 'charge', rt_l_idle: 'back to 0', rt_l_discharge: 'discharge', rt_l_limit: 'limit', rt_l_release: 'release', rt_l_up: 'current up', rt_l_down: 'current down', rt_res_dead: 'Dead time (median)', rt_res_t90: 'Reaction time to 90 % (median)', rt_setting: 'Reaction time set now', rt_advice: 'Advised reaction time', rt_when: 'Measured {t}.', rt_end_failed: 'The test stopped: {r}', rt_end_stopped: 'The test was stopped.', rt_why_no_fast_meter: 'Only available with a fast meter: set one in the settings (battery: Battery power (fast meter); solar: Solar power (fast meter); charger: the grid\'s fast meter).', rt_why_no_pv_limit: 'Needs a limit entity (a number) for the inverter.', rt_why_no_pv_peak: 'Needs the inverter\'s peak power.', rt_why_shadow: 'Turn HomeEMS control on first (now in shadow mode).', rt_why_running: 'Another reaction test is running.', rt_why_mode_off: 'The battery is off.', rt_why_efficiency_test: 'An efficiency test is running.', rt_why_soc_unknown: 'The battery\'s state of charge is unknown.', rt_why_soc_edge: 'The battery is (nearly) empty or full.', rt_why_too_small: 'The battery\'s power is too small for the test.', rt_why_too_little_sun: 'Too little sun now (at least 600 W).', rt_why_not_connected: 'No car connected.', rt_why_no_room: 'Not enough room on the grid connection for the step.', rt_why_overload: 'The grid connection reached its limit.', rt_why_no_meter: 'The fast meter gave no values.', rt_why_no_result: 'No result to apply.', rt_why_stopped: 'stopped', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
     c_full: 'Car is full.', c_solar: 'Charging with solar surplus.',
     c_target_reached: 'Target reached.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
     c_planned: 'Charging now: a planned cheap moment.', c_waiting_for_cheap_slot: 'Waiting for a cheaper moment.',
@@ -193,7 +193,7 @@ const I18N = {
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
     r_care_floor: 'Battery Care Mode: op de ondergrens; de rest blijft staan tenzij gebruiken loont.',
     r_care_full: 'Battery Care Mode: op de bovengrens; meer opslaan alleen als dat loont of de zon hem toch vol laadt.',
-    r_grid_guard: 'Helpt de netaansluiting: de stroom op zijn fase kwam boven de grens, dus ontlaadt hij extra.',
+    r_response_test: 'Reactietest bezig: de accu volgt vaste stappen.', c_response_test: 'Reactietest bezig: de stroom volgt vaste stappen.', r_grid_guard: 'Helpt de netaansluiting: de stroom op zijn fase kwam boven de grens, dus ontlaadt hij extra.',
     r_economic_hold: 'Ontlaadt niet: de prijs is nu lager dan wat de opgeslagen energie kostte.',
     r_plan_export: 'Verkoopt aan het net: het huis heeft weinig nodig en de terugleverprijs is nu hoog.',
     r_trade_reserve: 'Stopt met verkopen: de buffer bovenop het huisverbruik is bereikt.',
@@ -203,7 +203,7 @@ const I18N = {
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
     r_no_plan: 'Nog geen planning: houdt het net op nul.', r_full: 'Accu is vol.', r_manual_charge: 'Laadt (handmatige modus).',
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
-    c_not_connected: 'Geen auto aangesloten.', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
+    c_not_connected: 'Geen auto aangesloten.', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', rt_title: 'Reactietest', rt_start: 'Reactietest starten', rt_stop: 'Stoppen', rt_apply: '{v} s als reactietijd gebruiken', rt_applied: 'Reactietijd ingesteld op {v} s.', rt_about_battery: 'Geeft de accu een vaste laadstap, terug naar 0, een ontlaadstap en terug naar 0, en meet op de snelle meter hoe lang het volgen duurt. Duurt 1–3 minuten.', rt_about_solar: 'Begrenst de omvormer tot de helft van wat hij nu levert en geeft hem daarna weer vrij, en meet op de snelle meter hoe lang het volgen duurt. Vraagt minstens 600 W zon.', rt_about_charger: 'Zet de laadstroom een paar ampère boven het minimum en weer terug, en meet op de snelle netmeter hoe lang de auto erover doet. Er moet een auto laden.', rt_busy: 'Bezig: stap {i} van {n} ({l})…', rt_step: 'Stap', rt_change: 'Verandering', rt_dead: 'Dode tijd', rt_t90: 'Tot 90 %', rt_none: 'geen reactie', rt_l_start: 'rustige start', rt_l_charge: 'laden', rt_l_idle: 'terug naar 0', rt_l_discharge: 'ontladen', rt_l_limit: 'begrenzen', rt_l_release: 'vrijgeven', rt_l_up: 'stroom omhoog', rt_l_down: 'stroom omlaag', rt_res_dead: 'Dode tijd (mediaan)', rt_res_t90: 'Reactietijd tot 90 % (mediaan)', rt_setting: 'Ingestelde reactietijd', rt_advice: 'Geadviseerde reactietijd', rt_when: 'Gemeten {t}.', rt_end_failed: 'De test is gestopt: {r}', rt_end_stopped: 'De test is gestopt.', rt_why_no_fast_meter: 'Alleen beschikbaar met een snelle meter: stel er een in bij de instellingen (accu: Accuvermogen (snelle meter); zon: Zonnevermogen (snelle meter); laadpaal: de snelle netmeter).', rt_why_no_pv_limit: 'Vraagt een begrenzingsentiteit (een getal) voor de omvormer.', rt_why_no_pv_peak: 'Vraagt het piekvermogen van de omvormer.', rt_why_shadow: 'Zet eerst de HomeEMS-sturing aan (nu schaduwmodus).', rt_why_running: 'Er loopt al een andere reactietest.', rt_why_mode_off: 'De accu staat uit.', rt_why_efficiency_test: 'Er loopt een rendementstest.', rt_why_soc_unknown: 'De laadtoestand van de accu is onbekend.', rt_why_soc_edge: 'De accu is (bijna) leeg of vol.', rt_why_too_small: 'Het vermogen van de accu is te klein voor de test.', rt_why_too_little_sun: 'Nu te weinig zon (minstens 600 W).', rt_why_not_connected: 'Geen auto aangesloten.', rt_why_no_room: 'Te weinig ruimte op de netaansluiting voor de stap.', rt_why_overload: 'De netaansluiting bereikte zijn grens.', rt_why_no_meter: 'De snelle meter gaf geen waarden.', rt_why_no_result: 'Geen resultaat om toe te passen.', rt_why_stopped: 'gestopt', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
     c_full: 'Auto is vol.', c_solar: 'Laadt met zonne-overschot.',
     c_target_reached: 'Doel bereikt.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
     c_planned: 'Laadt nu: een gepland goedkoop moment.', c_waiting_for_cheap_slot: 'Wacht op een goedkoper moment.',
@@ -3297,6 +3297,71 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
 
 /* ======================================================================= dashboard panel (sidebar, with tabs) */
 // Registered by the integration as a sidebar page: no YAML, no resources to add.
+/* ======================================================================= reaction test */
+// How fast a device follows a step (battery, solar inverter, charger), read on a fast meter. Only with a fast meter.
+class HomeEMSResponseCard extends HomeEMSSingleCard {
+  static getConfigForm() { return withCommon({ schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] }); }
+  body(d, f) {
+    const dev = this._config.device || 'battery', x = (d.response || {})[dev];
+    if (!x) { this.style.display = 'none'; return ''; }
+    this.style.display = '';
+    const head = this._head(this._config.title || f.s('rt_title'));
+    const about = `<div class="why" style="font-size:.85em">${esc(f.s('rt_about_' + (dev === 'battery' || dev === 'solar' ? dev : 'charger')))}</div>`;
+    if (x.unavailable) return `${head}<div class="one">${about}<div class="why">ⓘ ${esc(f.s('rt_why_' + x.unavailable))}</div></div>`;
+    const run = x.running, last = run || x.last;
+    const rows = [];
+    if (run) rows.push(`<div class="why">⏳ ${esc(f.s('rt_busy', { i: Math.max(1, run.step), n: run.steps, l: f.s('rt_l_' + run.label) }))}</div>`);
+    if (last && (last.results || []).length) {
+      const fmtS = v => v == null ? '—' : `${f.n1(v)} s`;
+      rows.push(`<table class="rt"><tr><th>${esc(f.s('rt_step'))}</th><th>${esc(f.s('rt_change'))}</th><th>${esc(f.s('rt_dead'))}</th><th>${esc(f.s('rt_t90'))}</th></tr>${last.results.map(r => `<tr><td>${esc(f.s('rt_l_' + r.label))}</td><td>${esc(`${Math.round(r.from_w)} → ${Math.round(r.to_w)} W`)}</td><td>${esc(r.state === 'no_response' ? f.s('rt_none') : fmtS(r.dead_s))}</td><td>${esc(r.state === 'no_response' ? '' : fmtS(r.t90_s) + (r.state === 'slow' ? ' ⚠' : ''))}</td></tr>`).join('')}</table>`);
+    }
+    if (!run && last) {
+      const sm = last.summary || {};
+      if (last.state === 'failed' || last.state === 'stopped') rows.push(`<div class="why">${esc(f.s('rt_end_' + last.state, { r: f.s('rt_why_' + (last.reason || 'stopped')) }))}</div>`);
+      if (sm.t90_s != null) {
+        rows.push(this._row(f.s('rt_res_dead'), esc(`${f.n1(sm.dead_s ?? 0)} s`)));
+        rows.push(this._row(f.s('rt_res_t90'), esc(`${f.n1(sm.t90_s)} s`)));
+        if (x.response_s != null) {
+          rows.push(this._row(f.s('rt_setting'), esc(`${f.n1(x.response_s)} s`)));
+          rows.push(this._row(f.s('rt_advice'), esc(`${f.n1(sm.advice_s)} s`)));
+        }
+        if (last.finished) rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('rt_when', { t: f.when(last.finished * 1000, d.now) }))}</div>`);
+      }
+    }
+    const btns = [];
+    if (run) btns.push(`<button class="btn" data-rt="stop">${esc(f.s('rt_stop'))}</button>`);
+    else {
+      btns.push(`<button class="btn pri" data-rt="start">${esc(f.s('rt_start'))}</button>`);
+      const adv = last && last.summary && last.summary.advice_s;
+      if (adv != null && x.response_s != null && Math.abs(adv - x.response_s) >= 0.5) btns.push(`<button class="btn" data-rt="apply">${esc(f.s('rt_apply', { v: f.n1(adv) }))}</button>`);
+    }
+    const msg = this._rtMsg ? `<div class="why" style="color:${this._rtMsg.bad ? 'var(--error-color,#db4437)' : 'inherit'}">${esc(this._rtMsg.text)}</div>` : '';
+    return `${head}<div class="one">${about}${rows.join('')}${msg}<div class="btns">${btns.join('')}</div></div>`;
+  }
+  get css() { return super.css + `.rt{width:100%;border-collapse:collapse;font-size:.85em;margin:6px 0;font-variant-numeric:tabular-nums}
+    .rt th{text-align:left;font-weight:500;color:var(--secondary-text-color);padding:4px 6px 4px 0}
+    .rt td{text-align:left;padding:4px 6px 4px 0;border-top:1px solid var(--divider-color,rgba(0,0,0,.1))}
+    .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}`; }
+  afterRender(d, f) {
+    if (super.afterRender) super.afterRender(d, f);
+    this.shadowRoot.querySelectorAll('[data-rt]').forEach(b => b.addEventListener('click', async () => {
+      const action = b.dataset.rt;
+      b.disabled = true;
+      try {
+        const res = await this._hass.callWS({ type: 'homeems/response_test', device: this._config.device || 'battery', action,
+          ...(this.entryId ? { entry_id: this.entryId } : {}) });
+        this._rtMsg = action === 'apply' ? { text: f.s('rt_applied', { v: f.n1(res.response_s) }) } : null;
+      } catch (err) {
+        const code = err && (err.code || err.message);
+        this._rtMsg = { bad: true, text: f.s('rt_why_' + code) !== 'rt_why_' + code ? f.s('rt_why_' + code) : String(code) };
+      }
+      await Store.fetch(this._hass, this.entryId);
+      this.rerender();
+    }));
+  }
+  getCardSize() { return 4; }
+}
+
 const TABS = ['overview', 'planning', 'devices', 'charging', 'advanced'];
 class HomeEMSPanel extends HTMLElement {
   constructor() {
@@ -3479,7 +3544,7 @@ HomeEMSPanel.prototype._advanced = function (d, f) {
   const seen = new Set();
   for (const [list, kind] of [[d.chargers, 'adv_charger'], [d.appliances, 'adv_appliance'], [d.loads, 'adv_load'], [d.monitors, 'adv_monitor']])
     for (const x of list || []) if (x && x.id && !seen.has(x.id)) { seen.add(x.id); devs.push({ id: x.id, kind, name: x.name }); }
-  const key = JSON.stringify([f.lang, devs.map(x => [x.id, x.name])]);
+  const key = JSON.stringify([f.lang, devs.map(x => [x.id, x.name]), Object.keys(d.response || {})]);
   if (key === this._advKey) return;
   this._advKey = key;
   const pane = this.shadowRoot.getElementById('p-advanced');
@@ -3494,7 +3559,20 @@ HomeEMSPanel.prototype._advanced = function (d, f) {
     const body = document.createElement('div');
     body.className = 'adv';
     if (x.card) body.appendChild(x.card);
-    else body.innerHTML = `<p class="none">${esc(f.s('adv_none'))}</p>`;
+    const rid = x.kind === 'adv_battery' ? 'battery' : x.kind === 'adv_solar' ? 'solar' : x.kind === 'adv_charger' ? x.id : null;
+    if (rid && (d.response || {})[rid]) {
+      this._advResp = this._advResp || {};
+      let rc = this._advResp[rid];
+      if (!rc) {
+        rc = document.createElement('homeems-response-card');
+        rc._navy = true;
+        rc.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { device: rid }));
+        this._cards.push(rc); rc.hass = this._hass; this._advResp[rid] = rc;
+      }
+      if (x.card) rc.style.marginTop = '12px';
+      body.appendChild(rc);
+    }
+    if (!body.children.length) body.innerHTML = `<p class="none">${esc(f.s('adv_none'))}</p>`;
     sec.appendChild(body);
     pane.appendChild(sec);
   }
@@ -3795,6 +3873,7 @@ const CARDS = [
   ['homeems-usage-card', HomeEMSUsageCard, 'HomeEMS use per device', 'How much each device used today or yesterday, and the rest of the house.'],
   ['homeems-price-heatmap-card', HomeEMSPriceHeatmapCard, 'HomeEMS price per hour', 'Yesterday, today and tomorrow\'s electricity price per hour, cheap to expensive.'],
   ['homeems-report-card', HomeEMSReportCard, 'HomeEMS report', 'Energy and money per month or year, with a PDF to download.'],
+  ['homeems-response-card', HomeEMSResponseCard, 'HomeEMS reaction test', 'How fast the battery, solar inverter or charger follows a step, measured on a fast meter.'],
   ['homeems-appliance-card', HomeEMSApplianceCard, 'HomeEMS appliance', 'One appliance: planned start, cost and plan / cancel.'],
 ];
 window.customCards = window.customCards || [];

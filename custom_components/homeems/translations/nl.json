@@ -12,8 +12,6 @@
           "grid_power_entity": "Netvermogen (geijkte meter)",
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
-          "pv_limit_entity": "Begrenzing omvormer",
-          "pv_peak_w": "Piekvermogen zonnepanelen",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen"
         },
         "data_description": {
@@ -21,8 +19,6 @@
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
-          "pv_limit_entity": "Optioneel. Een getal (vermogensgrens in W, kW of %) of een schakelaar van je omvormer. HomeEMS gebruikt dit alleen als de sturing aan staat en terugleveren geld kost: bij een terugleverprijs onder nul beperkt hij de panelen tot wat huis en accu opnemen; bij een afnameprijs onder nul zet hij ze uit (je krijgt dan betaald voor wat je afneemt). Zonder dit wordt niets beperkt.",
-          "pv_peak_w": "Optioneel. Het meeste dat je omvormer levert, om een grens in % om te rekenen naar watt. Leeg: geleerd uit de zonnevermogen-sensor.",
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op."
         },
         "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
@@ -157,18 +153,11 @@
           "weekday_weight": "Gewicht zelfde weekdag",
           "recent_weight": "Gewicht recente dagen",
           "extra_pct": "Extra marge",
-          "fallback_w": "Standaardverbruik",
-          "solar_power_entity": "Zonnevermogen",
-          "solar_forecast_entries": "Integraties zonnevoorspelling",
-          "solar_forecast_entities": "Sensoren zonnevoorspelling",
-          "solar_combine": "Bronnen combineren",
-          "solar_scale": "Correctiefactor zon"
+          "fallback_w": "Standaardverbruik"
         },
         "data_description": {
           "house_exclude_planned": "EV-laadpalen en geplande apparaten van de historie aftrekken, zodat ze niet dubbel tellen.",
-          "fallback_w": "Gebruikt als er geen historie is.",
-          "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
-          "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast)."
+          "fallback_w": "Gebruikt als er geen historie is."
         }
       }
     },
@@ -211,8 +200,6 @@
           "grid_power_entity": "Netvermogen (geijkte meter)",
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
-          "pv_limit_entity": "Begrenzing omvormer",
-          "pv_peak_w": "Piekvermogen zonnepanelen",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen"
         },
         "data_description": {
@@ -220,8 +207,6 @@
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
-          "pv_limit_entity": "Optioneel. Een getal (vermogensgrens in W, kW of %) of een schakelaar van je omvormer. HomeEMS gebruikt dit alleen als de sturing aan staat en terugleveren geld kost: bij een terugleverprijs onder nul beperkt hij de panelen tot wat huis en accu opnemen; bij een afnameprijs onder nul zet hij ze uit (je krijgt dan betaald voor wat je afneemt). Zonder dit wordt niets beperkt.",
-          "pv_peak_w": "Optioneel. Het meeste dat je omvormer levert, om een grens in % om te rekenen naar watt. Leeg: geleerd uit de zonnevermogen-sensor.",
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op."
         }
       },
@@ -375,18 +360,11 @@
           "weekday_weight": "Gewicht zelfde weekdag",
           "recent_weight": "Gewicht recente dagen",
           "extra_pct": "Extra marge",
-          "fallback_w": "Standaardverbruik",
-          "solar_power_entity": "Zonnevermogen",
-          "solar_forecast_entries": "Integraties zonnevoorspelling",
-          "solar_forecast_entities": "Sensoren zonnevoorspelling",
-          "solar_combine": "Bronnen combineren",
-          "solar_scale": "Correctiefactor zon"
+          "fallback_w": "Standaardverbruik"
         },
         "data_description": {
           "house_exclude_planned": "EV-laadpalen en geplande apparaten van de historie aftrekken, zodat ze niet dubbel tellen.",
-          "fallback_w": "Gebruikt als er geen historie is.",
-          "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
-          "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast)."
+          "fallback_w": "Gebruikt als er geen historie is."
         }
       },
       "control": {
@@ -544,6 +522,10 @@
               "data": {
                 "battery_power_entity": "Accuvermogen",
                 "battery_power_invert": "Sensor toont ontladen als positief",
+                "battery_delay_s": "Vertraging accuvermogen",
+                "battery_fast_power_entity": "Accuvermogen (snelle meter)",
+                "battery_fast_invert": "Snelle meter omkeren",
+                "battery_fast_delay_s": "Vertraging snelle meter",
                 "charge_power_entity": "Laadvermogen (aparte sensor)",
                 "discharge_power_entity": "Ontlaadvermogen (aparte sensor)",
                 "ac_power_entity": "Slimme stekker: vermogen",
@@ -558,7 +540,11 @@
                 "ac_power_entity": "Optioneel: een slimme stekker voor de accu (zijn vermogen, W). Een tweede meting, aan het stopcontact: het rendement wordt dan geleerd uit wat er echt in en uit gaat. De stekker moet ook negatief vermogen laten zien als de accu ontlaadt (stroom die terug door de stekker gaat); veel stekkers meten maar één kant op. HomeEMS controleert dit: een stekker die de weg terug niet ziet wordt niet gebruikt, en dan wordt met de accu zelf gemeten.",
                 "ac_energy_entity": "Optioneel: de energiemeter van die stekker (kWh). Nauwkeuriger dan het vermogen optellen; moet zowel laden als ontladen tellen.",
                 "charge_energy_entity": "Optioneel: de eigen teller van de accu voor geladen energie (kWh, oplopend). Meet elke run nauwkeuriger en geeft, samen met het volgende veld, het rendement heen en terug over de laatste 30 dagen.",
-                "discharge_energy_entity": "Optioneel: de eigen teller van de accu voor ontladen energie (kWh, oplopend)."
+                "discharge_energy_entity": "Optioneel: de eigen teller van de accu voor ontladen energie (kWh, oplopend).",
+                "battery_delay_s": "Hoeveel seconden het accuvermogen achterloopt (een cloudsensor vaak 10–60 s). Alleen gebruikt met een snelle meter.",
+                "battery_fast_power_entity": "Optionele meter op de accu die snel bijwerkt (bijv. een stekkermeter op het stopcontact van de accu). HomeEMS ziet veranderingen daarmee direct; het accuvermogen hierboven blijft de referentie.",
+                "battery_fast_invert": "Aan als de snelle meter positief is terwijl de accu ontlaadt (de accu telt laden als positief).",
+                "battery_fast_delay_s": "Hoeveel seconden de snelle meter achterloopt."
               }
             },
             "control": {
@@ -1108,6 +1094,66 @@
       "abort": {
         "reconfigure_successful": "Opgeslagen."
       }
+    },
+    "solar": {
+      "initiate_flow": {
+        "user": "Zonnepanelen toevoegen",
+        "reconfigure": "Zonnepanelen wijzigen"
+      },
+      "entry_type": "Zonnepanelen",
+      "step": {
+        "details": {
+          "title": "Zonnepanelen",
+          "data": {
+            "name": "Naam",
+            "solar_power_entity": "Zonnevermogen"
+          },
+          "data_description": {},
+          "sections": {
+            "solar_forecast": {
+              "name": "Zonneverwachting",
+              "data": {
+                "solar_forecast_entries": "Integraties zonnevoorspelling",
+                "solar_forecast_entities": "Sensoren zonnevoorspelling",
+                "solar_combine": "Bronnen combineren",
+                "solar_scale": "Correctiefactor zon"
+              },
+              "data_description": {
+                "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
+                "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast)."
+              }
+            },
+            "solar_limit": {
+              "name": "Begrenzing omvormer",
+              "data": {
+                "pv_limit_entity": "Begrenzing omvormer",
+                "pv_peak_w": "Piekvermogen zonnepanelen"
+              },
+              "data_description": {
+                "pv_limit_entity": "Optioneel. Een getal (vermogensgrens in W, kW of %) of een schakelaar van je omvormer. HomeEMS gebruikt dit alleen als de sturing aan staat en terugleveren geld kost: bij een terugleverprijs onder nul beperkt hij de panelen tot wat huis en accu opnemen; bij een afnameprijs onder nul zet hij ze uit (je krijgt dan betaald voor wat je afneemt). Zonder dit wordt niets beperkt.",
+                "pv_peak_w": "Optioneel. Het meeste dat je omvormer levert, om een grens in % om te rekenen naar watt. Leeg: geleerd uit de zonnevermogen-sensor."
+              }
+            },
+            "measurement": {
+              "name": "Meting",
+              "data": {
+                "solar_delay_s": "Vertraging zonnevermogen",
+                "solar_fast_power_entity": "Zonnevermogen (snelle meter)",
+                "solar_fast_delay_s": "Vertraging snelle meter"
+              },
+              "data_description": {
+                "solar_delay_s": "Hoeveel seconden de sensor van het zonnevermogen achterloopt. Alleen gebruikt met een snelle meter.",
+                "solar_fast_power_entity": "Optionele meter op de zonnepanelen die snel bijwerkt (bijv. een stekker- of klemmeter). HomeEMS ziet veranderingen daarmee direct; het zonnevermogen hierboven blijft de referentie.",
+                "solar_fast_delay_s": "Hoeveel seconden de snelle meter achterloopt."
+              }
+            }
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen.",
+        "solar_exists": "Er zijn al zonnepanelen ingesteld."
+      }
     }
   },
   "selector": {
@@ -1239,7 +1285,8 @@
         "cooling": "Airco",
         "hot_water": "Boiler",
         "switched": "Schakelbare verbruiker",
-        "monitor": "Meetapparaat"
+        "monitor": "Meetapparaat",
+        "solar": "Zonnepanelen"
       }
     },
     "house_style": {

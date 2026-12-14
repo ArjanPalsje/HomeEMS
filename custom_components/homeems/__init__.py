@@ -22,6 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_NAME, CONF_PV_LIMIT_ENTITY, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER, SOLAR_KEYS, SUBENTRY_SOLAR,
     ATTR_DEPARTURE, ATTR_DURATION, ATTR_EARLIEST_START, ATTR_ENERGY, ATTR_FINISH_BY, ATTR_SOC, ATTR_TARGET_SOC,
     DOMAIN, NAME, PLATFORMS, SERVICE_CANCEL, SERVICE_REPLAN, SERVICE_SCHEDULE, SERVICE_SET_EV_SOC,
     SERVICE_SAVE_REPORT, SERVICE_SET_EV_TARGET, VERSION,
@@ -172,7 +173,29 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def _migrate_solar(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
+    """Version 1.0 kept the solar panels in the hub's options: move them to their own subentry, once."""
+    if any(s.subentry_type == SUBENTRY_SOLAR for s in entry.subentries.values()):
+        return
+    opts = dict(entry.options)
+    if not any(opts.get(k) for k in (CONF_SOLAR_POWER, CONF_SOLAR_ENTRIES, CONF_SOLAR_ENTITIES, CONF_PV_LIMIT_ENTITY)):
+        return
+    from types import MappingProxyType  # noqa: PLC0415
+
+    from homeassistant.config_entries import ConfigSubentry  # noqa: PLC0415
+
+    from .config_flow import _default_name  # noqa: PLC0415
+
+    title = await _default_name(hass, "solar", "Solar panels")
+    data = {k: opts.pop(k) for k in SOLAR_KEYS if k in opts}
+    data[CONF_NAME] = title
+    hass.config_entries.async_add_subentry(entry, ConfigSubentry(
+        data=MappingProxyType(data), subentry_type=SUBENTRY_SOLAR, title=title, unique_id=None))
+    hass.config_entries.async_update_entry(entry, options=opts)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> bool:
+    await _migrate_solar(hass, entry)
     runtime = HomeEMSRuntime(hass, entry)
     entry.runtime_data = runtime
     # the hub device; battery, chargers and appliances are linked to it

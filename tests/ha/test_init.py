@@ -1071,3 +1071,123 @@ async def test_solar_forecast_needs_a_solar_sensor(hass: HomeAssistant, entry: M
     rt.conf = {**rt.conf, "solar_power_entity": "sensor.solar"}
     assert rt._usable_solar(fc) is fc
     assert ir.async_get(hass).async_get_issue("homeems", iid) is None
+
+
+async def test_fast_meters_on_battery_and_solar(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A fast meter on the battery and on the solar panels: the slow meter stays the base, the fast one adds what
+    changed since that slow value was measured."""
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS",
+        options={**OPTIONS, "solar_power_entity": "sensor.solar", "solar_fast_power_entity": "sensor.solar_fast",
+                 "solar_delay_s": 0, "solar_fast_delay_s": 0},
+        subentries_data=[ConfigSubentryData(subentry_type="battery", title="Battery", unique_id=None, data={
+            **BATTERY, "battery_fast_power_entity": "sensor.bat_plug", "battery_fast_invert": True,
+            "battery_delay_s": 0, "battery_fast_delay_s": 0})],
+    )
+    e.add_to_hass(hass)
+    freezer.move_to("2026-12-07 19:59:00+00:00")  # the sensors report before the start, on the test clock
+    hass.states.async_set("sensor.solar", "2000", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.solar_fast", "2000", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.bat_plug", "0", {"unit_of_measurement": "W"})
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    bat = rt.battery
+    assert bat.adapter.channel is not None and rt.solar_channel is not None
+    assert "sensor.bat_plug" in rt._watched_entities() and "sensor.solar_fast" in rt._watched_entities()
+    assert rt.solar_w() == 2000 and bat.adapter.measured_power() == 0
+
+    # the fast meters move; the slow ones have not reported yet
+    freezer.tick(timedelta(seconds=2))
+    hass.states.async_set("sensor.solar_fast", "3100", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.bat_plug", "1500", {"unit_of_measurement": "W"})  # the plug sees 1500 W going out
+    await hass.async_block_till_done()
+    rt._sample(time.time())
+    assert rt.solar_w() == 3100
+    assert bat.adapter.measured_power() == -1500  # discharging, as the plug meter is inverted
+
+    # the slow meters catch up: no double counting
+    freezer.tick(timedelta(seconds=5))
+    hass.states.async_set("sensor.solar", "3100", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.bat_power", "-1500", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    rt._sample(time.time())
+    assert rt.solar_w() == 3100 and bat.adapter.measured_power() == -1500
+
+
+async def test_battery_reaction_test(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The reaction test steps the battery and reads on its fast meter how long it takes to follow; only with a fast
+    meter; the advice goes into the battery's settings on request."""
+    from custom_components.homeems.core.response_test import ResponseRefused
+    from custom_components.homeems.websocket import plan_payload
+
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS", options=OPTIONS,
+        subentries_data=[ConfigSubentryData(subentry_type="battery", title="Battery", unique_id=None, data={
+            **BATTERY, "battery_fast_power_entity": "sensor.bat_plug", "battery_delay_s": 0, "battery_fast_delay_s": 0})],
+    )
+    e.add_to_hass(hass)
+    freezer.move_to("2026-12-07 19:59:00+00:00")
+    hass.states.async_set("sensor.bat_plug", "0", {"unit_of_measurement": "W"})
+    await _setup(hass, e, freezer)
+    async_mock_service(hass, "number", "set_value")
+    rt = e.runtime_data
+    with pytest.raises(ResponseRefused) as err:
+        rt.start_response_test("battery")
+    assert err.value.reason == "shadow"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "control_active")}, blocking=True)
+    rt.start_response_test("battery")
+    with pytest.raises(ResponseRefused):
+        rt.start_response_test("battery")  # one at a time
+    bat = rt.battery
+    history = []  # the plug meter follows the setpoint 3 s later
+    for _ in range(240):
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass)
+        now = time.time()
+        history.append((now, bat.setpoint_w))
+        lagged = next((w for t, w in reversed(history) if t <= now - 3), 0.0)
+        hass.states.async_set("sensor.bat_plug", str(round(lagged)), {"unit_of_measurement": "W"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        if not rt.response_tests["battery"].running:
+            break
+    test = rt.response_tests["battery"]
+    assert test.state == "done", test.as_dict()
+    assert [r["label"] for r in test.results] == ["charge", "idle", "discharge", "idle"]
+    s = test.summary()
+    assert 2 <= s["t90_s"] <= 5 and s["advice_s"] is not None
+    data = plan_payload(rt)["response"]["battery"]
+    assert data["unavailable"] is None and data["last"]["state"] == "done" and data["running"] is None
+    # into the settings
+    value = await rt.async_apply_response("battery")
+    await hass.async_block_till_done()
+    sub = next(iter(e.subentries.values()))
+    assert sub.data["response_s"] == value == s["advice_s"]
+
+
+async def test_reaction_test_needs_a_fast_meter(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    from custom_components.homeems.core.response_test import ResponseRefused
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers))
+    assert rt.response_unavailable("battery") == "no_fast_meter"
+    assert rt.response_unavailable(ch) == "no_fast_meter"
+    with pytest.raises(ResponseRefused) as err:
+        rt.start_response_test("battery")
+    assert err.value.reason == "no_fast_meter"
+
+
+async def test_solar_settings_move_to_their_own_subentry(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """An installation from before keeps its solar settings: they move from the hub to a solar panels subentry."""
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options={
+        **OPTIONS, "solar_power_entity": "sensor.solar", "pv_peak_w": 4200, "solar_scale": 0.8})
+    e.add_to_hass(hass)
+    hass.states.async_set("sensor.solar", "1500", {"unit_of_measurement": "W"})
+    await _setup(hass, e, freezer)
+    subs = [s for s in e.subentries.values() if s.subentry_type == "solar"]
+    assert len(subs) == 1
+    assert subs[0].data["solar_power_entity"] == "sensor.solar" and subs[0].data["pv_peak_w"] == 4200
+    assert "solar_power_entity" not in e.options and "pv_peak_w" not in e.options
+    rt = e.runtime_data
+    assert rt.conf["solar_power_entity"] == "sensor.solar" and rt.conf["solar_scale"] == 0.8 and rt.solar_w() == 1500

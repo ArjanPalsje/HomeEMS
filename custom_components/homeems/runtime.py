@@ -42,9 +42,11 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
     CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_BATTERY_PHASE, CONF_GRID_GUARD,
-    CONF_BATTERY_CHARGES_CAR,
+    CONF_BATTERY_CHARGES_CAR, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_DELAY_S, CONF_BATTERY_FAST_POWER,
+    CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_FAST_POWER,
     CONF_GRID_GUARD_A, GRID_GUARD_OVER_A, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
@@ -95,6 +97,7 @@ from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.timeline import interp_curve
 from .core.battery_models import find_model
+from .core.response_test import ResponseRefused, ResponseTest
 from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP, TEST_PCT, TEST_RUN_DELTA, EfficiencyTest, TestRefused
 from .core.tariff import Tariff
 
@@ -345,6 +348,13 @@ class HomeEMSRuntime:
         self.hass = hass
         self.entry = entry
         self.conf: dict[str, Any] = {**DEFAULTS, **entry.data, **entry.options}
+        solar = next((s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_SOLAR), None)
+        if solar is not None:  # the solar panels' own settings
+            for key in SOLAR_KEYS:
+                self.conf.pop(key, None)
+                if key in DEFAULTS:
+                    self.conf[key] = DEFAULTS[key]
+            self.conf.update({k: v for k, v in solar.data.items() if k in SOLAR_KEYS})
         self.store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.grid = GridConnection(
             phases=int(self.conf[CONF_PHASES]),
@@ -363,6 +373,12 @@ class HomeEMSRuntime:
                                for _ in self.conf.get(CONF_PHASE_CURRENTS) or []]
         self.phase_fast = [SignalBuffer(_f(self.conf, CONF_GRID_FAST_DELAY_S), max_age=10)
                            for _ in self.conf.get(CONF_PHASE_CURRENTS_FAST) or []]
+        # solar power, with an optional fast meter
+        self.solar_accurate = SignalBuffer(_f(self.conf, CONF_SOLAR_DELAY_S))
+        self.solar_channel = (
+            FusedChannel(self.solar_accurate, SignalBuffer(_f(self.conf, CONF_SOLAR_FAST_DELAY_S), max_age=10))
+            if self.conf.get(CONF_SOLAR_FAST_POWER) and self.conf.get(CONF_SOLAR_POWER) else None
+        )
         self.phase_channels = [
             FusedChannel(acc, self.phase_fast[i] if i < len(self.phase_fast) else None)
             for i, acc in enumerate(self.phase_accurate)
@@ -401,6 +417,8 @@ class HomeEMSRuntime:
         self.export_price_nonet: float | None = None  # what export would earn without net metering
         self.limiter = SolarLimiter()  # the solar inverter at prices below zero
         self.pv_limited = False  # HomeEMS limited or switched off the inverter (and must give it back)
+        self.response_tests: dict[str, ResponseTest] = {}  # reaction tests per device ("battery", "solar", charger id)
+        self.response_results: dict[str, dict] = {}  # what the last reaction test of each device measured
         self._battery_w = 0.0  # the battery's power in this control step (+ charging)
         self._surplus_est: tuple[float, float] | None = None  # (time, smoothed solar surplus W)
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
@@ -454,6 +472,9 @@ class HomeEMSRuntime:
             settle_s=max(_f(self.conf, CONF_SETTLE_S), _f(conf, CONF_RESPONSE_S) + _f(conf, CONF_MEASURE_DELAY_S)),
         ))
         rt = BatteryRuntime(sub.subentry_id, sub.title, conf, BatteryAdapter(self.hass, conf), pi)
+        if conf.get(CONF_BATTERY_FAST_POWER):
+            rt.adapter.channel = FusedChannel(SignalBuffer(_f(conf, CONF_BATTERY_DELAY_S)),
+                                              SignalBuffer(_f(conf, CONF_BATTERY_FAST_DELAY_S), max_age=10))
         rt.trading = bool(conf.get(CONF_ALLOW_EXPORT))
         rt.trade_margin = _f(conf, CONF_TRADE_MIN_MARGIN)
         rt.trade_reserve = _f(conf, CONF_TRADE_RESERVE_SOC)
@@ -543,6 +564,11 @@ class HomeEMSRuntime:
         ids += price_entity_ids(self.conf)
         for ch in self.chargers.values():
             ids += [ch.conf.get(CONF_CHARGER_POWER)]
+        if self.solar_channel is not None:
+            ids += [self.conf.get(CONF_SOLAR_POWER), self.conf.get(CONF_SOLAR_FAST_POWER)]
+        if self.battery is not None and self.battery.adapter.channel is not None:
+            bc = self.battery.adapter.conf
+            ids += [bc.get(CONF_BATTERY_POWER), bc.get(CONF_CHARGE_POWER), bc.get(CONF_DISCHARGE_POWER), bc.get(CONF_BATTERY_FAST_POWER)]
         return sorted({i for i in ids if i})
 
     # ------------------------------------------------------------- listeners
@@ -601,6 +627,26 @@ class HomeEMSRuntime:
             add(buf, ent, "current")
         for ch in self.chargers.values():
             add(ch.power_buffer, ch.conf.get(CONF_CHARGER_POWER), "power")
+        if self.solar_channel is not None:
+            add(self.solar_accurate, self.conf.get(CONF_SOLAR_POWER), "power")
+            add(self.solar_channel.fast, self.conf.get(CONF_SOLAR_FAST_POWER), "power")
+        bat = self.battery
+        if bat is not None and bat.adapter.channel is not None:
+            ch_ = bat.adapter.channel
+            for buf, value, t in ((ch_.accurate, bat.adapter.raw_power(), bat.adapter.power_reported_at()),
+                                  (ch_.fast, bat.adapter.fast_power(),
+                                   reported_at(self.hass.states.get(bat.adapter.conf.get(CONF_BATTERY_FAST_POWER) or "")))):
+                last = buf.last()
+                if value is not None and t is not None and (last is None or t > last.t):
+                    buf.add(min(t, now), value)
+
+    def solar_w(self) -> float | None:
+        """Solar power now; with a fast meter, the solar power plus what the fast meter moved since."""
+        if self.solar_channel is not None:
+            value = self.solar_channel.value(time.time())
+            if value is not None:
+                return max(0.0, value)
+        return read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") if self.conf.get(CONF_SOLAR_POWER) else None
 
     def _voltage(self) -> float:
         v = read(self.hass, self.conf.get(CONF_VOLTAGE_ENTITY))
@@ -750,7 +796,8 @@ class HomeEMSRuntime:
             **self._care_inputs(bat, slot),
             bridge_w=sum(1.2 * _f(fl.conf, CONF_BRIDGE_W) for fl in self.loads.values() if fl.bridge.state == BRIDGING),
         )
-        decision = self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs)
+        decision = (self._response_test_decision(now, r, headroom, grid_w)
+                    or self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs))
         guarding = bat.guard is not None and bat.guard.active and bat.guard_base is not None
         if decision.kind == "off":
             setpoint = 0.0
@@ -900,6 +947,178 @@ class HomeEMSRuntime:
             house_w = max(0.0, grid_w - (r.power_w or 0.0))  # what the house draws without the battery
             sp = max(sp, -(house_w + self.grid.max_export_w))
         return BatteryDecision("fixed", sp, reason="efficiency_test")
+
+    # ------------------------------------------------------------- reaction test
+    def response_meter(self, device: str) -> SignalBuffer | None:
+        """The fast meter a reaction test of ``device`` reads ("battery", "solar" or a charger's id), or None."""
+        if device == "battery" and self.battery is not None:
+            ch = self.battery.adapter.channel
+            return ch.fast if ch is not None else self.grid_fast
+        if device == "solar":
+            return self.solar_channel.fast if self.solar_channel is not None else None
+        if device in self.chargers:
+            return self.grid_fast
+        return None
+
+    def response_unavailable(self, device: str) -> str | None:
+        """Why a reaction test of ``device`` cannot be done at all (None: it can)."""
+        if self.response_meter(device) is None:
+            return "no_fast_meter"
+        if device == "solar":
+            ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
+            if not ent or ent.split(".", 1)[0] == "switch":
+                return "no_pv_limit"  # a switch cannot be put at half
+        return None
+
+    def start_response_test(self, device: str) -> None:
+        """Start a reaction test; raises :class:`ResponseRefused` with the reason it cannot."""
+        why = self.response_unavailable(device)
+        if why:
+            raise ResponseRefused(why)
+        if not self.active:
+            raise ResponseRefused("shadow")
+        if any(t.running for t in self.response_tests.values()):
+            raise ResponseRefused("running")
+        now = time.time()
+        buf = self.response_meter(device)
+        assert buf is not None
+        if device == "battery":
+            bat = self.battery
+            if bat.mode == MODE_OFF:
+                raise ResponseRefused("mode_off")
+            if bat.test is not None and bat.test.running:
+                raise ResponseRefused("efficiency_test")
+            r = bat.adapter.reading()
+            if r.soc is None:
+                raise ResponseRefused("soc_unknown")
+            if r.soc < r.min_soc + 3 or r.soc > r.max_soc - 3:
+                raise ResponseRefused("soc_edge")
+            x = round(min(1000.0, 0.5 * (r.max_charge_w or 0.0), 0.5 * (r.max_discharge_w or 0.0)) / 50) * 50
+            if x < 200:
+                raise ResponseRefused("too_small")
+            test = ResponseTest.begin(now, device, 0.0, [("charge", x), ("idle", 0.0), ("discharge", -x), ("idle", 0.0)],
+                                      meter_delay=buf.delay, min_change=max(100.0, 0.25 * x))
+        elif device == "solar":
+            solar = self.solar_w() or 0.0
+            state = self.hass.states.get(self.conf.get(CONF_PV_LIMIT_ENTITY) or "")
+            if state is None or state.state in ("unavailable", "unknown"):
+                raise ResponseRefused("no_pv_limit")
+            if not (_f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w or float(state.attributes.get("max") or 0)):
+                raise ResponseRefused("no_pv_peak")
+            if solar < 600:
+                raise ResponseRefused("too_little_sun")
+            test = ResponseTest.begin(now, device, -1.0, [("limit", float(round(0.5 * solar))), ("release", -1.0)],
+                                      meter_delay=buf.delay, min_change=max(100.0, 0.2 * solar))
+        else:
+            ch = self.chargers[device]
+            if not ch.adapter.connected():
+                raise ResponseRefused("not_connected")
+            lim = ch.controller.limits
+            lo = lim.min_current_a
+            phase_i = self._phase_currents(now, self.grid_w or 0.0)
+            free = self._free_for_charger(now, ch, phase_i) if phase_i else lim.max_current_a
+            hi = float(min(lim.max_current_a, lo + 6, math.floor(free)))
+            if hi - lo < 2:
+                raise ResponseRefused("no_room")
+            test = ResponseTest.begin(now, device, lo, [("up", hi), ("down", lo)], meter_delay=buf.delay,
+                                      min_change=max(100.0, 0.5 * (hi - lo) * self._voltage() * ch.phases))
+        self.response_tests[device] = test
+        _LOGGER.info("Reaction test of %s started: %s", device, test.steps)
+        self._notify()
+
+    def stop_response_test(self, device: str) -> None:
+        test = self.response_tests.get(device)
+        if test is not None and test.running:
+            test.stop(time.time())
+            self._keep_response(test)
+
+    def _keep_response(self, test: ResponseTest) -> None:
+        self.response_results[test.device] = test.as_dict()
+        _LOGGER.info("Reaction test of %s %s: %s", test.device, test.state, test.summary())
+        self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "response_test", "device": test.device, "state": test.state,
+                                                     "summary": test.summary()})
+        self._schedule_save()
+        self._notify()
+
+    def _response_step(self, now: float, device: str) -> float | None:
+        """The command a running reaction test of ``device`` gives now (None: no test, normal control)."""
+        test = self.response_tests.get(device)
+        if test is None or not test.running:
+            return None
+        if not self.active:
+            test.stop(now, "shadow", failed=True)
+            self._keep_response(test)
+            return None
+        buf = self.response_meter(device)
+        if buf is None:
+            test.stop(now, "no_fast_meter", failed=True)
+            self._keep_response(test)
+            return None
+        before = (test.i, len(test.results))
+        test.step(now, buf.samples)
+        if not test.running:
+            self._keep_response(test)
+            return None
+        if (test.i, len(test.results)) != before:
+            self._notify()
+        return test.command()
+
+    def _response_test_decision(self, now: float, r, headroom_w: float, grid_w: float | None) -> BatteryDecision | None:
+        """While the battery's reaction test runs: its fixed power, within the grid connection."""
+        bat = self.battery
+        cmd = self._response_step(now, "battery")
+        if cmd is None or bat is None:
+            return None
+        if bat.mode == MODE_OFF:
+            self.response_tests["battery"].stop(now, "mode_off", failed=True)
+            self._keep_response(self.response_tests["battery"])
+            return None
+        sp = cmd
+        if sp > 0:
+            sp = min(sp, headroom_w)
+        elif sp < 0 and grid_w is not None:
+            house_w = max(0.0, grid_w - (r.power_w or 0.0))
+            sp = max(sp, -(house_w + self.grid.max_export_w))
+        return BatteryDecision("fixed", sp, reason="response_test")
+
+    async def _response_test_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> bool:
+        """While this charger's reaction test runs: its fixed current (True: the test drove the charger)."""
+        test = self.response_tests.get(ch.subentry_id)
+        if test is None or not test.running:
+            return False
+        if not ch.connected:
+            test.stop(now, "not_connected", failed=True)
+            self._keep_response(test)
+            return False
+        if phase_i and min(self.grid.headroom_a(phase_i)) < 0:
+            test.stop(now, "overload", failed=True)  # the connection comes first: normal control takes over
+            self._keep_response(test)
+            return False
+        cmd = self._response_step(now, ch.subentry_id)
+        if cmd is None:
+            return False
+        ch.wanted_a, ch.reason = cmd, "response_test"
+        if cmd != ch.controller.current_a:
+            ch.controller.current_a, ch.controller.last_change_t = cmd, now
+        await self._apply_charger(ch, cmd)
+        return True
+
+    async def async_apply_response(self, device: str) -> float:
+        """Put the reaction time the last test advises in the device's settings (battery or charger)."""
+        res = self.response_results.get(device) or {}
+        advice = (res.get("summary") or {}).get("advice_s")
+        if advice is None:
+            raise ResponseRefused("no_result")
+        if device == "battery" and self.battery is not None:
+            sid, step, top = self.battery.subentry_id, 0.5, 60.0
+        elif device in self.chargers:
+            sid, step, top = device, 1.0, 120.0
+        else:
+            raise ResponseRefused("no_setting")
+        value = min(top, math.ceil(float(advice) / step) * step)
+        sub = self.entry.subentries[sid]
+        self.hass.config_entries.async_update_subentry(self.entry, sub, data={**sub.data, CONF_RESPONSE_S: value})
+        return value
 
     def _keep_test_result(self, bat: BatteryRuntime, test: EfficiencyTest, now: float) -> None:
         """A test that ended (done or stopped): keep what it measured, when it measured at least one power both
@@ -1106,7 +1325,7 @@ class HomeEMSRuntime:
 
     def live_power(self) -> dict:
         """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house."""
-        solar = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power") if self.conf.get(CONF_SOLAR_POWER) else None
+        solar = self.solar_w()
         bat = None
         if self.battery is not None:
             bat = self.battery.adapter.reading().power_w
@@ -1398,6 +1617,8 @@ class HomeEMSRuntime:
         ch.soc.meter(ch.adapter.energy_kwh())
         power = ch.adapter.power_w()
         ch.soc.power(now, power)
+        if await self._response_test_charger(now, ch, phase_i):
+            return
         if not ch.connected or ch.mode == EV_MODE_OFF:
             ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "mode_off"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
@@ -1542,7 +1763,7 @@ class HomeEMSRuntime:
 
     async def _control_solar(self, now: float, grid_w: float, battery_w: float) -> None:
         """Limit the solar inverter when delivering (or at a negative import price even producing) costs money."""
-        solar_w = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power")
+        solar_w = self.solar_w()
         if solar_w is not None and solar_w > self.pv_peak_w and self.limiter.state == FREE:
             self.pv_peak_w = solar_w
         ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
@@ -1586,7 +1807,11 @@ class HomeEMSRuntime:
             return
         if not peak:
             return  # without the peak power the limit cannot be put in the entity's unit
-        limit = self.limiter.number(i)
+        test_cmd = self._response_step(now, "solar")
+        if test_cmd is not None:
+            limit = peak if test_cmd < 0 else test_cmd  # the reaction test: a fixed limit, or the full power
+        else:
+            limit = self.limiter.number(i)
         if limit is None:
             # free: give back only a limit of our own (a limit the user or the grid operator set stays)
             if self.active and self.pv_limited:
@@ -1860,7 +2085,7 @@ class HomeEMSRuntime:
         self._track_monitor_energy(now, h)
         if dt <= 0:
             return
-        solar_raw = read(self.hass, self.conf.get(CONF_SOLAR_POWER), "power")
+        solar_raw = self.solar_w()
         solar_w = solar_raw or 0.0
         h["t"] += dt
         h["grid"] += grid_w * dt
@@ -2650,6 +2875,7 @@ class HomeEMSRuntime:
         self.ledger.seed(self.history, lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat())
         self.pv_peak_w = float(data.get("pv_peak_w", 0.0))
         self.pv_limited = bool(data.get("pv_limited", False))
+        self.response_results = dict(data.get("response_results") or {})
         plans = data.get("plans") or {}
         self._plan_first = {int(k): v for k, v in (plans.get("first") or {}).items()}
         self._plan_last = {int(k): v for k, v in (plans.get("last") or {}).items()}
@@ -2745,6 +2971,7 @@ class HomeEMSRuntime:
             "ledger": self.ledger.to_dict(),
             "pv_peak_w": self.pv_peak_w,
             "pv_limited": self.pv_limited,
+            "response_results": self.response_results,
             "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
                       "last": {str(k): v for k, v in self._plan_last.items()}},
             "tuning": {

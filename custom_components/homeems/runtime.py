@@ -54,7 +54,7 @@ from .const import (
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
-    CONF_EV_SOLAR_PRIORITY, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
+    CONF_EV_SOLAR_PRIORITY, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
     CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S, CONF_GRID_POWER,
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
@@ -143,6 +143,7 @@ class BatteryRuntime:
     ledger: ChargeCostLedger = field(default_factory=ChargeCostLedger)
     decision: BatteryDecision | None = None
     setpoint_w: float = 0.0
+    want_w: float = 0.0  # the grid charging it wants now, before the connection's room (for the battery first)
     last_watchdog: float = 0.0
     last_message: str | None = None
     tuner: LoopTuner | None = None
@@ -356,8 +357,9 @@ class FlexRuntime:
 # ======================================================================= runtime
 
 
-RESPONSE_TEST_MAX_S = 600.0
-CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter  # a reaction test takes a few minutes: past this it has stalled
+RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
+CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
+CHARGER_RATIO_MIN_S = 120.0  # steady charging before the plan uses what the car really takes
 
 
 class HomeEMSRuntime:
@@ -879,6 +881,10 @@ class HomeEMSRuntime:
         )
         decision = (self._response_test_decision(now, r, headroom, grid_w)
                     or self._efficiency_test_decision(now, bat, r, headroom, grid_w) or decide(inputs))
+        # what it would charge with the whole connection: the chargers leave that room (the battery first)
+        want = decide(replace(inputs, grid_headroom_w=1e9)) if decision.reason in (
+            "plan_grid_charge", "manual_charge") else None
+        bat.want_w = want.setpoint_w if want is not None and want.kind == "fixed" and want.setpoint_w > 0 else 0.0
         guarding = bat.guard is not None and bat.guard.active and bat.guard_base is not None
         bat.pi.fast = False  # set by this step's PI only
         if decision.kind == "off":
@@ -1866,11 +1872,36 @@ class HomeEMSRuntime:
         return bool(ch.conf.get(CONF_BATTERY_MAY_SUPPLY))
 
     def charger_ratio(self, ch: ChargerRuntime) -> float:
-        """Learned share of the nominal charging power the car really takes (1.0 while learning)."""
-        r = ch.power_ratio.get() if self.self_tuning else None
-        return r if r is not None else 1.0
+        """Share of the nominal charging power the car really takes (the car's own limit, the real voltage, one of
+        three phases): as soon as a few minutes of steady charging showed it, else 1.0."""
+        lr = ch.power_ratio
+        if not self.self_tuning or lr.value is None or lr.seconds < CHARGER_RATIO_MIN_S:
+            return 1.0
+        return lr.value
 
     def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
+        """Free current for the charger, less the room the battery still wants when it charges first."""
+        return self._free_room(now, ch, phase_i) - self._battery_reserve_a(ch, phase_i)
+
+    def _battery_reserve_a(self, ch: ChargerRuntime, phase_i: list[float]) -> float:
+        """The battery charges first (the default): the grid charging it wants and does not do yet, as a current on
+        the charger's phase. The charger goes down first, then the battery takes the room. Not in fast mode: then the
+        car comes first, as asked."""
+        bat = self.battery
+        if bat is None or not bat.want_w or not self.conf.get(CONF_BATTERY_FIRST, True) or ch.mode == EV_MODE_FAST:
+            return 0.0
+        doing = max(0.0, bat.adapter.reading().power_w or 0.0)
+        missing = max(0.0, bat.want_w - doing)
+        if not missing or not phase_i:
+            return 0.0
+        n = len(phase_i)
+        if n > 1 and self._battery_three_phase(n):
+            return missing / (self._voltage() * n)
+        if n > 1 and ch.phases < n and not self._charger_on_phase(ch, self._battery_phase(n), n):
+            return 0.0  # the battery is on another phase
+        return missing / self._voltage()
+
+    def _free_room(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """Free current on the charger's phases, excluding what the charger draws itself.
 
         The charger's own current is read at the moment the grid meter
@@ -3033,6 +3064,7 @@ class HomeEMSRuntime:
                 ch.connected = ch.adapter.connected()
             cfg = PlannerConfig(
                 slot_s=_f(self.conf, CONF_SLOT_MINUTES) * 60, max_horizon_s=_f(self.conf, CONF_HORIZON_H) * 3600,
+                battery_first=bool(self.conf.get(CONF_BATTERY_FIRST, True)),
             )
             spec = self._battery_spec()
             # how much reserve to plan with: from the prices ahead (only matters with a battery)

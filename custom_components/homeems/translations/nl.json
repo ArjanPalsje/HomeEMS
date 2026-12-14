@@ -12,14 +12,16 @@
           "grid_power_entity": "Netvermogen (geijkte meter)",
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
-          "negative_price_loads": "Extra verbruik bij negatieve prijzen"
+          "negative_price_loads": "Extra verbruik bij negatieve prijzen",
+          "battery_first": "Thuisbatterij eerst bij een volle aansluiting"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
-          "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op."
+          "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
+          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor."
         },
         "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
       },
@@ -200,14 +202,16 @@
           "grid_power_entity": "Netvermogen (geijkte meter)",
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
-          "negative_price_loads": "Extra verbruik bij negatieve prijzen"
+          "negative_price_loads": "Extra verbruik bij negatieve prijzen",
+          "battery_first": "Thuisbatterij eerst bij een volle aansluiting"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
           "grid_power_entity": "Geijkte meter, zoals de P1-meter. Positief = afname.",
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
-          "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op."
+          "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
+          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor."
         }
       },
       "meters": {

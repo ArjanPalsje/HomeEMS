@@ -1406,3 +1406,37 @@ async def test_charger_waits_as_long_as_it_reacts(hass: HomeAssistant, entry: Mo
     rt.self_tuning = False
     rt._learn_reaction(time.time(), ch, None)
     assert ch.controller.config.response_s == base
+
+
+async def test_battery_charges_first_the_car_gets_the_rest(hass: HomeAssistant, entry: MockConfigEntry,
+                                                            freezer: FrozenDateTimeFactory) -> None:
+    """Charging the battery by hand on a full connection: the charger leaves the room the battery still wants (the
+    default), and takes it back once the battery does charge. Not in fast mode, nor with the setting off."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "ev_mode"), "option": "normal"},
+                                   blocking=True)
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "battery_mode"), "option": "charge"},
+                                   blocking=True)
+    freezer.tick(timedelta(seconds=1))
+    _set_states(hass, grid_w=4000)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert rt.battery.decision.reason == "manual_charge"
+    assert rt.battery.want_w == 2000  # its full power, whatever the room now
+    now = time.time()
+    phase_i = rt._phase_currents(now, rt.grid_w)
+    room = rt._free_room(now, ch, phase_i)
+    assert abs(rt._free_for_charger(now, ch, phase_i) - (room - 2000 / 230)) < 0.01
+    # the battery charges: nothing left to reserve
+    hass.states.async_set("sensor.bat_power", "2000", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert abs(rt._free_for_charger(now, ch, phase_i) - room) < 0.01
+    hass.states.async_set("sensor.bat_power", "0", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    ch.mode = "fast"  # the car first, as asked
+    assert rt._free_for_charger(now, ch, phase_i) == room
+    ch.mode = "normal"
+    rt.conf["battery_first"] = False
+    assert rt._free_for_charger(now, ch, phase_i) == room

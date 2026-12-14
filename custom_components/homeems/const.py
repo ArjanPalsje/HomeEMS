@@ -38,6 +38,7 @@ CONF_EXPORT_LIMIT_W = "export_limit_w"
 CONF_PV_LIMIT_ENTITY = "pv_limit_entity"
 CONF_PV_PEAK_W = "pv_peak_w"
 CONF_NEGATIVE_LOADS = "negative_price_loads"
+CONF_BATTERY_FIRST = "battery_first"  # on a full connection the battery charges first, the cars get the rest
 CONF_GRID_POWER = "grid_power_entity"
 CONF_GRID_POWER_INVERT = "grid_power_invert"
 CONF_GRID_DELAY_S = "grid_delay_s"
@@ -436,6 +437,7 @@ DEFAULTS: dict[str, object] = {
     CONF_PI_FAST_STEP: 300.0,
     CONF_ECONOMIC_GATE: True,
     CONF_NEGATIVE_LOADS: True,
+    CONF_BATTERY_FIRST: True,
     CONF_TERMINAL_FACTOR: 0.9,
     CONF_SLOT_MINUTES: 15,
     CONF_HORIZON_H: 48,

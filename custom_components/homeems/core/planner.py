@@ -16,7 +16,7 @@ in ``fixed_load_w``; the others in ``load_w``.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .appliance import Job, RunProfile, StartOption, best_start
 from .battery_plan import BatteryPlan, BatterySpec, optimise
@@ -80,6 +80,7 @@ class PlannerConfig:
     slot_s: float = 900.0
     max_horizon_s: float = 48 * 3600.0
     appliance_step_s: float = 300.0
+    battery_first: bool = False  # the battery's grid charging gets the room of the connection before the cars
 
 
 def _add_run(slots: Sequence[Slot], key: str, profile: RunProfile, start: float, protected: bool) -> None:
@@ -137,7 +138,15 @@ def make_plan(
     for a in appliances:
         if a.locked and a.job.planned_start is not None:
             _add_run(slots, a.key, a.profile, a.job.planned_start, a.protected)
-    # 3. EVs
+    # 3. EVs; with the battery first, around the room its grid charging takes (planned without the cars)
+    reserve: list[float] = [0.0] * len(slots)
+    if cfg.battery_first and battery is not None and evs:
+        first = optimise([replace(s, loads=dict(s.loads)) for s in slots], battery, max_import, grid.max_export_w)
+        if first.valid:
+            by_start = {d.start: d.grid_charge_w for d in first.dispatch}
+            reserve = [max(0.0, by_start.get(s.start, 0.0)) for s in slots]
+    for s, r in zip(slots, reserve):
+        s.fixed_load_w += r
     for ev in evs:
         plan = plan_ev(slots, ev.request, max_import)
         result.ev[ev.key] = plan
@@ -149,6 +158,8 @@ def make_plan(
             else:
                 s.load_w += w
             s.loads[ev.key] = s.loads.get(ev.key, 0.0) + w
+    for s, r in zip(slots, reserve):
+        s.fixed_load_w -= r
     # 4. waiting appliance jobs, earliest deadline first
     for a in sorted((a for a in appliances if not a.locked), key=lambda x: x.job.finish_by):
         earliest = max(now, a.job.earliest_start)

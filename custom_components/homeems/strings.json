@@ -400,7 +400,11 @@
           "cover_down": "Roller shutter: big window downstairs",
           "cover_up1": "Roller shutter: left window upstairs",
           "cover_up2": "Roller shutter: middle window upstairs",
-          "cover_up3": "Roller shutter: right window upstairs"
+          "cover_up3": "Roller shutter: right window upstairs",
+          "display_grid": "Grid in the overview",
+          "display_solar": "Solar in the overview",
+          "display_battery": "Battery in the overview",
+          "display_house": "House use: from which meters"
         },
         "data_description": {
           "house_style": "The house drawn on the overview.",
@@ -408,7 +412,11 @@
           "cover_down": "A cover entity: the shutter in the picture moves with it. Tap it in the picture to operate it.",
           "cover_up1": "Not for a detached house (no windows upstairs in the picture).",
           "cover_up2": "Terraced house: the right window upstairs.",
-          "cover_up3": "Only for a semi-detached house (three windows upstairs)."
+          "cover_up3": "Only for a semi-detached house (three windows upstairs).",
+          "display_grid": "Combined: the calibrated meter plus what the fast meter moved since (what the control uses). Calibrated: only the calibrated meter. Fast: only the fast meter (the calibrated one when there is none).",
+          "display_solar": "Which meter of the solar panels the overview shows; as for the grid.",
+          "display_battery": "Which meter of the battery the overview shows; as for the grid.",
+          "display_house": "The house use is a sum: grid + solar − battery − EV − appliances. This chooses the meters of grid, solar and battery in that sum. Fast: it follows every change at once."
         }
       }
     },
@@ -1316,6 +1324,13 @@
         "semi_detached": "Semi-detached house with garage",
         "semi_detached_front": "Semi-detached house with garage (front view)",
         "terraced": "Terraced house (mid-terrace)"
+      }
+    },
+    "display_meter": {
+      "options": {
+        "combined": "Combined (calibrated + fast)",
+        "accurate": "Calibrated meter",
+        "fast": "Fast meter"
       }
     }
   },

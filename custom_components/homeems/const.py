@@ -136,6 +136,15 @@ CONF_PI_MAX_STEP = "pi_max_step_w_per_s"
 CONF_PI_TARGET = "pi_target_w"
 CONF_PI_DEADBAND = "pi_deadband_w"
 CONF_SETTLE_S = "settle_s"
+# which meter the overview shows, per value (the control always uses both together); the house is a sum: its own choice
+CONF_DISPLAY_GRID = "display_grid"
+CONF_DISPLAY_SOLAR = "display_solar"
+CONF_DISPLAY_BATTERY = "display_battery"
+CONF_DISPLAY_HOUSE = "display_house"
+METER_COMBINED = "combined"
+METER_ACCURATE = "accurate"
+METER_FAST = "fast"
+DISPLAY_METERS = [METER_COMBINED, METER_ACCURATE, METER_FAST]
 CONF_PI_FAST_STEP = "pi_fast_step_w"  # with a fast grid meter: answer a jump this large at once (0: off)
 CONF_ECONOMIC_GATE = "economic_gate"
 CONF_TERMINAL_FACTOR = "terminal_factor"
@@ -418,6 +427,10 @@ DEFAULTS: dict[str, object] = {
     CONF_PI_TARGET: 0.0,
     CONF_PI_DEADBAND: 0.0,
     CONF_SETTLE_S: 3.0,
+    CONF_DISPLAY_GRID: "combined",
+    CONF_DISPLAY_SOLAR: "combined",
+    CONF_DISPLAY_BATTERY: "combined",
+    CONF_DISPLAY_HOUSE: "fast",
     CONF_PI_FAST_STEP: 300.0,
     CONF_ECONOMIC_GATE: True,
     CONF_NEGATIVE_LOADS: True,

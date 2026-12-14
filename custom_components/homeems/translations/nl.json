@@ -400,7 +400,11 @@
           "cover_down": "Rolluik: groot raam beneden",
           "cover_up1": "Rolluik: linker raam boven",
           "cover_up2": "Rolluik: middelste raam boven",
-          "cover_up3": "Rolluik: rechter raam boven"
+          "cover_up3": "Rolluik: rechter raam boven",
+          "display_grid": "Net in het overzicht",
+          "display_solar": "Zon in het overzicht",
+          "display_battery": "Accu in het overzicht",
+          "display_house": "Huisverbruik: uit welke meters"
         },
         "data_description": {
           "house_style": "Het huis dat op het overzicht wordt getekend.",
@@ -408,7 +412,11 @@
           "cover_down": "Een cover-entiteit: het rolluik in de tekening beweegt mee. Tik erop in de tekening om het te bedienen.",
           "cover_up1": "Niet bij een vrijstaand huis (geen ramen boven in de tekening).",
           "cover_up2": "Rijtjeshuis: het rechter raam boven.",
-          "cover_up3": "Alleen bij een twee-onder-een-kap (drie ramen boven)."
+          "cover_up3": "Alleen bij een twee-onder-een-kap (drie ramen boven).",
+          "display_grid": "Gecombineerd: de geijkte meter plus wat de snelle meter sindsdien veranderde (waar de regeling mee werkt). Geijkt: alleen de geijkte meter. Snel: alleen de snelle meter (de geijkte als die er niet is).",
+          "display_solar": "Welke meter van de zonnepanelen het overzicht toont; zoals bij het net.",
+          "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net.",
+          "display_house": "Het huisverbruik is een som: net + zon − accu − laadpaal − apparaten. Hiermee kies je de meters van net, zon en accu in die som. Snel: het volgt elke verandering meteen."
         }
       }
     },
@@ -1316,6 +1324,13 @@
         "semi_detached": "Twee-onder-een-kap met garage",
         "semi_detached_front": "Twee-onder-een-kap met garage (vooraanzicht)",
         "terraced": "Rijtjeshuis (tussenwoning)"
+      }
+    },
+    "display_meter": {
+      "options": {
+        "combined": "Gecombineerd (geijkt + snel)",
+        "accurate": "Geijkte meter",
+        "fast": "Snelle meter"
       }
     }
   },

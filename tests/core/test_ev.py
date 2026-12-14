@@ -156,3 +156,24 @@ def test_ev_plan_respects_the_price_limit():
     assert plan.shortfall_kwh > 0  # not all 20 kWh fit under the limit
     free = plan_ev(slots, EVPlanRequest(20.0, None, 1400, 3700), 10000)
     assert free.power_by_slot[0] > 0 or free.shortfall_kwh == 0
+
+
+def test_reaction_time_learned_from_steps():
+    from core.ev import ReactionLearner
+    r = ReactionLearner()
+    assert r.value is None
+    for i, delay in enumerate((5.0, 6.0, 5.0, 11.0)):
+        t0 = i * 100.0
+        r.sent(t0, 2000.0, +900.0)
+        r.seen(t0 + 1, 2000.0)  # not yet
+        r.seen(t0 + delay, 2600.0)  # more than half the change: seen
+    assert r.samples == [5.0, 6.0, 5.0, 11.0]
+    assert r.value == 11.0  # the upper quarter: the control waits long enough most of the time
+    r.sent(500.0, 3000.0, -900.0)
+    r.seen(600.0, 2000.0)  # too late: the car did something else, no result
+    assert len(r.samples) == 4
+    r.sent(700.0, 3000.0, 100.0)  # too small to see
+    assert r.pending is None
+    s = ReactionLearner()
+    s.restore(r.to_dict())
+    assert s.value == 11.0

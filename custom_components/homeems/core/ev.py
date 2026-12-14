@@ -341,3 +341,50 @@ class CurrentController:
 
     def power_for_amps(self, amps: float) -> float:
         return amps * self.limits.voltage * self.limits.phases
+
+
+@dataclass
+class ReactionLearner:
+    """How long after a current change the charger's own power meter shows it (s), learned during normal control.
+
+    It includes the charger's and the car's reaction and how often the meter reports: the time the control has to
+    wait before it can judge its last step. ``value`` is the upper quarter of the last results (None: too few).
+    """
+
+    samples: list[float] = field(default_factory=list)
+    pending: tuple[float, float, float] | None = None  # (sent, power before, expected change) in s, W, W
+    keep: int = 8
+    timeout_s: float = 60.0
+    min_change_w: float = 300.0
+
+    def sent(self, t: float, power_w: float | None, change_w: float) -> None:
+        """A new current was sent while charging; ``change_w``: the change in power it should give."""
+        if power_w is None or abs(change_w) < self.min_change_w:
+            self.pending = None
+            return
+        self.pending = (t, power_w, change_w)
+
+    def seen(self, t: float, power_w: float | None) -> None:
+        """The charger's power now: the first time it moved half the expected change, the time it took is kept."""
+        if self.pending is None or power_w is None:
+            return
+        t0, p0, change = self.pending
+        if t - t0 > self.timeout_s:
+            self.pending = None  # the car did not follow (full, limited by the car itself): no result
+            return
+        if (power_w - p0) / change >= 0.5:
+            self.samples = (self.samples + [round(t - t0, 1)])[-self.keep:]
+            self.pending = None
+
+    @property
+    def value(self) -> float | None:
+        if len(self.samples) < 3:
+            return None
+        s = sorted(self.samples)
+        return s[min(len(s) - 1, int(0.75 * len(s)))]
+
+    def to_dict(self) -> dict:
+        return {"samples": self.samples}
+
+    def restore(self, data: dict) -> None:
+        self.samples = [float(x) for x in (data or {}).get("samples", []) if isinstance(x, (int, float))][-self.keep:]

@@ -1123,12 +1123,12 @@ async def test_fast_meters_on_battery_and_solar(hass: HomeAssistant, freezer: Fr
     rt._sample(time.time())
     live = rt.live_power()
     assert live["solar_w"] == 3000 and rt.solar_w() == 3000 and live["grid_w"] == rt.grid_w  # no fast grid meter
-    # the house is a sum of its own meters (by default the fast ones), whatever the values above show
-    grid = rt.grid_w
-    assert live["house_w"] == max(0.0, grid + 3000 - (-1500))
-    rt.conf["display_house"] = "accurate"
-    assert rt.live_power()["house_w"] == max(0.0, grid + 2000 - 0)
-    for key in ("display_solar", "display_battery", "display_house"):
+    # the house is the sum of the values shown, so the overview adds up
+    assert live["house_w"] == max(0.0, live["grid_w"] + live["solar_w"] - live["battery_w"])
+    rt.conf["display_solar"] = "accurate"
+    live = rt.live_power()
+    assert live["solar_w"] == 2000 and live["house_w"] == max(0.0, live["grid_w"] + 2000 - live["battery_w"])
+    for key in ("display_solar", "display_battery"):
         rt.conf.pop(key)
     freezer.tick(timedelta(seconds=1))
     hass.states.async_set("sensor.solar_fast", "3100", {"unit_of_measurement": "W"})
@@ -1366,3 +1366,43 @@ async def test_car_starting_is_not_taken_for_another_load(hass: HomeAssistant, e
         assert rt._free_for_charger(later, ch, [26.0]) == pytest.approx(24 - 26 + 15)
     finally:
         ch.power_buffer = buf
+
+
+async def test_charging_carries_on_after_a_restart(hass: HomeAssistant, entry: MockConfigEntry,
+                                                   freezer: FrozenDateTimeFactory) -> None:
+    """A car charging at 16 A when HomeEMS is reloaded: no pause for the start delay, it carries on at 16 A."""
+    await _setup(hass, entry, freezer)
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "ev_mode"), "option": "fast"},
+                                   blocking=True)
+
+    def charging() -> None:
+        hass.states.async_set("sensor.grid_power", "4000", {"unit_of_measurement": "W", "device_class": "power"})
+        hass.states.async_set("number.charger_current", "16", {"min": 0, "max": 16})
+        hass.states.async_set("sensor.charger_power", "3600", {"unit_of_measurement": "W"})
+
+    charging()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    ch = next(iter(entry.runtime_data.chargers.values()))
+    assert ch.mode == "fast"
+    for _ in range(5):
+        freezer.tick(timedelta(seconds=1))
+        charging()
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert ch.current_a == 16  # never 0 (a pause) in between
+
+
+async def test_charger_waits_as_long_as_it_reacts(hass: HomeAssistant, entry: MockConfigEntry,
+                                                  freezer: FrozenDateTimeFactory) -> None:
+    """The control learns how long the charger's meter takes to show a step and waits at least that long."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    base = ch.base_response_s
+    ch.reaction.samples = [8.0, 9.0, 9.0]
+    rt._learn_reaction(time.time(), ch, None)
+    assert ch.controller.config.response_s == max(base, 10.0)
+    rt.self_tuning = False
+    rt._learn_reaction(time.time(), ch, None)
+    assert ch.controller.config.response_s == base

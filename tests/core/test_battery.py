@@ -455,3 +455,14 @@ def test_pi_fast_step_with_a_slow_battery():
     run = _sim_fast_meter(react_s=2.0, hold_s=1.0)
     assert max(abs(g) for t, g, _a in run if t >= 6.0) < 150
     assert min(a for _t, _g, a in run) > -1900  # never much more than the 1500 W jump
+
+
+def test_no_selling_while_the_car_takes_from_the_grid():
+    """The car is a load the battery may not supply: what the battery gives beyond the house would go to the car,
+    not to the grid. So no sale is planned while it charges, only the house is covered."""
+    prices = [0.40, 0.20, 0.20]
+    export = [0.30, 0.05, 0.05]
+    plan = optimise(slots_from(prices, load=200, export=export, fixed=3300), spec(soc=100, allow_export=True),
+                    10000, 10000)
+    assert plan.dispatch[0].action != "export"
+    assert plan.dispatch[0].battery_w >= -200 - 1  # the house, not the car

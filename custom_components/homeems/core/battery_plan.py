@@ -307,8 +307,10 @@ def _optimise(
         h = s.hours
         net = s.load_w + s.fixed_load_w - s.solar_w
         supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
-        # selling stored energy only when allowed and the grid pays for it (never at a negative export price)
-        sell = b.allow_export and s.export_price > 0
+        # selling stored energy only when allowed and the grid pays for it (never at a negative export price); not while
+        # a load the battery may not supply (a car) still takes from the grid: what the battery gives beyond the house
+        # would go to that load first, not to the grid
+        sell = b.allow_export and s.export_price > 0 and net - supp <= 1.0
         max_dis_w = min(b.max_discharge_w, supp)
         if sell:
             limit = b.max_discharge_w if b.trade_max_export_w <= 0 else max(supp, net + b.trade_max_export_w)

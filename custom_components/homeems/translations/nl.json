@@ -405,8 +405,7 @@
           "cover_up3": "Rolluik: rechter raam boven",
           "display_grid": "Net in het overzicht",
           "display_solar": "Zon in het overzicht",
-          "display_battery": "Accu in het overzicht",
-          "display_house": "Huisverbruik: uit welke meters"
+          "display_battery": "Accu in het overzicht"
         },
         "data_description": {
           "house_style": "Het huis dat op het overzicht wordt getekend.",
@@ -417,8 +416,7 @@
           "cover_up3": "Alleen bij een twee-onder-een-kap (drie ramen boven).",
           "display_grid": "Gecombineerd: de geijkte meter plus wat de snelle meter sindsdien veranderde (waar de regeling mee werkt). Geijkt: alleen de geijkte meter. Snel: alleen de snelle meter (de geijkte als die er niet is).",
           "display_solar": "Welke meter van de zonnepanelen het overzicht toont; zoals bij het net.",
-          "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net.",
-          "display_house": "Het huisverbruik is een som: net + zon − accu − laadpaal − apparaten. Hiermee kies je de meters van net, zon en accu in die som. Snel: het volgt elke verandering meteen."
+          "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net."
         }
       }
     },

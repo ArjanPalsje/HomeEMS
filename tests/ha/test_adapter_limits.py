@@ -119,3 +119,27 @@ async def test_a_hanging_device_call_ends(hass: HomeAssistant) -> None:
     hass.services.async_register("number", "set_value", hang)
     with pytest.raises(TimeoutError):
         await call_service(hass, "number", "set_value", {"entity_id": "number.x", "value": 1}, timeout=0.05)
+
+
+async def test_car_connected_from_a_car_state_text(hass: HomeAssistant) -> None:
+    """A car state sensor (go-e "Charging") without connected states set: plugged in unless it says otherwise;
+    charging power always means a car is there."""
+    ad = ChargerAdapter(hass, {"connected_entity": "sensor.car", "charger_power_entity": "sensor.ch_power"})
+    hass.states.async_set("sensor.ch_power", "0", {"unit_of_measurement": "W"})
+    for state, plugged in (("Charging", True), ("Wait for car", True), ("Complete", True), ("Idle", False),
+                           ("disconnected", False), ("Not connected", False)):
+        hass.states.async_set("sensor.car", state)
+        assert ad.connected() is plugged, state
+    hass.states.async_set("sensor.car", "Idle")
+    hass.states.async_set("sensor.ch_power", "3300", {"unit_of_measurement": "W"})
+    assert ad.connected()
+    # an on/off sensor, and configured states, as before
+    hass.states.async_set("sensor.ch_power", "0", {"unit_of_measurement": "W"})
+    ad = ChargerAdapter(hass, {"connected_entity": "binary_sensor.plug", "charger_power_entity": "sensor.ch_power"})
+    hass.states.async_set("binary_sensor.plug", "off")
+    assert not ad.connected()
+    hass.states.async_set("binary_sensor.plug", "on")
+    assert ad.connected()
+    ad = ChargerAdapter(hass, {"connected_entity": "sensor.car", "connected_states": ["Charging"]})
+    hass.states.async_set("sensor.car", "Complete")
+    assert not ad.connected()

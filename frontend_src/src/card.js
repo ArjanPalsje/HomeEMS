@@ -512,7 +512,7 @@ class MidEvChargingReportCard extends HTMLElement {
   </div>
 
   <div class="actions">
-    ${hasError && r && T.sessions ? `<label class="chk ack"><input type="checkbox" data-act="ack" ${this._ack ? 'checked' : ''}><span>I understand the data issues above. Export as an <b>ESTIMATE</b> (clearly marked in the report).</span></label>` : ''}
+    ${hasError && r && T.sessions ? `<label class="chk ack"><input type="checkbox" data-act="ack" ${this._ack ? 'checked' : ''}><span>I understand the data issues above and accept the report as it is (the notes stay under "Data quality" at the end).</span></label>` : ''}
     <div class="btns">
       <button class="sec" data-act="preview" ${canExport ? '' : 'disabled'}>Preview</button>
       <button class="pri" data-act="pdf" ${canExport ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-2 5.5-5.5-1.41-1.41L13 14.17V4h-2v10.17l-3.09-3.08L6.5 12.5z"/></svg>Download PDF</button>
@@ -684,7 +684,7 @@ class MidEvChargingReportCard extends HTMLElement {
   async _ctx() {
     const cfg = this._cfg(), s = this._s, F = ReportOut.fmt(cfg);
     const r = this._report;
-    const estimate = r.quality === 'error' || !!(this._data && this._data.historyNote);
+    const estimate = this._estimate();
     return {
       tz: cfg.tz, locale: cfg.locale, currency: cfg.currency, version: CARD_VERSION,
       meter_certified: !!s.info.meter_certified,
@@ -709,6 +709,14 @@ class MidEvChargingReportCard extends HTMLElement {
       return { jpeg: bytes, w: c.width, h: c.height };
     } catch (e) { return null; }
   }
+  // marked as an estimate (banner, status, file name): data issues the user did not accept, or an archive that
+  // was changed after its export (that one always)
+  _estimate() {
+    const r = this._report;
+    const issues = (r && r.quality === 'error') || !!(this._data && this._data.historyNote);
+    const tampered = !!(this._s.archive && this._s.archive.integrity === false);
+    return tampered || (issues && !this._ack);
+  }
   async _build(kind) {
     const ctx = await this._ctx();
     return kind === 'pdf' ? ReportOut.pdf(this._report, ctx) : ReportOut.xlsx(this._report, ctx);
@@ -717,7 +725,7 @@ class MidEvChargingReportCard extends HTMLElement {
     try {
       const bytes = await this._build(kind);
       const type = kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      const est = (this._report.quality === 'error' || (this._data && this._data.historyNote)) ? '_ESTIMATE' : '';
+      const est = this._estimate() ? '_ESTIMATE' : '';
       saveBlob(new Blob([bytes], { type }), `${this._fileStem()}${est}.${kind}`);
     } catch (e) { this._error = 'Export failed: ' + (e.message || e); this._render(); }
   }

@@ -1562,6 +1562,9 @@
       },
       "battery_efficiency_learning": {
         "name": "Learn the efficiency from use"
+      },
+      "ev_paused": {
+        "name": "Charging paused"
       }
     },
     "button": {

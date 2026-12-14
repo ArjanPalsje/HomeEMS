@@ -133,6 +133,13 @@
       },
       "battery_efficiency_learning": {
         "default": "mdi:school"
+      },
+      "ev_paused": {
+        "default": "mdi:pause-circle-outline",
+        "state": {
+          "on": "mdi:pause-circle",
+          "off": "mdi:play-circle-outline"
+        }
       }
     },
     "button": {

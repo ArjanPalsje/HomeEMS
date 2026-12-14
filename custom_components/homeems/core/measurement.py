@@ -94,6 +94,11 @@ class SignalBuffer:
             return None
         return self._v[i]
 
+    def received_time(self, t: float) -> float | None:
+        """Receive time of the value known at receive time ``t``."""
+        i = bisect_right(self._t, t) - 1
+        return self._t[i] if i >= 0 else None
+
     def at(self, moment: float) -> float | None:
         """Value describing physical ``moment`` (delay-corrected)."""
         return self.received_at(moment + self.delay)

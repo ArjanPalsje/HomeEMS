@@ -205,6 +205,10 @@ class ChargerRuntime:
     power_ratio: PowerLearner = field(default_factory=lambda: PowerLearner(0.2, 1.15, min_s=900))
     check: ChargerCheck = field(default_factory=ChargerCheck)  # its power sensor's sign and unit
     last_t: float = 0.0
+    # a rise on the charger's phase that its own (slower) meter has not shown yet: taken as the car starting
+    own_ref_t: float | None = None  # receive time of the charger's last power reading
+    own_ref_load: float = 0.0  # the load on its phase then (A)
+    rise_since: float | None = None  # since when the phase is higher than then
 
     @property
     def phases(self) -> int:
@@ -349,7 +353,8 @@ class FlexRuntime:
 # ======================================================================= runtime
 
 
-RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
+RESPONSE_TEST_MAX_S = 600.0
+CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter  # a reaction test takes a few minutes: past this it has stalled
 
 
 class HomeEMSRuntime:
@@ -1861,17 +1866,44 @@ class HomeEMSRuntime:
         if own_w is None:
             own_w = ch.adapter.power_w() or 0.0
         own_a = max(0.0, own_w) / (self._voltage() * ch.phases)
-        if not self.phases_measured and len(phase_i) > 1 and self.grid_w is not None:
+        estimated = not self.phases_measured and len(phase_i) > 1 and self.grid_w is not None
+        if estimated:
+            load = self.grid_w / (self._voltage() * len(phase_i))  # per phase, evenly
+        else:
+            if ch.phases >= len(phase_i):
+                phases = range(len(phase_i))
+            else:
+                first = max(0, min(len(phase_i) - 1, int(ch.conf.get(CONF_CHARGER_PHASE) or 1) - 1))
+                phases = range(first, first + 1)
+            load = max(phase_i[p] for p in phases)
+        own_a += self._charger_rise_a(now, moment, ch, own_a, load * (len(phase_i) / ch.phases if estimated else 1.0))
+        if estimated:
             # no phase meters: the rest of the house spread evenly over the phases, the charger on its own
             # (subtracting a one-phase charger's whole current from an even share would free far too much)
-            rest_a = max(0.0, self.grid_w - max(0.0, own_w)) / (self._voltage() * len(phase_i))
+            rest_a = max(0.0, self.grid_w / self._voltage() - own_a * ch.phases) / len(phase_i)
             return self.grid.limit_a - rest_a
-        if ch.phases >= len(phase_i):
-            phases = range(len(phase_i))
-        else:
-            first = max(0, min(len(phase_i) - 1, int(ch.conf.get(CONF_CHARGER_PHASE) or 1) - 1))
-            phases = range(first, first + 1)
         return min(self.grid.limit_a - (phase_i[p] - own_a) for p in phases)
+
+    def _charger_rise_a(self, now: float, moment: float, ch: ChargerRuntime, own_a: float, load_a: float) -> float:
+        """The part of a rise on the charger's phase that is the car starting (or going up) before the charger's own
+        meter, often slower than the grid's, shows it: up to the current the charger may give, for a short while.
+        Without this the start of every charge looks like another load and the safety cut takes the current down,
+        then it may only go up again after the calm time. A rise the charger's meter does not confirm within the
+        grace time is another load after all, and the cut follows (well within what a fuse takes)."""
+        # the charger's reading that describes ``moment`` (the one ``own_a`` comes from)
+        t = ch.power_buffer.received_time(moment + ch.power_buffer.delay)
+        if t != ch.own_ref_t:  # a new reading of the charger: it explains what came before
+            ch.own_ref_t, ch.own_ref_load, ch.rise_since = t, load_a, None
+            return 0.0
+        rise = load_a - ch.own_ref_load
+        room = ch.controller.current_a - own_a  # what the car may still start to draw
+        if rise < 0.5 or room <= 0.5:
+            ch.rise_since = None
+            return 0.0
+        if ch.rise_since is None:
+            ch.rise_since = now
+        grace = max(CHARGER_RISE_GRACE_S, 2 * ch.controller.config.response_s)
+        return min(rise, room) if now - ch.rise_since <= grace else 0.0
 
     async def _apply_charger(self, ch: ChargerRuntime, amps: float, force: bool = False) -> bool:
         ch.current_a = amps

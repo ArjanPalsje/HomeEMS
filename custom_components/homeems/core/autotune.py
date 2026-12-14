@@ -6,7 +6,8 @@ is cheap and safe:
 * :class:`LoopTuner` identifies how the grid meter follows the battery
   setpoint (gain, dead time, time constant) from normal operation, without
   test steps, and derives PI gains with the SIMC rules. An oscillation guard
-  lowers the gains immediately when the loop starts to swing.
+  steps in as soon as the loop starts to swing (see :meth:`LoopTuner._guard`):
+  first it turns the fast step off, then it lowers the gains.
 * :class:`BatteryEnergyLearner` measures the energy that goes in and comes out
   per percent of charge, giving the real charge and discharge efficiency, and
   how that efficiency depends on the power (:class:`LossFit`).
@@ -37,6 +38,10 @@ import math
 LAGS = 16  # seconds of step response that are identified
 MIN_EXCITATION_W2 = 1.0e5  # weighted sum of squared setpoint changes (W²) before a fit is trusted
 SOLVE_EVERY_S = 300.0
+GUARD_WINDOW_S = 30.0  # the swinging the guard looks at
+GUARD_COOLDOWN_S = 60.0  # after a step of the guard: let it work before the next
+FAST_RETRY_S = 6 * 3600.0  # stable this long: the fast step gets another chance
+FAST_MAX_TRIPS = 3  # after this many times swinging with it, the fast step stays off (until the tuning is reset)
 FORGET = 0.9995  # per sample: memory of roughly half an hour of operation
 
 
@@ -143,8 +148,12 @@ class LoopTuner:
     _yy: float = 0.0
     _excitation: float = 0.0
     _last_solve: float = 0.0
-    _err: deque = field(default_factory=lambda: deque(maxlen=90))
+    _err: deque = field(default_factory=lambda: deque(maxlen=600))  # (t, grid W, setpoint W, house W or None)
     _last_guard: float = 0.0
+    fast_ok: bool = True  # the fast step may be used (the guard turns it off when the loop swings with it)
+    fast_trips: int = 0
+    last_action: str | None = None  # what the guard did last: "fast_step_off", "gains_lowered", "fast_step_retry"
+    last_action_t: float = 0.0
 
     @property
     def current(self) -> Gains:
@@ -152,16 +161,38 @@ class LoopTuner:
 
     def reset_signal(self) -> None:
         """Forget the running signal (a gap, or the PI was not in charge)."""
-        self._sp.clear()
-        self._grid_prev = self._sp_prev = None
+        self._reset_fir()
         self._err.clear()
 
-    def observe(self, now: float, setpoint_w: float, grid_w: float, in_control: bool, saturated: bool = False) -> bool:
-        """Feed one control step; True when the gains changed."""
-        if self._t_prev and not 0.5 * self.sample_s <= now - self._t_prev <= 2.5 * self.sample_s:
-            self.reset_signal()  # irregular sampling breaks the lag structure
-        self._t_prev = now
+    def _reset_fir(self) -> None:
+        self._sp.clear()
+        self._grid_prev = self._sp_prev = None
+
+    def observe(self, now: float, setpoint_w: float, grid_w: float, in_control: bool, saturated: bool = False,
+                battery_w: float | None = None, fast_step: bool = False) -> bool:
+        """Feed one control step; True when the gains or the fast step changed.
+
+        ``battery_w``: the battery's measured power (+ charging), to tell a swinging loop from a pulsing load;
+        ``fast_step``: the fast step is set up (the guard may turn it off).
+        Steps come every ``sample_s``, and in between when a fast meter jumps: the identification only uses the
+        regular ones (its lags are in samples), the guard all of them (it works in time).
+        """
         changed = False
+        if in_control and not saturated:
+            house = grid_w - battery_w if battery_w is not None else None
+            self._err.append((now, grid_w, setpoint_w, house))
+            changed |= self._guard(now, fast_step)
+        else:
+            self._err.clear()
+        if (fast_step and not self.fast_ok and self.fast_trips < FAST_MAX_TRIPS
+                and now - self.last_action_t >= FAST_RETRY_S):
+            self.fast_ok, self.last_action, self.last_action_t = True, "fast_step_retry", now
+            changed = True
+        if self._t_prev and now - self._t_prev < 0.5 * self.sample_s:
+            return changed  # an extra step between the regular ones
+        if self._t_prev and now - self._t_prev > 2.5 * self.sample_s:
+            self._reset_fir()  # a gap breaks the lag structure
+        self._t_prev = now
         if self._sp_prev is not None and self._grid_prev is not None:
             dsp = setpoint_w - self._sp_prev
             dgrid = grid_w - self._grid_prev
@@ -178,40 +209,57 @@ class LoopTuner:
                 self._excitation = self._excitation * FORGET + x[0] * x[0]
             self._sp.append(dsp)
         self._sp_prev, self._grid_prev = setpoint_w, grid_w
-        if in_control and not saturated:
-            self._err.append(grid_w)
-            changed |= self._guard(now)
-        else:
-            self._err.clear()
         if now - self._last_solve >= SOLVE_EVERY_S:
             self._last_solve = now
             changed |= self._fit()
         return changed
 
-    def _guard(self, now: float) -> bool:
-        """Sustained swinging around the target: lower the gains at once."""
-        e = list(self._err)
-        if len(e) < 60 or now - self._last_guard < 120:
-            return False
-        mean = sum(e) / len(e)
+    @staticmethod
+    def _swing(values: list[float], band: float = 120.0) -> tuple[int, float]:
+        """Crossings of the mean (with a band against noise) and the amplitude of a signal."""
+        mean = sum(values) / len(values)
         crossings, last = 0, 0
-        for v in e:
+        for v in values:
             d = v - mean
-            if abs(d) < 120:
+            if abs(d) < band:
                 continue
             sgn = 1 if d > 0 else -1
             if last and sgn != last:
                 crossings += 1
             last = sgn
-        amp = (max(e) - min(e)) / 2
-        if crossings >= 10 and amp >= 200:
+        return crossings, (max(values) - min(values)) / 2
+
+    def _guard(self, now: float, fast_step: bool) -> bool:
+        """The loop swings: the grid and the battery go up and down together, at least three times in half a
+        minute, while the house itself is steady (when the battery's power is known: a pulsing load, e.g. an
+        induction hob, is followed, not damped). First the fast step goes off (the most aggressive part), then
+        the gains go down, a step at a time, until it is calm."""
+        while self._err and self._err[0][0] < now - GUARD_WINDOW_S:
+            self._err.popleft()
+        e = list(self._err)
+        if len(e) < 10 or e[-1][0] - e[0][0] < 0.8 * GUARD_WINDOW_S or now - self._last_guard < GUARD_COOLDOWN_S:
+            return False
+        crossings, amp = self._swing([g for _t, g, _s, _h in e])
+        sp_crossings, sp_amp = self._swing([s for _t, _g, s, _h in e])
+        if crossings < 6 or amp < 200 or sp_crossings < 4 or sp_amp < 200:
+            return False
+        houses = [h for _t, _g, _s, h in e if h is not None]
+        if len(houses) >= len(e) // 2:
+            house_crossings, house_amp = self._swing(houses)
+            if house_crossings >= 2 and house_amp >= max(150.0, 0.4 * amp):
+                return False  # the house itself swings: the battery follows a load, the loop is fine
+        if fast_step and self.fast_ok:
+            self.fast_ok = False
+            self.fast_trips += 1
+            self.last_action = "fast_step_off"
+        else:
             g = self.current
             self.gains = Gains(max(0.05, g.kp * 0.75), max(0.02, g.ki * 0.7), min(20.0, g.settle_s * 1.2))
-            self.oscillations += 1
-            self._last_guard = now
-            self._err.clear()
-            return True
-        return False
+            self.last_action = "gains_lowered"
+        self.oscillations += 1
+        self._last_guard = self.last_action_t = now
+        self._err.clear()
+        return True
 
     def _fit(self) -> bool:
         if self._excitation < MIN_EXCITATION_W2:
@@ -240,7 +288,8 @@ class LoopTuner:
         return True
 
     def to_dict(self) -> dict:
-        out: dict = {"fits": self.fits, "oscillations": self.oscillations}
+        out: dict = {"fits": self.fits, "oscillations": self.oscillations, "fast_ok": self.fast_ok,
+                     "fast_trips": self.fast_trips, "last_action": self.last_action, "last_action_t": self.last_action_t}
         if self.gains:
             out["gains"] = [self.gains.kp, self.gains.ki, self.gains.settle_s]
         if self.model:
@@ -251,6 +300,10 @@ class LoopTuner:
     def restore(self, d: dict) -> None:
         self.fits = int(d.get("fits", 0))
         self.oscillations = int(d.get("oscillations", 0))
+        self.fast_ok = bool(d.get("fast_ok", True))
+        self.fast_trips = int(d.get("fast_trips", 0))
+        self.last_action = d.get("last_action")
+        self.last_action_t = float(d.get("last_action_t", 0.0))
         if g := d.get("gains"):
             self.gains = Gains(*map(float, g))
         if m := d.get("model"):

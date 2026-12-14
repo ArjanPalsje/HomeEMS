@@ -63,3 +63,27 @@ def test_no_meter_fails():
         test.step(t, buf.samples)
         t += 1
     assert test.state == "failed" and test.reason == "no_meter"
+
+
+def test_the_clock_starts_when_the_setpoint_is_sent():
+    """The step begins at once, but the setpoint goes out 1 s later (a write interval, a cloud): the device and the
+    meter are timed from sending, not from the step beginning. Without sending noted the old way applies."""
+    def run(note_sending: bool):
+        buf = SignalBuffer(0.0)
+        test = ResponseTest.begin(0.0, "battery", 0.0, [("charge", 1000.0)], settle_s=3.0, stable_s=2.0)
+        t, sent_at, cmd = 0.0, None, 0.0
+        while t < 30 and test.running:
+            # the device follows what was really sent, 0.4 s later, at 10 Hz on the meter
+            buf.add(t, 0.0 if sent_at is None or t < sent_at + 0.4 else cmd)
+            test.step(t, buf.samples)
+            if sent_at is None and test.i >= 0 and t >= test.phase_t + 1.0:  # sent a second after the step began
+                cmd, sent_at = 1000.0, t
+                if note_sending:
+                    test.sent(t)
+            t = round(t + 0.1, 1)
+        return test.results[0]
+
+    row = run(True)
+    assert row["dead_s"] == 0.4 and row["t90_s"] == 0.4 and row["send_s"] == 1.0
+    old = run(False)
+    assert old["dead_s"] == 1.4 and old["send_s"] is None

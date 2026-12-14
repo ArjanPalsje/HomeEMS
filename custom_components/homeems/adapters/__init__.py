@@ -7,6 +7,8 @@ the planners or controllers.
 
 from __future__ import annotations
 
+import asyncio
+
 from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -75,3 +77,14 @@ def state_in(hass: HomeAssistant, entity_id: str | None, states: list[str] | Non
 
 def domain_of(entity_id: str) -> str:
     return entity_id.split(".", 1)[0]
+
+
+SERVICE_TIMEOUT_S = 15.0
+
+
+async def call_service(hass, domain: str, service: str, data: dict, blocking: bool = True,
+                       timeout: float = SERVICE_TIMEOUT_S) -> None:
+    """A device call with a time limit: a slow cloud integration must not hold up the control loop (and with it the
+    protection of the grid connection). A timeout raises TimeoutError, which the callers handle as a failed write."""
+    async with asyncio.timeout(timeout):
+        await hass.services.async_call(domain, service, data, blocking=blocking)

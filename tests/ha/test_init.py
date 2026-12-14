@@ -1265,3 +1265,36 @@ async def test_fast_meter_jump_controls_at_once(hass: HomeAssistant, freezer: Fr
     hass.states.async_set("sensor.grid_fast", str(1800 + before), {"unit_of_measurement": "W"})
     await hass.async_block_till_done()
     assert rt.fast_ticks == ticks + 1
+
+
+async def test_three_phases_battery_and_charger_room(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """3×25 A: a battery on one phase gets that phase's room, not three times it; a three-phase one all three. A
+    one-phase charger without phase meters: the rest of the house spread evenly, its own current on its phase."""
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS", options={**OPTIONS, "phases": 3},
+        subentries_data=[
+            ConfigSubentryData(subentry_type="battery", title="Battery", data={**BATTERY, "battery_phase": 1},
+                               unique_id=None),
+            ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
+        ],
+    )
+    e.add_to_hass(hass)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    phase_i = [20.0, 20.0, 20.0]
+    assert rt._battery_headroom_w(phase_i) == pytest.approx(4 * 230)  # 24 - 20 A on L1 only
+    rt.battery.conf["battery_phase"] = "0"
+    assert rt._battery_headroom_w(phase_i) == pytest.approx(4 * 230 * 3)
+    rt.battery.conf["battery_phase"] = 1
+    # 16 A car on L1 plus 4 kW house: grid 7.7 kW. Free on L1 = 24 - (house 4 kW / 3 phases) = 18.2 A
+    ch = next(iter(rt.chargers.values()))
+    from types import SimpleNamespace
+
+    buf, ch.power_buffer = ch.power_buffer, SimpleNamespace(at=lambda t: 3680.0)
+    try:
+        rt.grid_w = 7680.0
+        rt.phases_measured = False
+        free = rt._free_for_charger(time.time(), ch, rt.grid.phase_currents_from_power(7680.0, 230))
+    finally:
+        ch.power_buffer = buf
+    assert free == pytest.approx(24 - 4000 / (3 * 230), abs=0.2)  # was 24 - (11.1 - 16) = 28.9 A

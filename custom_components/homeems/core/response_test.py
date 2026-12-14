@@ -3,11 +3,13 @@
 The test holds the device at a starting command until the meter is steady, then sends each step in turn. For
 every step it waits until the meter is steady again (or a timeout), and reads from the meter's samples:
 
-* dead time: from the command until the meter has moved 10 % of the change,
-* 90 % time: from the command until the meter has moved 90 % of the change.
+* dead time: from sending the setpoint until the meter has moved 10 % of the change,
+* 90 % time: from sending the setpoint until the meter has moved 90 % of the change.
 
-The fast meter's own reporting delay is taken off both. Pure logic: the runtime sends the commands and hands in
-the meter's samples.
+The clock starts when the setpoint is really sent to the device (:meth:`ResponseTest.sent`), not when the test
+moves to the next step: what is measured is the device and the meter, not HomeEMS's own write interval. The fast
+meter's own reporting delay is taken off both. Pure logic: the runtime sends the commands, says when, and hands
+in the meter's samples.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ class ResponseTest:
     i: int = -1  # the step going on; -1: the steady start
     phase_t: float = 0.0
     base: float | None = None
+    sent_t: float | None = None  # when this step's setpoint was really sent (None: not yet)
     results: list[dict] = field(default_factory=list)
 
     @classmethod
@@ -62,6 +65,16 @@ class ResponseTest:
 
     def command(self) -> float:
         return self.start_command if self.i < 0 else self.steps[self.i][1]
+
+    @property
+    def unsent(self) -> bool:
+        """This step's setpoint still has to go out (the runtime writes it at once, past any write interval)."""
+        return self.running and self.i >= 0 and self.sent_t is None
+
+    def sent(self, now: float) -> None:
+        """The runtime sent this step's setpoint to the device at ``now``: the clock of the step starts here."""
+        if self.unsent:
+            self.sent_t = now
 
     def label(self) -> str:
         return "start" if self.i < 0 else self.steps[self.i][0]
@@ -109,7 +122,9 @@ class ResponseTest:
         label, command = self.steps[self.i]
         change = level - base
         row = {"label": label, "command": command, "from_w": round(base), "to_w": round(level), "state": state,
-               "dead_s": None, "t90_s": None}
+               "dead_s": None, "t90_s": None,
+               # how long the setpoint took to go out after the step began (normally 0)
+               "send_s": round(self.sent_t - self.phase_t, 1) if self.sent_t is not None else None}
         if state != "no_response" and abs(change) > 1e-9:
             row["dead_s"] = self._cross(seen, base, change, 0.1)
             row["t90_s"] = self._cross(seen, base, change, 0.9)
@@ -118,14 +133,16 @@ class ResponseTest:
         self._next(now)
 
     def _cross(self, seen: list[tuple[float, float]], base: float, change: float, share: float) -> float | None:
+        start = self.sent_t if self.sent_t is not None else self.phase_t
         for t, w in seen:
-            if (w - base) / change >= share:
-                return round(max(0.0, t - self.phase_t - self.meter_delay), 1)
+            if t >= start - self.meter_delay and (w - base) / change >= share:
+                return round(max(0.0, t - start - self.meter_delay), 1)
         return None
 
     def _next(self, now: float) -> None:
         self.i += 1
         self.phase_t = now
+        self.sent_t = None
         if self.i >= len(self.steps):
             self.i = len(self.steps) - 1
             self.state = STATE_DONE

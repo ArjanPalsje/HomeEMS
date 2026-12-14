@@ -11,7 +11,7 @@ from ..const import (
     CONF_COMFORT_ENTITY, CONF_CONTROL_ENTITY, CONF_FLEX_CONTROL, CONF_POWER_ENTITY, CONF_RUNNING_THRESHOLD_W,
     CONF_TEMP_ENTITY, DEFAULTS, FLEX_SWITCH,
 )
-from . import as_float, domain_of, read
+from . import call_service, as_float, domain_of, read
 
 
 class FlexLoadAdapter:
@@ -74,11 +74,20 @@ class FlexLoadAdapter:
         if not self.entity:
             return
         domain = domain_of(self.entity)
-        await self.hass.services.async_call(
-            domain, "set_temperature", {"entity_id": self.entity, "temperature": value}, blocking=True)
+        st = self.hass.states.get(self.entity)
+        if st is not None:  # within the thermostat's own range and step: outside it the call is refused
+            attrs = st.attributes
+            step = as_float(attrs.get("target_temp_step"))
+            if step:
+                value = round(value / step) * step
+            lo, hi = as_float(attrs.get("min_temp")), as_float(attrs.get("max_temp"))
+            value = min(value, hi) if hi is not None else value
+            value = max(value, lo) if lo is not None else value
+        await call_service(
+            self.hass, domain, "set_temperature", {"entity_id": self.entity, "temperature": value}, blocking=True)
 
     async def async_switch(self, on: bool) -> None:
         if not self.entity:
             return
-        await self.hass.services.async_call(
-            "homeassistant", "turn_on" if on else "turn_off", {"entity_id": self.entity}, blocking=True)
+        await call_service(
+            self.hass, "homeassistant", "turn_on" if on else "turn_off", {"entity_id": self.entity}, blocking=True)

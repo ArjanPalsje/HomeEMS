@@ -37,9 +37,10 @@ class GridConnection:
         single-phase home; for multi-phase homes the load is assumed balanced.
         """
         v = voltage or self.voltage
-        per_phase = abs(power_w) / (v * self.phases)
+        per_phase = power_w / (v * self.phases)  # signed: exporting gives room to take, it is not load
         return [per_phase] * self.phases
 
     def headroom_a(self, phase_currents: list[float]) -> list[float]:
-        """Remaining current per phase before the safety limit."""
-        return [self.limit_a - abs(i) for i in phase_currents]
+        """Remaining current per phase before the safety limit (for taking power: an exporting phase, negative,
+        has its export on top of the limit)."""
+        return [self.limit_a - i for i in phase_currents]

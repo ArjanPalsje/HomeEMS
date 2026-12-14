@@ -22,6 +22,7 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
+    CONF_GRID_FAST_INVERT,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_HOUSE, CONF_DISPLAY_SOLAR, DISPLAY_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_PRESETS,
@@ -166,6 +167,7 @@ def meters_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_GRID_DELAY_S, c): _num(0, 30, 0.1, "s"),
         _req(CONF_GRID_MAX_AGE_S, c): _num(2, 600, 1, "s"),
         _opt(CONF_GRID_FAST_POWER, c): POWER,
+        vol.Required(CONF_GRID_FAST_INVERT, default=bool(c.get(CONF_GRID_FAST_INVERT, c.get(CONF_GRID_POWER_INVERT, False)))): BOOL,
         _req(CONF_GRID_FAST_DELAY_S, c): _num(0, 30, 0.1, "s"),
         _opt(CONF_PHASE_CURRENTS, c): _ent(["sensor"], True, "current"),
         _opt(CONF_PHASE_CURRENTS_FAST, c): _ent(["sensor"], True, "current"),
@@ -182,8 +184,8 @@ def _composition(c: dict[str, Any]) -> dict:
         _req(CONF_PRICE_SCALE, c): _num(0.000001, 1000, 0.000001),
         _req(CONF_PRICE_ALL_IN, c): BOOL,
         _req(CONF_MARKUP_PCT, c): _num(-100, 100, 0.01, "%"),
-        _req(CONF_MARKUP_FIXED, c): _num(-10, 10, 0.00001),
-        _req(CONF_ENERGY_TAX, c): _num(0, 10, 0.00001),
+        _req(CONF_MARKUP_FIXED, c): _num(-1000, 1000, 0.00001),  # per kWh: wide, prices differ per currency
+        _req(CONF_ENERGY_TAX, c): _num(0, 1000, 0.00001),
         _req(CONF_VAT_PCT, c): _num(0, 100, 0.1, "%"),
     }
 
@@ -199,9 +201,10 @@ def current_schema(c: dict[str, Any]) -> vol.Schema:
 
 def blocks_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
-        _req(CONF_PRICE_ENTITY, c): _ent(["sensor"]),
+        # event: Octopus Energy keeps its day rates in event entities
+        _req(CONF_PRICE_ENTITY, c): _ent(["sensor", "event"]),
         _opt(CONF_PRICE_ATTRIBUTE, c): TEXT,
-        _opt(CONF_PRICE_TOMORROW_ENTITY, c): _ent(["sensor"]),
+        _opt(CONF_PRICE_TOMORROW_ENTITY, c): _ent(["sensor", "event"]),
         _opt(CONF_PRICE_TOMORROW_ATTRIBUTE, c): TEXT,
         _opt(CONF_PRICE_VALUE_KEY, c): TEXT,
         _opt(CONF_MARKET_VALUE_KEY, c): TEXT,
@@ -214,7 +217,7 @@ FIXED_EXPORT = [EXPORT_FIXED, EXPORT_IMPORT_MINUS]
 
 
 def _net(c: dict[str, Any]) -> dict:
-    return {_req(CONF_EXPORT_COST, c): _num(0, 10, 0.00001), _req(CONF_NET_METERING, c): BOOL,
+    return {_req(CONF_EXPORT_COST, c): _num(0, 1000, 0.00001), _req(CONF_NET_METERING, c): BOOL,
             _opt(CONF_NET_METERING_END, c): DATE}
 
 
@@ -223,9 +226,9 @@ def export_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
         vol.Required(CONF_EXPORT_MODE, default=c.get(CONF_EXPORT_MODE) if c.get(CONF_EXPORT_MODE) in DYNAMIC_EXPORT
                      else EXPORT_FIXED): _choice(DYNAMIC_EXPORT, "export_mode"),
-        _req(CONF_EXPORT_FIXED, c): _num(-10, 10, 0.00001),
-        _req(CONF_EXPORT_BELOW, c): _num(-10, 10, 0.00001),
-        _req(CONF_EXPORT_ADJUST, c): _num(-10, 10, 0.00001),
+        _req(CONF_EXPORT_FIXED, c): _num(-1000, 1000, 0.00001),
+        _req(CONF_EXPORT_BELOW, c): _num(-1000, 1000, 0.00001),
+        _req(CONF_EXPORT_ADJUST, c): _num(-1000, 1000, 0.00001),
         _opt(CONF_EXPORT_ENTITIES, c): _ent(["sensor"], True),
         _opt(CONF_EXPORT_VALUE_KEY, c): TEXT,
         _req(CONF_EXPORT_INCLUDE_VAT, c): BOOL,
@@ -238,21 +241,21 @@ def _fixed_export(c: dict[str, Any]) -> dict:
     return {
         vol.Required(CONF_EXPORT_MODE, default=c.get(CONF_EXPORT_MODE) if c.get(CONF_EXPORT_MODE) in FIXED_EXPORT
                      else EXPORT_FIXED): _choice(FIXED_EXPORT, "export_mode"),
-        _req(CONF_EXPORT_FIXED, c): _num(-10, 10, 0.00001),
-        _req(CONF_EXPORT_BELOW, c): _num(-10, 10, 0.00001),
+        _req(CONF_EXPORT_FIXED, c): _num(-1000, 1000, 0.00001),
+        _req(CONF_EXPORT_BELOW, c): _num(-1000, 1000, 0.00001),
         _req(CONF_EXPORT_FLOOR_ZERO, c): BOOL,
         **_net(c),
     }
 
 
 def fixed_schema(c: dict[str, Any]) -> vol.Schema:
-    return vol.Schema({_req(CONF_FIXED_NORMAL, c): _num(0, 10, 0.00001), **_fixed_export(c)})
+    return vol.Schema({_req(CONF_FIXED_NORMAL, c): _num(0, 1000, 0.00001), **_fixed_export(c)})
 
 
 def day_night_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
-        _req(CONF_FIXED_NORMAL, c): _num(0, 10, 0.00001),
-        _req(CONF_FIXED_LOW, c): _num(0, 10, 0.00001),
+        _req(CONF_FIXED_NORMAL, c): _num(0, 1000, 0.00001),
+        _req(CONF_FIXED_LOW, c): _num(0, 1000, 0.00001),
         _req(CONF_LOW_START, c): TIME,
         _req(CONF_LOW_END, c): TIME,
         _req(CONF_WEEKEND_LOW, c): BOOL,
@@ -632,6 +635,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             data = {**{k: v for k, v in self._data.items() if k in (CONF_PRESET, CONF_KIND)},
                     **_clean(_normalise(_flatten(user_input)))}
+            data[CONF_NAME] = str(data.get(CONF_NAME) or "").strip() or name  # an emptied name: the default
             found = self._validate(data)
             main = _main_keys(schema)
             errors = {(k if k in main else "base"): v for k, v in found.items()}
@@ -640,7 +644,8 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
                     return self.async_update_and_abort(
                         self._get_entry(), self._get_reconfigure_subentry(), data=data, title=data[CONF_NAME])
                 return self.async_create_entry(title=data[CONF_NAME], data=data)
-            self._data = {**self._data, **data}
+            # what was entered, nothing else: a field the user emptied stays empty
+            self._data = data
         return self.async_show_form(
             step_id=step_id, data_schema=self.add_suggested_values_to_schema(schema, _nest(schema, _for_form(self._data))),
             errors=errors)
@@ -672,9 +677,19 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
         self._entries = await solar_forecast_entries(self.hass)
         return await super().async_step_reconfigure(user_input)
 
+    def _validate(self, data: dict[str, Any]) -> dict[str, str]:
+        # a forecast or a limit works against the measured solar power: without it the plan cannot use them
+        uses = (CONF_SOLAR_ENTRIES, CONF_SOLAR_ENTITIES, CONF_PV_LIMIT_ENTITY)
+        if not data.get(CONF_SOLAR_POWER) and any(data.get(k) for k in uses):
+            return {CONF_SOLAR_POWER: "solar_power_required"}
+        return {}
+
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        entries = dict(self._entries)
+        for key in c.get(CONF_SOLAR_ENTRIES) or []:
+            entries.setdefault(key, f"{key} (not loaded)")  # a saved one that is not loaded now: shown, removable
         entry_selector = sel.SelectSelector(sel.SelectSelectorConfig(
-            options=[sel.SelectOptionDict(value=k, label=v) for k, v in self._entries.items()], multiple=True))
+            options=[sel.SelectOptionDict(value=k, label=v) for k, v in entries.items()], multiple=True))
         return _layout(
             {vol.Required(CONF_NAME, default=name): TEXT, _opt(CONF_SOLAR_POWER, c): POWER},
             ("solar_forecast", {
@@ -747,11 +762,11 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_GRID_GUARD, c): BOOL,
                 _opt(CONF_GRID_GUARD_A, c): _num(1, 200, 1, "A"),
                 # with one phase coming in there is nothing to choose
-                **({_req(CONF_BATTERY_PHASE, c): _choice(["1", "2", "3"], "charger_phase")} if self._hub_phases() > 1 else {}),
+                **({_req(CONF_BATTERY_PHASE, c): _choice(["1", "2", "3", "0"], "battery_phase")} if self._hub_phases() > 1 else {}),
             }, True),
             ("trading", {
                 _req(CONF_ALLOW_EXPORT, c): BOOL,
-                _req(CONF_TRADE_MIN_MARGIN, c): _num(0, 1, 0.005),
+                _req(CONF_TRADE_MIN_MARGIN, c): _num(0, 1000, 0.001),
                 _req(CONF_TRADE_RESERVE_SOC, c): _num(0, 100, 1, "%"),
                 _req(CONF_TRADE_MAX_EXPORT_W, c): _num(0, 100000, 10, "W"),
             }, True),
@@ -896,7 +911,15 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
 
     async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         step_id = "details" if self._kind == KIND_PROGRAM else self._kind
-        return await self._form(step_id, user_input, dict(KIND_DEFAULTS.get(self._kind, {})))
+        base = dict(KIND_DEFAULTS.get(self._kind, {}))
+        if self._fahrenheit():  # the defaults are in °C: the same temperatures in °F
+            for key in (CONF_COMFORT_TEMP, CONF_MIN_TEMP, CONF_MAX_TEMP):
+                if isinstance(base.get(key), (int, float)):
+                    base[key] = round(float(base[key]) * 1.8 + 32)
+            for key in (CONF_BOOST_OFFSET, CONF_ECO_OFFSET):
+                if isinstance(base.get(key), (int, float)):
+                    base[key] = round(float(base[key]) * 1.8 * 2) / 2
+        return await self._form(step_id, user_input, base)
 
     # one step per kind, so each gets its own title and texts
     async def async_step_heating(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -966,15 +989,20 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
     def _temp_unit(self) -> str:
         return self.hass.config.units.temperature_unit
 
+    def _fahrenheit(self) -> bool:
+        return "F" in str(self._temp_unit())
+
     def _thermal_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         u = self._temp_unit()
         hot = self._kind == KIND_HOT_WATER
-        top = 90 if hot else 40
+        f = self._fahrenheit()
+        top = (194 if hot else 104) if f else (90 if hot else 40)  # 90 / 40 °C
+        span = (30 if hot else 5) * (1.8 if f else 1)
         price: dict[Any, Any] = {
             _req(CONF_CHEAP_PCT, c): _num(0, 100, 5, "%"),
-            _req(CONF_BOOST_OFFSET, c): _num(0, 30 if hot else 5, 0.5, u),
+            _req(CONF_BOOST_OFFSET, c): _num(0, span, 0.5, u),
             _req(CONF_EXPENSIVE_PCT, c): _num(0, 100, 5, "%"),
-            _req(CONF_ECO_OFFSET, c): _num(0, 30 if hot else 5, 0.5, u),
+            _req(CONF_ECO_OFFSET, c): _num(0, span, 0.5, u),
             _req(CONF_USE_SURPLUS, c): BOOL,
             _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
             _opt(CONF_BRIDGE_W, c): _num(0, 50000, 50, "W"),

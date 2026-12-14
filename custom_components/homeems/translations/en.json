@@ -144,7 +144,7 @@
         }
       },
       "forecast": {
-        "title": "Consumption and solar forecast",
+        "title": "Consumption forecast",
         "data": {
           "house_source": "House consumption",
           "house_entity": "House consumption sensor",
@@ -185,7 +185,7 @@
           "grid": "Grid connection",
           "meters": "Meters and delays",
           "tariff_type": "Electricity price",
-          "forecast": "Consumption and solar forecast",
+          "forecast": "Consumption forecast",
           "control": "Control and planning",
           "display": "Display"
         }
@@ -216,6 +216,7 @@
           "grid_delay_s": "Delay of the accurate meter",
           "grid_max_age_s": "Maximum age of a reading",
           "grid_fast_power_entity": "Grid power (fast meter)",
+          "grid_fast_invert": "Fast meter: flip the sign",
           "grid_fast_delay_s": "Delay of the fast meter",
           "phase_current_entities": "Phase currents (accurate)",
           "phase_current_fast_entities": "Phase currents (fast)",
@@ -226,7 +227,8 @@
           "grid_max_age_s": "Older readings are stale: batteries and chargers go to a safe state.",
           "grid_fast_power_entity": "Optional meter on the same connection that updates quickly (e.g. 10×/s). Used to detect changes; the accurate meter stays the reference.",
           "phase_current_entities": "One sensor per phase, in phase order.",
-          "phase_current_fast_entities": "Same order as the accurate phase currents."
+          "phase_current_fast_entities": "Same order as the accurate phase currents.",
+          "grid_fast_invert": "Turn on when the fast meter counts the other way than the calibrated one: it must show import as positive after this setting. A wrong sign makes the fast correction push the wrong way."
         },
         "description": "Optionally add a fast meter next to the accurate one. HomeEMS uses the fast meter to detect changes and the accurate meter for precise control."
       },
@@ -351,7 +353,7 @@
         }
       },
       "forecast": {
-        "title": "Consumption and solar forecast",
+        "title": "Consumption forecast",
         "data": {
           "house_source": "House consumption",
           "house_entity": "House consumption sensor",
@@ -509,7 +511,7 @@
               "data_description": {
                 "grid_guard": "When the house asks more than the connection allows, the EV charger goes down first and the car may stop (it charges on later). If the current on the battery's phase is then still above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. If three phases are set under Grid connection, you also choose the battery's phase here.",
                 "grid_guard_a": "The current the battery keeps its phase below, e.g. 27 A on a 1x25 A connection. Empty: the main fuse + 2 A.",
-                "battery_phase": "With three phases coming in: the phase the battery is connected to. It can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection is set to three phases."
+                "battery_phase": "With three phases coming in: the phase the battery is connected to, or all three for a three-phase (hybrid) inverter. A battery on one phase can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection is set to three phases."
               }
             },
             "trading": {
@@ -1174,6 +1176,9 @@
       "abort": {
         "reconfigure_successful": "Saved.",
         "solar_exists": "Solar panels are already set up."
+      },
+      "error": {
+        "solar_power_required": "Choose the solar power sensor: the forecast and the inverter limit work against what the panels give now."
       }
     }
   },
@@ -1331,6 +1336,14 @@
         "combined": "Combined (calibrated + fast)",
         "accurate": "Calibrated meter",
         "fast": "Fast meter"
+      }
+    },
+    "battery_phase": {
+      "options": {
+        "1": "L1",
+        "2": "L2",
+        "3": "L3",
+        "0": "All three (three-phase inverter)"
       }
     }
   },

@@ -44,6 +44,9 @@ CONF_GRID_DELAY_S = "grid_delay_s"
 CONF_GRID_MAX_AGE_S = "grid_max_age_s"
 CONF_GRID_FAST_POWER = "grid_fast_power_entity"
 CONF_GRID_FAST_DELAY_S = "grid_fast_delay_s"
+# the fast meter's own sign (a clamp or plug meter may count the other way than the calibrated one); not set: the
+# calibrated meter's setting, as before this option existed
+CONF_GRID_FAST_INVERT = "grid_fast_invert"
 # a fast meter on the solar panels, combined with the solar power the same way
 CONF_SOLAR_DELAY_S = "solar_delay_s"
 CONF_SOLAR_FAST_POWER = "solar_fast_power_entity"

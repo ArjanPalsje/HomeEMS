@@ -350,3 +350,40 @@ async def test_solar_panels_subentry(recorder_mock, hass: HomeAssistant) -> None
     assert sub.data["solar_fast_power_entity"] == "sensor.solar_fast" and sub.data["solar_scale"] == 0.9
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "solar"), context={"source": "user"})
     assert result["type"] == "abort" and result["reason"] == "solar_exists"
+
+
+async def test_solar_forecast_needs_the_solar_power(recorder_mock, hass: HomeAssistant) -> None:
+    """A forecast without the measured solar power is not used: asked for, and a cleared field stays cleared."""
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "solar"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
+    form = {"name": "", "solar_forecast": {"solar_forecast_entities": ["sensor.fc"], "solar_combine": "mean",
+                                           "solar_scale": 1.0},
+            "solar_limit": {}, "measurement": {"solar_delay_s": 5, "solar_fast_delay_s": 0.5}}
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], form)
+    assert result["type"] == "form" and result["errors"] == {"solar_power_entity": "solar_power_required"}
+    form["solar_power_entity"] = "sensor.solar"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], form)
+    assert result["type"] == "create_entry"
+    assert result["title"]  # an emptied name: the default, not an error
+
+
+async def test_saved_solar_forecast_entry_that_is_not_loaded(recorder_mock, hass: HomeAssistant) -> None:
+    """A forecast integration that is gone (or not started) stays in the choice, so the form can still be saved."""
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1})
+    entry.add_to_hass(hass)
+    hass.config_entries.async_add_subentry(entry, ConfigSubentry(
+        data=MappingProxyType({"name": "Roof", "solar_power_entity": "sensor.solar", "solar_forecast_entries": ["gone"]}),
+        subentry_type="solar", title="Roof", unique_id=None))
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "solar")
+    result = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+        "name": "Roof", "solar_power_entity": "sensor.solar",
+        "solar_forecast": {"solar_forecast_entries": ["gone"], "solar_combine": "mean", "solar_scale": 1.0},
+        "solar_limit": {}, "measurement": {"solar_delay_s": 5, "solar_fast_delay_s": 0.5}})
+    assert result["type"] == "abort" and result["reason"] == "reconfigure_successful"

@@ -34,6 +34,7 @@ VALUE_KEYS = (
     "electricity_price",
     "energy_price",
     "market_price",
+    "value_inc_vat",  # Octopus Energy (its rates are event entities with a "rates" list)
 )
 
 Block = tuple[float, float, float]

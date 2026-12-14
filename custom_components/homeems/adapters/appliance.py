@@ -11,7 +11,7 @@ from ..const import (
     CONF_READY_ENTITY, CONF_READY_STATES, CONF_RUNNING_STATES, CONF_RUNNING_THRESHOLD_W, CONF_START_ENTITY,
     CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, DEFAULTS,
 )
-from . import domain_of, read, state_in
+from . import call_service, domain_of, read, state_in
 
 
 class ApplianceAdapter:
@@ -44,19 +44,20 @@ class ApplianceAdapter:
         if kind == ACTUATOR_NONE or not entity:
             return
         domain = domain_of(entity)
-        if kind == ACTUATOR_BUTTON:
-            await self.hass.services.async_call(domain, "press", {"entity_id": entity}, blocking=True)
-        elif kind == ACTUATOR_SCRIPT:
-            await self.hass.services.async_call(domain, "turn_on", {"entity_id": entity}, blocking=True)
-        elif kind == ACTUATOR_SWITCH:
-            await self.hass.services.async_call("homeassistant", "turn_on", {"entity_id": entity}, blocking=True)
+        # by what the entity is, whatever start method was chosen: a button is pressed, anything else turned on
+        if domain in ("button", "input_button"):
+            await call_service(self.hass, domain, "press", {"entity_id": entity}, blocking=True)
+        elif domain == "script":
+            await call_service(self.hass, domain, "turn_on", {"entity_id": entity}, blocking=True)
+        elif kind in (ACTUATOR_BUTTON, ACTUATOR_SCRIPT, ACTUATOR_SWITCH):
+            await call_service(self.hass, "homeassistant", "turn_on", {"entity_id": entity}, blocking=True)
 
     async def async_finish(self) -> None:
         """End of a run: switch off when configured (e.g. a heater on a smart plug)."""
         if self.conf.get(CONF_ACTUATOR) == ACTUATOR_SWITCH and self.conf.get(CONF_SWITCH_OFF_AFTER):
             entity = self.conf.get(CONF_START_ENTITY)
             if entity:
-                await self.hass.services.async_call("homeassistant", "turn_off", {"entity_id": entity}, blocking=True)
+                await call_service(self.hass, "homeassistant", "turn_off", {"entity_id": entity}, blocking=True)
 
     async def async_cancel_running(self) -> None:
         """Stop a running program (only when a stop entity is configured)."""
@@ -64,6 +65,6 @@ class ApplianceAdapter:
         if stop:
             domain = domain_of(stop)
             service = "press" if domain == "button" else "turn_off" if domain in ("switch", "input_boolean") else "turn_on"
-            await self.hass.services.async_call(domain, service, {"entity_id": stop}, blocking=True)
+            await call_service(self.hass, domain, service, {"entity_id": stop}, blocking=True)
         else:
             await self.async_finish()

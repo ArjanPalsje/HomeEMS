@@ -163,6 +163,17 @@ class FusedChannel:
         delta = current - then
         return 0.0 if abs(delta) < self.step_threshold else delta
 
+    def shown(self, now: float, meter: str) -> float | None:
+        """The value of one meter for display: "accurate", "fast" (the accurate one when there is no fresh fast
+        reading), or "combined" (:meth:`value`)."""
+        if meter == "accurate":
+            return self.accurate_value()
+        if meter == "fast" and self.fast is not None and self.fast.fresh(now):
+            last = self.fast.last()
+            if last is not None:
+                return last.value
+        return self.value(now)
+
     def value(self, now: float) -> float | None:
         base = self.accurate_value()
         if base is None:

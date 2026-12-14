@@ -1104,6 +1104,32 @@ async def test_fast_meters_on_battery_and_solar(hass: HomeAssistant, freezer: Fr
     rt._sample(time.time())
     assert rt.solar_w() == 3100
     assert bat.adapter.measured_power() == -1500  # discharging, as the plug meter is inverted
+    # the overview shows the meter chosen per value under Display; the control keeps the combined value
+    live = rt.live_power()
+    assert (live["solar_w"], live["battery_w"]) == (3100, -1500)
+    rt.conf.update({"display_solar": "accurate", "display_battery": "accurate"})
+    live = rt.live_power()
+    assert (live["solar_w"], live["battery_w"]) == (2000, 0)
+    rt.conf.update({"display_solar": "fast", "display_battery": "accurate"})  # each its own
+    live = rt.live_power()
+    assert (live["solar_w"], live["battery_w"]) == (3100, 0)
+    freezer.tick(timedelta(seconds=1))
+    hass.states.async_set("sensor.solar_fast", "3000", {"unit_of_measurement": "W"})  # the fast meter's own value
+    await hass.async_block_till_done()
+    rt._sample(time.time())
+    live = rt.live_power()
+    assert live["solar_w"] == 3000 and rt.solar_w() == 3000 and live["grid_w"] == rt.grid_w  # no fast grid meter
+    # the house is a sum of its own meters (by default the fast ones), whatever the values above show
+    grid = rt.grid_w
+    assert live["house_w"] == max(0.0, grid + 3000 - (-1500))
+    rt.conf["display_house"] = "accurate"
+    assert rt.live_power()["house_w"] == max(0.0, grid + 2000 - 0)
+    for key in ("display_solar", "display_battery", "display_house"):
+        rt.conf.pop(key)
+    freezer.tick(timedelta(seconds=1))
+    hass.states.async_set("sensor.solar_fast", "3100", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    rt._sample(time.time())
 
     # the slow meters catch up: no double counting
     freezer.tick(timedelta(seconds=5))

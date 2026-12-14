@@ -42,6 +42,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_HOUSE, CONF_DISPLAY_SOLAR, METER_COMBINED,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -1346,19 +1347,49 @@ class HomeEMSRuntime:
         return sum(h["loads"].get(m.subentry_id, 0) / 4000 for h in quarters)
 
     def live_power(self) -> dict:
-        """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house."""
-        solar = self.solar_w()
-        bat = None
-        if self.battery is not None:
-            bat = self.battery.adapter.reading().power_w
+        """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house.
+
+        Grid, solar and battery each show the meter chosen under Display; the house is a sum (grid + solar − battery
+        − EV − appliances) whose terms come from its own choice (by default the fast meters, so it follows at once).
+        """
+        now = time.time()
+
+        def grid(meter: str) -> float | None:
+            if self.grid_w is None:  # no fresh calibrated meter: unknown, as for the control
+                return None
+            if meter == METER_COMBINED:
+                return self.grid_w
+            shown = self.grid_channel.shown(now, meter)
+            return self.grid_w if shown is None else shown
+
+        def solar(meter: str) -> float | None:
+            if meter != METER_COMBINED and self.solar_channel is not None:
+                shown = self.solar_channel.shown(now, meter)
+                if shown is not None:
+                    return max(0.0, shown)
+            return self.solar_w()
+
+        def battery(meter: str) -> float | None:
+            if self.battery is None:
+                return None
+            adapter = self.battery.adapter
+            if meter != METER_COMBINED:
+                shown = adapter.channel.shown(now, meter) if adapter.channel is not None else adapter.raw_power()
+                if shown is not None:
+                    return shown
+            return adapter.reading().power_w
+
+        def choice(key: str) -> str:
+            return self.conf.get(key) or METER_COMBINED
+
         ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values())
         apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
         apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
-        grid = self.grid_w
-        house = None
-        if grid is not None:
-            house = max(0.0, grid + (solar or 0.0) - (bat or 0.0) - ev - apps)
-        return {"solar_w": solar, "grid_w": grid, "battery_w": bat, "ev_w": ev, "devices_w": apps, "house_w": house}
+        house_meter = choice(CONF_DISPLAY_HOUSE)
+        g = grid(house_meter)
+        house = None if g is None else max(0.0, g + (solar(house_meter) or 0.0) - (battery(house_meter) or 0.0) - ev - apps)
+        return {"solar_w": solar(choice(CONF_DISPLAY_SOLAR)), "grid_w": grid(choice(CONF_DISPLAY_GRID)),
+                "battery_w": battery(choice(CONF_DISPLAY_BATTERY)), "ev_w": ev, "devices_w": apps, "house_w": house}
 
     def battery_budget(self, now: float) -> dict | None:
         """How the stored energy is divided: house until the next recharge, buffer, tradable."""

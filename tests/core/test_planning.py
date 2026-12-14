@@ -312,3 +312,28 @@ def test_consumption_without_a_year_of_history_ignores_the_years():
     fc.load_history(_seasons(0.9))
     settings, _info = fc.learn()
     assert settings.year_weight == 0
+
+
+def test_battery_first_on_a_full_connection():
+    """With the battery first, its grid charging gets the room of the connection, the car the rest; without it the
+    car takes its full power and the battery what is left."""
+    from core.planner import PlannerConfig
+    prices = [0.10, 0.10, 0.45, 0.45, 0.45, 0.45]
+    tariff = DynamicTariff(import_blocks=[(i * H, (i + 1) * H, p) for i, p in enumerate(prices)])
+    cons = ConsumptionForecast(timezone="UTC", extra_pct=0, fallback_w=500)
+    grid = GridConnection(phases=1, fuse_a=24, voltage=230, safety_margin_a=0)
+    bat = BatterySpec(capacity_kwh=7, soc=10, max_charge_w=3500, max_discharge_w=3500, charge_efficiency=1.0,
+                      discharge_efficiency=((0, 1.0),), energy_step_kwh=0.1)
+    ev = EVInput("ev1", EVPlanRequest(energy_kwh=30, deadline=6 * H, min_power_w=1400, max_power_w=3700), protected=True)
+
+    def cheap(plan):
+        """(battery grid charge, car) per slot of the cheap hours"""
+        by = {d.start: d.grid_charge_w for d in plan.battery.dispatch}
+        return [(by[s.start], w) for s, w in zip(plan.slots, plan.ev["ev1"].power_by_slot) if s.start < 2 * H]
+
+    pf = make_plan(0.0, tariff, cons, SolarForecast(), grid, bat, [ev], config=PlannerConfig(battery_first=True))
+    first = cheap(pf)
+    assert all(b + e <= 5520 - 500 + 1 for b, e in first)  # together up to the connection
+    assert any(b >= 3500 - 1 and abs(e - (5520 - 500 - 3500)) < 1 for b, e in first)  # battery full power, car the rest
+    later = cheap(make_plan(0.0, tariff, cons, SolarForecast(), grid, bat, [ev], config=PlannerConfig(battery_first=False)))
+    assert all(e >= 3700 - 1 and b <= 5520 - 500 - 3700 + 1 for b, e in later)

@@ -65,6 +65,18 @@ class SignalBuffer:
             return None
         return Sample(self._t[-1], self._v[-1])
 
+    def samples(self, a: float, b: float) -> list[tuple[float, float]]:
+        """The samples from receive time ``a`` to ``b``: the value going on at ``a`` (at ``a``), then the ones after."""
+        if not self._t:
+            return []
+        i = bisect_right(self._t, a) - 1
+        out = [(a, self._v[i])] if i >= 0 else []
+        for k in range(max(0, i + 1), len(self._t)):
+            if self._t[k] > b:
+                break
+            out.append((self._t[k], self._v[k]))
+        return out
+
     def age(self, now: float) -> float | None:
         return None if not self._t else now - self._t[-1]
 

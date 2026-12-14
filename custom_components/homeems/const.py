@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -26,6 +26,7 @@ STORAGE_VERSION = 1
 SUBENTRY_BATTERY = "battery"
 SUBENTRY_CHARGER = "ev_charger"
 SUBENTRY_APPLIANCE = "appliance"
+SUBENTRY_SOLAR = "solar"  # the solar panels: their meter, forecast and inverter limit
 
 # ---------------------------------------------------------------- grid
 CONF_PHASES = "phases"
@@ -43,6 +44,10 @@ CONF_GRID_DELAY_S = "grid_delay_s"
 CONF_GRID_MAX_AGE_S = "grid_max_age_s"
 CONF_GRID_FAST_POWER = "grid_fast_power_entity"
 CONF_GRID_FAST_DELAY_S = "grid_fast_delay_s"
+# a fast meter on the solar panels, combined with the solar power the same way
+CONF_SOLAR_DELAY_S = "solar_delay_s"
+CONF_SOLAR_FAST_POWER = "solar_fast_power_entity"
+CONF_SOLAR_FAST_DELAY_S = "solar_fast_delay_s"
 CONF_PHASE_CURRENTS = "phase_current_entities"
 CONF_PHASE_CURRENTS_FAST = "phase_current_fast_entities"
 CONF_VOLTAGE_ENTITY = "voltage_entity"
@@ -169,6 +174,11 @@ CONF_AC_ENERGY = "ac_energy_entity"
 CONF_BAT_CHARGE_ENERGY = "charge_energy_entity"
 CONF_BAT_DISCHARGE_ENERGY = "discharge_energy_entity"
 CONF_BATTERY_POWER_INVERT = "battery_power_invert"
+# a fast meter on the battery (e.g. a plug meter): combined with the battery power, like the grid's fast meter
+CONF_BATTERY_DELAY_S = "battery_delay_s"
+CONF_BATTERY_FAST_POWER = "battery_fast_power_entity"
+CONF_BATTERY_FAST_INVERT = "battery_fast_invert"
+CONF_BATTERY_FAST_DELAY_S = "battery_fast_delay_s"
 CONF_CHARGE_POWER = "charge_power_entity"
 CONF_DISCHARGE_POWER = "discharge_power_entity"
 CONF_CONTROL_TYPE = "control_type"
@@ -352,6 +362,8 @@ DEFAULTS: dict[str, object] = {
     CONF_GRID_DELAY_S: 1.0,
     CONF_GRID_MAX_AGE_S: 40.0,
     CONF_GRID_FAST_DELAY_S: 0.2,
+    CONF_SOLAR_DELAY_S: 1.0,
+    CONF_SOLAR_FAST_DELAY_S: 0.2,
     CONF_GRID_POWER_INVERT: False,
     CONF_TARIFF_TYPE: TARIFF_BLOCKS,
     CONF_PRICE_FORECAST: PRICE_FORECAST_HISTORY,
@@ -405,6 +417,9 @@ DEFAULTS: dict[str, object] = {
     CONF_CONTROL_TYPE: CONTROL_SIGNED,
     CONF_SETPOINT_INVERT: False,
     CONF_BATTERY_POWER_INVERT: False,
+    CONF_BATTERY_DELAY_S: 1.0,
+    CONF_BATTERY_FAST_INVERT: False,
+    CONF_BATTERY_FAST_DELAY_S: 0.2,
     CONF_MAX_CHARGE_W: 2500.0,
     CONF_MAX_DISCHARGE_W: 2500.0,
     CONF_ROUNDTRIP_EFF: 0.90,
@@ -496,3 +511,10 @@ def roundtrip_setting(conf: dict) -> dict:
         except (TypeError, ValueError):
             pass
     return out
+
+
+# the settings of the solar panels (their own subentry; older versions kept them in the hub's options)
+SOLAR_KEYS = (
+    CONF_SOLAR_POWER, CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_ENTRIES,
+    CONF_SOLAR_ENTITIES, CONF_SOLAR_COMBINE, CONF_SOLAR_SCALE, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W,
+)

@@ -33,13 +33,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from ..const import (
-    CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
+    CONF_BATTERY_FAST_INVERT, CONF_BATTERY_FAST_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
     CONF_CONTROL_TYPE, CONF_DIRECTION_CHARGE, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY, CONF_DISCHARGE_POWER,
     CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MIN_SOC, CONF_MIN_SOC_ENTITY,
     CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT,
     CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_STALL_S, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
 )
-from . import as_float, read
+from ..core.measurement import FusedChannel
+from . import as_float, read, reported_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ class BatteryAdapter:
         self._last_written: float | None = None
         self._runaway_since: float | None = None  # the battery does more than asked, since
         self._runaway_t: float | None = None  # last time the setpoint was sent again for it
+        self.channel: FusedChannel | None = None  # with a fast meter: the battery power and the fast meter combined
         self._runaway_backoff = 60.0
         self._lock = asyncio.Lock()
         self._custom_since: float | None = None
@@ -85,6 +87,14 @@ class BatteryAdapter:
         return [self.conf[k] for k in keys if self.conf.get(k)]
 
     def measured_power(self) -> float | None:
+        """Battery power (+ = charging); with a fast meter, the battery power plus what the fast meter moved since."""
+        if self.channel is not None:
+            value = self.channel.value(time.time())
+            if value is not None:
+                return value
+        return self.raw_power()
+
+    def raw_power(self) -> float | None:
         signed = read(self.hass, self._c(CONF_BATTERY_POWER), "power")
         if signed is not None:
             return -signed if self._c(CONF_BATTERY_POWER_INVERT) else signed
@@ -93,6 +103,20 @@ class BatteryAdapter:
         if ch is None and dis is None:
             return None
         return (ch or 0.0) - (dis or 0.0)
+
+    def power_reported_at(self) -> float | None:
+        """When the battery power was last reported (the newest of its sensors)."""
+        ts = [reported_at(self.hass.states.get(e)) for e in (self._c(CONF_BATTERY_POWER), self._c(CONF_CHARGE_POWER),
+                                                              self._c(CONF_DISCHARGE_POWER)) if e]
+        ts = [t for t in ts if t is not None]
+        return max(ts) if ts else None
+
+    def fast_power(self) -> float | None:
+        """The fast meter, in the battery's sign (+ = charging)."""
+        value = read(self.hass, self._c(CONF_BATTERY_FAST_POWER), "power")
+        if value is None:
+            return None
+        return -value if self._c(CONF_BATTERY_FAST_INVERT) else value
 
     def _setpoint_entity(self, discharge: bool) -> str | None:
         """The number written for this direction: some devices have a separate one for discharging."""

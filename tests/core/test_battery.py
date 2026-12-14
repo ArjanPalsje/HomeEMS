@@ -397,9 +397,10 @@ def test_pi_fast_step_answers_a_jump_at_once():
 def test_pi_fast_step_holds_while_the_battery_reacts():
     pi = ZeroGridController(PIConfig(fast_step_w=300, fast_hold_s=2, settle_s=0))
     assert pi.step(1.0, 1000, 0, 3000, 3000) == -1000 and pi.fast
-    # the meter does not show the answer yet: no second correction on top
+    # the meter does not show the answer yet: no second correction on top, also past the reaction time
     assert pi.step(2.0, 1000, -1000, 3000, 3000) == -1000 and not pi.fast
-    # small errors: normal control
+    assert pi.step(3.5, 1000, -1000, 3000, 3000) == -1000 and not pi.fast
+    # answered; small errors: normal control
     assert -1100 < pi.step(4.0, 50, -1000, 3000, 3000) < -1000 and not pi.fast
 
 
@@ -411,5 +412,46 @@ def test_pi_fast_step_follows_a_rise_over_several_readings():
     assert pi.step(1.1, 650, -400, 3000, 3000) == -400  # +250 on top: below the step, held
     assert pi.step(1.2, 1500, -400, 3000, 3000) == -1500  # +1100 on top of what was answered
     assert pi.step(1.4, 1500, -1500, 3000, 3000) == -1500  # the battery has not answered yet: no second time
-    # the load switches off again during the hold: answered at once too
-    assert pi.step(1.6, 0, -1500, 3000, 3000) == 0
+    # the meter shows the answer: that is not a jump the other way
+    assert pi.step(1.6, 0, -1500, 3000, 3000) == -1500 and not pi.fast
+    # export beyond the answered band is a new jump (a load switched off)
+    assert pi.step(1.8, -1200, -1500, 3000, 3000) == -300 and pi.fast
+
+
+def _sim_fast_meter(react_s: float, hold_s: float, seconds: float = 20.0) -> list[tuple[float, float, float]]:
+    """A 10 Hz grid meter and a battery that follows its setpoint after ``react_s``; the control runs every second
+    and at once when the meter jumps 300 W or more since its last step (as the runtime does)."""
+    pi = ZeroGridController(PIConfig(kp=0.7, ki=0.09, max_step_w_per_s=1200, settle_s=3, fast_step_w=300,
+                                     fast_hold_s=hold_s))
+    sent: list[tuple[float, float]] = [(0.0, 0.0)]
+    setpoint, last_step_t, last_grid = 0.0, -1.0, 0.0
+    out = []
+    for i in range(int(seconds * 10)):
+        t = round(i * 0.1, 1)
+        house = 1700.0 if t >= 2.0 else 200.0
+        actual = next(w for ts, w in reversed(sent) if ts <= t - react_s) if t >= react_s else 0.0
+        grid = house + actual
+        if t - last_step_t >= 1.0 or (abs(grid - last_grid) >= 300 and t - last_step_t >= 0.2):
+            setpoint = pi.step(t, grid, setpoint, 3000, 3000)
+            sent.append((t, setpoint))
+            last_step_t, last_grid = t, grid
+        out.append((t, grid, actual))
+    return out
+
+
+def test_pi_fast_step_does_not_undo_an_early_answer():
+    """The battery answers sooner than the hold expects (0.4 s against 3 s): the meter then shows the answer, which
+    is not a new jump. Before this fix the controller undid its own step and swung by kilowatts every 2 s."""
+    run = _sim_fast_meter(react_s=0.4, hold_s=3.1)
+    after = [g for t, g, _a in run if t >= 3.0]
+    assert max(abs(g) for g in after) < 150, max(after, key=abs)
+    # the battery switched direction at most once (to discharging) and stayed there
+    actual = [a for t, _g, a in run if t >= 2.5]
+    assert min(actual) < -1300 and max(actual) <= 0
+
+
+def test_pi_fast_step_with_a_slow_battery():
+    """The battery answers later than the hold (2 s against 1 s): no double correction either."""
+    run = _sim_fast_meter(react_s=2.0, hold_s=1.0)
+    assert max(abs(g) for t, g, _a in run if t >= 6.0) < 150
+    assert min(a for _t, _g, a in run) > -1900  # never much more than the 1500 W jump

@@ -21,6 +21,8 @@ const Q = 900000;
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const energy = [], power = [], status = [], price = [];
 let v = 1000.0;
+// two charging tags (go-e cards) with their own meters; sessions alternate between them
+const tagRows = [[{ s: '0.000', lu: (now - 75 * 86400000) / 1000 }], [{ s: '0.000', lu: (now - 75 * 86400000) / 1000 }]], tagV = [0, 0]; let nSess = 0;
 const start = now - 75 * 86400000;
 energy.push({ s: v.toFixed(3), lu: start / 1000 }); power.push({ s: '0', lu: start / 1000 }); status.push({ s: 'Idle', lu: start / 1000 });
 // sessions roughly every 1-3 days in the evening
@@ -29,6 +31,7 @@ for (let d = start + 86400000; d < now - 3600000; d += (1 + Math.floor(rnd() * 3
   const dur = (1 + rnd() * 5) * 3600000, kw = [3.6, 7.2, 11][Math.floor(rnd() * 3)];
   if (s + dur > now) break;
   status.push({ s: 'Charging', lu: s / 1000 });
+  const tg = nSess++ % 2;
   let t = s;
   // a pause of 6 minutes in the middle sometimes
   const pauseAt = rnd() < 0.4 ? s + dur / 2 : null;
@@ -37,9 +40,10 @@ for (let d = start + 86400000; d < now - 3600000; d += (1 + Math.floor(rnd() * 3
     const pw = kw * 1000 * (0.97 + rnd() * 0.05);
     power.push({ s: pw.toFixed(0), lu: t / 1000 });
     const step = 5000 + rnd() * 3000;
-    v += pw * step / 3600000 / 1000;
+    v += pw * step / 3600000 / 1000; tagV[tg] += pw * step / 3600000 / 1000;
     t += step;
     energy.push({ s: v.toFixed(3), lu: t / 1000 });
+    tagRows[tg].push({ s: tagV[tg].toFixed(3), lu: t / 1000 });
   }
   status.push({ s: 'Complete', lu: (s + dur) / 1000 });
   power.push({ s: '0', lu: (s + dur) / 1000 });
@@ -51,7 +55,7 @@ for (let t = Math.floor(start / Q) * Q; t < now + 86400000; t += Q) {
   if (t > now) break;
   price.push({ s: p.toFixed(5), lu: (t + 3000) / 1000, a: { timestamp: new Date(t).toISOString(), unit_of_measurement: 'EUR/kWh' } });
 }
-const DATA = { 'sensor.charger_energy': energy, 'sensor.charger_power': power, 'sensor.charger_status': status, 'sensor.homeems_import_price': price };
+const DATA = { 'sensor.goe_123_cards_0_energy': tagRows[0], 'sensor.goe_123_cards_1_energy': tagRows[1], 'sensor.charger_energy': energy, 'sensor.charger_power': power, 'sensor.charger_status': status, 'sensor.homeems_import_price': price };
 const userData = {};
 const hass = {
   // HomeEMS: the card finds its sources through the entity registry (no entities in the card config)
@@ -63,6 +67,8 @@ const hass = {
   },
   states: {
     'sensor.charger_energy': { state: v.toFixed(3), attributes: { unit_of_measurement: 'kWh', state_class: 'total_increasing', device_class: 'energy' } },
+    'sensor.goe_123_cards_0_energy': { state: tagV[0].toFixed(2), attributes: { unit_of_measurement: 'kWh', state_class: 'total_increasing', device_class: 'energy', friendly_name: 'Energy Card' } },
+    'sensor.goe_123_cards_1_energy': { state: tagV[1].toFixed(2), attributes: { unit_of_measurement: 'kWh', state_class: 'total_increasing', device_class: 'energy', friendly_name: 'Energy Card 1' } },
     'sensor.charger_power': { state: '0', attributes: { unit_of_measurement: 'W' } },
     'sensor.charger_status': { state: 'Idle', attributes: {} },
     'sensor.homeems_import_price': { state: '0.25', attributes: { unit_of_measurement: 'EUR/kWh' } },

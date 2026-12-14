@@ -145,7 +145,7 @@ const ReportOut = (() => {
       ['Employee', info.employee], ['Employer', info.employer],
       ['Charging location', info.location], ['Report period', info.period_label],
       ['Report number', info.report_number], ['Generated', info.generated],
-      ['Charger', info.charger_id], ['Meter', [info.meter_manufacturer, info.meter_model].filter(Boolean).join(' ')],
+      ['Charger', info.charger_id], ['Charging tag', info.tag], ['Meter', [info.meter_manufacturer, info.meter_model].filter(Boolean).join(' ')],
       ['Meter serial number', info.meter_serial], ['Vehicle', info.vehicle],
     ].filter(r => r[1]);
     const colW = W / 2;
@@ -385,7 +385,7 @@ const ReportOut = (() => {
       columns: [{ width: 30 }, { width: 46 }],
       rows: [
         kv('Report period', info.period_label), kv('Period start', { t: report.period.from }, 'datetime'), kv('Period end', { t: report.period.to }, 'datetime'),
-        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location),
+        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location), kv('Charging tag', info.tag || ''),
         kv('Total charging sessions', report.totals.sessions, 'int'),
         kv('Total energy (kWh)', Engine.round(report.totals.kwh, 3), 'kwh'),
         kv('Total costs', report.totals.cost ?? report.totals.cost_partial, 'eur'),

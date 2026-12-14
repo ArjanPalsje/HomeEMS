@@ -1078,7 +1078,7 @@ const ReportOut = (() => {
       ['Employee', info.employee], ['Employer', info.employer],
       ['Charging location', info.location], ['Report period', info.period_label],
       ['Report number', info.report_number], ['Generated', info.generated],
-      ['Charger', info.charger_id], ['Meter', [info.meter_manufacturer, info.meter_model].filter(Boolean).join(' ')],
+      ['Charger', info.charger_id], ['Charging tag', info.tag], ['Meter', [info.meter_manufacturer, info.meter_model].filter(Boolean).join(' ')],
       ['Meter serial number', info.meter_serial], ['Vehicle', info.vehicle],
     ].filter(r => r[1]);
     const colW = W / 2;
@@ -1318,7 +1318,7 @@ const ReportOut = (() => {
       columns: [{ width: 30 }, { width: 46 }],
       rows: [
         kv('Report period', info.period_label), kv('Period start', { t: report.period.from }, 'datetime'), kv('Period end', { t: report.period.to }, 'datetime'),
-        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location),
+        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location), kv('Charging tag', info.tag || ''),
         kv('Total charging sessions', report.totals.sessions, 'int'),
         kv('Total energy (kWh)', Engine.round(report.totals.kwh, 3), 'kwh'),
         kv('Total costs', report.totals.cost ?? report.totals.cost_partial, 'eur'),
@@ -1397,7 +1397,7 @@ const ReportOut = (() => {
 /* ==========================================================================
  * CARD — <homeems-ev-report-card>
  * ========================================================================== */
-const CARD_VERSION = '1.0.0';
+const CARD_VERSION = '1.0.4';
 
 const HistoryLoader = (() => {
   'use strict';
@@ -1533,6 +1533,9 @@ class MidEvChargingReportCard extends HTMLElement {
     const c = this._config, st = c.settings, stub = MidEvChargingReportCard.getStubConfig(this._hass).entities;
     const ent = Object.assign({}, c.entities);
     for (const k of ['energy', 'power', 'status', 'price']) if (ent[k] === undefined) ent[k] = stub[k];
+    // a report for one charging tag: that tag's own energy meter counts only its sessions
+    const tag = this._s && this._s.tag;
+    if (tag && this._hass && this._hass.states[tag]) ent.energy = tag;
     return {
       entities: ent,
       tz: st.timezone || (this._hass && this._hass.config && this._hass.config.time_zone) || Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1540,11 +1543,29 @@ class MidEvChargingReportCard extends HTMLElement {
       currency: st.currency || (this._hass && this._hass.config && this._hass.config.currency) || 'EUR',
     };
   }
+  // Charging tags (RFID cards) with their own cumulative energy meter: the go-e cards (sensor.goe_*_cards_N_energy),
+  // or the list in the card configuration (tags: [entity] or [{entity, name}]).
+  _tags() {
+    const h = this._hass, st = (h && h.states) || {}, conf = this._config.tags;
+    const idx = i => { const m = /_cards_(\d+)_energy$/.exec(i); return m ? Number(m[1]) : null; };
+    const list = Array.isArray(conf) ? conf.map(t => (typeof t === 'string' ? { entity: t } : t))
+      : Object.keys(st).filter(i => /^sensor\.goe_(wan_)?\w+_cards_\d+_energy$/.test(i)).sort((a, b) => idx(a) - idx(b)).map(i => ({ entity: i }));
+    const names = (this._s && this._s.tagNames) || {};
+    return list.filter(t => t && st[t.entity]).map(t => {
+      const n = idx(t.entity);
+      return { entity: t.entity, kwh: Number(st[t.entity].state),
+        name: names[t.entity] || t.name || (n !== null ? `Tag ${n + 1}` : (st[t.entity].attributes.friendly_name || t.entity)) };
+    });
+  }
+  _tagLabel() {
+    const t = this._s && this._s.tag && this._tags().find(x => x.entity === this._s.tag);
+    return t ? t.name : '';
+  }
   _defaults() {
     const st = this._config.settings, rp = this._config.report, now = Engine.localParts(Date.now(), this._cfg().tz);
     const inc = st.price_includes || {};
     return {
-      mode: 'month', year: now.y, month: now.mo,
+      mode: 'month', year: now.y, month: now.mo, tag: '', tagNames: {},
       fromDate: '', fromTime: '00:00', toDate: '', toTime: '00:00',
       tariff: {
         model: st.default_tariff || 'variable',
@@ -1622,6 +1643,10 @@ class MidEvChargingReportCard extends HTMLElement {
     return `${F.dt(p.from)} – ${F.dt(p.to - 60000)}`;
   }
   _fileStem() {
+    const tag = this._tagLabel().replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return this._fileStemPeriod() + (tag ? `_${tag}` : '');
+  }
+  _fileStemPeriod() {
     const s = this._s, p = this._period();
     if (s.mode === 'month') return `EV_Charging_Report_${s.year}-${String(s.month).padStart(2, '0')}`;
     const lp = Engine.localParts(p.from, this._cfg().tz), lq = Engine.localParts(p.to - 1, this._cfg().tz);
@@ -1730,6 +1755,7 @@ class MidEvChargingReportCard extends HTMLElement {
     const T = r ? r.totals : null;
     const years = []; const ny = Engine.localParts(Date.now(), cfg.tz).y; for (let y = ny - 3; y <= ny; y++) years.push(y);
     const months = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, i, 1))));
+    const tags = this._tags();
     const tm = s.tariff.model;
     const errors = r ? r.issues.filter(i => i.level !== 'info').concat(r.sessions.filter(x => !x.excluded).flatMap(x => x.flags.filter(f => f.level !== 'info').map(f => Object.assign({ sid: x.id, date: F.date(x.start) }, f)))) : [];
     const hasError = r && r.quality === 'error' || !!(this._data && this._data.historyNote);
@@ -1799,6 +1825,11 @@ class MidEvChargingReportCard extends HTMLElement {
         <label class="fld"><span>End time <small>(00:00 = end of day)</small></span><div class="inp"><input type="time" data-path="toTime" value="${esc(s.toTime)}"></div></label>
       </div>`}
       <div class="hint">${esc(this._periodLabel())} · ${esc(cfg.tz)}</div>
+      ${tags.length ? `<div class="grid2">
+        <label class="fld"><span>Charging tag</span><div class="inp"><select data-path="tag"><option value="">All sessions</option>${tags.map(t => `<option value="${esc(t.entity)}" ${s.tag === t.entity ? 'selected' : ''}>${esc(t.name)}${isFinite(t.kwh) ? ` · ${esc(t.kwh.toFixed(1))} kWh` : ''}</option>`).join('')}</select></div></label>
+        ${s.tag ? `<label class="fld"><span>Name of this tag</span><div class="inp"><input type="text" data-tagname="${esc(s.tag)}" value="${esc((s.tagNames || {})[s.tag] || '')}" placeholder="${esc(this._tagLabel())}"></div></label>` : ''}
+      </div>
+      ${s.tag ? `<div class="hint">Only the energy counted on this tag's own meter (${esc(s.tag)}).</div>` : ''}` : ''}
     </div>
 
     <div class="group">
@@ -2002,6 +2033,11 @@ class MidEvChargingReportCard extends HTMLElement {
     root.querySelectorAll('[data-act]').forEach(b => b.addEventListener(b.type === 'checkbox' ? 'change' : 'click', e => this._action(b.dataset.act, b, e)));
     const af = root.querySelector('[data-file="archive"]');
     if (af) af.addEventListener('change', () => this._importArchive(af.files[0]));
+    root.querySelectorAll('[data-tagname]').forEach(inp => inp.addEventListener('change', () => {
+      this._s.tagNames = Object.assign({}, this._s.tagNames, { [inp.dataset.tagname]: inp.value.trim() });
+      if (!this._s.tagNames[inp.dataset.tagname]) delete this._s.tagNames[inp.dataset.tagname];
+      this._persist(); this._compute();
+    }));
     const lf = root.querySelector('[data-file="logo"]');
     if (lf) lf.addEventListener('change', () => this._uploadLogo(lf.files[0]));
   }
@@ -2018,7 +2054,7 @@ class MidEvChargingReportCard extends HTMLElement {
   }
   _afterChange(path) {
     this._persist(); this._ack = false;
-    if (/^(mode|year|month|fromDate|fromTime|toDate|toTime)$/.test(path)) { this._open.clear(); this._load(); return; }
+    if (/^(mode|year|month|fromDate|fromTime|toDate|toTime|tag)$/.test(path)) { this._open.clear(); this._load(); return; }
     if (/^engine\.charging_states/.test(path)) { this._normalize(); }
     this._compute();
   }
@@ -2048,7 +2084,7 @@ class MidEvChargingReportCard extends HTMLElement {
     return {
       tz: cfg.tz, locale: cfg.locale, currency: cfg.currency, version: CARD_VERSION,
       meter_certified: !!s.info.meter_certified,
-      info: Object.assign({}, s.info, { period_label: this._periodLabel(), report_number: this._reportNumber(), generated: F.dt(Date.now()) }),
+      info: Object.assign({}, s.info, { period_label: this._periodLabel(), report_number: this._reportNumber(), generated: F.dt(Date.now()), tag: this._tagLabel() }),
       options: s.options, estimate,
       logo: await this._logo(),
       entities: s.archive ? s.archive.entities : cfg.entities,

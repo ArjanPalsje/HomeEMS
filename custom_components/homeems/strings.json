@@ -1102,6 +1102,17 @@
       },
       "entry_type": "Solar panels",
       "step": {
+        "user": {
+          "title": "Solar panels",
+          "description": "Choose the brand of your inverter and its device: HomeEMS fills in the entities it knows. With Other / manual you choose them yourself.",
+          "data": {
+            "preset": "Device type",
+            "device_id": "Device"
+          },
+          "data_description": {
+            "preset": "Known integrations fill in the entities for you."
+          }
+        },
         "details": {
           "title": "Solar panels",
           "data": {
@@ -1230,11 +1241,19 @@
         "marstek_modbus": "Marstek Venus (Modbus)",
         "sessy": "Sessy",
         "zendure_ha": "Zendure",
-        "solaredge_modbus_multi": "SolarEdge (Modbus, storage control)",
+        "solaredge_modbus_multi": "SolarEdge (Modbus)",
         "wallbox": "Wallbox",
         "zaptec": "Zaptec",
         "peblar": "Peblar",
-        "ocpp": "OCPP charger"
+        "ocpp": "OCPP charger",
+        "goodwe": "GoodWe",
+        "enphase_envoy": "Enphase Envoy",
+        "solaredge": "SolarEdge (cloud)",
+        "sma": "SMA",
+        "fronius": "Fronius",
+        "apsystems": "APsystems (local)",
+        "huawei_solar": "Huawei Solar",
+        "growatt_server": "Growatt"
       }
     },
     "actuator": {

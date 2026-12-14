@@ -381,13 +381,15 @@
           "pi_deadband_w": "Dode zone",
           "settle_s": "Insteltijd",
           "economic_gate": "Alleen ontladen als het loont",
-          "terminal_factor": "Waarde resterende energie"
+          "terminal_factor": "Waarde resterende energie",
+          "pi_fast_step_w": "Snel bijregelen (snelle meter)"
         },
         "data_description": {
           "pi_target_w": "Meestal 0 W.",
           "settle_s": "Na een wijziging zo lang wachten voor een nieuwe correctie.",
           "economic_gate": "Zonder geldige planning of in nul-op-de-meter: vergelijk de huidige prijs met de kosten van de opgeslagen energie. Een planning weegt elke ontlading al af tegen later bijladen.",
-          "terminal_factor": "Deel van de gemiddelde prijs dat de energie aan het eind van de horizon nog waard is."
+          "terminal_factor": "Deel van de gemiddelde prijs dat de energie aan het eind van de horizon nog waard is.",
+          "pi_fast_step_w": "Met een snelle netmeter: een verandering van minstens dit vermogen wordt meteen in één keer gecorrigeerd in plaats van stapje voor stapje, en de regeling reageert direct. Daarna wacht de accu zijn reactietijd af. 0 = uit. Zonder snelle meter doet dit niets."
         }
       },
       "display": {

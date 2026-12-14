@@ -1191,3 +1191,44 @@ async def test_solar_settings_move_to_their_own_subentry(hass: HomeAssistant, fr
     assert "solar_power_entity" not in e.options and "pv_peak_w" not in e.options
     rt = e.runtime_data
     assert rt.conf["solar_power_entity"] == "sensor.solar" and rt.conf["solar_scale"] == 0.8 and rt.solar_w() == 1500
+
+
+async def test_fast_meter_jump_controls_at_once(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """With a fast grid meter, a jump in the house's use is answered between the ticks, in one step."""
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS",
+        options={**OPTIONS, "grid_fast_power_entity": "sensor.grid_fast", "grid_fast_delay_s": 0, "grid_delay_s": 0},
+        subentries_data=[ConfigSubentryData(subentry_type="battery", title="Battery", unique_id=None,
+                                            data={**BATTERY, "response_s": 1})],
+    )
+    e.add_to_hass(hass)
+    freezer.move_to("2026-12-07 19:59:00+00:00")
+    hass.states.async_set("sensor.grid_fast", "500", {"unit_of_measurement": "W"})
+    await _setup(hass, e, freezer)
+    writes = async_mock_service(hass, "number", "set_value")
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "battery_mode"), "option": "zero_grid"}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "control_active")}, blocking=True)
+    rt = e.runtime_data
+    for _ in range(30):  # settle at zero first: the battery follows its setpoint
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass, grid_w=500 + rt.battery.setpoint_w)
+        hass.states.async_set("sensor.grid_fast", str(500 + rt.battery.setpoint_w), {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.bat_power", str(rt.battery.setpoint_w), {"unit_of_measurement": "W"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    before = rt.battery.setpoint_w
+    assert rt.battery.pi.config.fast_step_w == 300 and abs(500 + before) < 60
+    # the kettle: +1200 W on the fast meter, a fraction of a second after the tick
+    freezer.tick(timedelta(seconds=0.4))
+    writes.clear()
+    ticks = rt.fast_ticks
+    hass.states.async_set("sensor.grid_fast", str(1700 + before), {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert rt.fast_ticks == ticks + 1
+    assert rt.battery.setpoint_w == pytest.approx(before - 1200, abs=60)
+    assert any(c.data["entity_id"] == "number.bat_setpoint" for c in writes)
+    # a small change waits for the next tick
+    freezer.tick(timedelta(seconds=0.4))
+    hass.states.async_set("sensor.grid_fast", str(1800 + before), {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert rt.fast_ticks == ticks + 1

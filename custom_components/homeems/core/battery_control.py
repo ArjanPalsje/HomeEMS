@@ -10,7 +10,13 @@ meter"). It keeps the safety features of the proven Node-RED version:
   limit (empty battery while importing, full battery while exporting);
 * **settling**: after a large setpoint step the integral is frozen for
   ``settle_s`` seconds (battery response + meter delay), so a lagging meter
-  does not wind the controller up and cause oscillation.
+  does not wind the controller up and cause oscillation;
+* **fast step** (with a fast grid meter): a jump of at least ``fast_step_w``
+  is answered at once with the whole correction, past the rate limit, and the
+  output is then held for ``fast_hold_s`` (the battery's reaction time) so
+  the meter can see the answer before the controller acts again. A load that
+  rises over several readings (a fast meter at 10 Hz) or changes again in that
+  time is answered too: only the part not answered yet.
 
 :func:`decide` turns the user mode, the plan and the economics into one
 instruction for this second.
@@ -38,6 +44,8 @@ class PIConfig:
     settle_s: float = 3.0
     settle_step_w: float = 300.0
     restart_gap_s: float = 5.0
+    fast_step_w: float = 0.0  # 0: off (no fast meter: the measurement lags, a jump would overshoot)
+    fast_hold_s: float = 1.0
 
 
 @dataclass(slots=True)
@@ -46,6 +54,8 @@ class PIState:
     output: float = 0.0
     t: float = 0.0
     settle_until: float = 0.0
+    hold_until: float = 0.0
+    hold_error: float = 0.0  # the error the fast step answered (the meter still shows it during the hold)
 
 
 class ZeroGridController:
@@ -54,6 +64,7 @@ class ZeroGridController:
         self.state: PIState | None = None
         self.last_error = 0.0
         self.saturated = False
+        self.fast = False  # the last step was a fast step
 
     def reset(self, now: float, start_w: float, error_w: float = 0.0) -> None:
         c = self.config
@@ -79,11 +90,31 @@ class ZeroGridController:
         if abs(error) <= c.deadband_w:
             error = 0.0
         self.last_error = error
+        self.fast = False
         s = self.state
         if s is None or now - s.t > c.restart_gap_s or now <= s.t - 1:
             self.reset(now, max(-max_discharge_w, min(max_charge_w, feedback_w)), error)
             s = self.state
         assert s is not None
+        holding = now < s.hold_until
+        # during a hold the meter still shows the error the fast step answered: only what came on top counts
+        new_error = error - s.hold_error if holding else error
+        if c.fast_step_w > 0 and abs(new_error) >= c.fast_step_w:
+            out = min(max_charge_w, max(-max_discharge_w, s.output - new_error))
+            if abs(out - s.output) >= c.fast_step_w / 2:  # not when the battery is at its limit already
+                self.fast = True
+                self.saturated = False
+                s.hold_error = (s.hold_error if holding else 0.0) + (s.output - out)
+                s.integral = s.output = out
+                s.t = now
+                s.hold_until = now + c.fast_hold_s
+                s.settle_until = s.hold_until + c.settle_s
+                return out
+        if holding:  # a fast step is on its way: the meter does not show its answer yet
+            s.output = min(max_charge_w, max(-max_discharge_w, s.output))
+            s.integral, s.t = s.output, now
+            return s.output
+        s.hold_error = 0.0
         dt = min(3.0, max(0.2, now - s.t))
         settling = now < s.settle_until
         integral = s.integral if settling else s.integral - c.ki * error * dt

@@ -369,3 +369,47 @@ def test_care_mode_in_the_control():
     assert d.max_charge_w == 3000  # the sun fills it: allowed
     d = decide(BatteryInputs(MODE_ZERO_GRID, **base))
     assert d.max_discharge_w == 0 and d.reason == "care_floor"
+
+
+def _run_step(fast_step_w: float) -> list[float]:
+    """A 2000 W load switches on; the battery follows its setpoint 1 s later. Grid power per second."""
+    pi = ZeroGridController(PIConfig(kp=0.7, ki=0.09, max_step_w_per_s=1200, settle_s=2, fast_step_w=fast_step_w,
+                                     fast_hold_s=1.5))
+    setpoint, actual, grid = 0.0, 0.0, []
+    for t in range(1, 40):
+        house = 2400.0 if t >= 5 else 400.0
+        g = house + actual
+        grid.append(g)
+        new = pi.step(float(t), g, setpoint, 3000, 3000)
+        actual, setpoint = setpoint, new  # one second of reaction time
+    return grid
+
+
+def test_pi_fast_step_answers_a_jump_at_once():
+    slow, fast = _run_step(0), _run_step(300)
+    # without a fast step the rate limit and the integral take seconds; with it the jump is gone after the reaction time
+    assert abs(fast[6]) < 50 and abs(slow[6]) > 500
+    # and it stays at zero: no overshoot, no oscillation
+    assert max(abs(g) for g in fast[6:]) < 50
+    assert sum(abs(g) for g in fast[4:20]) < sum(abs(g) for g in slow[4:20]) / 2
+
+
+def test_pi_fast_step_holds_while_the_battery_reacts():
+    pi = ZeroGridController(PIConfig(fast_step_w=300, fast_hold_s=2, settle_s=0))
+    assert pi.step(1.0, 1000, 0, 3000, 3000) == -1000 and pi.fast
+    # the meter does not show the answer yet: no second correction on top
+    assert pi.step(2.0, 1000, -1000, 3000, 3000) == -1000 and not pi.fast
+    # small errors: normal control
+    assert -1100 < pi.step(4.0, 50, -1000, 3000, 3000) < -1000 and not pi.fast
+
+
+def test_pi_fast_step_follows_a_rise_over_several_readings():
+    """A fast meter at 10 Hz: the load rises over three readings; each part is answered, nothing twice."""
+    pi = ZeroGridController(PIConfig(fast_step_w=300, fast_hold_s=1.5, settle_s=0))
+    pi.step(0.0, 0, 0, 3000, 3000)
+    assert pi.step(1.0, 400, 0, 3000, 3000) == -400  # first reading of the rise
+    assert pi.step(1.1, 650, -400, 3000, 3000) == -400  # +250 on top: below the step, held
+    assert pi.step(1.2, 1500, -400, 3000, 3000) == -1500  # +1100 on top of what was answered
+    assert pi.step(1.4, 1500, -1500, 3000, 3000) == -1500  # the battery has not answered yet: no second time
+    # the load switches off again during the hold: answered at once too
+    assert pi.step(1.6, 0, -1500, 3000, 3000) == 0

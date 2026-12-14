@@ -12,11 +12,14 @@ meter"). It keeps the safety features of the proven Node-RED version:
   ``settle_s`` seconds (battery response + meter delay), so a lagging meter
   does not wind the controller up and cause oscillation;
 * **fast step** (with a fast grid meter): a jump of at least ``fast_step_w``
-  is answered at once with the whole correction, past the rate limit, and the
-  output is then held for ``fast_hold_s`` (the battery's reaction time) so
-  the meter can see the answer before the controller acts again. A load that
-  rises over several readings (a fast meter at 10 Hz) or changes again in that
-  time is answered too: only the part not answered yet.
+  is answered at once with the whole correction, past the rate limit. The
+  output is then held until the meter shows the answer (most of the error
+  gone), at most a few times ``fast_hold_s``: batteries answer sooner or later
+  than their set reaction time, and the answer arriving must never be taken
+  for a new jump. While waiting, a reading between "not answered yet" and
+  "answered" is the battery reacting; only a change beyond that band (a load
+  rising over several readings of a 10 Hz meter, or another load) is
+  answered too, and only that part.
 
 :func:`decide` turns the user mode, the plan and the economics into one
 instruction for this second.
@@ -45,7 +48,7 @@ class PIConfig:
     settle_step_w: float = 300.0
     restart_gap_s: float = 5.0
     fast_step_w: float = 0.0  # 0: off (no fast meter: the measurement lags, a jump would overshoot)
-    fast_hold_s: float = 1.0
+    fast_hold_s: float = 1.0  # the battery's reaction time; a fast step waits for its answer at most a few times this
 
 
 @dataclass(slots=True)
@@ -55,7 +58,7 @@ class PIState:
     t: float = 0.0
     settle_until: float = 0.0
     hold_until: float = 0.0
-    hold_error: float = 0.0  # the error the fast step answered (the meter still shows it during the hold)
+    hold_error: float = 0.0  # the error the fast steps answered (the meter shows it until the battery has reacted)
 
 
 class ZeroGridController:
@@ -96,25 +99,34 @@ class ZeroGridController:
             self.reset(now, max(-max_discharge_w, min(max_charge_w, feedback_w)), error)
             s = self.state
         assert s is not None
-        holding = now < s.hold_until
-        # during a hold the meter still shows the error the fast step answered: only what came on top counts
-        new_error = error - s.hold_error if holding else error
+        holding = now < s.hold_until and s.hold_error != 0.0
+        if not holding:
+            s.hold_error = 0.0
+        # waiting for a fast step's answer: anything between "not answered" (the whole hold_error) and "answered"
+        # (0) is the battery reacting; only what lies beyond that band is new
+        lo, hi = sorted((0.0, s.hold_error))
+        new_error = error - min(hi, max(lo, error))
         if c.fast_step_w > 0 and abs(new_error) >= c.fast_step_w:
             out = min(max_charge_w, max(-max_discharge_w, s.output - new_error))
             if abs(out - s.output) >= c.fast_step_w / 2:  # not when the battery is at its limit already
                 self.fast = True
                 self.saturated = False
-                s.hold_error = (s.hold_error if holding else 0.0) + (s.output - out)
+                if not holding:
+                    s.hold_until = now + max(2 * c.fast_hold_s, c.fast_hold_s + 3.0)
+                s.hold_error += s.output - out
                 s.integral = s.output = out
                 s.t = now
-                s.hold_until = now + c.fast_hold_s
                 s.settle_until = s.hold_until + c.settle_s
                 return out
-        if holding:  # a fast step is on its way: the meter does not show its answer yet
-            s.output = min(max_charge_w, max(-max_discharge_w, s.output))
-            s.integral, s.t = s.output, now
-            return s.output
-        s.hold_error = 0.0
+        if holding:
+            if abs(error) > max(c.fast_step_w / 2, 0.2 * abs(s.hold_error)):
+                # the meter does not show the answer yet: hold, no second correction on top
+                s.output = min(max_charge_w, max(-max_discharge_w, s.output))
+                s.integral, s.t = s.output, now
+                return s.output
+            # answered: normal control again, the integral frozen while the battery settles
+            s.hold_until, s.hold_error = 0.0, 0.0
+            s.settle_until = now + c.settle_s
         dt = min(3.0, max(0.2, now - s.t))
         settling = now < s.settle_until
         integral = s.integral if settling else s.integral - c.ki * error * dt

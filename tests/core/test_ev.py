@@ -188,3 +188,15 @@ def test_reaction_time_learned_from_steps():
     s = ReactionLearner()
     s.restore(r.to_dict())
     assert s.value == 11.0
+
+
+def test_soc_estimate_of_a_car_away_counts_nothing():
+    """Two cars at one charger: the energy for the other car does not count for this one."""
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(10.0)
+    est.reading(0, 40)
+    est.meter(15.0)  # +5 for this car
+    est.idle_meter(25.0)  # 10 kWh to another car
+    est.meter(27.0)  # +2 for this car again
+    assert abs(est.delivered_kwh - 7.0) < 1e-9
+    assert abs(est.soc - 54.0) < 1e-9

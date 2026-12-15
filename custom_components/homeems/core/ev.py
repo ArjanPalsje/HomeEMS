@@ -78,6 +78,18 @@ class SocEstimator:
             self.anchor_meter_kwh = kwh
         self.last_meter_kwh = kwh
 
+    def idle_meter(self, kwh: float | None) -> None:
+        """The charger's meter while another car charges: follow it without counting it for this car."""
+        if kwh is None:
+            return
+        last = self.last_meter_kwh
+        if last is not None and kwh < last - 1e-6 and kwh > last * 0.5:
+            return  # a dip, see meter()
+        if self.anchor_meter_kwh is not None and last is not None:
+            self.anchor_meter_kwh += kwh - last  # what it counted stays the same
+        self.last_meter_kwh = kwh
+        self._last_power_t = None  # nothing integrated over the time it was away
+
     def power(self, t: float, watts: float | None) -> None:
         """Charger power, integrated when no energy meter is used."""
         if watts is None:

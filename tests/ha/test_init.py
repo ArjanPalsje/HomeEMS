@@ -1478,3 +1478,52 @@ async def test_charging_on_past_an_estimated_target(hass: HomeAssistant, entry: 
     await tick("0")
     assert not ch.charge_on and ch.reason == "target_reached"
     assert hass.states.get(sw).state == "off"
+
+
+async def test_each_tag_is_a_car_with_its_own_state_of_charge(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Two cars at one charger, told apart by the tag they charge with: each counts only its own energy."""
+    car = {"vehicle_tag_entity": "select.goe_trx", "ev_charge_efficiency": 1.0}
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS", options=OPTIONS,
+        subentries_data=[
+            ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
+            ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None,
+                               data={**car, "name": "Tesla", "vehicle_tag": "1", "ev_capacity_kwh": 50}),
+            ConfigSubentryData(subentry_type="vehicle", title="Leaf", unique_id=None,
+                               data={**car, "name": "Leaf", "vehicle_tag": "2", "ev_capacity_kwh": 40}),
+        ],
+    )
+    e.add_to_hass(hass)
+    hass.states.async_set("select.goe_trx", "null")
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    tesla, leaf = (next(v for v in rt.vehicles.values() if v.name == n) for n in ("Tesla", "Leaf"))
+    assert tesla.charger_id == leaf.charger_id == ch.subentry_id  # one charger: no need to name it
+
+    async def tick(tag: str, kwh: float) -> None:
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass, grid_w=300)
+        hass.states.async_set("select.goe_trx", tag)
+        hass.states.async_set("sensor.charger_energy", str(kwh), {"unit_of_measurement": "kWh"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    await tick("1", 1000)
+    assert ch.car is tesla and ch.soc is tesla.soc
+    rt.update_vehicle(tesla.subentry_id, manual_soc=40)
+    await tick("1", 1005)  # 5 kWh into the Tesla
+    assert tesla.soc.soc == pytest.approx(50.0)
+    await tick("2", 1005)
+    assert ch.car is leaf
+    rt.update_vehicle(leaf.subentry_id, manual_soc=60)
+    await tick("2", 1009)  # 4 kWh into the Leaf
+    assert leaf.soc.soc == pytest.approx(70.0)
+    assert tesla.soc.soc == pytest.approx(50.0)  # the Tesla counts none of it
+    await tick("1", 1010)
+    assert ch.car is tesla and tesla.soc.soc == pytest.approx(52.0)
+    # its own sensor, the charger's payload
+    ent = next(x.entity_id for x in er.async_entries_for_config_entry(er.async_get(hass), e.entry_id)
+               if x.translation_key == "vehicle_soc" and x.config_subentry_id == tesla.subentry_id)
+    assert float(hass.states.get(ent).state) == pytest.approx(52.0)
+    assert ch.energy_needed_kwh() == pytest.approx((ch.target_soc - 52.0) / 100 * 50 / 1.0)

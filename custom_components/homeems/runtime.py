@@ -64,7 +64,7 @@ from .const import (
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES,
     CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY,
-    SUBENTRY_CHARGER, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
+    SUBENTRY_CHARGER, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY, CONF_EV_SOC_ENTITY, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
     CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
@@ -215,6 +215,17 @@ class ChargerRuntime:
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
     base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
     reaction: ReactionLearner = field(default_factory=ReactionLearner)  # the reaction time seen in normal control
+    own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
+    car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
+
+    def __post_init__(self) -> None:
+        if self.own_soc is None:
+            self.own_soc = self.soc
+
+    @property
+    def car_conf(self) -> dict:
+        """The settings of the car charging now: capacity, efficiency."""
+        return self.car.conf if self.car is not None else self.conf
 
     @property
     def phases(self) -> int:
@@ -222,12 +233,35 @@ class ChargerRuntime:
 
     def energy_needed_kwh(self) -> float:
         soc = self.soc.soc
-        cap = _f(self.conf, CONF_EV_CAPACITY_KWH)
-        eff = max(0.5, min(1.0, _f(self.conf, CONF_EV_EFFICIENCY)))
+        cap = _f(self.car_conf, CONF_EV_CAPACITY_KWH)
+        eff = max(0.5, min(1.0, _f(self.car_conf, CONF_EV_EFFICIENCY)))
         if soc is None or cap <= 0:
             # without a state of charge: the charge target in kWh, less what this session already charged
             return max(0.0, self.energy_target_kwh - self.session_kwh)
         return max(0.0, (self.target_soc - soc) / 100 * cap / eff)
+
+
+@dataclass
+class VehicleRuntime:
+    """A car of its own at a charger, told apart by the tag (card) it charges with: its own capacity and state of
+    charge, estimated between its own readings from the energy that went into it."""
+
+    subentry_id: str
+    name: str
+    conf: dict
+    soc: SocEstimator
+    charger_id: str | None
+    tag_entity: str | None
+    tag: str
+
+    def charges_now(self, hass: HomeAssistant) -> bool:
+        st = hass.states.get(self.tag_entity or "")
+        return st is not None and _norm_tag(st.state) == _norm_tag(self.tag) != ""
+
+
+def _norm_tag(value: Any) -> str:
+    v = str(value if value is not None else "").strip().lower()
+    return "" if v in ("unknown", "unavailable", "none", "null") else v
 
 
 def _r3(v: float | None) -> float | None:
@@ -417,6 +451,7 @@ class HomeEMSRuntime:
         self._cons_learned: tuple[ConsumptionSettings, dict] | None = None
         self.battery: BatteryRuntime | None = None
         self.chargers: dict[str, ChargerRuntime] = {}
+        self.vehicles: dict[str, VehicleRuntime] = {}
         self.appliances: dict[str, ApplianceRuntime] = {}
         self.loads: dict[str, FlexRuntime] = {}
         self.monitors: dict[str, MonitorRuntime] = {}
@@ -478,6 +513,15 @@ class HomeEMSRuntime:
                 self.battery = self._battery_runtime(sub)
             elif sub.subentry_type == SUBENTRY_CHARGER:
                 self.chargers[sub.subentry_id] = self._charger_runtime(sub)
+            elif sub.subentry_type == SUBENTRY_VEHICLE:
+                conf = {**DEFAULTS, **sub.data}
+                self.vehicles[sub.subentry_id] = VehicleRuntime(
+                    sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, conf,
+                    SocEstimator(_f(conf, CONF_EV_CAPACITY_KWH), _f(conf, CONF_EV_EFFICIENCY)),
+                    conf.get(CONF_VEHICLE_CHARGER), conf.get(CONF_VEHICLE_TAG_ENTITY), str(conf.get(CONF_VEHICLE_TAG) or ""))
+        for v in self.vehicles.values():  # one charger: a car need not name it
+            if v.charger_id not in self.chargers and len(self.chargers) == 1:
+                v.charger_id = next(iter(self.chargers))
             elif sub.subentry_type == SUBENTRY_APPLIANCE and sub.data.get(CONF_KIND) == KIND_MONITOR:
                 self.monitors[sub.subentry_id] = MonitorRuntime(sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, dict(sub.data))
             elif sub.subentry_type == SUBENTRY_APPLIANCE:
@@ -1781,15 +1825,28 @@ class HomeEMSRuntime:
         ch.connected = ch.adapter.connected()
         if ch.connected and not ch.was_connected:
             ch.session_kwh = 0.0  # a new charging session
+            self._set_car(ch, None)  # which car: its tag tells (often a moment after plugging in)
         if ch.connected != ch.was_connected:
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
         ch.was_connected = ch.connected
+        if ch.connected:
+            self._pick_car(ch)
         self._apply_charger_max(ch)
         soc, reported = ch.adapter.soc()
-        ch.soc.reading(now, soc, reported)
-        ch.soc.meter(ch.adapter.energy_kwh())
+        ch.own_soc.reading(now, soc, reported)
+        cars = self._cars_of(ch)
+        for car in cars:
+            if car.conf.get(CONF_EV_SOC_ENTITY):  # each car's own reading, also while it is away
+                car.soc.reading(now, read(self.hass, car.conf[CONF_EV_SOC_ENTITY]),
+                                reported_at(self.hass.states.get(car.conf[CONF_EV_SOC_ENTITY])))
+        kwh = ch.adapter.energy_kwh()
         power = ch.adapter.power_w()
-        ch.soc.power(now, power)
+        for est in [ch.own_soc] + [car.soc for car in cars]:
+            if est is ch.soc:
+                est.meter(kwh)
+                est.power(now, power)
+            else:
+                est.idle_meter(kwh)  # the energy goes to the car charging now, not to this one
         self._learn_reaction(now, ch, power)
         if not ch.adopted:
             ch.adopted = True
@@ -1860,6 +1917,23 @@ class HomeEMSRuntime:
         free = self._free_for_charger(now, ch, phase_i)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
+
+    def _cars_of(self, ch: ChargerRuntime) -> list[VehicleRuntime]:
+        return [v for v in self.vehicles.values() if v.charger_id == ch.subentry_id]
+
+    def _pick_car(self, ch: ChargerRuntime) -> None:
+        """The car plugged in, by the tag it charges with; none matching: the one known stays."""
+        car = next((v for v in self._cars_of(ch) if v.charges_now(self.hass)), None)
+        if car is not None:
+            self._set_car(ch, car)
+
+    def _set_car(self, ch: ChargerRuntime, car: VehicleRuntime | None) -> None:
+        if ch.car is car:
+            return
+        ch.car = car
+        ch.soc = car.soc if car is not None else ch.own_soc
+        self.request_replan()
+        self._schedule_save()
 
     def _adopt_charging(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
         """A car charging when HomeEMS starts (a restart, a reload, an update): carry on at the current it has,
@@ -2773,7 +2847,7 @@ class HomeEMSRuntime:
             else:
                 deadline = None
             if ch.mode == EV_MODE_SOLAR:
-                needed = max(needed, (100 - (ch.soc.soc or 0)) / 100 * _f(ch.conf, CONF_EV_CAPACITY_KWH))
+                needed = max(needed, (100 - (ch.soc.soc or 0)) / 100 * _f(ch.car_conf, CONF_EV_CAPACITY_KWH))
             out.append(EVInput(
                 ch.subentry_id, EVPlanRequest(needed, deadline, min_w, max_w, solar_only,
                                               price_cap=ch.price_cap if ch.price_cap > 0 else None),
@@ -3228,6 +3302,8 @@ class HomeEMSRuntime:
             self.battery.buffer = None
             led = b.get("ledger") or {}
             self.battery.ledger = ChargeCostLedger(led.get("energy_kwh", 0.0), led.get("cost", 0.0))
+        for sid, v in self.vehicles.items():
+            v.soc.restore(((data.get("vehicles") or {}).get(sid) or {}).get("soc") or {})
         for sid, ch in self.chargers.items():
             c = (data.get("chargers") or {}).get(sid, {})
             ch.mode = c.get("mode", ch.mode)
@@ -3247,7 +3323,10 @@ class HomeEMSRuntime:
             self._apply_charger_max(ch)
             if c.get("departure"):
                 ch.departure = _parse_time(c["departure"], "07:00:00")
-            ch.soc.restore(c.get("soc") or {})
+            ch.own_soc.restore(c.get("soc") or {})
+            car = self.vehicles.get(c.get("car") or "")
+            if car is not None and car.charger_id == sid:
+                ch.car, ch.soc = car, car.soc
         for sid, app in self.appliances.items():
             a = (data.get("appliances") or {}).get(sid, {})
             if a.get("job"):
@@ -3307,9 +3386,11 @@ class HomeEMSRuntime:
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
-                      "soc": ch.soc.to_dict(), "reaction": ch.reaction.to_dict()}
+                      "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
+                      "reaction": ch.reaction.to_dict()}
                 for sid, ch in self.chargers.items()
             },
+            "vehicles": {sid: {"soc": v.soc.to_dict()} for sid, v in self.vehicles.items()},
             "appliances": {
                 sid: {"job": app.job.to_dict() if app.job else None, "learned": app.learned.runs,
                       "auto_schedule": app.auto_schedule,
@@ -3382,6 +3463,14 @@ class HomeEMSRuntime:
             else:
                 setattr(ch, key, value)
         self._apply_charger_max(ch)
+        self.request_replan()
+        self._schedule_save()
+        self._notify()
+
+    def update_vehicle(self, subentry_id: str, manual_soc: float | None = None) -> None:
+        v = self.vehicles[subentry_id]
+        if manual_soc is not None:
+            v.soc.manual(time.time(), float(manual_soc))
         self.request_replan()
         self._schedule_save()
         self._notify()

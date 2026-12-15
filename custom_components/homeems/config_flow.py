@@ -26,7 +26,7 @@ from .const import (
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_PRESETS,
-    SUBENTRY_SOLAR,
+    SUBENTRY_SOLAR, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY,
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
     CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
@@ -370,6 +370,7 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
             SUBENTRY_BATTERY: BatterySubentryFlow,
             SUBENTRY_CHARGER: ChargerSubentryFlow,
             SUBENTRY_APPLIANCE: ApplianceSubentryFlow,
+            SUBENTRY_VEHICLE: VehicleSubentryFlow,
         }
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -875,6 +876,49 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
         if enable.split(".")[0] in ("select", "input_select") and not (data.get(CONF_ENABLE_ON) and data.get(CONF_ENABLE_OFF)):
             errors[CONF_ENABLE_ENTITY] = "enable_options_required"
         return errors
+
+
+class VehicleSubentryFlow(_DeviceSubentryFlow):
+    """A car of its own at a charger, told apart by the tag (card) it charges with: its own state of charge."""
+
+    name_key = "vehicle"
+    name_fallback = "Car"
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        # the tag entity: one that says which card started the charging (go-e: "trx"); its state now is the tag of
+        # the car plugged in, a good guess for the car being set up
+        tag = next((s.entity_id for s in self.hass.states.async_all(["select", "sensor"])
+                    if s.entity_id.endswith("_trx")), None)
+        if tag:
+            self._data[CONF_VEHICLE_TAG_ENTITY] = tag
+            now = self.hass.states.get(tag)
+            if now is not None and now.state not in ("unknown", "unavailable", "null", "none", "0", ""):
+                self._data[CONF_VEHICLE_TAG] = now.state
+        chargers = self._chargers()
+        if chargers:
+            self._data[CONF_VEHICLE_CHARGER] = chargers[0].subentry_id
+        return await self.async_step_details()
+
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        chargers = [sel.SelectOptionDict(value=s.subentry_id, label=s.title) for s in self._chargers()]
+        return _layout({
+            vol.Required(CONF_NAME, default=name): TEXT,
+            **({_req(CONF_VEHICLE_CHARGER, c): sel.SelectSelector(sel.SelectSelectorConfig(
+                options=chargers, mode=sel.SelectSelectorMode.DROPDOWN))} if len(chargers) > 1 else {}),
+            vol.Required(CONF_VEHICLE_TAG_ENTITY, **({"default": c[CONF_VEHICLE_TAG_ENTITY]} if c.get(CONF_VEHICLE_TAG_ENTITY) else {})):
+                _ent(["sensor", "select", "input_select", "input_text"]),
+            vol.Required(CONF_VEHICLE_TAG, **({"default": str(c[CONF_VEHICLE_TAG])} if c.get(CONF_VEHICLE_TAG) else {})): TEXT,
+            vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
+            _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
+            _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
+        })
+
+    def _validate(self, data: dict[str, Any]) -> dict[str, str]:
+        if not str(data.get(CONF_VEHICLE_TAG) or "").strip():
+            return {CONF_VEHICLE_TAG: "tag_required"}
+        if CONF_VEHICLE_CHARGER not in data and self._chargers():
+            data[CONF_VEHICLE_CHARGER] = self._chargers()[0].subentry_id
+        return {}
 
 
 class ApplianceSubentryFlow(_DeviceSubentryFlow):

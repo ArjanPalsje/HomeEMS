@@ -43,6 +43,27 @@ class ChargerNumber(HomeEMSEntity, NumberEntity):
         self.runtime.update_charger(self.subentry_id, **{self._attr_name_attr: value})
 
 
+class VehicleSocNumber(HomeEMSEntity, NumberEntity):
+    """A car without a state of charge sensor: its state of charge entered by hand (the estimate goes on from it)."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_device_class = NumberDeviceClass.BATTERY
+    _attr_native_min_value, _attr_native_max_value, _attr_native_step = 0, 100, 1
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        v = rt.vehicles[sid]
+        super().__init__(rt, "vehicle_manual_soc", sid, v.name, "Car")
+
+    @property
+    def native_value(self) -> float | None:
+        soc = self.runtime.vehicles[self.subentry_id].soc.soc
+        return round(soc, 1) if soc is not None else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.runtime.update_vehicle(self.subentry_id, manual_soc=value)
+
+
 class LoadNumber(HomeEMSEntity, NumberEntity):
     """Comfort temperature or running hours per day of a flexible load."""
 
@@ -142,6 +163,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         if not c.conf.get(CONF_EV_SOC_ENTITY):
             entities.append(ChargerNumber(rt, sid, "ev_manual_soc", "manual_soc", PERCENTAGE, 100))
         async_add_entities(entities, config_subentry_id=sid)
+    for sid, v in rt.vehicles.items():
+        if not v.conf.get(CONF_EV_SOC_ENTITY):
+            async_add_entities([VehicleSocNumber(rt, sid)], config_subentry_id=sid)
     for sid, fl in rt.loads.items():
         entities: list[NumberEntity] = []
         if fl.thermal and not fl.conf.get(CONF_COMFORT_ENTITY):

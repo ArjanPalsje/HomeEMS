@@ -26,6 +26,7 @@ STORAGE_VERSION = 1
 SUBENTRY_BATTERY = "battery"
 SUBENTRY_CHARGER = "ev_charger"
 SUBENTRY_APPLIANCE = "appliance"
+SUBENTRY_VEHICLE = "vehicle"  # a car of its own (by the tag it charges with): its own state of charge
 SUBENTRY_SOLAR = "solar"  # the solar panels: their meter, forecast and inverter limit
 
 # ---------------------------------------------------------------- grid
@@ -290,6 +291,9 @@ CONF_CURRENT_WRITE_INTERVAL_S = "current_write_interval_s"
 CONF_EV_CAPACITY_KWH = "ev_capacity_kwh"
 CONF_EV_SOC_ENTITY = "ev_soc_entity"
 CONF_EV_EFFICIENCY = "ev_charge_efficiency"
+CONF_VEHICLE_CHARGER = "vehicle_charger"  # a car: the charger it charges at
+CONF_VEHICLE_TAG_ENTITY = "vehicle_tag_entity"  # a car: the entity that tells which tag (card) started the charging
+CONF_VEHICLE_TAG = "vehicle_tag"  # a car: the state of that entity when this car charges
 CONF_DEFAULT_TARGET_SOC = "default_target_soc"
 CONF_DEFAULT_DEPARTURE = "default_departure"
 CONF_BATTERY_MAY_SUPPLY = "battery_may_supply"

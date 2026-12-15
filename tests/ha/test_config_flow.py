@@ -387,3 +387,31 @@ async def test_saved_solar_forecast_entry_that_is_not_loaded(recorder_mock, hass
         "solar_forecast": {"solar_forecast_entries": ["gone"], "solar_combine": "mean", "solar_scale": 1.0},
         "solar_limit": {}, "measurement": {"solar_delay_s": 5, "solar_fast_delay_s": 0.5}})
     assert result["type"] == "abort" and result["reason"] == "reconfigure_successful"
+
+
+async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> None:
+    """A car: its tag entity found (go-e "trx") and the tag in use now filled in; the charger set for it."""
+    from homeassistant.config_entries import ConfigSubentryData  # noqa: PLC0415
+
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1},
+                            subentries_data=[ConfigSubentryData(subentry_type="ev_charger", title="Driveway",
+                                                                data={"current_entity": "number.c"}, unique_id=None)])
+    entry.add_to_hass(hass)
+    hass.states.async_set("select.goe_123_trx", "2", {"options": ["null", "0", "1", "2"]})
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "vehicle"), context={"source": "user"})
+    assert result["step_id"] == "details"
+    keys = {str(k): k for k in result["data_schema"].schema}
+    assert "vehicle_charger" not in keys  # one charger: nothing to choose
+    assert keys["vehicle_tag_entity"].default() == "select.goe_123_trx" and keys["vehicle_tag"].default() == "2"
+    bad = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+        "name": "Leaf", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": " ", "ev_capacity_kwh": 40,
+        "ev_charge_efficiency": 0.9})
+    assert bad["errors"] == {"vehicle_tag": "tag_required"}
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(bad["flow_id"], {
+            "name": "Leaf", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": "2", "ev_capacity_kwh": 40,
+            "ev_charge_efficiency": 0.9})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "vehicle")
+    charger = next(s for s in entry.subentries.values() if s.subentry_type == "ev_charger")
+    assert sub.title == "Leaf" and sub.data["vehicle_tag"] == "2" and sub.data["vehicle_charger"] == charger.subentry_id

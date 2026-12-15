@@ -524,6 +524,13 @@ ATTR_DURATION = "duration"
 ATTR_ENERGY = "energy_kwh"
 ATTR_TARGET_SOC = "target_soc"
 ATTR_DEPARTURE = "departure"
+ATTR_DEPARTURE_DAY = "departure_day"
+
+# when the car must be charged: at the next departure time, a day later (this charge only), or no departure
+DEPARTURE_NEXT = "next"
+DEPARTURE_DAY_LATER = "day_later"
+DEPARTURE_NONE = "none"
+DEPARTURE_DAYS = [DEPARTURE_NEXT, DEPARTURE_DAY_LATER, DEPARTURE_NONE]
 ATTR_SOC = "soc"
 
 SERVICE_SCHEDULE = "schedule_appliance"

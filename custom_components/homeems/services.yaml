@@ -51,6 +51,11 @@ set_ev_target:
     departure:
       selector:
         time:
+    departure_day:
+      selector:
+        select:
+          translation_key: ev_departure_day
+          options: ["next", "day_later", "none"]
     mode:
       selector:
         select:

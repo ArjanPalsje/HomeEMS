@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_NAME, CONF_PV_LIMIT_ENTITY, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER, SOLAR_KEYS, SUBENTRY_SOLAR,
-    ATTR_DEPARTURE, ATTR_DURATION, ATTR_EARLIEST_START, ATTR_ENERGY, ATTR_FINISH_BY, ATTR_SOC, ATTR_TARGET_SOC,
+    ATTR_DEPARTURE, ATTR_DEPARTURE_DAY, DEPARTURE_DAYS, ATTR_DURATION, ATTR_EARLIEST_START, ATTR_ENERGY, ATTR_FINISH_BY, ATTR_SOC, ATTR_TARGET_SOC,
     DOMAIN, NAME, PLATFORMS, SERVICE_CANCEL, SERVICE_REPLAN, SERVICE_SCHEDULE, SERVICE_SET_EV_SOC,
     SERVICE_SAVE_REPORT, SERVICE_SET_EV_TARGET, VERSION,
 )
@@ -48,6 +48,7 @@ EV_TARGET_SCHEMA = vol.Schema({
     _DEVICE: cv.string,
     vol.Optional(ATTR_TARGET_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
     vol.Optional(ATTR_DEPARTURE): cv.time,
+    vol.Optional(ATTR_DEPARTURE_DAY): vol.In(DEPARTURE_DAYS),
     vol.Optional("mode"): vol.In(EV_MODES),
 })
 EV_SOC_SCHEMA = vol.Schema({_DEVICE: cv.string, vol.Required(ATTR_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))})
@@ -108,6 +109,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             values["target_soc"] = call.data[ATTR_TARGET_SOC]
         if ATTR_DEPARTURE in call.data:
             values["departure"] = call.data[ATTR_DEPARTURE]
+        if ATTR_DEPARTURE_DAY in call.data:
+            values["departure_day"] = call.data[ATTR_DEPARTURE_DAY]
         if "mode" in call.data:
             values["mode"] = call.data["mode"]
         runtime.update_charger(sub, **values)

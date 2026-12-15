@@ -90,7 +90,7 @@ const I18N = {
     // charger reasons
     c_not_connected: 'No car connected.', c_paused: 'Charging is paused. Resume to charge on in the chosen mode.', ev_pause: 'Pause charging', ev_paused_l: 'Paused', ev_pause_l: 'Pause', ev_resume: 'Resume charging', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', rt_title: 'Reaction test', rt_start: 'Start reaction test', rt_stop: 'Stop', rt_apply: 'Use {v} s as reaction time', rt_applied: 'Reaction time set to {v} s.', rt_about_battery: 'Sends the battery a fixed charge step, back to 0, a discharge step and back to 0, and measures on the fast meter how long it takes to follow. Takes 1–3 minutes.', rt_about_solar: 'Limits the inverter to half of what it produces now and then releases it, and measures on the fast meter how long it takes to follow. Needs at least 600 W of sun.', rt_about_charger: 'Raises the charging current a few amps from the minimum and lowers it again, and measures on the grid\'s fast meter how long the car takes to follow. A car must be charging.', rt_busy: 'Running: step {i} of {n} ({l})…', rt_step: 'Step', rt_change: 'Change', rt_dead: 'Dead time', rt_t90: 'To 90 %', rt_none: 'no reaction', rt_l_start: 'steady start', rt_l_charge: 'charge', rt_l_idle: 'back to 0', rt_l_discharge: 'discharge', rt_l_limit: 'limit', rt_l_release: 'release', rt_l_up: 'current up', rt_l_down: 'current down', rt_res_dead: 'Dead time (median)', rt_res_t90: 'Reaction time to 90 % (median)', rt_setting: 'Reaction time set now', rt_advice: 'Advised reaction time', rt_when: 'Measured {t}.', rt_end_failed: 'The test stopped: {r}', rt_end_stopped: 'The test was stopped.', rt_why_no_fast_meter: 'Only available with a fast meter: set one in the settings (battery: Battery power (fast meter); solar: Solar power (fast meter); charger: the grid\'s fast meter).', rt_why_no_pv_limit: 'Needs a limit entity (a number) for the inverter.', rt_why_no_pv_peak: 'Needs the inverter\'s peak power.', rt_why_shadow: 'Turn HomeEMS control on first (now in shadow mode).', rt_why_running: 'Another reaction test is running.', rt_why_mode_off: 'The battery is off.', rt_why_efficiency_test: 'An efficiency test is running.', rt_why_soc_unknown: 'The battery\'s state of charge is unknown.', rt_why_soc_edge: 'The battery is (nearly) empty or full.', rt_why_too_small: 'The battery\'s power is too small for the test.', rt_why_too_little_sun: 'Too little sun now (at least 600 W).', rt_why_not_connected: 'No car connected.', rt_why_no_room: 'Not enough room on the grid connection for the step.', rt_why_overload: 'The grid connection reached its limit.', rt_why_no_meter: 'The fast meter gave no values.', rt_why_no_result: 'No result to apply.', rt_why_stopped: 'stopped', rt_why_timeout: 'it took too long (the device stopped following).', rt_timed: 'Timed from the moment the setpoint was sent to the device.', rt_send: 'Sending took up to {v} s after the step began.', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
     c_full: 'Car is full.', c_solar: 'Charging with solar surplus.',
-    c_target_reached: 'Target reached.', car_now: 'Car', car_unknown: 'Unknown (no tag recognised)', car_soc: 'State of charge {n}', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
+    c_target_reached: 'Target reached.', car_now: 'Car', dep_next: 'Next departure', st_ready: 'Ready', scr_idle: 'Not plugged in', scr_charging: 'Charging', scr_charging_sub: 'Your car is charging at home.', scr_waiting: 'Plugged in', scr_paused: 'Paused', scr_done: 'Ready', scr_ring_idle: 'No car', soc_unknown_s: 'Unknown', scr_target: 'target {v}', scr_est: 'estimated', scr_speed: 'Charging speed', scr_left: 'Time remaining', scr_cost: 'Cost this session', scr_plan_idle: 'Smart charging', scr_plan_from: 'Planned from {t}', scr_plan_now: 'Charging now', scr_plan_none: 'Nothing planned', scr_rate: 'Electricity price', not_connected_t: 'Not plugged in', plug_in_hint: 'Plug in a car to charge', soc_est_l: 'State of charge · estimated', connected_t: 'Plugged in', soc_unknown: 'State of charge unknown', ses_for: 'in {t}', ses_sun_l: 'Sun', ses_sun_kwh: '{v} kWh from the sun', ses_ready: 'Ready', ses_ready_now: 'Now', ses_today: 'today', ev_mode_t: 'Charging mode', pc_peak: 'up to {v}', dep_day_later: 'A day later', dep_none: 'No departure', dep_at: 'Charged by {t}.', dep_none_l: 'No departure time: charges at the cheapest moments in the known prices.', sect_session: 'This session', ses_since: 'Connected', ses_kwh: 'Charged', ses_sun: '{v} from the sun', ses_cost: 'Cost', ses_avg: '{v}/kWh on average', dur_hm: '{h} h {m} min', dur_m: '{m} min', pc_soc: 'State of charge', pc_kwh: 'Charged (kWh)', pc_power: 'Charging power', pc_target: 'target {v}', pc_title: 'Plan: charging power and state of charge', car_unknown: 'Unknown (no tag recognised)', car_soc: 'State of charge {n}', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
     c_planned: 'Charging now: a planned cheap moment.', c_waiting_for_cheap_slot: 'Waiting for a cheaper moment.',
     // appliance status
     s_idle: 'Idle', s_waiting: 'Planned', s_starting: 'Starting', s_running: 'Running', s_done: 'Done', s_uncertain: 'Uncertain',
@@ -215,7 +215,7 @@ const I18N = {
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
     c_not_connected: 'Geen auto aangesloten.', c_paused: 'Laden is gepauzeerd. Hervat om verder te laden in de gekozen modus.', ev_pause: 'Laden pauzeren', ev_paused_l: 'Gepauzeerd', ev_pause_l: 'Pauze', ev_resume: 'Laden hervatten', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', rt_title: 'Reactietest', rt_start: 'Reactietest starten', rt_stop: 'Stoppen', rt_apply: '{v} s als reactietijd gebruiken', rt_applied: 'Reactietijd ingesteld op {v} s.', rt_about_battery: 'Geeft de accu een vaste laadstap, terug naar 0, een ontlaadstap en terug naar 0, en meet op de snelle meter hoe lang het volgen duurt. Duurt 1–3 minuten.', rt_about_solar: 'Begrenst de omvormer tot de helft van wat hij nu levert en geeft hem daarna weer vrij, en meet op de snelle meter hoe lang het volgen duurt. Vraagt minstens 600 W zon.', rt_about_charger: 'Zet de laadstroom een paar ampère boven het minimum en weer terug, en meet op de snelle netmeter hoe lang de auto erover doet. Er moet een auto laden.', rt_busy: 'Bezig: stap {i} van {n} ({l})…', rt_step: 'Stap', rt_change: 'Verandering', rt_dead: 'Dode tijd', rt_t90: 'Tot 90 %', rt_none: 'geen reactie', rt_l_start: 'rustige start', rt_l_charge: 'laden', rt_l_idle: 'terug naar 0', rt_l_discharge: 'ontladen', rt_l_limit: 'begrenzen', rt_l_release: 'vrijgeven', rt_l_up: 'stroom omhoog', rt_l_down: 'stroom omlaag', rt_res_dead: 'Dode tijd (mediaan)', rt_res_t90: 'Reactietijd tot 90 % (mediaan)', rt_setting: 'Ingestelde reactietijd', rt_advice: 'Geadviseerde reactietijd', rt_when: 'Gemeten {t}.', rt_end_failed: 'De test is gestopt: {r}', rt_end_stopped: 'De test is gestopt.', rt_why_no_fast_meter: 'Alleen beschikbaar met een snelle meter: stel er een in bij de instellingen (accu: Accuvermogen (snelle meter); zon: Zonnevermogen (snelle meter); laadpaal: de snelle netmeter).', rt_why_no_pv_limit: 'Vraagt een begrenzingsentiteit (een getal) voor de omvormer.', rt_why_no_pv_peak: 'Vraagt het piekvermogen van de omvormer.', rt_why_shadow: 'Zet eerst de HomeEMS-sturing aan (nu schaduwmodus).', rt_why_running: 'Er loopt al een andere reactietest.', rt_why_mode_off: 'De accu staat uit.', rt_why_efficiency_test: 'Er loopt een rendementstest.', rt_why_soc_unknown: 'De laadtoestand van de accu is onbekend.', rt_why_soc_edge: 'De accu is (bijna) leeg of vol.', rt_why_too_small: 'Het vermogen van de accu is te klein voor de test.', rt_why_too_little_sun: 'Nu te weinig zon (minstens 600 W).', rt_why_not_connected: 'Geen auto aangesloten.', rt_why_no_room: 'Te weinig ruimte op de netaansluiting voor de stap.', rt_why_overload: 'De netaansluiting bereikte zijn grens.', rt_why_no_meter: 'De snelle meter gaf geen waarden.', rt_why_no_result: 'Geen resultaat om toe te passen.', rt_why_stopped: 'gestopt', rt_why_timeout: 'het duurde te lang (het apparaat volgde niet meer).', rt_timed: 'Gemeten vanaf het moment dat het setpoint naar het apparaat is verzonden.', rt_send: 'Het verzenden duurde tot {v} s na het begin van de stap.', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
     c_full: 'Auto is vol.', c_solar: 'Laadt met zonne-overschot.',
-    c_target_reached: 'Doel bereikt.', car_now: 'Auto', car_unknown: 'Onbekend (geen tag herkend)', car_soc: 'Laadtoestand {n}', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
+    c_target_reached: 'Doel bereikt.', car_now: 'Auto', dep_next: 'Eerstvolgende', st_ready: 'Klaar', scr_idle: 'Niet aangesloten', scr_charging: 'Laden', scr_charging_sub: 'Je auto laadt thuis.', scr_waiting: 'Aangesloten', scr_paused: 'Gepauzeerd', scr_done: 'Klaar', scr_ring_idle: 'Geen auto', soc_unknown_s: 'Onbekend', scr_target: 'doel {v}', scr_est: 'geschat', scr_speed: 'Laadsnelheid', scr_left: 'Resterende tijd', scr_cost: 'Kosten deze sessie', scr_plan_idle: 'Slim laden', scr_plan_from: 'Gepland vanaf {t}', scr_plan_now: 'Laadt nu', scr_plan_none: 'Niets gepland', scr_rate: 'Stroomprijs', not_connected_t: 'Niet aangesloten', plug_in_hint: 'Sluit een auto aan om te laden', soc_est_l: 'Laadtoestand · geschat', connected_t: 'Aangesloten', soc_unknown: 'Laadtoestand onbekend', ses_for: 'in {t}', ses_sun_l: 'Zon', ses_sun_kwh: '{v} kWh van de zon', ses_ready: 'Klaar om', ses_ready_now: 'Nu', ses_today: 'vandaag', ev_mode_t: 'Laadmodus', pc_peak: 'tot {v}', dep_day_later: 'Een dag later', dep_none: 'Geen vertrek', dep_at: 'Geladen vóór {t}.', dep_none_l: 'Geen vertrektijd: laadt op de goedkoopste momenten binnen de bekende prijzen.', sect_session: 'Deze laadsessie', ses_since: 'Aangesloten', ses_kwh: 'Geladen', ses_sun: '{v} van de zon', ses_cost: 'Kosten', ses_avg: 'gem. {v}/kWh', dur_hm: '{h} u {m} min', dur_m: '{m} min', pc_soc: 'Laadtoestand', pc_kwh: 'Geladen (kWh)', pc_power: 'Laadvermogen', pc_target: 'doel {v}', pc_title: 'Planning: laadvermogen en laadtoestand', car_unknown: 'Onbekend (geen tag herkend)', car_soc: 'Laadtoestand {n}', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
     c_planned: 'Laadt nu: een gepland goedkoop moment.', c_waiting_for_cheap_slot: 'Wacht op een goedkoper moment.',
     s_idle: 'Inactief', s_waiting: 'Gepland', s_starting: 'Starten', s_running: 'Bezig', s_done: 'Klaar', s_uncertain: 'Onzeker',
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
@@ -311,12 +311,12 @@ const EV_MODES = ['off', 'solar', 'smart', 'normal', 'fast'];
 
 /* ------------------------------------------------------------------ shared data store */
 const Store = {
-  data: {}, sig: {}, pending: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
+  data: {}, sig: {}, pending: {}, again: {}, soon: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
   LIVE_MS: 1000,
   key(entryId) { return entryId || '_'; },
-  fetch(hass, entryId) {
+  fetch(hass, entryId, force = false) {
     const k = this.key(entryId);
-    if (this.pending[k]) return this.pending[k];
+    if (this.pending[k]) { if (force) this.again[k] = true; return this.pending[k]; }
     this.lastFetch[k] = Date.now();
     const msg = { type: 'homeems/plan' };
     if (entryId) msg.entry_id = entryId;
@@ -327,7 +327,7 @@ const Store = {
       this.sig[k] = sig; this.data[k] = d; this.emit(); return d;
     })
       .catch(e => { this.data[k] = { error: (e && (e.code || e.message)) || 'error' }; this.emit(); })
-      .finally(() => { delete this.pending[k]; });
+      .finally(() => { delete this.pending[k]; if (this.again[k]) { delete this.again[k]; this.fetch(hass, entryId); } });
     return this.pending[k];
   },
   // refetch when the plan sensor reports a new plan
@@ -350,10 +350,29 @@ const Store = {
       if (ha) ha.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: `HomeEMS: ${(err && err.message) || err}` }, bubbles: true, composed: true }));
       return;
     }
-    setTimeout(() => this.fetch(hass, entryId), 700);
-    setTimeout(() => this.fetch(hass, entryId), 2500);
+    this.fetch(hass, entryId, true); // the new value is in the data at once; the new plan follows a moment later
+    setTimeout(() => this.fetch(hass, entryId, true), 1200);
+    setTimeout(() => this.fetch(hass, entryId, true), 3000);
+  },
+  // quick clicks on + or −: shown at once, sent once the clicking stops (one change, one new plan)
+  actSoon(hass, entryId, key, domain, service, data) {
+    clearTimeout(this.soon[key]);
+    this.soon[key] = setTimeout(() => { delete this.soon[key]; this.act(hass, entryId, domain, service, data); }, 350);
   },
   emit() { for (const l of this.listeners) l(); },
+};
+
+// a value just chosen on a card, shown until the data has it (or a few seconds have passed)
+const Optim = {
+  m: {}, TTL: 8000,
+  set(id, v) { this.m[id] = { v, t: Date.now() }; },
+  has(id) { const o = this.m[id]; if (o && Date.now() - o.t > this.TTL) delete this.m[id]; return !!this.m[id]; },
+  pick(id, actual) {
+    if (!this.has(id)) return actual;
+    const v = this.m[id].v, same = typeof v === 'number' ? Math.abs(v - Number(actual)) < 1e-6 : String(v) === String(actual);
+    if (same && Date.now() - this.m[id].t > 1500) { delete this.m[id]; return actual; } // the data has it: done
+    return v;
+  },
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -697,6 +716,51 @@ const BASE_CSS = `
   .bar{height:6px;border-radius:3px;background:var(--divider-color,rgba(127,127,127,.2));position:relative;margin-top:6px}
   .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
   .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--primary-text-color)}
+  /* ---- the look of a native app: system font, grouped surfaces, segmented controls, switches and pill buttons ---- */
+  ha-card{--a-ink:#1d1d1f;--a-label:rgba(60,60,67,.6);--a-fill:rgba(118,118,128,.12);--a-fill2:rgba(118,118,128,.075);--a-sep:rgba(60,60,67,.14);
+    --a-knob:#fff;--a-blue:#007aff;--a-green:#34c759;--a-orange:#ff9500;--a-red:#ff3b30;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Inter","Segoe UI Variable","Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;letter-spacing:-.01em;border-radius:var(--ha-card-border-radius,22px);padding:18px}
+  ha-card.x-dark{--a-ink:#f5f5f7;--a-label:rgba(235,235,245,.6);--a-fill:rgba(118,118,128,.24);--a-fill2:rgba(118,118,128,.14);--a-sep:rgba(84,84,88,.55);
+    --a-knob:#636366;--a-blue:#0a84ff;--a-green:#30d158;--a-orange:#ff9f0a;--a-red:#ff453a}
+  .title{font-size:1.32em;font-weight:700;letter-spacing:-.022em}
+  .hdr{margin-bottom:14px}
+  .chip{font-weight:600;padding:5px 11px;background:var(--a-fill)}
+  .sub,.why,.legend,.tag{color:var(--a-label)}
+  .dv{border:none!important;background:var(--a-fill2);border-radius:18px!important}
+  .top .n{font-weight:600;letter-spacing:-.015em}
+  .top .k,.sect,.gh{font-weight:600;letter-spacing:.04em;color:var(--a-label)}
+  .big .v{font-weight:300!important;letter-spacing:-.035em;font-size:2.1em!important;font-variant-numeric:tabular-nums}
+  .seg{background:var(--a-fill)!important;border-radius:9px!important;padding:2px!important;gap:0!important;flex-wrap:nowrap!important}
+  .seg button{border-radius:7px!important;font-weight:500;color:var(--a-ink)!important;padding:6px 6px!important;transition:background .2s,box-shadow .2s;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .seg button.on{background:var(--a-knob)!important;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)!important;font-weight:600}
+  .seg button:hover:not(.on){background:transparent!important;opacity:.7}
+  .step{border:none!important;background:var(--a-fill);border-radius:9px!important;gap:0!important}
+  .step button{width:38px!important;color:var(--a-ink)!important}
+  .step button:first-child{border-right:.5px solid var(--a-sep)} .step button:last-child{border-left:.5px solid var(--a-sep)}
+  .step span{font-weight:600}
+  .tg{width:51px!important;height:31px!important;border-radius:16px!important;background:var(--a-fill)!important;transition:background .25s!important}
+  .tg::after{top:2px!important;left:2px!important;width:27px!important;height:27px!important;transition:left .25s cubic-bezier(.3,.7,.4,1.2)!important;
+    box-shadow:0 3px 8px rgba(0,0,0,.15),0 3px 1px rgba(0,0,0,.06)!important}
+  .tg.on{background:var(--a-green)!important} .tg.on::after{left:22px!important}
+  .btn{border:none!important;border-radius:999px!important;background:var(--a-fill)!important;color:var(--a-blue)!important;font-weight:600;padding:9px 16px!important;transition:transform .12s}
+  .btn:active{transform:scale(.97)}
+  .btn.pri{background:var(--a-blue)!important;color:#fff!important}
+  input[type=time],input[type=datetime-local],input[type=number],select{border:none!important;background:var(--a-fill)!important;border-radius:8px!important;font-weight:600;color:var(--a-ink)!important}
+  .bar{height:6px;background:var(--a-fill)}
+  details.fold{border-top:none;margin-top:2px;background:var(--a-fill2);border-radius:14px;padding:0 14px}
+  details.fold>summary{text-transform:none;letter-spacing:-.01em;font-size:.92em;font-weight:500;color:var(--a-ink);padding:12px 0;justify-content:space-between;flex-direction:row-reverse}
+  details.fold>summary::before{transform:rotate(-45deg);color:var(--a-label);width:7px;height:7px}
+  details.fold[open]>summary::before{transform:rotate(45deg)}
+  details.fold>.fb{padding:0 0 12px}
+  .tip,.stip{border:none!important;border-radius:12px!important;box-shadow:0 8px 24px rgba(0,0,0,.16),0 0 0 .5px var(--a-sep)!important;
+    background:color-mix(in srgb,var(--card-background-color,#fff) 86%,transparent)!important;-webkit-backdrop-filter:blur(20px) saturate(1.8);backdrop-filter:blur(20px) saturate(1.8)}
+  .ib{border-width:1.2px;font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-style:normal}
+  .ib.on{background:var(--a-blue);border-color:var(--a-blue)}
+  table th{font-weight:600;color:var(--a-label)} th,td{border-bottom:.5px solid var(--a-sep)}
+  .tile{border:none!important;background:var(--a-fill2);border-radius:16px!important;padding:10px 12px!important}
+  .etwrap{border:none!important;background:var(--a-fill2);border-radius:12px!important}
+  .pan button{border:none!important;background:var(--a-fill)!important;border-radius:999px!important;font-weight:600}
 `;
 
 // Options every card has: hide the title, the legend or the explanations, and scale the text.
@@ -743,6 +807,7 @@ class HomeEMSBase extends HTMLElement {
     c.classList.toggle('x-notitle', !!o.hide_title);
     c.classList.toggle('x-nolegend', !!o.hide_legend);
     c.classList.toggle('x-nodetail', !!o.hide_details);
+    c.classList.toggle('x-dark', this.dark);
     c.style.fontSize = k === 1 ? '' : `${k}em`;
     if (k === 1) return;
     // text inside charts has its own sizes: scale those too (a picture that sizes its own text opts out)
@@ -966,7 +1031,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
       devs.push(`<div class="dev"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span>
         <span class="m">${esc(f.s('e_' + c.mode))}${c.current_a ? ' · ' + f.n1(c.current_a) + ' A' : ''}</span>
         <span class="d">${esc(f.s('c_' + (c.reason || 'mode_off')))}${extra.length ? ' ' + esc(extra.join(' · ')) : ''}
-        ${c.soc != null ? this._socBar(c.soc, null, c.target_soc, p.devices) : ''}</span></div>`);
+        ${c.soc != null && c.connected ? this._socBar(c.soc, null, c.target_soc, p.devices) : ''}</span></div>`);
     }
     for (const l of d.loads || []) {
       const right = l.thermal && l.temperature != null ? f.temp(l.temperature) + (l.target != null ? ' → ' + f.temp(l.target) : '')
@@ -1551,15 +1616,16 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     for (const c of d.chargers) {
       const e = ent(c.id);
       const dep = !!c.departure;
-      const depVal = dep ? f.hm(c.departure) : '';
+      const depVal = c.departure_time || (dep ? f.hm(c.departure) : '');
       tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span><span class="k">${esc(c.connected ? '🔌' : '')}</span></div>
-        <div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${c.soc_estimated ? esc(f.s('soc_est')) : ''}${c.power_w ? ' · ' + esc(f.watt(c.power_w)) : ''}</span></div>
-        ${this._bar(c.soc, c.target_soc, p.devices)}
+        ${c.connected ? `<div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${c.soc_estimated ? esc(f.s('soc_est')) : ''}${c.power_w ? ' · ' + esc(f.watt(c.power_w)) : ''}</span></div>
+        ${this._bar(c.soc, c.target_soc, p.devices)}` : ''}
         <div class="why">${esc(f.s('c_' + (c.reason || 'mode_off')))}</div>
         ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
         ${e.ev_paused && c.connected ? `<div class="row"><span class="l">${esc(f.s(c.paused ? 'ev_paused_l' : 'ev_pause_l'))}</span><button class="btn" data-act="toggle|${e.ev_paused}|${!!c.paused}">${esc(f.s(c.paused ? 'ev_resume' : 'ev_pause'))}</button></div>` : ''}
-        ${this._fold('ev-' + c.id, f.s('sect_goal'), `<div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`) : esc(f.pct(c.target_soc))}</div>
-        <div class="row"><span class="l">${esc(f.s('dep'))}</span>${e.ev_departure ? `<input type="time" value="${esc(depVal)}" data-act="time|${e.ev_departure}">` : esc(depVal)}</div>`)}</div>`);
+        ${this._fold('ev-' + c.id, f.s('sect_goal'), `<div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc))}</div>
+        <div class="row"><span class="l">${esc(f.s('dep'))}</span>${e.ev_departure ? `<input type="time" value="${esc(depVal)}" data-act="time|${e.ev_departure}">` : esc(depVal)}</div>
+        ${e.ev_departure_day ? this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['none', f.s('dep_none')]], c.departure_day || 'next', `select|${e.ev_departure_day}`) : ''}`)}</div>`);
     }
     for (const l of d.loads || []) {
       const e = ent(l.id);
@@ -1568,10 +1634,10 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(l.name)}</span><span class="k">${esc(f.s('k_' + l.kind))}</span></div>
         <div class="big"><span class="v">${esc(main)}</span><span class="s">${esc(sub)}</span></div>
         <div class="why">${esc(f.load(l, d.active))}</div>
-        ${l.thermal && e.load_comfort_temperature && l.comfort != null ? `<div class="row"><span class="l">${esc(f.s('comfort'))}</span>${this._stepper(f.temp(l.comfort), `num|${e.load_comfort_temperature}|${l.comfort}|0.5|-50|100`)}</div>` : ''}
+        ${l.thermal && e.load_comfort_temperature && l.comfort != null ? `<div class="row"><span class="l">${esc(f.s('comfort'))}</span>${this._stepper(f.temp(l.comfort), `num|${e.load_comfort_temperature}|${l.comfort}|0.5|-50|100`, v => f.temp(v))}</div>` : ''}
         ${l.daily ? `<div class="row"><span class="l">${esc(f.s('run_today', { a: f.n1(l.run_today_h), b: f.n1(l.daily_hours) }))}</span><span class="l">${esc(f.s('run_left', { t: f.time(l.period_end) }))}</span></div>
           ${this._bar(l.daily_hours ? l.run_today_h / l.daily_hours * 100 : 0, null, p.devices)}
-          ${e.load_daily_hours ? `<div class="row"><span class="l">${esc(f.s('hours_day'))}</span>${this._stepper(f.n1(l.daily_hours) + ' h', `num|${e.load_daily_hours}|${l.daily_hours}|0.5|0|24`)}</div>` : ''}` : ''}
+          ${e.load_daily_hours ? `<div class="row"><span class="l">${esc(f.s('hours_day'))}</span>${this._stepper(f.n1(l.daily_hours) + ' h', `num|${e.load_daily_hours}|${l.daily_hours}|0.5|0|24`, v => f.n1(v) + ' h')}</div>` : ''}` : ''}
         ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span><button class="tg ${l.enabled ? 'on' : ''}" aria-pressed="${l.enabled}" data-act="toggle|${e.load_control}|${l.enabled}"></button></div>` : ''}</div>`);
     }
     for (const a of d.appliances) {
@@ -1653,8 +1719,8 @@ class HomeEMSDevicesCard extends HomeEMSBase {
   }
   _tradeRows(b, e, f) {
     return `${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}
-      ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`)}</div>` : ''}
-      ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`)}</div>` : ''}`;
+      ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`, v => f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v))}</div>` : ''}
+      ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`, v => f.pct(v))}</div>` : ''}`;
   }
   _isOn(entityId) { const st = this._hass.states[entityId]; return !!st && st.state === 'on'; }
   _fold(key, title, inner) { return inner ? `<details class="fold" data-fold="${esc(key)}"><summary>${esc(title)}</summary><div class="fb">${inner}</div></details>` : ''; }
@@ -1663,15 +1729,24 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     return `<div class="bar"><i style="width:${clamp(v, 0, 100)}%;background:${color}"></i>${target != null ? `<b style="left:calc(${clamp(target, 0, 100)}% - 1px)"></b>` : ''}</div>`;
   }
   _seg(options, current, act) {
+    current = Optim.pick(act.split('|')[1], current);
     return `<div class="seg" role="group">${options.map(([v, label]) => `<button class="${v === current ? 'on' : ''}" aria-pressed="${v === current}" data-act="${act}|${v}">${esc(label)}</button>`).join('')}</div>`;
   }
-  _stepper(label, act) {
+  _stepper(label, act, fmt) {
+    const a = act.split('|'), cur = Number(a[2]), v = Optim.pick(a[1], cur);
+    if (fmt && v !== cur) { a[2] = v; act = a.join('|'); label = fmt(v); }
     return `<span class="step"><button data-act="${act}|-" aria-label="−">−</button><span>${esc(label)}</span><button data-act="${act}|+" aria-label="+">+</button></span>`;
   }
   afterRender() {
     const run = (domain, service, data) => Store.act(this._hass, this.entryId, domain, service, data);
+    const show = (id, v) => { Optim.set(id, v); this.rerender(); };
     this.shadowRoot.querySelectorAll('[data-act]').forEach(el => {
       const a = el.dataset.act.split('|');
+      if (a[0] === 'toggle' && Optim.has(a[1])) { // a toggle just clicked: show its new state until the data has it
+        const on = String(Optim.pick(a[1], a[2] === 'true')) === 'true';
+        a[2] = String(on); el.dataset.act = a.join('|');
+        if (el.classList.contains('tg')) { el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); }
+      }
       if (el.tagName === 'INPUT') {
         el.addEventListener('change', () => {
           if (a[0] === 'datetime') { if (el.value) run('datetime', 'set_value', { entity_id: a[1], datetime: el.value.replace('T', ' ') + ':00' }); }
@@ -1681,13 +1756,14 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         return;
       }
       el.addEventListener('click', () => {
-        if (a[0] === 'select') run('select', 'select_option', { entity_id: a[1], option: a[2] });
+        if (a[0] === 'select') { show(a[1], a[2]); run('select', 'select_option', { entity_id: a[1], option: a[2] }); }
         else if (a[0] === 'press') run('button', 'press', { entity_id: a[1] });
-        else if (a[0] === 'toggle') run('switch', a[2] === 'true' ? 'turn_off' : 'turn_on', { entity_id: a[1] });
+        else if (a[0] === 'toggle') { const was = a[2] === 'true'; show(a[1], !was); run('switch', was ? 'turn_off' : 'turn_on', { entity_id: a[1] }); }
         else if (a[0] === 'num') {
           const [, id, cur, st, lo, hi, dir] = a;
-          const v = clamp(Number(cur) + (dir === '+' ? 1 : -1) * Number(st), Number(lo), Number(hi));
-          run('number', 'set_value', { entity_id: id, value: Math.round(v * 100) / 100 });
+          const v = Math.round(clamp(Number(cur) + (dir === '+' ? 1 : -1) * Number(st), Number(lo), Number(hi)) * 100) / 100;
+          show(id, v);
+          Store.actSoon(this._hass, this.entryId, id, 'number', 'set_value', { entity_id: id, value: v });
         }
       });
     });
@@ -1968,67 +2044,371 @@ class HomeEMSBatteryBudgetCard extends HomeEMSSingleCard {
   getCardSize() { return 4; }
 }
 
+// The charger card in the style of a native app: a large picture of the wall box and the car (lit while it
+// charges), widgets for this session, a grouped list for the goal and a chart of the plan.
+const EV_SYS = {
+  light: { green: '#34c759', orange: '#ff9f0a', blue: '#0a84ff', red: '#ff3b30', gray: '#8e8e93', fill: 'rgba(118,118,128,.12)', fill2: 'rgba(118,118,128,.08)',
+           hero: 'linear-gradient(180deg,#fbfbfd 0%,#eef0f4 100%)', sep: 'rgba(60,60,67,.14)', label: 'rgba(60,60,67,.6)', ink: '#1d1d1f' },
+  dark: { green: '#30d158', orange: '#ff9f0a', blue: '#0a84ff', red: '#ff453a', gray: '#8e8e93', fill: 'rgba(118,118,128,.24)', fill2: 'rgba(118,118,128,.16)',
+          hero: 'linear-gradient(180deg,#232326 0%,#141416 100%)', sep: 'rgba(84,84,88,.6)', label: 'rgba(235,235,245,.6)', ink: '#f5f5f7' },
+};
+const EV_CSS = `
+  .ev{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","Segoe UI Variable","Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;display:flex;flex-direction:column;gap:14px;color:var(--ev-ink);letter-spacing:-.01em}
+  .ev .head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .ev .head .tt{font-size:1.35em;font-weight:700;letter-spacing:-.02em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .head .tt small{display:block;font-size:.58em;font-weight:500;color:var(--ev-label);letter-spacing:0;margin-top:1px}
+  .ev .pill{display:inline-flex;align-items:center;gap:6px;font-size:.78em;font-weight:600;padding:5px 11px;border-radius:999px;background:var(--ev-fill);white-space:nowrap}
+  .ev .pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+  .ev .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px 22px;align-items:start}
+  .ev .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  .ev .gh{font-size:.74em;font-weight:600;color:var(--ev-label);text-transform:uppercase;letter-spacing:.04em;margin:4px 4px -4px}
+  .ev .grp{background:var(--ev-fill2);border-radius:14px;padding:0 14px}
+  .ev .grp .row{min-height:44px;border-bottom:.5px solid var(--ev-sep);font-size:.92em;color:var(--ev-ink);padding:4px 0}
+  .ev .grp .row:last-child{border-bottom:none}
+  .ev .grp .row .l{color:var(--ev-ink)}
+  .ev .grp .row > span:last-child{color:var(--ev-label);font-variant-numeric:tabular-nums}
+  .ev .note{font-size:.8em;color:var(--ev-label);line-height:1.4;margin:0 4px}
+  .ev .seg{background:var(--ev-fill);border-radius:9px;padding:2px;gap:0;flex-wrap:nowrap}
+  .ev .seg button{border-radius:7px;font-size:.8em;font-weight:500;padding:6px 4px;color:var(--ev-ink);transition:background .2s,box-shadow .2s;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .ev .seg button.on{background:var(--ev-knob);box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);font-weight:600}
+  .ev .seg button:hover:not(.on){background:transparent;opacity:.7}
+  .ev .step{border:none;background:var(--ev-fill);border-radius:9px;gap:0}
+  .ev .step button{width:38px;height:30px;color:var(--ev-ink);font-size:1.15em}
+  .ev .step button:first-child{border-right:.5px solid var(--ev-sep)} .ev .step button:last-child{border-left:.5px solid var(--ev-sep)}
+  .ev .step span{min-width:62px;font-weight:600;font-size:.92em;color:var(--ev-ink)}
+  .ev input[type=time]{background:var(--ev-fill);border:none;border-radius:8px;font-weight:600;padding:5px 9px;color:var(--ev-ink)}
+  .ev input[disabled]{opacity:.4}
+  .ev .btns{gap:8px}
+  .ev .btn{border:none;border-radius:999px;background:var(--ev-fill);color:var(--ev-blue);font-weight:600;font-size:.88em;padding:9px 16px;transition:transform .12s,filter .12s}
+  .ev .btn:active{transform:scale(.97)}
+  .ev .btn.pri{background:var(--ev-blue);color:#fff}
+  .ev .why{color:var(--ev-label);font-size:.86em;line-height:1.45;margin:0 4px}
+  .ev .warn{margin:0 4px}
+  .ev .chart{background:var(--ev-fill2);border-radius:16px;padding:12px 12px 10px;position:relative;touch-action:pan-y}
+  .ev .chart svg{display:block;width:100%;height:auto;overflow:visible}
+  .ev .chart .evtip{display:none;position:absolute;top:8px;z-index:3;pointer-events:none;white-space:nowrap;background:var(--ev-knob);color:var(--ev-ink);
+    border-radius:12px;padding:7px 11px;box-shadow:0 8px 24px rgba(0,0,0,.16),0 0 0 .5px var(--ev-sep);font-size:.78em;line-height:1.45}
+  .ev .chart .evtip .th{color:var(--ev-label);font-weight:500} .ev .chart .evtip .tv{font-weight:600;font-variant-numeric:tabular-nums}
+  .ev .chart .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.72em;font-weight:500;color:var(--ev-label);margin-top:6px}
+  .ev .chart .key span{display:inline-flex;align-items:center;gap:5px}
+  .ev .chart .key i{display:inline-block;width:9px;height:9px;border-radius:3px}
+  .evflow{stroke-dasharray:.1 13;animation:evflow 1.1s linear infinite}
+  @keyframes evflow{to{stroke-dashoffset:-13.1}}
+  .evbreath{animation:evbreath 2.6s ease-in-out infinite}
+  .evslow{animation:evbreath 5s ease-in-out infinite}
+  @keyframes evbreath{0%,100%{opacity:1}50%{opacity:.35}}
+  .evspin{animation:evspin 2.6s linear infinite;transform-box:fill-box;transform-origin:center}
+  @keyframes evspin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.ev *{animation:none!important;transition:none!important}}`;
+
+const evIcon = (d, color, size = 13) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const EV_ICONS = {
+  bolt: '<path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/>',
+  leaf: '<path d="M5 19c0-8 5-13 15-14-1 10-6 15-14 15"/><path d="M5 19l7-7"/>',
+  euro: '<path d="M17.5 6.5A7 7 0 1 0 17.5 17.5"/><path d="M4 10h9M4 14h9"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  battery: '<rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M21.5 10.5v3"/>',
+};
+
+// where the state of charge goes with the plan (or the energy, without a state of charge), and when the car is ready
+function evProjection(c, d) {
+  const kw = s => ((s.loads || {})[c.id] || 0);
+  const slots = (d.slots || []).filter(s => s.e > d.now);
+  const cap = Number(c.capacity_kwh) || 0, eff = Number(c.efficiency) || 0.9, useSoc = c.soc != null && cap > 0;
+  let acc = useSoc ? c.soc : 0, ready = null, last = null;
+  const rows = [];
+  for (const s of slots) {
+    const h = (s.e - Math.max(s.s, d.now)) / 3600000, kwh = kw(s) / 1000 * h;
+    acc = useSoc ? Math.min(100, acc + kwh * eff / cap * 100) : acc + kwh;
+    if (kw(s) > 1) last = s.e;
+    if (useSoc && ready == null && kw(s) > 1 && acc >= (c.target_soc ?? 100) - 0.5) ready = s.e;
+    rows.push({ s: Math.max(s.s, d.now), e: s.e, w: kw(s), v: acc, ip: s.ip });
+  }
+  return { rows, useSoc, ready: ready || last };
+}
+
+// The charger as a device on the wall: a brushed-aluminium box with a glass screen that shows the session,
+// and below it the socket with a ring of light (and, with a car plugged in, the plug and its cable).
+const EV_DEV_CSS = `
+  .ev .wall{position:relative;border-radius:22px;overflow:hidden;padding:26px 14px 0;display:flex;justify-content:center;
+    background:var(--ev-wall);box-shadow:inset 0 0 0 .5px var(--ev-sep)}
+  .ev .wall::before{content:'';position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(115deg,rgba(255,255,255,.35) 0%,rgba(255,255,255,0) 38%,rgba(0,0,0,.05) 70%,rgba(255,255,255,0) 100%)}
+  .ev .dev{position:relative;width:100%;max-width:430px;border-radius:46px;padding:12px 12px 0;background:var(--ev-alu);
+    box-shadow:0 30px 50px -18px rgba(0,0,0,.45),0 10px 20px -10px rgba(0,0,0,.25),inset 0 1.5px 0 rgba(255,255,255,.75),inset 0 -2px 3px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.06)}
+  .ev .scr{border-radius:36px;padding:18px 20px 20px;color:#f5f5f7;
+    background:radial-gradient(120% 70% at 30% 0%,#26272b 0%,#121315 55%,#0b0c0d 100%);
+    box-shadow:inset 0 0 0 1.5px #050506,inset 0 2px 14px rgba(255,255,255,.05)}
+  .ev .scr .bar{display:flex;align-items:center;justify-content:space-between;font-size:.8em;font-weight:500;color:rgba(255,255,255,.85);margin:0 2px 12px}
+  .ev .scr .bar span{display:inline-flex;align-items:center;gap:8px}
+  .ev .scr h3{margin:0;font-size:1.85em;font-weight:500;letter-spacing:-.025em;line-height:1.1}
+  .ev .scr .sub{font-size:.86em;color:rgba(235,235,245,.6);margin-top:4px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .ev .scr .mid{display:flex;flex-wrap:wrap;gap:14px 18px;margin-top:16px;align-items:center}
+  .ev .scr .ringbox{flex:1 1 150px;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+  .ev .scr .ring{position:relative;width:min(150px,100%);aspect-ratio:1}
+  .ev .scr .ring > svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .ev .scr .ring .in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+  .ev .scr .ring .pct{font-size:2.6em;font-weight:500;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+  .ev .scr .ring .pct small{font-size:.5em;font-weight:500;margin-left:1px;letter-spacing:0}
+  .ev .scr .ring .st{display:inline-flex;align-items:center;gap:4px;font-size:.8em;color:rgba(235,235,245,.75)}
+  .ev .scr .under{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:.84em;font-variant-numeric:tabular-nums}
+  .ev .scr .under span{display:inline-flex;align-items:center;gap:6px}
+  .ev .scr .under small{font-size:.86em;color:rgba(235,235,245,.55)}
+  .ev .scr .stats{flex:1 1 160px;display:flex;flex-direction:column;gap:12px;min-width:0}
+  .ev .scr .stat{display:flex;align-items:center;gap:11px;min-width:0}
+  .ev .scr .stat .ic{flex:none;width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center;
+    box-shadow:inset 0 .5px 0 rgba(255,255,255,.12)}
+  .ev .scr .stat .tx{display:flex;flex-direction:column;min-width:0}
+  .ev .scr .stat .l{font-size:.74em;color:rgba(235,235,245,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev .scr .stat .v{font-size:1.18em;font-weight:500;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev .scr .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+  .ev .scr .cd{display:flex;align-items:center;gap:10px;border-radius:16px;padding:11px 13px;background:rgba(255,255,255,.08);min-width:0;
+    box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
+  .ev .scr .cd .tx{display:flex;flex-direction:column;min-width:0;flex:1}
+  .ev .scr .cd .l{font-size:.84em;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev .scr .cd .s{font-size:.74em;color:rgba(235,235,245,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev .scr .acts{display:flex;gap:10px;margin-top:12px}
+  .ev .scr .pillbtn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:10px;border:none;border-radius:999px;padding:13px 16px;cursor:pointer;
+    font:inherit;font-size:.95em;font-weight:500;background:#ececee;color:#111;box-shadow:inset 0 1px 0 #fff;transition:transform .12s,filter .12s}
+  .ev .scr .pillbtn:hover{filter:brightness(1.04)} .ev .scr .pillbtn:active{transform:scale(.98)}
+  .ev .scr .pillbtn.dark{background:rgba(255,255,255,.12);color:#f5f5f7;box-shadow:inset 0 .5px 0 rgba(255,255,255,.12)}
+  .ev .scr .pillbtn.on{background:var(--ev-green);color:#05210d}
+  .ev .low{position:relative;height:150px;display:flex;justify-content:center}
+  .ev .sock{position:absolute;top:30px;left:50%;width:104px;height:104px;margin-left:-52px;border-radius:50%;
+    background:radial-gradient(circle at 50% 40%,#2a2b2e 0%,#141517 60%,#0a0a0b 100%);
+    box-shadow:inset 0 6px 14px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.7)}
+  .ev .sock .glow{position:absolute;inset:-5px;border-radius:50%;border:3px solid var(--ev-led);opacity:var(--ev-led-o);
+    box-shadow:0 0 14px 2px var(--ev-led),inset 0 0 10px var(--ev-led)}
+  .ev .sock .glow.breath{animation:evbreath 2.8s ease-in-out infinite}
+  .ev .sock .glow.slow{animation:evbreath 5.5s ease-in-out infinite}
+  .ev .sock .hole{position:absolute;inset:26px;border-radius:50%;background:#050506;box-shadow:inset 0 3px 6px rgba(0,0,0,.9)}
+  .ev .plug{position:absolute;top:44px;left:50%;width:52px;margin-left:-26px;height:68px;border-radius:24px 24px 18px 18px;
+    background:linear-gradient(90deg,#1a1b1d 0%,#3b3d41 45%,#1f2022 100%);box-shadow:0 6px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12)}
+  .ev .plug::before{content:'';position:absolute;top:6px;left:50%;width:22px;height:13px;margin-left:-11px;border-radius:4px;
+    background:linear-gradient(180deg,#4a4c50,#2a2b2e);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+  .ev .cable{position:absolute;top:104px;bottom:0;left:50%;width:30px;margin-left:-15px;
+    background:linear-gradient(90deg,#141516 0%,#34363a 45%,#18191b 100%)}`;
+
+function chargerDevice(c, d, f, sys, dark, st) {
+  const { paused, chargeOn, charging, e, proj } = st;
+  const done = c.connected && !charging && !paused && ['target_reached', 'full'].includes(c.reason);
+  const state = !c.connected ? 'idle' : paused ? 'paused' : charging ? 'charging' : done ? 'done' : 'waiting';
+  const green = '#30d158', led = { idle: 'rgba(255,255,255,.9)', paused: '#ff9f0a', charging: green, done: green, waiting: '#0a84ff' }[state];
+  const ledOn = { idle: .35, paused: .9, charging: 1, done: .9, waiting: .8 }[state];
+  const ph = ms => `animation-delay:-${((Date.now() % ms) / 1000).toFixed(2)}s`;
+  const icon = (k, col = 'currentColor', size = 17) => evIcon(EV_ICONS[k], col, size);
+  const title = f.s('scr_' + state), sub = state === 'charging' ? f.s('scr_charging_sub') : state === 'idle' ? f.s('plug_in_hint')
+    : f.s('c_' + (c.reason || 'mode_off'));
+  // the ring: the state of charge, with the target as a small mark
+  const soc = c.connected && c.soc != null ? clamp(c.soc, 0, 100) : null, R = 44, C = 2 * Math.PI * R;
+  const gid = 'evr' + String(c.id).replace(/[^a-z0-9]/gi, '');
+  const tgt = soc != null && c.target_soc != null && c.target_soc < 100 ? (() => {
+    const a = c.target_soc / 100 * 2 * Math.PI - Math.PI / 2;
+    return `<line x1="${(50 + Math.cos(a) * 37).toFixed(2)}" y1="${(50 + Math.sin(a) * 37).toFixed(2)}" x2="${(50 + Math.cos(a) * 51).toFixed(2)}" y2="${(50 + Math.sin(a) * 51).toFixed(2)}" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linecap="round"/>`;
+  })() : '';
+  const ring = `<div class="ring"><svg viewBox="0 0 100 100"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b6f5c4"/><stop offset="1" stop-color="${green}"/></linearGradient>
+      <filter id="${gid}f" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
+    <circle cx="50" cy="50" r="${R}" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="7"/>
+    ${soc != null ? `${charging ? `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${green}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(C * soc / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)" filter="url(#${gid}f)" class="evbreath" style="${ph(2800)}" opacity=".7"/>` : ''}
+      <circle cx="50" cy="50" r="${R}" fill="none" stroke="url(#${gid})" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(C * soc / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/>` : ''}
+    ${tgt}</svg>
+    <div class="in">${soc != null ? `<span class="pct">${esc(f._n0.format(soc))}<small>%</small></span>`
+      : `<span style="opacity:.75">${evIcon(state === 'idle' ? '<path d="M9 3v4.5M15 3v4.5"/><path d="M6.5 7.5h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.2V21"/>' : EV_ICONS.bolt, '#f5f5f7', 34)}</span>`}
+      <span class="st">${state === 'charging' ? icon('bolt', green, 13) : ''}${esc(f.s(state === 'charging' ? 'st_charging' : state === 'idle' ? 'scr_ring_idle' : state === 'paused' ? 'ev_paused_l' : state === 'done' ? 'st_ready' : soc == null ? 'soc_unknown_s' : 'connected_t'))}</span></div></div>`;
+  const kwh = c.session_kwh || 0;
+  const under = c.connected ? `<div class="under"><span>${icon('battery', '#f5f5f7', 18)}${esc(soc != null ? f.pct(soc) + (c.soc_estimated ? '*' : '') : '—')} · ${esc(f.n1(kwh))} kWh</span>
+    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: f.pct(c.target_soc) }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
+  // the numbers beside the ring
+  const mins = proj && proj.ready && c.needed_kwh > 0.05 ? Math.max(0, Math.round((proj.ready - d.now) / 60000)) : null;
+  const left = mins == null ? (c.connected && c.needed_kwh <= 0.05 ? f.s('ses_ready_now') : '—')
+    : mins >= 60 ? f.s('dur_hm', { h: Math.floor(mins / 60), m: String(mins % 60).padStart(2, '0') }) : f.s('dur_m', { m: mins });
+  const stat = (k, l, v) => `<div class="stat"><span class="ic">${icon(k, '#f5f5f7')}</span><span class="tx"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></span></div>`;
+  const stats = c.connected ? [
+    stat('bolt', f.s('scr_speed'), charging ? f.kw(c.power_w) : '0 kW'),
+    stat('clock', mins != null && mins > 12 * 60 ? f.s('ses_ready') + (f.day(proj.ready) !== f.day(d.now) ? ' · ' + f.day(proj.ready) : '') : f.s('scr_left'), mins != null && mins > 12 * 60 ? f.time(proj.ready) : left),
+    stat('leaf', f.s('ses_sun_l'), kwh > 0.05 && c.session_solar_kwh != null ? f.pct(c.session_solar_kwh / kwh * 100) : '—'),
+    stat('euro', f.s('scr_cost'), f.money(c.session_cost || 0)),
+  ] : [
+    stat('clock', f.s('dep'), (c.departure_day || 'next') === 'none' ? f.s('dep_none') : c.departure ? f.when(c.departure, d.now) : '—'),
+    stat('battery', f.s('target_soc'), f.pct(c.target_soc)),
+    stat('bolt', f.s('ev_mode_t'), f.s('e_' + c.mode)),
+  ];
+  // two cards: the plan and the price now
+  const day = c.departure_day || 'next';
+  const planTxt = !c.connected ? f.s('scr_plan_idle') : c.next_start && c.next_start > d.now ? f.s('scr_plan_from', { t: f.when(c.next_start, d.now) })
+    : charging ? f.s('scr_plan_now') : f.s('scr_plan_none');
+  const depTxt = day === 'none' ? f.s('dep_none') : c.departure ? f.s('dep') + ' ' + f.when(c.departure, d.now) : '';
+  const cards = `<div class="cards">
+    <div class="cd">${evIcon('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M9 15l2 2 4-4"/>', '#f5f5f7', 22)}<span class="tx"><span class="l">${esc(planTxt)}</span><span class="s">${esc(depTxt)}</span></span></div>
+    <div class="cd">${evIcon('<path d="M4 20V16M8 20v-6M12 20V11M16 20V8M20 20V5"/>', '#f5f5f7', 22)}<span class="tx"><span class="l">${esc(f.s('scr_rate'))}</span><span class="s" style="color:#f5f5f7;font-size:.9em;font-weight:600">${esc(d.import_price != null ? f.price(d.import_price) + '/kWh' : '—')}</span></span></div>
+  </div>`;
+  const acts = [];
+  if (e.ev_paused && c.connected) acts.push(`<button class="pillbtn" data-act="toggle|${e.ev_paused}|${paused}">${paused
+    ? '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 1.5v11l9.5-5.5z" fill="#111"/></svg>' : '<svg width="13" height="13" viewBox="0 0 13 13"><rect width="13" height="13" rx="2.5" fill="#111"/></svg>'}${esc(f.s(paused ? 'ev_resume' : 'ev_pause'))}</button>`);
+  if (e.ev_charge_on && c.connected && !paused && (chargeOn || c.reason === 'target_reached' || c.reason === 'full'))
+    acts.push(`<button class="pillbtn ${chargeOn ? 'on' : 'dark'}" title="${esc(f.s('ev_charge_on_t'))}" data-act="toggle|${e.ev_charge_on}|${chargeOn}">${icon('bolt', chargeOn ? '#05210d' : '#f5f5f7', 15)}${esc(f.s(chargeOn ? 'ev_charge_on_stop' : 'ev_charge_on'))}</button>`);
+  const screen = `<div class="scr">
+    <div class="bar"><span>${evIcon('<path d="M3.5 11L12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/>', 'rgba(255,255,255,.85)', 16)}</span>
+      <span>${evIcon('<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r=".6" fill="rgba(255,255,255,.85)"/>', 'rgba(255,255,255,.85)', 16)}${esc(f.time(d.now))}</span></div>
+    <h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>
+    <div class="mid"><div class="ringbox">${ring}${under}</div><div class="stats">${stats.join('')}</div></div>
+    ${cards}${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}</div>`;
+  const low = `<div class="low"><div class="sock"><span class="glow ${state === 'charging' ? 'breath' : state === 'waiting' ? 'slow' : ''}" style="${ph(state === 'charging' ? 2800 : 5500)}"></span><span class="hole"></span></div>
+    ${c.connected ? '<div class="cable"></div><div class="plug"></div>' : ''}</div>`;
+  const wall = dark ? 'linear-gradient(160deg,#2a2a2c 0%,#18181a 100%)' : 'linear-gradient(160deg,#f1f0ee 0%,#dedcd8 100%)';
+  const alu = dark ? 'linear-gradient(160deg,#6b6e73 0%,#4a4d52 45%,#3a3c40 100%)' : 'linear-gradient(160deg,#f7f7f8 0%,#dcdde0 40%,#c4c6ca 100%)';
+  return `<div class="wall" style="--ev-wall:${wall};--ev-alu:${alu};--ev-led:${led};--ev-led-o:${ledOn};--ev-green:${green}"><div class="dev">${screen}${low}</div></div>`;
+}
+
+// The plan: the state of charge (or the energy) above, the charging power per quarter below, on one time axis.
+function chargerPlanChart(c, d, f, sys, dark, hours) {
+  const proj = evProjection(c, d), end = d.now + hours * 3600000;
+  const rows = proj.rows.filter(r => r.s < end), useSoc = proj.useSoc;
+  if (!rows.length || !rows.some(r => r.w > 1)) return '';
+  const pts = [[d.now, useSoc ? c.soc : 0], ...rows.map(r => [r.e, r.v])];
+  const W = 360, L = 30, R = 6, iw = W - L - R, x0 = d.now, x1 = rows[rows.length - 1].e;
+  const X = t => L + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
+  const a0 = 24, a1 = 84, b0 = 116, b1 = 160, st0 = 166, H = 190;
+  const vmax = useSoc ? 100 : Math.max(1, niceTicks(0, rows[rows.length - 1].v, 3).slice(-1)[0]);
+  const Ya = v => a1 - v / vmax * (a1 - a0);
+  const peak = Math.max(...rows.map(r => r.w)), pTop = Math.max(1000, niceTicks(0, peak / 1000, 2).slice(-1)[0] * 1000);
+  const Yb = w => b1 - w / pTop * (b1 - b0);
+  const id = 'evp' + String(c.id).replace(/[^a-z0-9]/gi, ''), grid = dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)';
+  const out = [`<defs><linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sys.green}" stop-opacity=".38"/><stop offset="1" stop-color="${sys.green}" stop-opacity="0"/></linearGradient>
+    <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="${sys.orange}"/></linearGradient></defs>`];
+  const title = (y, t, v) => `<text x="0" y="${y}" font-size="10.5" font-weight="600" fill="${sys.label}">${esc(t)}</text>`
+    + (v ? `<text x="${W}" y="${y}" font-size="10.5" font-weight="600" text-anchor="end" fill="${sys.label}">${esc(v)}</text>` : '');
+  out.push(title(a0 - 12, f.s(useSoc ? 'pc_soc' : 'pc_kwh'), useSoc && c.target_soc != null ? f.s('pc_target', { v: f.pct(c.target_soc) }) : ''), title(b0 - 12, f.s('pc_power'), f.s('pc_peak', { v: f.kw(peak) })));
+  for (const v of useSoc ? [0, 50, 100] : niceTicks(0, vmax, 2).filter(v => v <= vmax))
+    out.push(`<line x1="${L}" x2="${W - R}" y1="${Ya(v).toFixed(1)}" y2="${Ya(v).toFixed(1)}" stroke="${grid}" stroke-dasharray="${v ? '2 3' : ''}"/>`,
+      `<text x="${L - 6}" y="${(Ya(v) + 3.5).toFixed(1)}" font-size="9" text-anchor="end" fill="${sys.label}">${esc(useSoc ? v + '%' : f.n1(v))}</text>`);
+  for (const w of [0, pTop]) out.push(`<line x1="${L}" x2="${W - R}" y1="${Yb(w).toFixed(1)}" y2="${Yb(w).toFixed(1)}" stroke="${grid}" stroke-dasharray="${w ? '2 3' : ''}"/>`,
+    `<text x="${L - 6}" y="${(Yb(w) + 3.5).toFixed(1)}" font-size="9" text-anchor="end" fill="${sys.label}">${esc(w ? f.n1(w / 1000) + ' kW' : '0')}</text>`);
+  if (useSoc && c.target_soc != null)
+    out.push(`<line x1="${L}" x2="${W - R}" y1="${Ya(c.target_soc).toFixed(1)}" y2="${Ya(c.target_soc).toFixed(1)}" stroke="${sys.green}" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="4 4"/>`);
+  const line = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Ya(v).toFixed(1)}`).join('');
+  out.push(`<path d="${line}L${X(x1).toFixed(1)},${a1}L${X(x0).toFixed(1)},${a1}Z" fill="url(#${id}a)"/>`,
+    `<path d="${line}" fill="none" stroke="${sys.green}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`,
+    `<circle cx="${X(x0)}" cy="${Ya(pts[0][1]).toFixed(1)}" r="4" fill="${sys.green}" stroke="var(--ev-knob)" stroke-width="2"/>`);
+  const ramp = PRICE_RAMP[dark ? 'dark' : 'light'], lvl = priceLevel(rows.map(r => r.ip));
+  for (const r of rows) {
+    const xa = X(r.s) + 0.7, wd = Math.max(0.8, X(r.e) - X(r.s) - 1.4);
+    if (r.w > 1) { const y = Yb(r.w), hh = b1 - y; out.push(`<rect x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${wd.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(wd / 2, 2.5).toFixed(1)}" fill="url(#${id}b)"/>`); }
+    const l = lvl(r.ip);
+    if (l != null) out.push(`<rect x="${xa.toFixed(1)}" y="${st0}" width="${wd.toFixed(1)}" height="4" rx="1.5" fill="${ramp[l]}" opacity=".9"/>`);
+  }
+  const span = (x1 - x0) / 3600000, step = [1, 2, 3, 6, 12].find(h => h * iw / span >= 36) || 24;
+  for (let t = Math.ceil(x0 / 3600000) * 3600000; t < x1; t += 3600000) {
+    const hr = Number(f.hour(t)), x = X(t);
+    if (hr % step || x < L + 24 || x > W - R - 14) continue;
+    out.push(`<text x="${x.toFixed(1)}" y="${H - 3}" font-size="9" text-anchor="middle" fill="${hr === 0 ? sys.ink : sys.label}" font-weight="${hr === 0 ? 700 : 500}">${esc(hr === 0 ? f.day(t) : f.hour(t))}</text>`);
+  }
+  out.push(`<text x="${L}" y="${H - 3}" font-size="9" fill="${sys.ink}" font-weight="700">${esc(f.s('now'))}</text>`);
+  if (c.departure && c.departure > x0 && c.departure <= x1) {
+    const x = X(c.departure).toFixed(1), right = X(c.departure) > W - 60;
+    out.push(`<line x1="${x}" x2="${x}" y1="${a0}" y2="${st0 + 4}" stroke="${sys.blue}" stroke-width="1.4" stroke-dasharray="3 3"/>`,
+      `<rect x="${right ? Number(x) - 48 : Number(x) - 24}" y="${a0 - 2}" width="48" height="15" rx="7.5" fill="${sys.blue}"/>`,
+      `<text x="${right ? Number(x) - 24 : x}" y="${a0 + 8.5}" font-size="8.5" font-weight="700" text-anchor="middle" fill="#fff">${esc(f.time(c.departure))}</text>`);
+  }
+  out.push(`<line class="evx" x1="0" x2="0" y1="${a0}" y2="${st0 + 4}" stroke="${sys.label}" stroke-width="1" visibility="hidden"/>`,
+    `<circle class="evdot" r="4.5" fill="${sys.green}" stroke="var(--ev-knob)" stroke-width="2" visibility="hidden"/>`);
+  const data = rows.map(r => [r.s, r.e, Math.round(r.w), Math.round(r.v * 10) / 10, r.ip]);
+  const key = `<div class="key"><span><i style="background:${sys.green}"></i>${esc(f.s(useSoc ? 'pc_soc' : 'pc_kwh'))}</span><span><i style="background:${sys.orange}"></i>${esc(f.s('pc_power'))}</span>
+    <span>${ramp.map(cl => `<i style="background:${cl};width:7px;height:7px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>${c.departure && c.departure <= x1 ? `<span><i style="background:${sys.blue}"></i>${esc(f.s('dep'))}</span>` : ''}</div>`;
+  return `<div class="chart evplan" data-rows="${esc(JSON.stringify(data))}" data-soc="${useSoc ? 1 : 0}" data-x="${x0},${x1},${L},${iw},${W}" data-ya="${a0},${a1},${vmax}">
+    <svg viewBox="0 0 ${W} ${H}" data-own-scale role="img" aria-label="${esc(f.s('pc_title'))}">${out.join('')}</svg><div class="evtip"></div>${key}</div>`;
+}
+
 class HomeEMSChargerCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 48, mode: 'box' } } }] }); }
+  get css() { return super.css + EV_CSS + EV_DEV_CSS; }
   body(d, f) {
-    const c = pickDevice(d.chargers || [], this._config), p = this.pal;
+    const c = pickDevice(d.chargers || [], this._config), sys = EV_SYS[this.dark ? 'dark' : 'light'];
     if (!c) return this._head(f.s('k_charger')) + this._missing(f);
     const e = (d.entities || {})[c.id] || {}, slots = this._future(d);
+    const paused = !!Optim.pick(e.ev_paused, !!c.paused), chargeOn = !!Optim.pick(e.ev_charge_on, !!c.charge_on);
+    const charging = c.connected && !paused && c.power_w > 200;
     const kw = s => ((s.loads || {})[c.id] || 0);
-    const peak = Math.max(1, ...slots.map(kw));
     const cost = slots.reduce((a, s) => a + kw(s) / 1000 * (s.e - s.s) / 3600000 * (s.ip || 0), 0);
-    const amps = c.current_a ? `${f.n1(c.current_a)} A` : '';
-    const st = !c.connected ? 'not_connected' : c.paused ? 'ev_paused_l' : c.power_w > 200 ? 'st_charging' : 'connected';
-    const right = `<span class="chip" style="background:${!c.connected ? 'var(--disabled-text-color,#9e9e9e)' : c.paused ? 'var(--warning-color,#f4b400)' : p.battery}">${esc(f.s(st))}</span>`;
+    const vars = `--ev-ink:${sys.ink};--ev-label:${sys.label};--ev-fill:${sys.fill};--ev-fill2:${sys.fill2};--ev-sep:${sys.sep};--ev-hero:${sys.hero};--ev-blue:${sys.blue};--ev-knob:${this.dark ? '#636366' : '#fff'}`;
+    // the status, as a pill with a dot in its colour
+    const st = !c.connected ? ['not_connected', sys.gray] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
+      : ['target_reached', 'full'].includes(c.reason) ? ['st_ready', sys.green] : ['connected', sys.blue];
+    const pill = `<span class="pill" style="color:${st[1]}"><i></i><span style="color:var(--ev-ink)">${esc(f.s(st[0]))}</span></span>`;
+    const title = this._config.title === false ? '' : `<div class="head"><span class="tt">${esc(this._config.title || c.name)}${c.connected && c.car ? `<small>${esc(c.car)}</small>` : ''}</span>${pill}</div>`;
+    const proj = c.connected ? evProjection(c, d) : null;
+    const hero = chargerDevice(c, d, f, sys, this.dark, { paused, chargeOn, charging, e, proj });
+    const row = (l, v) => `<div class="row"><span class="l">${esc(l)}</span><span>${v}</span></div>`;
+    const cars = c.cars && c.cars.length && c.connected ? row(f.s('car_now'), esc(c.car || f.s('car_unknown'))) : '';
+    const day = Optim.pick(e.ev_departure_day, c.departure_day || 'next');
+    const depNote = day === 'none' ? f.s('dep_none_l') : c.departure ? f.s('dep_at', { t: f.when(c.departure, d.now) }) : '';
+    const goal = `<div class="grp">${cars}
+      ${row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
+      ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`)) : ''}
+      ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
+      ${row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}>` : esc(f.time(c.departure)))}
+      ${e.ev_departure_day ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['none', f.s('dep_none')]], day, `select|${e.ev_departure_day}`)}</div>` : ''}
+    </div>${depNote ? `<div class="note">${esc(depNote)}</div>` : ''}`;
     const plan = c.connected ? [
-      c.needed_kwh != null ? this._row(f.s('still_needed'), esc(f.n1(c.needed_kwh) + ' kWh')) : '',
-      c.planned_kwh ? this._row(f.s('planned_e'), esc(f.n1(c.planned_kwh) + ' kWh' + (c.next_start ? ' · ' + f.s('from_t', { t: f.when(c.next_start, d.now) }) : ''))) : '',
-      cost > 0.005 ? this._row(f.s('exp_cost'), esc(f.money(cost))) : '',
-      c.shortfall_kwh > 0.05 ? `<div class="warn">⚠ ${esc(f.s('ev_short', { v: f.n1(c.shortfall_kwh) }))}</div>` : '',
+      c.needed_kwh != null ? row(f.s('still_needed'), esc(f.n1(c.needed_kwh) + ' kWh')) : '',
+      c.planned_kwh ? row(f.s('planned_e'), esc(f.n1(c.planned_kwh) + ' kWh' + (c.next_start ? ' · ' + f.s('from_t', { t: f.when(c.next_start, d.now) }) : ''))) : '',
+      cost > 0.005 ? row(f.s('exp_cost'), esc(f.money(cost))) : '',
     ].join('') : '';
-    const charging = c.connected && c.power_w > 200;
-    const big = charging ? f.watt(c.power_w) : c.soc != null ? f.pct(c.soc) : '—';
-    const small = [charging && c.soc != null ? f.pct(c.soc) + (c.soc_estimated ? ' ' + f.s('soc_est') : '') : !charging && c.soc_estimated ? f.s('soc_est') : '', amps].filter(Boolean).join(' · ');
-    // cars set up by their tag: which one charges, and each one's state of charge
-    const cars = c.cars && c.cars.length ? [
-      c.connected ? this._row(f.s('car_now'), esc(c.car || f.s('car_unknown'))) : '',
-      ...c.cars.map(v => this._row(f.s('car_soc', { n: v.name }), esc(v.soc != null ? f.pct(v.soc) + (v.soc_estimated ? ' ' + f.s('soc_est') : '') : '—'))),
-    ].join('') : '';
-    const goal = cars + [
-      this._row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`) : esc(f.pct(c.target_soc))),
-      e.ev_energy_target && c.soc == null ? this._row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`)) : '',
-      e.ev_min_soc ? this._row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`)) : '',
-      this._row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure ? f.hm(c.departure) : '')}" data-act="time|${e.ev_departure}">` : esc(f.time(c.departure))),
-    ].join('');
-    const strip = c.connected ? this._strip(d, f, slots, { val: s => kw(s) / peak, color: () => p.devices, mark: c.departure, part: this.clientWidth >= 840 ? 0.5 : 1,
-      key: [`<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('charging'))}</span>`, c.departure ? `<span>▏${esc(f.s('dep'))} ${esc(f.time(c.departure))}</span>` : ''] }) : '';
-    const pause = (e.ev_paused && c.connected
-      ? `<button class="btn${c.paused ? ' pri' : ''}" data-act="toggle|${e.ev_paused}|${!!c.paused}">${esc(f.s(c.paused ? 'ev_resume' : 'ev_pause'))}</button>` : '')
-      // the estimate says the target is reached, but it may be off: charge on until the car stops by itself
-      + (e.ev_charge_on && c.connected && !c.paused && (c.charge_on || c.reason === 'target_reached' || c.reason === 'full')
-        ? `<button class="btn${c.charge_on ? ' pri' : ''}" title="${esc(f.s('ev_charge_on_t'))}" data-act="toggle|${e.ev_charge_on}|${!!c.charge_on}">${esc(f.s(c.charge_on ? 'ev_charge_on_stop' : 'ev_charge_on'))}</button>` : '');
-    return `${this._head(c.connected && c.car ? `${c.name} · ${c.car}` : c.name, right)}<div class="evg"><div class="one">
-      <div class="big"><span class="v">${esc(big)}</span><span class="s">${esc(small)}</span></div>
-      ${c.soc != null ? this._bar(c.soc, c.target_soc, p.devices) : ''}
-      <div class="why">${esc(f.s('c_' + (c.reason || 'mode_off')))}</div>
-      ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
-      ${EV_MODES.includes(c.mode) ? `<div class="why" style="font-size:.85em">${esc(f.s('md_' + c.mode))}</div>` : ''}
-      ${pause ? `<div class="btns">${pause}</div>` : ''}
-      <div class="sect">${esc(f.s('sect_goal'))}</div>${goal}
-    </div><div class="one">
-      ${c.connected ? `<div class="sect">${esc(f.s('sect_plan'))} · ${esc(f.s('next_hours', { h: this.hours }))}</div>${plan}${strip}` : ''}
-      ${this._config.settings ? this._fold('evs-' + c.id, f.s('fold_settings'), this._evSettings(c, e, f)) : ''}
-    </div></div>`;
+    const mode = Optim.pick(e.ev_mode, c.mode);
+    return `<div class="ev" style="${vars}">${title}${hero}
+      <div class="cols"><div class="col">
+        <div class="gh">${esc(f.s('ev_mode_t'))}</div>
+        ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
+        <div class="why">${esc(f.s('c_' + (c.reason || 'mode_off')))}${EV_MODES.includes(mode) ? ' ' + esc(f.s('md_' + mode)) : ''}</div>
+        <div class="gh">${esc(f.s('sect_goal'))}</div>${goal}
+      </div><div class="col">
+        ${c.connected ? `<div class="gh">${esc(f.s('sect_plan'))} · ${esc(f.s('next_hours', { h: this.hours }))}</div>
+          ${plan ? `<div class="grp">${plan}</div>` : ''}
+          ${c.shortfall_kwh > 0.05 ? `<div class="warn">⚠ ${esc(f.s('ev_short', { v: f.n1(c.shortfall_kwh) }))}</div>` : ''}
+          ${chargerPlanChart(c, d, f, sys, this.dark, this.hours)}` : ''}
+        ${this._config.settings ? `<div class="grp">${this._fold('evs-' + c.id, f.s('fold_settings'), this._evSettings(c, e, f))}</div>` : ''}
+      </div></div></div>`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    // the plan chart: hover (or touch) shows the quarter's power, state of charge and price
+    for (const box of this.shadowRoot.querySelectorAll('.evplan')) {
+      const svg = box.querySelector('svg'), tip = box.querySelector('.evtip'), xl = svg.querySelector('.evx'), dot = svg.querySelector('.evdot');
+      const rows = JSON.parse(box.dataset.rows || '[]'), soc = box.dataset.soc === '1';
+      const [x0, x1, L, iw, W] = box.dataset.x.split(',').map(Number), [a0, a1, vmax] = box.dataset.ya.split(',').map(Number);
+      const hide = () => { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); this.hover(false); };
+      const show = ev => {
+        const r = svg.getBoundingClientRect(), k = r.width / W, vx = (ev.clientX - r.left) / k;
+        if (vx < L - 4 || vx > L + iw + 4) { hide(); return; }
+        const t = x0 + clamp((vx - L) / iw, 0, 1) * (x1 - x0), row = rows.find(q => t >= q[0] && t < q[1]) || rows[rows.length - 1];
+        if (!row) return;
+        const px = L + (clamp((row[0] + row[1]) / 2, x0, x1) - x0) / (x1 - x0) * iw;
+        xl.setAttribute('x1', px); xl.setAttribute('x2', px); xl.setAttribute('visibility', 'visible');
+        dot.setAttribute('cx', L + (row[1] - x0) / (x1 - x0) * iw); dot.setAttribute('cy', a1 - row[3] / vmax * (a1 - a0)); dot.setAttribute('visibility', 'visible');
+        tip.innerHTML = `<div class="th">${esc(f.when(row[0], d.now) + ' – ' + f.time(row[1]))}</div>
+          <div class="tv">${esc(soc ? f.pct(row[3]) : f.n1(row[3]) + ' kWh')} · ${esc(row[2] > 1 ? f.watt(row[2]) : '0 W')}</div>
+          <div class="th">${esc(f.price(row[4]) + '/kWh')}</div>`;
+        tip.style.display = 'block';
+        const tw = tip.offsetWidth, cx = px * k + (box.clientWidth - r.width) / 2;
+        tip.style.left = clamp(cx + 14 + tw > box.clientWidth ? cx - tw - 14 : cx + 14, 0, Math.max(0, box.clientWidth - tw)) + 'px';
+      };
+      svg.addEventListener('pointerenter', () => this.hover(true));
+      svg.addEventListener('pointerdown', ev => { this.hover(true); show(ev); });
+      svg.addEventListener('pointermove', show);
+      svg.addEventListener('pointerleave', hide);
+      svg.addEventListener('pointercancel', hide);
+    }
   }
   // the charger's own settings (the charging tab): maximum current, price limit, priority without a state of charge
   _evSettings(c, e, f) {
     const rows = [];
     if (e.ev_max_current) rows.push(this._row(f.s('max_current'), this._stepper(`${f.n1(c.max_current_a)} A`,
-      `num|${e.ev_max_current}|${c.max_current_a}|1|${c.min_current_a ?? 6}|${c.max_current_conf ?? 32}`)));
+      `num|${e.ev_max_current}|${c.max_current_a}|1|${c.min_current_a ?? 6}|${c.max_current_conf ?? 32}`, v => `${f.n1(v)} A`)));
     if (e.ev_price_cap) rows.push(this._row(f.s('price_cap'), this._stepper(c.price_cap > 0 ? f.price(c.price_cap) : f.s('no_limit'),
-      `num|${e.ev_price_cap}|${c.price_cap || 0}|0.01|0|2`)));
+      `num|${e.ev_price_cap}|${c.price_cap || 0}|0.01|0|2`, v => v > 0 ? f.price(v) : f.s('no_limit'))));
     if (e.ev_priority_kwh) rows.push(this._row(f.s('prio_kwh'), this._stepper(c.priority_kwh > 0 ? `${f.n1(c.priority_kwh)} kWh` : f.s('ev_off'),
-      `num|${e.ev_priority_kwh}|${c.priority_kwh || 0}|1|0|100`)));
+      `num|${e.ev_priority_kwh}|${c.priority_kwh || 0}|1|0|100`, v => v > 0 ? `${f.n1(v)} kWh` : f.s('ev_off'))));
     if (c.connected && c.session_kwh != null) rows.push(this._row(f.s('session_kwh'), esc(`${f.n1(c.session_kwh)} kWh`)));
     rows.push(this._row(f.s('bat_helps'), esc(f.s(c.battery_helps ? 'ev_yes' : 'ev_no'))));
     rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('ev_settings_about'))}</div>`);
@@ -2161,7 +2541,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     const hours = { roundtrip: powers.reduce((a, w) => a + 2 * part(w, pct), 0), curve: powers.reduce((a, w) => a + powers.length * 2 * 2 * part(w, cpct), 0) };
     const mode = ents.battery_efficiency_mode ? this._seg([['internet', f.s('em_internet')], ['roundtrip', f.s('em_roundtrip')], ['curve', f.s('em_curve')], ['manual', f.s('em_manual')]], e.mode, `select|${ents.battery_efficiency_mode}`) : '';
     const learn = ents.battery_efficiency_learning ? `<button class="btn ${e.learning ? 'pri' : ''}" data-act="toggle|${ents.battery_efficiency_learning}|${!!e.learning}">${esc(f.s(e.learning ? 'em_learn_btn_on' : 'em_learn_btn_off'))}</button>` : '';
-    const stepRow = (label, ent, v) => ent ? `<div class="row"><span class="l">${esc(f.s(label))}</span>${this._stepper(`${f.n1(v)}%`, `num|${ent}|${v}|1|2|20`)}</div>` : '';
+    const stepRow = (label, ent, v) => ent ? `<div class="row"><span class="l">${esc(f.s(label))}</span>${this._stepper(`${f.n1(v)}%`, `num|${ent}|${v}|1|2|20`, x => `${f.n1(x)}%`)}</div>` : '';
     const step = stepRow('em_step', ents.battery_test_step, pct) + stepRow('em_step_curve', ents.battery_curve_test_step, cpct);
     const startBtn = (k, ent) => ent ? `<button class="btn ${k === 'roundtrip' ? 'pri' : ''}" data-test="${esc(ent)}" data-kind="${k}" data-on="false" data-h="${Math.round(hours[k])}">${esc(f.s(k === 'curve' ? 'em_start_curve' : 'em_start_rt', { t: dur(hours[k]) }))}</button>` : '';
     const runEnt = running || paused ? (t.kind === 'curve' ? ents.battery_curve_test : ents.battery_efficiency_test) : null;
@@ -3478,28 +3858,29 @@ class HomeEMSPanel extends HTMLElement {
     // HomeEMS has its own look: dark navy, whatever the Home Assistant theme. The cards inherit these variables.
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;min-height:100vh;color-scheme:dark;
-        --primary-background-color:#0e131d;--secondary-background-color:rgba(255,255,255,.05);--card-background-color:#161d2b;--ha-card-background:#161d2b;
-        --primary-text-color:#eef1f6;--secondary-text-color:#94a0b4;--divider-color:rgba(255,255,255,.08);--primary-color:#4f8cff;--text-primary-color:#fff;
-        --success-color:#34d399;--warning-color:#fbbf24;--error-color:#f87171;--disabled-text-color:#5b6475;
-        --ha-card-border-radius:18px;--ha-card-border-color:rgba(255,255,255,.07);--ha-card-border-width:1px;--ha-card-box-shadow:none;
-        background:radial-gradient(1100px 520px at 15% -8%,#1b2742 0%,rgba(27,39,66,0) 60%),#0e131d;color:var(--primary-text-color);
-        font-family:var(--paper-font-body1_-_font-family,inherit)}
-      header{position:sticky;top:0;z-index:3;background:rgba(14,19,29,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-             border-bottom:1px solid rgba(255,255,255,.06)}
+        --primary-background-color:#000;--secondary-background-color:rgba(118,118,128,.24);--card-background-color:#1c1c1e;--ha-card-background:#1c1c1e;
+        --primary-text-color:#f5f5f7;--secondary-text-color:rgba(235,235,245,.6);--divider-color:rgba(84,84,88,.55);--primary-color:#0a84ff;--text-primary-color:#fff;
+        --success-color:#30d158;--warning-color:#ff9f0a;--error-color:#ff453a;--disabled-text-color:#636366;
+        --ha-card-border-radius:22px;--ha-card-border-color:transparent;--ha-card-border-width:0;--ha-card-box-shadow:none;
+        background:#000;color:var(--primary-text-color);
+        font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Inter","Segoe UI Variable","Segoe UI",Roboto,sans-serif;
+        -webkit-font-smoothing:antialiased;letter-spacing:-.01em}
+      header{position:sticky;top:0;z-index:3;background:rgba(0,0,0,.72);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);
+             border-bottom:.5px solid rgba(84,84,88,.55)}
       .bar{display:flex;align-items:center;gap:12px;padding:14px 20px 10px;max-width:1600px;margin:0 auto;box-sizing:border-box}
-      .logo{width:34px;height:34px;border-radius:9px;flex:none}
+      .logo{width:36px;height:36px;border-radius:9px;flex:none;box-shadow:0 0 0 .5px rgba(255,255,255,.12)}
       .tt{flex:1;min-width:0}
-      h1{font-size:26px;font-weight:600;margin:0;letter-spacing:.005em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      h1{font-size:30px;font-weight:700;margin:0;letter-spacing:-.025em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .st{font-size:14px;color:var(--secondary-text-color);margin-top:2px}
-      .live{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:500;color:inherit;padding:8px 14px;border-radius:999px;
-            background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.06);cursor:pointer}
+      .live{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;color:inherit;padding:8px 14px;border-radius:999px;
+            background:rgba(118,118,128,.24);border:none;cursor:pointer}
       .live .dt{width:9px;height:9px;border-radius:50%;background:#6b7280}
-      .live.on .dt{background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.18)}
-      .clock{font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
+      .live.on .dt{background:#30d158;box-shadow:0 0 0 4px rgba(48,209,88,.2)}
+      .clock{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
       nav{display:flex;gap:4px;max-width:1600px;margin:0 auto;padding:0 20px 12px;overflow-x:auto;scrollbar-width:none;box-sizing:border-box}
-      nav .pl{display:inline-flex;gap:2px;padding:4px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.05)}
-      nav button{border:none;background:none;color:var(--secondary-text-color);font:inherit;font-size:14px;font-weight:500;padding:8px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
-      nav button.on{background:rgba(255,255,255,.1);color:var(--primary-text-color)}
+      nav .pl{display:inline-flex;gap:0;padding:2px;border-radius:10px;background:rgba(118,118,128,.24)}
+      nav button{border:none;background:none;color:var(--primary-text-color);font:inherit;font-size:13.5px;font-weight:500;padding:7px 16px;border-radius:8px;cursor:pointer;white-space:nowrap;transition:background .2s}
+      nav button.on{background:#636366;color:#fff;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
       nav button:hover{color:var(--primary-text-color)}
       main{max-width:1600px;margin:0 auto;padding:20px;box-sizing:border-box}
       .pane{display:none;gap:18px} .pane.on{display:grid}
@@ -3509,10 +3890,10 @@ class HomeEMSPanel extends HTMLElement {
       .one{grid-template-columns:minmax(0,1fr)}
       .duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;align-items:start}
       .insec{display:flex;flex-direction:column;gap:18px}
-      .insec>h2,.advsec h2{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;font-size:18px;font-weight:600;margin:6px 2px 0}
+      .insec>h2,.advsec h2{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;font-size:22px;font-weight:700;letter-spacing:-.02em;margin:10px 4px 0}
       .insec>h2 small{font-size:13px;font-weight:400;color:var(--secondary-text-color)}
       .adv{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:18px;align-items:start}
-      .advsec h2{display:flex;align-items:baseline;gap:10px;font-size:18px;font-weight:600;margin:6px 2px 10px}
+      .advsec h2{display:flex;align-items:baseline;gap:10px;font-size:22px;font-weight:700;letter-spacing:-.02em;margin:10px 4px 10px}
       .advsec h2 small{font-size:13px;font-weight:400;color:var(--secondary-text-color)}
       .advsec .none{color:var(--secondary-text-color);font-size:14px;margin:0 2px 6px}
       @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px} .tri{gap:12px}

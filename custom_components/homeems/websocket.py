@@ -17,8 +17,8 @@ from homeassistant.helpers import entity_registry as er
 
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
-from .const import CONF_COVERS, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
-from .runtime import HomeEMSRuntime, next_occurrence
+from .const import CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .runtime import HomeEMSRuntime
 
 
 def _ms(ts: float | None) -> int | None:
@@ -43,7 +43,6 @@ def _r(value: float | None, digits: int = 0) -> float | None:
 
 
 def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
-    from homeassistant.util import dt as dt_util
 
     now = time.time()
     plan = rt.plan
@@ -88,11 +87,15 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
 
     chargers = []
     for ch in rt.chargers.values():
-        departure = next_occurrence(ch.departure, dt_util.now()).timestamp()
+        departure = rt.charger_deadline(ch, time.time())
         chargers.append({
             "id": ch.subentry_id, "name": ch.name, "mode": ch.mode, "connected": ch.connected,
             "soc": _r(ch.soc.soc, 1), "soc_estimated": bool(ch.soc.estimated),
             "target_soc": ch.target_soc, "min_soc": ch.min_soc, "departure": _ms(departure),
+            "departure_day": ch.departure_day, "departure_time": ch.departure.strftime("%H:%M"),
+            "efficiency": ch.car_conf.get(CONF_EV_EFFICIENCY),
+            "session_cost": _r(ch.session_cost, 3), "session_solar_kwh": _r(ch.session_solar_kwh, 2),
+            "session_start": _ms(ch.session_start) if ch.connected else None,
             "capacity_kwh": ch.car_conf.get(CONF_EV_CAPACITY_KWH),
             # the car charging now, when cars are set up by their tag (None: the charger's own car)
             "car": ch.car.name if ch.car else None, "car_id": ch.car.subentry_id if ch.car else None,

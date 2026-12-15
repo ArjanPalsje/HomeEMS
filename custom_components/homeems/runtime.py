@@ -42,6 +42,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE,
     CONF_GRID_FAST_INVERT,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED,
     CONF_PI_FAST_STEP,
@@ -187,6 +188,8 @@ class ChargerRuntime:
     target_soc: float = 80.0
     min_soc: float = 0.0
     departure: dtime = dtime(7, 0)
+    departure_day: str = DEPARTURE_NEXT  # next departure time, a day later (this charge only), or none
+    departure_at: float | None = None  # the deadline fixed when 'a day later' was chosen
     energy_target_kwh: float = 10.0  # used when the SOC is unknown
     max_current_a: float = 0.0  # the user's limit on the charging current (0: the charger's maximum from the settings)
     paused: bool = False  # paused by hand: no charging until resumed (the mode stays as it was)
@@ -195,6 +198,9 @@ class ChargerRuntime:
     price_cap: float = 0.0  # charge from the grid only below this import price (0: no limit); priority and sun always
     priority_kwh: float = 0.0  # without a state of charge: this much right after connecting, whatever the price
     session_kwh: float = 0.0  # charged since the car was connected
+    session_cost: float = 0.0  # what it cost: grid energy at the import price, sun at the export price it did not earn
+    session_solar_kwh: float = 0.0  # of which from the sun
+    session_start: float | None = None  # when the car was connected
     was_connected: bool = False
     wanted_a: float = 0.0
     current_a: float = 0.0
@@ -519,9 +525,6 @@ class HomeEMSRuntime:
                     sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, conf,
                     SocEstimator(_f(conf, CONF_EV_CAPACITY_KWH), _f(conf, CONF_EV_EFFICIENCY)),
                     conf.get(CONF_VEHICLE_CHARGER), conf.get(CONF_VEHICLE_TAG_ENTITY), str(conf.get(CONF_VEHICLE_TAG) or ""))
-        for v in self.vehicles.values():  # one charger: a car need not name it
-            if v.charger_id not in self.chargers and len(self.chargers) == 1:
-                v.charger_id = next(iter(self.chargers))
             elif sub.subentry_type == SUBENTRY_APPLIANCE and sub.data.get(CONF_KIND) == KIND_MONITOR:
                 self.monitors[sub.subentry_id] = MonitorRuntime(sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, dict(sub.data))
             elif sub.subentry_type == SUBENTRY_APPLIANCE:
@@ -529,6 +532,9 @@ class HomeEMSRuntime:
                     self.appliances[sub.subentry_id] = self._appliance_runtime(sub)
                 else:
                     self.loads[sub.subentry_id] = self._flex_runtime(sub)
+        for v in self.vehicles.values():  # one charger: a car need not name it
+            if v.charger_id not in self.chargers and len(self.chargers) == 1:
+                v.charger_id = next(iter(self.chargers))
 
     def _battery_runtime(self, sub: ConfigSubentry) -> BatteryRuntime:
         data = dict(sub.data)
@@ -1824,10 +1830,13 @@ class HomeEMSRuntime:
     ) -> None:
         ch.connected = ch.adapter.connected()
         if ch.connected and not ch.was_connected:
-            ch.session_kwh = 0.0  # a new charging session
+            ch.session_kwh = ch.session_cost = ch.session_solar_kwh = 0.0  # a new charging session
+            ch.session_start = now
             self._set_car(ch, None)  # which car: its tag tells (often a moment after plugging in)
         if ch.connected != ch.was_connected:
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
+            if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
+                ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
         ch.was_connected = ch.connected
         if ch.connected:
             self._pick_car(ch)
@@ -1862,7 +1871,13 @@ class HomeEMSRuntime:
         dt = now - ch.last_t if ch.last_t else 0.0
         ch.last_t = now
         if dt < 10 and power:
-            ch.session_kwh += max(0.0, power) * dt / 3_600_000
+            kwh_now = max(0.0, power) * dt / 3_600_000
+            ch.session_kwh += kwh_now
+            if kwh_now > 0:
+                from_grid = min(1.0, max(0.0, grid_w) / max(1.0, power))  # the rest came from the sun (or the battery)
+                ch.session_solar_kwh += kwh_now * (1 - from_grid)
+                ch.session_cost += kwh_now * (from_grid * (self.import_price or 0.0)
+                                              + (1 - from_grid) * max(0.0, self.export_price or 0.0))
         if self.active and ch.current_a > 0 and dt < 10:
             ch.power_ratio.observe(power, ch.current_a * v * ch.phases, dt, settle_s=60)
             ch.check.observe(power, ch.current_a * v * ch.phases, dt)
@@ -2829,6 +2844,19 @@ class HomeEMSRuntime:
             terminal_factor=_f(self.conf, CONF_TERMINAL_FACTOR),
         )
 
+    def charger_deadline(self, ch: ChargerRuntime, now: float, local_now: datetime | None = None) -> float | None:
+        """When the car must be charged: the next departure time, the day after it, or None (no departure)."""
+        if ch.departure_day == DEPARTURE_NONE:
+            return None
+        nxt = next_occurrence(ch.departure, local_now or dt_util.now()).timestamp()
+        if ch.departure_day == DEPARTURE_DAY_LATER:
+            if ch.departure_at is None:
+                ch.departure_at = nxt + 86400
+            if ch.departure_at > now:
+                return ch.departure_at
+            ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None  # that departure has passed
+        return nxt
+
     def _ev_inputs(self, now: float) -> list[EVInput]:
         out = []
         local_now = dt_util.now()
@@ -2843,7 +2871,7 @@ class HomeEMSRuntime:
             if ch.mode in (EV_MODE_NORMAL, EV_MODE_FAST):
                 deadline = now + needed / max(0.1, max_w / 1000) * 3600 * 1.05 + 900
             elif ch.mode == EV_MODE_SMART:
-                deadline = next_occurrence(ch.departure, local_now).timestamp()
+                deadline = self.charger_deadline(ch, now, local_now)
             else:
                 deadline = None
             if ch.mode == EV_MODE_SOLAR:
@@ -3323,6 +3351,12 @@ class HomeEMSRuntime:
             self._apply_charger_max(ch)
             if c.get("departure"):
                 ch.departure = _parse_time(c["departure"], "07:00:00")
+            if c.get("departure_day") in DEPARTURE_DAYS:
+                ch.departure_day = c["departure_day"]
+            ch.departure_at = c.get("departure_at")
+            ch.session_cost = float(c.get("session_cost") or 0.0)
+            ch.session_solar_kwh = float(c.get("session_solar_kwh") or 0.0)
+            ch.session_start = c.get("session_start")
             ch.own_soc.restore(c.get("soc") or {})
             car = self.vehicles.get(c.get("car") or "")
             if car is not None and car.charger_id == sid:
@@ -3384,6 +3418,8 @@ class HomeEMSRuntime:
             "chargers": {
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
+                      "departure_day": ch.departure_day, "departure_at": ch.departure_at,
+                      "session_cost": ch.session_cost, "session_solar_kwh": ch.session_solar_kwh, "session_start": ch.session_start,
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
@@ -3462,6 +3498,11 @@ class HomeEMSRuntime:
                 ch.soc.manual(time.time(), float(value))
             else:
                 setattr(ch, key, value)
+        if ch.departure_day not in DEPARTURE_DAYS:
+            ch.departure_day = DEPARTURE_NEXT
+        if "departure_day" in values or "departure" in values:
+            ch.departure_at = None  # 'a day later' counts from the next departure time, as now set
+            self.charger_deadline(ch, time.time())
         self._apply_charger_max(ch)
         self.request_replan()
         self._schedule_save()

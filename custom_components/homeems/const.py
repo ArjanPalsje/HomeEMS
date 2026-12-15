@@ -147,11 +147,15 @@ CONF_DISPLAY_GRID = "display_grid"
 CONF_DISPLAY_SOLAR = "display_solar"
 CONF_DISPLAY_BATTERY = "display_battery"
 CONF_DEBUG_TAB = "debug_tab"  # the debug tab in the HomeEMS panel
+# where the measured house use (the history, the learning, the overview) comes from: the fast meters as far as they
+# go, the combination the control uses, or only the calibrated (slow) meters; the control itself always combines
+CONF_HOUSE_METERS = "house_meters"
 CONF_DISPLAY_HOUSE = "display_house"  # no longer used: the house is the sum of the values shown
 METER_COMBINED = "combined"
 METER_ACCURATE = "accurate"
 METER_FAST = "fast"
 DISPLAY_METERS = [METER_COMBINED, METER_ACCURATE, METER_FAST]
+HOUSE_METERS = [METER_FAST, METER_COMBINED, METER_ACCURATE]
 CONF_PI_FAST_STEP = "pi_fast_step_w"  # with a fast grid meter: answer a jump this large at once (0: off)
 CONF_ECONOMIC_GATE = "economic_gate"
 CONF_TERMINAL_FACTOR = "terminal_factor"
@@ -442,6 +446,7 @@ DEFAULTS: dict[str, object] = {
     CONF_DISPLAY_SOLAR: "combined",
     CONF_DISPLAY_BATTERY: "combined",
     CONF_DEBUG_TAB: False,
+    CONF_HOUSE_METERS: "combined",
     CONF_PI_FAST_STEP: 300.0,
     CONF_ECONOMIC_GATE: True,
     CONF_NEGATIVE_LOADS: True,

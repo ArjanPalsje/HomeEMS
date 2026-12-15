@@ -410,6 +410,7 @@
           "display_grid": "Net in het overzicht",
           "display_solar": "Zon in het overzicht",
           "display_battery": "Accu in het overzicht",
+          "house_meters": "Meters voor het huisverbruik",
           "debug_tab": "Debugtab tonen"
         },
         "data_description": {
@@ -422,6 +423,7 @@
           "display_grid": "Gecombineerd: de geijkte meter plus wat de snelle meter sindsdien veranderde (waar de regeling mee werkt). Geijkt: alleen de geijkte meter. Snel: alleen de snelle meter (de geijkte als die er niet is).",
           "display_solar": "Welke meter van de zonnepanelen het overzicht toont; zoals bij het net.",
           "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net.",
+          "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden.",
           "debug_tab": "Voegt een tab Debug toe aan het HomeEMS-paneel: alle sensoren met hun waarde en wat er niet klopt, de energiestroom, de eigenschappen en toestand van de regeling, en een logboek."
         }
       }
@@ -1270,6 +1272,13 @@
       "options": {
         "derived": "Berekend uit net, zon en accu",
         "sensor": "Uit een sensor"
+      }
+    },
+    "house_meters": {
+      "options": {
+        "fast": "Zoveel mogelijk snelle meters",
+        "combined": "Hybride (geijkt + snel)",
+        "accurate": "Alleen de langzame (geijkte) meters"
       }
     },
     "solar_combine": {

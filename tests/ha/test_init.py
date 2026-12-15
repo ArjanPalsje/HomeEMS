@@ -1150,11 +1150,24 @@ async def test_fast_meters_on_battery_and_solar(hass: HomeAssistant, freezer: Fr
     rt._sample(time.time())
     live = rt.live_power()
     assert live["solar_w"] == 3000 and rt.solar_w() == 3000 and live["grid_w"] == rt.grid_w  # no fast grid meter
-    # the house is the sum of the values shown, so the overview adds up
-    assert live["house_w"] == max(0.0, live["grid_w"] + live["solar_w"] - live["battery_w"])
+    # the house follows the meters chosen for it (hybrid: the control's values), whatever the overview shows
+    hybrid = max(0.0, rt.grid_w + rt.solar_w() - bat.adapter.reading().power_w)
+    assert live["house_w"] == hybrid
     rt.conf["display_solar"] = "accurate"
     live = rt.live_power()
-    assert live["solar_w"] == 2000 and live["house_w"] == max(0.0, live["grid_w"] + 2000 - live["battery_w"])
+    assert live["solar_w"] == 2000 and live["house_w"] == hybrid
+    rt.conf["house_meters"] = "accurate"  # only the slow meters: the overview adds up again
+    live = rt.live_power()
+    assert live["house_w"] == max(0.0, live["grid_w"] + 2000 - 0)
+    rt.conf["house_meters"] = "fast"
+    assert rt.live_power()["house_w"] == max(0.0, rt.grid_w + 3000 - bat.adapter.reading().power_w)
+    # the measured past follows the same choice; the savings keep the control's values
+    h = rt._hist
+    t0, s0 = h["t"], h["solar"]
+    rt.conf["house_meters"] = "accurate"
+    rt._record(time.time(), 10.0, rt.grid_w, bat.adapter.reading().power_w)
+    assert h["t"] - t0 == 10 and h["solar"] - s0 == 2000 * 10
+    rt.conf.pop("house_meters")
     for key in ("display_solar", "display_battery"):
         rt.conf.pop(key)
     freezer.tick(timedelta(seconds=1))

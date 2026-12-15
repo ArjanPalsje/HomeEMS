@@ -1567,6 +1567,9 @@
       },
       "ev_paused": {
         "name": "Charging paused"
+      },
+      "ev_charge_on": {
+        "name": "Charge on anyway"
       }
     },
     "button": {

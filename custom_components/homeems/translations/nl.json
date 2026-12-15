@@ -1567,6 +1567,9 @@
       },
       "ev_paused": {
         "name": "Laden gepauzeerd"
+      },
+      "ev_charge_on": {
+        "name": "Toch doorladen"
       }
     },
     "button": {

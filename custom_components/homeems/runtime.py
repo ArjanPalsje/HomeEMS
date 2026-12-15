@@ -190,6 +190,8 @@ class ChargerRuntime:
     energy_target_kwh: float = 10.0  # used when the SOC is unknown
     max_current_a: float = 0.0  # the user's limit on the charging current (0: the charger's maximum from the settings)
     paused: bool = False  # paused by hand: no charging until resumed (the mode stays as it was)
+    charge_on: bool = False  # charge on by hand, past the (estimated) target, until the car stops taking power
+    charge_on_idle_s: float = 0.0  # how long the car has taken nothing while offered current (charging on)
     price_cap: float = 0.0  # charge from the grid only below this import price (0: no limit); priority and sun always
     priority_kwh: float = 0.0  # without a state of charge: this much right after connecting, whatever the price
     session_kwh: float = 0.0  # charged since the car was connected
@@ -359,6 +361,7 @@ class FlexRuntime:
 
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
+CHARGE_ON_DONE_S = 180.0  # charging on by hand ends when the car has taken nothing this long while offered current
 CHARGER_RATIO_MIN_S = 120.0  # steady charging before the plan uses what the car really takes
 
 
@@ -1778,6 +1781,8 @@ class HomeEMSRuntime:
         ch.connected = ch.adapter.connected()
         if ch.connected and not ch.was_connected:
             ch.session_kwh = 0.0  # a new charging session
+        if ch.connected != ch.was_connected:
+            ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
         ch.was_connected = ch.connected
         self._apply_charger_max(ch)
         soc, reported = ch.adapter.soc()
@@ -1819,8 +1824,18 @@ class HomeEMSRuntime:
         below_min = cur_soc is not None and ch.min_soc > 0 and cur_soc < ch.min_soc
         # without a state of charge: the first kWh of a session right away
         priority_kwh = cur_soc is None and ch.priority_kwh > 0 and ch.session_kwh < ch.priority_kwh
+        if ch.charge_on and dt < 10:
+            # the car stops taking power while offered current: it is full (its own limit), charging on is done
+            offered = ch.current_a >= lim.min_current_a and now - ch.controller.last_change_t > ch.controller.config.response_s
+            ch.charge_on_idle_s = ch.charge_on_idle_s + dt if offered and (power or 0.0) < CHARGING_W else 0.0
+            if ch.charge_on_idle_s >= CHARGE_ON_DONE_S:
+                ch.charge_on, ch.charge_on_idle_s = False, 0.0
+                self._schedule_save()
         if below_min:
             wanted, reason = lim.max_current_a, "below_min_soc"
+        elif ch.charge_on:
+            # asked by hand: the estimate may be off, so charge at full power until the car itself stops
+            wanted, reason = lim.max_current_a, "charge_on"
         elif priority_kwh:
             wanted, reason = lim.max_current_a, "priority_kwh"
         elif ch.mode == EV_MODE_SOLAR:
@@ -3223,6 +3238,7 @@ class HomeEMSRuntime:
             ch.energy_target_kwh = c.get("energy_target_kwh", ch.energy_target_kwh)
             ch.max_current_a = float(c.get("max_current_a") or 0.0)
             ch.paused = bool(c.get("paused", False))
+            ch.charge_on = bool(c.get("charge_on", False))
             ch.reaction.restore(c.get("reaction") or {})
             ch.price_cap = float(c.get("price_cap") or 0.0)
             ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
@@ -3290,7 +3306,7 @@ class HomeEMSRuntime:
                 sid: {"mode": ch.mode, "target_soc": ch.target_soc, "min_soc": ch.min_soc,
                       "energy_target_kwh": ch.energy_target_kwh, "departure": ch.departure.isoformat(),
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
-                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused,
+                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.soc.to_dict(), "reaction": ch.reaction.to_dict()}
                 for sid, ch in self.chargers.items()
             },

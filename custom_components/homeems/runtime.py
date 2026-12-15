@@ -447,6 +447,9 @@ class FlexRuntime:
 
 CHARGER_JUMP_W = 1000.0  # a change of a charger's power this large is a car starting or stopping
 CHARGER_SETTLE_S = 12.0  # after a charger was switched or jumped: the battery holds this long (see _charger_settling)
+GRID_GRACE_S = 20.0  # grid meter gone: the devices hold their last setting this long before the safe state
+BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this long before it goes to 0 W
+BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long
 UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
@@ -541,6 +544,8 @@ class HomeEMSRuntime:
         self.last_tick = 0.0
         self.phases_measured = False  # the phase currents come from phase meters (else estimated from the grid power)
         self._failure_log: dict[str, float] = {}  # when a failing device was last logged
+        self._grid_lost_t: float | None = None  # since when the grid meter gives nothing usable
+        self._bat_good: tuple[float, object] | None = None  # (time, reading) of the last battery reading with a SoC
         self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
         self.last_plan_t = 0.0
         self._price_sig: tuple = ()
@@ -692,7 +697,11 @@ class HomeEMSRuntime:
         except Exception:  # noqa: BLE001 - the full read below tries again
             _LOGGER.exception("Reading the recent history failed")
         await self.async_plan()
-        await self.async_refresh_history()
+        try:
+            await self.async_refresh_history()
+        except Exception:  # noqa: BLE001 - tried again with the next plan
+            _LOGGER.exception("Reading the history failed")
+            self._history_day = None
         await self.async_plan()
 
     async def async_stop(self) -> None:
@@ -790,6 +799,7 @@ class HomeEMSRuntime:
             value = read(self.hass, entity_id, kind)
             t = reported_at(state)
             if value is None or t is None:
+                buf.down = True  # unavailable/unknown (or gone): its last value must not be used on
                 return
             last = buf.last()
             if last is not None and t <= last.t:
@@ -842,8 +852,12 @@ class HomeEMSRuntime:
                 if len(values) == 1 and grid_w < 0:
                     return [-abs(values[0])]  # type: ignore[arg-type]  # one phase, exporting: not load (meters give it unsigned)
                 return [abs(v) for v in values]  # type: ignore[arg-type]
-        self.phases_measured = False  # estimated from the grid power: spread evenly
-        return self.grid.phase_currents_from_power(grid_w, self._voltage())
+        self.phases_measured = False
+        if self.phase_channels:
+            # phase meters set up but not usable now: assume the worst, all of the load on every phase (spread
+            # evenly could hide a full phase from the fuse guard)
+            return [abs(grid_w) / self._voltage()] * len(self.phase_channels)
+        return self.grid.phase_currents_from_power(grid_w, self._voltage())  # no phase meters: spread evenly
 
     # ------------------------------------------------------------- control loop
     async def _async_tick(self, _now: datetime | None = None) -> None:
@@ -885,8 +899,14 @@ class HomeEMSRuntime:
         self.grid_w = grid_w
         if grid_w is None:
             self.status = "no_grid_measurement"
-            await self._safe_state()
+            # a short drop-out (a wifi hiccup): everything holds its last setting, nothing is steered on a stale
+            # value; only a longer one goes to the safe state
+            if self._grid_lost_t is None:
+                self._grid_lost_t = now
+            if now - self._grid_lost_t >= GRID_GRACE_S:
+                await self._safe_state()
             return
+        self._grid_lost_t = None
         phase_i = self._phase_currents(now, grid_w)
         self.free_current_a = min(self.grid.headroom_a(phase_i)) if phase_i else None
         self.status = "active" if self.active else "shadow"
@@ -981,6 +1001,10 @@ class HomeEMSRuntime:
                 if msg:
                     bat.last_message = msg
                     self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_mode_restored", "message": msg})
+        if r.soc is not None:
+            self._bat_good = (now, r)
+        elif self._bat_good is not None and now - self._bat_good[0] < BAT_SOC_GRACE_S:
+            return measured  # a moment without a state of charge (a missed poll): hold what it does
         if r.soc is None:
             bat.decision = BatteryDecision("off", 0.0, reason="soc_unknown")
             bat.setpoint_w = 0.0
@@ -2803,6 +2827,14 @@ class HomeEMSRuntime:
                 parts[sid] = sorted((ts, v * 1000) for ts, v in kwh.items())  # kWh in an hour = mean kW
             elif stats.get(ent):
                 parts[sid] = sorted(stats[ent].items())
+        if not rows and required and self.consumption.days:
+            # nothing read while there was history before (the recorder busy or not ready): keep what we had, and try
+            # again with the next plan
+            _LOGGER.warning("No history read for the consumption forecast; trying again later")
+            self._history_day = None
+            if quick:
+                self._apply_consumption()
+            return
         self.consumption.load_history(rows, parts)
         self._history_day = end.date().isoformat()
         if quick:
@@ -2983,6 +3015,9 @@ class HomeEMSRuntime:
         if bat is None:
             return None
         r = bat.adapter.reading()
+        if (r.soc is None or not r.capacity_kwh) and self._bat_good is not None \
+                and time.time() - self._bat_good[0] < BAT_PLAN_SOC_KEEP_S:
+            r = self._bat_good[1]  # a moment without data: plan with the last good reading, not without battery
         if r.soc is None or not r.capacity_kwh:
             return None
         cc, dc = self.battery_eff_curves()

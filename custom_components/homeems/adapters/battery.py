@@ -30,7 +30,6 @@ import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 
 from ..const import (
     CONF_BATTERY_FAST_INVERT, CONF_BATTERY_FAST_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
@@ -294,7 +293,7 @@ class BatteryAdapter:
         self._last_restore_t = now
         try:
             await self._select_mode(entity, option)
-        except HomeAssistantError as err:
+        except Exception as err:  # noqa: BLE001 - also a timeout: tried again later
             return f"restore_failed: {err}"
         return f"restored {entity} from {state.state} to {option}"
 
@@ -390,7 +389,12 @@ class BatteryAdapter:
                 await self._select_mode(dir_entity, other)
                 await asyncio.sleep(2)
                 await self._select_mode(dir_entity, want)
-        except HomeAssistantError as err:
+        except Exception as err:  # noqa: BLE001 - also a timeout
+            if use_mode:  # never leave the battery in the kick option
+                try:
+                    await self._select_mode(entity, option)
+                except Exception:  # noqa: BLE001 - the watchdog restores it
+                    pass
             return f"stall_kick_failed: {err}"
         self._custom_since = None
         await self.async_set(setpoint, force=True)

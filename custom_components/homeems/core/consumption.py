@@ -276,15 +276,19 @@ class ConsumptionForecast:
 
     def profile(self, day: str) -> list[float | None]:
         """24 hourly values (W, without margin or live correction) for local date ``day``."""
-        if day not in self._cache:
+        cached = self._cache.get(day)  # one read: the cache may be cleared meanwhile (a history refresh beside a plan)
+        if cached is not None:
+            return cached
+        if True:
             target = datetime.fromisoformat(day).date()
             if self.part_settings:
                 rest = _profile(self._days_of(self._rest_hours(self.part_settings)), target, replace(self.settings, parts=()))
                 parts = [_profile(self._days_of(self._parts[i]), target, ps) for i, ps in self.part_settings.items()]
-                self._cache[day] = [None if rest[h] is None else rest[h] + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
+                prof = [None if rest[h] is None else rest[h] + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
             else:
-                self._cache[day] = _profile(self._days(), target, self.settings)
-        return self._cache[day]
+                prof = _profile(self._days(), target, self.settings)
+        self._cache[day] = prof
+        return prof
 
     # ------------------------------------------------------------- forecast
     def base_power_at(self, ts: float) -> float:

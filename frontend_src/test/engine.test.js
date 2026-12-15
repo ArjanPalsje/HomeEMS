@@ -275,3 +275,24 @@ test('a session runs from plugging in to unplugging, pauses included; meter dips
 test('without a plug status the charging status still makes the sessions', () => {
   assert.equal(E.normalizePlug([{ lu: 0, s: 'on' }, { lu: 1, s: 'on' }]), null);
 });
+
+test('hourly statistics (history purged): sessions from hourly meter readings, recent part from status', () => {
+  // Nov 3: two hours of charging, only hourly statistics (meter state at the end of each hour, rows h: 1)
+  const h0 = at(2026, 11, 3, 18, 0), H = 3600000;
+  const rows = [];
+  let v = 500;
+  for (let i = 0; i < 6; i++) { if (i === 2 || i === 3) v += 7.4; rows.push({ s: String(v), lu: (h0 + (i + 1) * H) / 1000, h: 1 }); }
+  // Nov 20: detailed history with status
+  const s = at(2026, 11, 20, 18, 0), e = s + 2 * H;
+  const recent = meter([{ s, e, kw: 11 }], v);
+  const energy = E.normalizeEnergy(rows, 1).concat(recent);
+  const price = flatPrices(h0, h0 + 7 * H, () => 0.25).concat(flatPrices(s - H, e + H, () => 0.30));
+  const r = E.buildReport({ energy, status: status([{ s, e }]), price }, month, { model: 'variable', negative_prices: 'pass' }, PC, {});
+  assert.equal(r.sessions.length, 2);
+  close(r.sessions[0].kwh, 14.8, 1e-6);
+  assert.equal(r.sessions[0].start, h0 + 2 * H);                       // to the hour
+  assert.equal(r.sessions[0].end, h0 + 4 * H);
+  close(r.sessions[0].cost, 14.8 * 0.25, 0.01);
+  close(r.sessions[1].kwh, 22, 1e-6);
+  assert.ok(!r.issues.some(i => /meter_only|gap_/.test(i.code)), JSON.stringify(r.issues.map(i => i.code)));
+});

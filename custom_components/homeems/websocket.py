@@ -91,6 +91,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         chargers.append({
             "id": ch.subentry_id, "name": ch.name, "mode": ch.mode, "connected": ch.connected,
             "soc": _r(ch.soc.soc, 1), "soc_estimated": bool(ch.soc.estimated),
+            "soc_manual": bool(ch.soc.manual_anchor),  # entered by hand: holds while the car stays plugged in
             "target_soc": ch.target_soc, "min_soc": ch.min_soc, "departure": _ms(departure),
             "departure_day": ch.departure_day, "departure_time": ch.departure.strftime("%H:%M"),
             "efficiency": ch.car_conf.get(CONF_EV_EFFICIENCY),

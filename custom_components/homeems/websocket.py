@@ -195,6 +195,9 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "entry_id": rt.entry.entry_id, "temperature_unit": rt.hass.config.units.temperature_unit, "title": rt.entry.title, "now": _ms(now),
         "currency": rt.hass.config.currency, "status": rt.status, "active": rt.active,
         "valid": bool(plan and plan.valid), "reason": (plan.reason if plan else None) or rt.plan_error,
+        # a step before the (first) plan is there: for a progress bar
+        "busy": ({"step": rt.busy["step"], "since": _ms(rt.busy["since"]), "expected_s": rt.busy.get("expected_s")}
+                 if rt.busy else None),
         "created": _ms(plan.created) if plan else None, "horizon_end": _ms(plan.horizon_end) if plan else None,
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
         "grid_w": _r(rt.grid_w), "free_current_a": _r(rt.free_current_a, 1),

@@ -304,6 +304,15 @@ async def test_websocket_plan(hass: HomeAssistant, entry: MockConfigEntry, freez
     data = json.loads(json.dumps(plan_payload(entry.runtime_data)))  # must be plain JSON
     assert data["status"] == "shadow" and data["valid"] is True
     assert len(data["slots"]) > 40 and data["slots"][0]["s"] <= data["now"]
+    # nothing busy once planned; how long the steps took is kept (for the progress bar next time) and saved
+    rt = entry.runtime_data
+    assert data["busy"] is None and rt._step_s.get("plan") is not None and rt._step_s.get("history") is not None
+    assert rt._data()["step_s"] == rt._step_s
+    rt._begin("plan")
+    busy = plan_payload(rt)["busy"]
+    assert busy["step"] == "plan" and busy["expected_s"] == rt._step_s["plan"] and busy["since"] <= plan_payload(rt)["now"]
+    rt._end("plan")
+    assert rt.busy is None
     assert data["battery"]["name"] == "Battery" and data["battery"]["soc"] == 50
     assert data["chargers"][0]["name"] == "Driveway"
     # a measured device: shown with its power, never planned or controlled

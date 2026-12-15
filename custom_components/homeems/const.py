@@ -146,6 +146,7 @@ CONF_SETTLE_S = "settle_s"
 CONF_DISPLAY_GRID = "display_grid"
 CONF_DISPLAY_SOLAR = "display_solar"
 CONF_DISPLAY_BATTERY = "display_battery"
+CONF_DEBUG_TAB = "debug_tab"  # the debug tab in the HomeEMS panel
 CONF_DISPLAY_HOUSE = "display_house"  # no longer used: the house is the sum of the values shown
 METER_COMBINED = "combined"
 METER_ACCURATE = "accurate"
@@ -440,6 +441,7 @@ DEFAULTS: dict[str, object] = {
     CONF_DISPLAY_GRID: "combined",
     CONF_DISPLAY_SOLAR: "combined",
     CONF_DISPLAY_BATTERY: "combined",
+    CONF_DEBUG_TAB: False,
     CONF_PI_FAST_STEP: 300.0,
     CONF_ECONOMIC_GATE: True,
     CONF_NEGATIVE_LOADS: True,

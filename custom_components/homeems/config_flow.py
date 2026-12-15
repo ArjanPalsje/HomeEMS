@@ -23,7 +23,7 @@ from homeassistant.helpers.translation import async_get_translations
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
     CONF_GRID_FAST_INVERT,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS,
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS, CONF_DEBUG_TAB,
     CONF_PI_FAST_STEP,
     SOLAR_PRESETS,
     SUBENTRY_SOLAR, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY,
@@ -319,6 +319,7 @@ def display_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_DISPLAY_BATTERY, c): _choice(DISPLAY_METERS, "display_meter"),
         _opt(CONF_WEATHER_ENTITY, c): _ent(["weather"]),
         **{_opt(k, c): _ent(["cover"]) for k in CONF_COVERS},
+        _req(CONF_DEBUG_TAB, c): BOOL,
     })
 
 

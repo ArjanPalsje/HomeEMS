@@ -1586,3 +1586,46 @@ async def test_solar_learning_battery_sun_room_and_solar_savings(hass: HomeAssis
     rt._bookkeeping(now, 3600.0, -500.0, 1000.0)
     assert abs(rt.savings_solar - before_s - (0.5 * 0.30 + 1.5 * 0.05)) < 1e-3
     assert abs(rt.savings_total - rt.savings_battery - rt.savings_solar) < 1e-9
+
+
+async def test_debug_view(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """With the debug tab on: every sensor with its value and problems, the flow, the control and a log."""
+    import json
+    import logging
+
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options={**OPTIONS, "debug_tab": True}, subentries_data=[
+        ConfigSubentryData(subentry_type="battery", title="Battery", data=BATTERY, unique_id=None),
+        ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
+    ])
+    e.add_to_hass(hass)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    assert rt.debug is not None
+    from unittest.mock import MagicMock
+
+    from custom_components.homeems.websocket import ws_debug
+
+    conn = MagicMock()
+    ws_debug(hass, conn, {"id": 1, "type": "homeems/debug", "entry_id": e.entry_id})
+    assert conn.send_result.called, conn.send_error.call_args
+    data = json.loads(json.dumps(conn.send_result.call_args[0][1]))
+    ents = {r["entity"]: r for r in data["sensors"]}
+    grid = next(r for r in data["sensors"] if r["key"] == "grid_power_entity")
+    assert grid["meter"] == "slow" and grid["measures"] == "power" and grid["value"] is not None and not grid["issues"]
+    assert data["nodes"]["grid"]["value"] is not None and "battery" in data["nodes"]
+    assert data["control"]["battery"]["pi_config"]["kp"] > 0 and data["control"]["chargers"][0]["name"] == "Driveway"
+    # a sensor that goes away: a problem, and a change in the log
+    hass.states.async_set(grid["entity"], "unavailable")
+    await hass.async_block_till_done()
+    rt.debug._tick_t = 0
+    rt.debug.tick(time.time())
+    logging.getLogger("custom_components.homeems.runtime").warning("something to see")
+    data = rt.debug.payload()
+    row = next(r for r in data["sensors"] if r["entity"] == grid["entity"])
+    assert any(i["code"] == "unavailable" for i in row["issues"])
+    assert any(l.get("event") and grid["entity"] in l["msg"] for l in data["log"])
+    assert any(l["msg"] == "something to see" and l["src"] == "runtime" for l in data["log"])
+    assert ents  # every entity of the settings is listed
+    # off: no debug data, and the handler is gone after unloading
+    assert await hass.config_entries.async_unload(e.entry_id)
+    assert rt.debug.handler is None

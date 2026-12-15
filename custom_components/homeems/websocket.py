@@ -185,6 +185,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads, "monitors": monitors,
         "slots": slots, "history": history, "tuning": rt.tuning_info(),
         "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},
+        "debug": rt.debug is not None,
     }
 
 
@@ -198,6 +199,23 @@ def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
         return
     connection.send_result(msg["id"], plan_payload(entries[0].runtime_data))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/debug", vol.Optional("entry_id"): str})
+@callback
+def ws_debug(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The debug view (sensors, flow, control, log); only with the debug tab turned on."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    if not entries:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    rt = entries[0].runtime_data
+    if rt.debug is None:
+        connection.send_error(msg["id"], "disabled", "The debug tab is off (HomeEMS → Configure → Display)")
+        return
+    connection.send_result(msg["id"], rt.debug.payload())
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/report", vol.Optional("entry_id"): str,
@@ -286,6 +304,7 @@ async def ws_response_test(hass: HomeAssistant, connection: websocket_api.Active
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
+    websocket_api.async_register_command(hass, ws_debug)
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_battery_table)
     websocket_api.async_register_command(hass, ws_response_test)

@@ -120,6 +120,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
                       "capacity_kwh": v.conf.get(CONF_EV_CAPACITY_KWH), "tags": v.tags}
                      for v in rt.vehicles.values() if v.charger_id == ch.subentry_id],
             "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1),
+            # what it would charge at without the connection: never above the maximum set for the charger
+            "want_a": _r(ch.controller.want_a, 1),
             "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),

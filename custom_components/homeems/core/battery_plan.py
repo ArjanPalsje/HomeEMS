@@ -252,8 +252,12 @@ def _optimise(
     n = max(1, math.ceil(capacity / step)) if capacity > 0 else 0
     q = capacity / n if n else 1.0
     ccurve = [(0.0, float(b.charge_efficiency))] if isinstance(b.charge_efficiency, (int, float)) else list(b.charge_efficiency)
-    ccurve = ccurve or [(0.0, 0.95)]
-    curve = list(b.discharge_efficiency) or [(0.0, 0.95)]
+    ccurve = sorted(ccurve or [(0.0, 0.95)])
+    curve = sorted(b.discharge_efficiency or [(0.0, 0.95)])
+    # the dynamic programme asks the same conversions millions of times: each one computed once (a plan took minutes
+    # on a small home server otherwise)
+    memo_c: dict[float, float] = {}
+    memo_d: dict[float, float] = {}
 
     def eta_c(ac_w: float) -> float:
         """Charge efficiency at a charging power."""
@@ -273,7 +277,13 @@ def _optimise(
 
     def ac_for_stored(dc_w: float) -> float:
         """The charging power that stores ``dc_w``: ac * eta(ac) = dc."""
-        return _solve(lambda ac: ac * eta_c(ac), dc_w, dc_w, dc_w / 0.01) if dc_w > 0 else 0.0
+        if dc_w <= 0:
+            return 0.0
+        key = round(dc_w, 4)
+        v = memo_c.get(key)
+        if v is None:
+            v = memo_c[key] = _solve(lambda ac: ac * eta_c(ac), key, key, key / 0.01)
+        return v
 
     def eta_d(ac_w: float) -> float:
         """Discharge efficiency at an AC power."""
@@ -282,7 +292,13 @@ def _optimise(
     def ac_from_dc(dc_w: float) -> float:
         """The AC power a DC power gives: ac / eta(ac) = dc. Taking eta at the DC power instead would give a
         few watts too much, and a plan that covers the house exactly would look like selling those watts."""
-        return _solve(lambda ac: ac / eta_d(ac), dc_w, 0.0, dc_w) if dc_w > 0 else 0.0
+        if dc_w <= 0:
+            return 0.0
+        key = round(dc_w, 4)
+        v = memo_d.get(key)
+        if v is None:
+            v = memo_d[key] = _solve(lambda ac: ac / eta_d(ac), key, 0.0, key)
+        return v
 
     terminal_price = max(0.0, min(s.import_price for s in slots)) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
 
@@ -323,11 +339,21 @@ def _optimise(
             max_ch_w = min(b.max_charge_w, max(0.0, -net))
         stages.append((s, h, net, max_ch_w, max_dis_w, supp, k))
 
+    seen: dict[tuple[int, float], list[tuple[float, float, bool]]] = {}
+
     def decisions(e: float, stage, sold: bool) -> list[tuple[float, float]]:
         """Candidate (end_energy, battery_w) pairs from energy ``e``."""
+        key = (stage[6], e)
+        found = seen.get(key)
+        if found is None:
+            found = seen[key] = _decisions(e, stage)
+        return [(end, bw) for end, bw, below in found if not (below and sold)]
+
+    def _decisions(e: float, stage) -> list[tuple[float, float, bool]]:
+        """All candidates, each with whether it goes below the reserve (allowed only while nothing was sold)."""
         s, h, net, max_ch_w, max_dis_w, supp, k = stage
         if h <= 0:
-            return [(e, 0.0)]
+            return [(e, 0.0, False)]
         gain = min(max_ch_w * h / 1000 * eta_c(max_ch_w), capacity - e)
         # discharge energy (DC) limited by AC power / efficiency
         loss = min(max_dis_w * h / 1000 / eta_d(max_dis_w), e) if max_dis_w > 0 else 0.0
@@ -355,14 +381,16 @@ def _optimise(
             if end < lo - 1e-9 or end > hi + 1e-9:
                 continue  # more than the battery charges or discharges in this slot (e.g. "up to the reserve")
             delta = end - e
+            below = False
             if delta >= 0:  # never more than the battery takes or gives, whatever the efficiency curve
                 bw = min(max_ch_w, ac_for_stored(delta / (h / 1000))) if delta > 0 else 0.0
             else:
                 bw = -min(max_dis_w, ac_from_dc(-delta / (h / 1000)))
                 selling = -bw > max(0.0, net) + 1
-                if (selling or sold) and end < reserve - 1e-9:
+                below = end < reserve - 1e-9
+                if selling and below:
                     continue  # the reserve is a buffer once energy is sold: not for selling, not for the house
-            out.append((end, bw))
+            out.append((end, bw, below))
         return out
 
     def next_sold(sold: bool, bw: float, net: float, end: float) -> bool:
@@ -403,6 +431,7 @@ def _optimise(
         free = [stage_cost(i * q, stage, nxt, False)[0] for i in range(n + 1)]
         held = [stage_cost(i * q, stage, nxt, True)[0] for i in range(n + 1)] if trading else free
         values[k] = (free, held)
+        seen.clear()  # only this stage asks again
 
     energy = min(capacity, max(0.0, b.capacity_kwh * b.soc / 100 - low))
     sold = bool(trading and b.sold_since_charge)

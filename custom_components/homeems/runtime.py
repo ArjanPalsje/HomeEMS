@@ -557,6 +557,10 @@ class HomeEMSRuntime:
         self._bat_good: tuple[float, object] | None = None  # (time, reading) of the last battery reading with a SoC
         self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
         self.last_plan_t = 0.0
+        # what is being done before there is a plan (shown as a progress bar): the step, since when, and how long the
+        # same step took last time (kept across restarts)
+        self.busy: dict | None = None
+        self._step_s: dict[str, float] = {}
         self._price_sig: tuple = ()
         self._replan_requested = True
         self._planning = False
@@ -701,10 +705,12 @@ class HomeEMSRuntime:
         self._history_day = dt_util.now().date().isoformat()  # read below: a plan asked for meanwhile must not wait
         # a first plan soon: from the last weeks only (a quick read); then the full history (years, for the yearly
         # pattern) and the learned weighting, which can take minutes on a large recorder, and a plan with that
+        self._begin("history")
         try:
             await self.async_refresh_history(quick=True)
         except Exception:  # noqa: BLE001 - the full read below tries again
             _LOGGER.exception("Reading the recent history failed")
+        self._end("history")
         await self.async_plan()
         try:
             await self.async_refresh_history()
@@ -3458,6 +3464,7 @@ class HomeEMSRuntime:
         self._planning = True
         self._plan_done.clear()
         self._replan_requested = False
+        self._begin("plan")
         try:
             now = time.time()
             if self._history_day != dt_util.now().date().isoformat():
@@ -3490,10 +3497,24 @@ class HomeEMSRuntime:
             self._planning = False
             self._plan_done.set()
             self.last_plan_t = time.time()
+            self._end("plan")
         self.plan = result
         self.plan_error = None if result.valid else result.reason
         self._remember_plan(result, time.time())
         self._apply_plan(result)
+        self._notify()
+
+    def _begin(self, step: str) -> None:
+        self.busy = {"step": step, "since": time.time(), "expected_s": self._step_s.get(step)}
+        self._notify()
+
+    def _end(self, step: str) -> None:
+        if self.busy is None or self.busy.get("step") != step:
+            return
+        took = time.time() - self.busy["since"]
+        old = self._step_s.get(step)
+        self._step_s[step] = round(took if old is None else 0.5 * old + 0.5 * took, 2)
+        self.busy = None
         self._notify()
 
     def _remember_plan(self, plan: PlanResult, now: float) -> None:
@@ -3577,6 +3598,7 @@ class HomeEMSRuntime:
         self._prune_plans(time.time())
         tune = data.get("tuning") or {}
         self.self_tuning = bool(tune.get("enabled", True))
+        self._step_s = {k: float(v) for k, v in (data.get("step_s") or {}).items() if isinstance(v, (int, float))}
         self._apply_consumption()
         # what was learned of another battery (replaced: removed and added again) does not apply to this one; saved
         # before this was kept (no id): it is this battery's
@@ -3679,6 +3701,7 @@ class HomeEMSRuntime:
     def _data(self) -> dict:
         return {
             "active": self.active,
+            "step_s": self._step_s,
             "savings_total": self.savings_total, "savings_battery": self.savings_battery, "savings_solar": self.savings_solar,
             "history": self.history,
             "ledger": self.ledger.to_dict(),

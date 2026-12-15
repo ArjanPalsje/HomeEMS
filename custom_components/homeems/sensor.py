@@ -240,7 +240,7 @@ VEHICLE_SENSORS: tuple[EMSSensorDescription, ...] = (
                                                  "last_real_soc_at": _ts(v.soc.anchor_t).isoformat() if v.soc.anchor_t else None,
                                                  "delivered_since_kwh": round(v.soc.delivered_kwh, 2),
                                                  "charging_now": any(c.car is v for c in rt.chargers.values()),
-                                                 "tag": v.tag}),
+                                                 "tag": ", ".join(v.tags), "tags": v.tags}),
 )
 
 

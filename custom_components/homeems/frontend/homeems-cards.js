@@ -90,7 +90,7 @@ const I18N = {
     // charger reasons
     c_not_connected: 'No car connected.', c_paused: 'Charging is paused. Resume to charge on in the chosen mode.', ev_pause: 'Pause charging', ev_paused_l: 'Paused', ev_pause_l: 'Pause', ev_resume: 'Resume charging', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', rt_title: 'Reaction test', rt_start: 'Start reaction test', rt_stop: 'Stop', rt_apply: 'Use {v} s as reaction time', rt_applied: 'Reaction time set to {v} s.', rt_about_battery: 'Sends the battery a fixed charge step, back to 0, a discharge step and back to 0, and measures on the fast meter how long it takes to follow. Takes 1–3 minutes.', rt_about_solar: 'Limits the inverter to half of what it produces now and then releases it, and measures on the fast meter how long it takes to follow. Needs at least 600 W of sun.', rt_about_charger: 'Raises the charging current a few amps from the minimum and lowers it again, and measures on the grid\'s fast meter how long the car takes to follow. A car must be charging.', rt_busy: 'Running: step {i} of {n} ({l})…', rt_step: 'Step', rt_change: 'Change', rt_dead: 'Dead time', rt_t90: 'To 90 %', rt_none: 'no reaction', rt_l_start: 'steady start', rt_l_charge: 'charge', rt_l_idle: 'back to 0', rt_l_discharge: 'discharge', rt_l_limit: 'limit', rt_l_release: 'release', rt_l_up: 'current up', rt_l_down: 'current down', rt_res_dead: 'Dead time (median)', rt_res_t90: 'Reaction time to 90 % (median)', rt_setting: 'Reaction time set now', rt_advice: 'Advised reaction time', rt_when: 'Measured {t}.', rt_end_failed: 'The test stopped: {r}', rt_end_stopped: 'The test was stopped.', rt_why_no_fast_meter: 'Only available with a fast meter: set one in the settings (battery: Battery power (fast meter); solar: Solar power (fast meter); charger: the grid\'s fast meter).', rt_why_no_pv_limit: 'Needs a limit entity (a number) for the inverter.', rt_why_no_pv_peak: 'Needs the inverter\'s peak power.', rt_why_shadow: 'Turn HomeEMS control on first (now in shadow mode).', rt_why_running: 'Another reaction test is running.', rt_why_mode_off: 'The battery is off.', rt_why_efficiency_test: 'An efficiency test is running.', rt_why_soc_unknown: 'The battery\'s state of charge is unknown.', rt_why_soc_edge: 'The battery is (nearly) empty or full.', rt_why_too_small: 'The battery\'s power is too small for the test.', rt_why_too_little_sun: 'Too little sun now (at least 600 W).', rt_why_not_connected: 'No car connected.', rt_why_no_room: 'Not enough room on the grid connection for the step.', rt_why_overload: 'The grid connection reached its limit.', rt_why_no_meter: 'The fast meter gave no values.', rt_why_no_result: 'No result to apply.', rt_why_stopped: 'stopped', rt_why_timeout: 'it took too long (the device stopped following).', rt_timed: 'Timed from the moment the setpoint was sent to the device.', rt_send: 'Sending took up to {v} s after the step began.', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
     c_full: 'Car is full.', c_solar: 'Charging with solar surplus.',
-    c_target_reached: 'Target reached.', car_now: 'Car', dep_next: 'Next departure', st_ready: 'Ready', scr_idle: 'Not plugged in', scr_charging: 'Charging', scr_charging_sub: 'Your car is charging at home.', scr_waiting: 'Plugged in', scr_paused: 'Paused', scr_done: 'Ready', scr_ring_idle: 'No car', soc_unknown_s: 'Unknown', soc_l: 'State of charge', soc_enter: 'Enter', soc_change: 'Change', soc_manual: 'entered', soc_dlg_t: 'State of charge of {n}', soc_dlg_hint: 'What the car shows now. HomeEMS goes on from it with the energy charged, until the car is unplugged; after that the energy target counts again.', soc_save: 'Save', soc_cancel: 'Cancel', scr_target: 'target {v}', scr_est: 'estimated', scr_speed: 'Charging speed', scr_left: 'Time remaining', scr_cost: 'Cost this session', scr_plan_idle: 'Smart charging', scr_plan_from: 'Planned from {t}', scr_plan_now: 'Charging now', scr_plan_none: 'Nothing planned', scr_rate: 'Electricity price', not_connected_t: 'Not plugged in', plug_in_hint: 'Plug in a car to charge', soc_est_l: 'State of charge · estimated', connected_t: 'Plugged in', soc_unknown: 'State of charge unknown', ses_for: 'in {t}', ses_sun_l: 'Sun', ses_sun_kwh: '{v} kWh from the sun', ses_ready: 'Ready', ses_ready_now: 'Now', ses_today: 'today', ev_mode_t: 'Charging mode', pc_peak: 'up to {v}', dep_day_later: 'A day later', dep_none: 'No departure', dep_at: 'Charged by {t}.', dep_none_l: 'No departure time: charges at the cheapest moments in the known prices.', sect_session: 'This session', ses_since: 'Connected', ses_kwh: 'Charged', ses_sun: '{v} from the sun', ses_cost: 'Cost', ses_avg: '{v}/kWh on average', dur_hm: '{h} h {m} min', dur_m: '{m} min', pc_soc: 'State of charge', pc_kwh: 'Charged (kWh)', pc_power: 'Charging power', pc_target: 'target {v}', pc_title: 'Plan: charging power and state of charge', car_unknown: 'Unknown (no tag recognised)', car_soc: 'State of charge {n}', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
+    c_target_reached: 'Target reached.', car_now: 'Car', dep_next: 'Next departure', st_ready: 'Ready', scr_idle: 'Not plugged in', scr_charging: 'Charging', scr_charging_sub: 'Your car is charging at home.', scr_waiting: 'Plugged in', scr_paused: 'Paused', scr_done: 'Ready', scr_ring_idle: 'No car', soc_unknown_s: 'Unknown', prot_ev: 'Held at {a} A to protect the grid connection (wants {w} A)', prot_ev_up: 'goes up in {t}', prot_ev_room: 'goes up as soon as there is room', prot_bat_charge: 'Charging at {a} instead of {w} to protect the grid connection; goes up as soon as there is room', prot_bat_guard: 'Discharging {w} extra to protect the grid connection', prot_bat_back: 'given back in about {t}', prot_bat_hold: 'as long as needed', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'State of charge', soc_enter: 'Enter', soc_change: 'Change', soc_manual: 'entered', soc_dlg_t: 'State of charge of {n}', soc_dlg_hint: 'What the car shows now. HomeEMS goes on from it with the energy charged, until the car is unplugged; after that the energy target counts again.', soc_save: 'Save', soc_cancel: 'Cancel', scr_target: 'target {v}', scr_est: 'estimated', scr_speed: 'Charging speed', scr_left: 'Time remaining', scr_cost: 'Cost this session', scr_plan_idle: 'Smart charging', scr_plan_from: 'Planned from {t}', scr_plan_now: 'Charging now', scr_plan_none: 'Nothing planned', scr_rate: 'Electricity price', not_connected_t: 'Not plugged in', plug_in_hint: 'Plug in a car to charge', soc_est_l: 'State of charge · estimated', connected_t: 'Plugged in', soc_unknown: 'State of charge unknown', ses_for: 'in {t}', ses_sun_l: 'Sun', ses_sun_kwh: '{v} kWh from the sun', ses_ready: 'Ready', ses_ready_now: 'Now', ses_today: 'today', ev_mode_t: 'Charging mode', pc_peak: 'up to {v}', dep_day_later: 'A day later', dep_none: 'No departure', dep_at: 'Charged by {t}.', dep_none_l: 'No departure time: charges at the cheapest moments in the known prices.', sect_session: 'This session', ses_since: 'Connected', ses_kwh: 'Charged', ses_sun: '{v} from the sun', ses_cost: 'Cost', ses_avg: '{v}/kWh on average', dur_hm: '{h} h {m} min', dur_m: '{m} min', pc_soc: 'State of charge', pc_kwh: 'Charged (kWh)', pc_power: 'Charging power', pc_target: 'target {v}', pc_title: 'Plan: charging power and state of charge', car_unknown: 'Unknown (no tag recognised)', tag_l: 'Tag', tag_none: 'None (no card used)', tag_free: 'not linked to a car', tag_hint: 'Link this tag to a car: Settings › Devices & services › HomeEMS › add a car (a car can have several tags).', car_soc: 'State of charge {n}', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
     c_planned: 'Charging now: a planned cheap moment.', c_waiting_for_cheap_slot: 'Waiting for a cheaper moment.',
     // appliance status
     s_idle: 'Idle', s_waiting: 'Planned', s_starting: 'Starting', s_running: 'Running', s_done: 'Done', s_uncertain: 'Uncertain',
@@ -216,7 +216,7 @@ const I18N = {
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
     c_not_connected: 'Geen auto aangesloten.', c_paused: 'Laden is gepauzeerd. Hervat om verder te laden in de gekozen modus.', ev_pause: 'Laden pauzeren', ev_paused_l: 'Gepauzeerd', ev_pause_l: 'Pauze', ev_resume: 'Laden hervatten', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', rt_title: 'Reactietest', rt_start: 'Reactietest starten', rt_stop: 'Stoppen', rt_apply: '{v} s als reactietijd gebruiken', rt_applied: 'Reactietijd ingesteld op {v} s.', rt_about_battery: 'Geeft de accu een vaste laadstap, terug naar 0, een ontlaadstap en terug naar 0, en meet op de snelle meter hoe lang het volgen duurt. Duurt 1–3 minuten.', rt_about_solar: 'Begrenst de omvormer tot de helft van wat hij nu levert en geeft hem daarna weer vrij, en meet op de snelle meter hoe lang het volgen duurt. Vraagt minstens 600 W zon.', rt_about_charger: 'Zet de laadstroom een paar ampère boven het minimum en weer terug, en meet op de snelle netmeter hoe lang de auto erover doet. Er moet een auto laden.', rt_busy: 'Bezig: stap {i} van {n} ({l})…', rt_step: 'Stap', rt_change: 'Verandering', rt_dead: 'Dode tijd', rt_t90: 'Tot 90 %', rt_none: 'geen reactie', rt_l_start: 'rustige start', rt_l_charge: 'laden', rt_l_idle: 'terug naar 0', rt_l_discharge: 'ontladen', rt_l_limit: 'begrenzen', rt_l_release: 'vrijgeven', rt_l_up: 'stroom omhoog', rt_l_down: 'stroom omlaag', rt_res_dead: 'Dode tijd (mediaan)', rt_res_t90: 'Reactietijd tot 90 % (mediaan)', rt_setting: 'Ingestelde reactietijd', rt_advice: 'Geadviseerde reactietijd', rt_when: 'Gemeten {t}.', rt_end_failed: 'De test is gestopt: {r}', rt_end_stopped: 'De test is gestopt.', rt_why_no_fast_meter: 'Alleen beschikbaar met een snelle meter: stel er een in bij de instellingen (accu: Accuvermogen (snelle meter); zon: Zonnevermogen (snelle meter); laadpaal: de snelle netmeter).', rt_why_no_pv_limit: 'Vraagt een begrenzingsentiteit (een getal) voor de omvormer.', rt_why_no_pv_peak: 'Vraagt het piekvermogen van de omvormer.', rt_why_shadow: 'Zet eerst de HomeEMS-sturing aan (nu schaduwmodus).', rt_why_running: 'Er loopt al een andere reactietest.', rt_why_mode_off: 'De accu staat uit.', rt_why_efficiency_test: 'Er loopt een rendementstest.', rt_why_soc_unknown: 'De laadtoestand van de accu is onbekend.', rt_why_soc_edge: 'De accu is (bijna) leeg of vol.', rt_why_too_small: 'Het vermogen van de accu is te klein voor de test.', rt_why_too_little_sun: 'Nu te weinig zon (minstens 600 W).', rt_why_not_connected: 'Geen auto aangesloten.', rt_why_no_room: 'Te weinig ruimte op de netaansluiting voor de stap.', rt_why_overload: 'De netaansluiting bereikte zijn grens.', rt_why_no_meter: 'De snelle meter gaf geen waarden.', rt_why_no_result: 'Geen resultaat om toe te passen.', rt_why_stopped: 'gestopt', rt_why_timeout: 'het duurde te lang (het apparaat volgde niet meer).', rt_timed: 'Gemeten vanaf het moment dat het setpoint naar het apparaat is verzonden.', rt_send: 'Het verzenden duurde tot {v} s na het begin van de stap.', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
     c_full: 'Auto is vol.', c_solar: 'Laadt met zonne-overschot.',
-    c_target_reached: 'Doel bereikt.', car_now: 'Auto', dep_next: 'Eerstvolgende', st_ready: 'Klaar', scr_idle: 'Niet aangesloten', scr_charging: 'Laden', scr_charging_sub: 'Je auto laadt thuis.', scr_waiting: 'Aangesloten', scr_paused: 'Gepauzeerd', scr_done: 'Klaar', scr_ring_idle: 'Geen auto', soc_unknown_s: 'Onbekend', soc_l: 'Laadtoestand', soc_enter: 'Invullen', soc_change: 'Wijzigen', soc_manual: 'ingevuld', soc_dlg_t: 'Laadtoestand van {n}', soc_dlg_hint: 'Wat de auto nu aangeeft. HomeEMS rekent hiermee door met de geladen energie, tot de auto wordt losgekoppeld; daarna telt het laaddoel in kWh weer.', soc_save: 'Opslaan', soc_cancel: 'Annuleren', scr_target: 'doel {v}', scr_est: 'geschat', scr_speed: 'Laadsnelheid', scr_left: 'Resterende tijd', scr_cost: 'Kosten deze sessie', scr_plan_idle: 'Slim laden', scr_plan_from: 'Gepland vanaf {t}', scr_plan_now: 'Laadt nu', scr_plan_none: 'Niets gepland', scr_rate: 'Stroomprijs', not_connected_t: 'Niet aangesloten', plug_in_hint: 'Sluit een auto aan om te laden', soc_est_l: 'Laadtoestand · geschat', connected_t: 'Aangesloten', soc_unknown: 'Laadtoestand onbekend', ses_for: 'in {t}', ses_sun_l: 'Zon', ses_sun_kwh: '{v} kWh van de zon', ses_ready: 'Klaar om', ses_ready_now: 'Nu', ses_today: 'vandaag', ev_mode_t: 'Laadmodus', pc_peak: 'tot {v}', dep_day_later: 'Een dag later', dep_none: 'Geen vertrek', dep_at: 'Geladen vóór {t}.', dep_none_l: 'Geen vertrektijd: laadt op de goedkoopste momenten binnen de bekende prijzen.', sect_session: 'Deze laadsessie', ses_since: 'Aangesloten', ses_kwh: 'Geladen', ses_sun: '{v} van de zon', ses_cost: 'Kosten', ses_avg: 'gem. {v}/kWh', dur_hm: '{h} u {m} min', dur_m: '{m} min', pc_soc: 'Laadtoestand', pc_kwh: 'Geladen (kWh)', pc_power: 'Laadvermogen', pc_target: 'doel {v}', pc_title: 'Planning: laadvermogen en laadtoestand', car_unknown: 'Onbekend (geen tag herkend)', car_soc: 'Laadtoestand {n}', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
+    c_target_reached: 'Doel bereikt.', car_now: 'Auto', dep_next: 'Eerstvolgende', st_ready: 'Klaar', scr_idle: 'Niet aangesloten', scr_charging: 'Laden', scr_charging_sub: 'Je auto laadt thuis.', scr_waiting: 'Aangesloten', scr_paused: 'Gepauzeerd', scr_done: 'Klaar', scr_ring_idle: 'Geen auto', soc_unknown_s: 'Onbekend', prot_ev: 'Begrensd op {a} A om de aansluiting te beschermen (wil {w} A)', prot_ev_up: 'schaalt op over {t}', prot_ev_room: 'schaalt op zodra er ruimte is', prot_bat_charge: 'Laadt met {a} i.p.v. {w} om de aansluiting te beschermen; schaalt op zodra er ruimte is', prot_bat_guard: 'Ontlaadt {w} extra om de aansluiting te beschermen', prot_bat_back: 'teruggegeven over ca. {t}', prot_bat_hold: 'zolang het nodig is', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'Laadtoestand', soc_enter: 'Invullen', soc_change: 'Wijzigen', soc_manual: 'ingevuld', soc_dlg_t: 'Laadtoestand van {n}', soc_dlg_hint: 'Wat de auto nu aangeeft. HomeEMS rekent hiermee door met de geladen energie, tot de auto wordt losgekoppeld; daarna telt het laaddoel in kWh weer.', soc_save: 'Opslaan', soc_cancel: 'Annuleren', scr_target: 'doel {v}', scr_est: 'geschat', scr_speed: 'Laadsnelheid', scr_left: 'Resterende tijd', scr_cost: 'Kosten deze sessie', scr_plan_idle: 'Slim laden', scr_plan_from: 'Gepland vanaf {t}', scr_plan_now: 'Laadt nu', scr_plan_none: 'Niets gepland', scr_rate: 'Stroomprijs', not_connected_t: 'Niet aangesloten', plug_in_hint: 'Sluit een auto aan om te laden', soc_est_l: 'Laadtoestand · geschat', connected_t: 'Aangesloten', soc_unknown: 'Laadtoestand onbekend', ses_for: 'in {t}', ses_sun_l: 'Zon', ses_sun_kwh: '{v} kWh van de zon', ses_ready: 'Klaar om', ses_ready_now: 'Nu', ses_today: 'vandaag', ev_mode_t: 'Laadmodus', pc_peak: 'tot {v}', dep_day_later: 'Een dag later', dep_none: 'Geen vertrek', dep_at: 'Geladen vóór {t}.', dep_none_l: 'Geen vertrektijd: laadt op de goedkoopste momenten binnen de bekende prijzen.', sect_session: 'Deze laadsessie', ses_since: 'Aangesloten', ses_kwh: 'Geladen', ses_sun: '{v} van de zon', ses_cost: 'Kosten', ses_avg: 'gem. {v}/kWh', dur_hm: '{h} u {m} min', dur_m: '{m} min', pc_soc: 'Laadtoestand', pc_kwh: 'Geladen (kWh)', pc_power: 'Laadvermogen', pc_target: 'doel {v}', pc_title: 'Planning: laadvermogen en laadtoestand', car_unknown: 'Onbekend (geen tag herkend)', tag_l: 'Tag', tag_none: 'Geen (zonder pas gestart)', tag_free: 'niet gekoppeld aan een auto', tag_hint: 'Koppel deze tag aan een auto: Instellingen › Apparaten en diensten › HomeEMS › auto toevoegen (een auto kan meerdere tags hebben).', car_soc: 'Laadtoestand {n}', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
     c_planned: 'Laadt nu: een gepland goedkoop moment.', c_waiting_for_cheap_slot: 'Wacht op een goedkoper moment.',
     s_idle: 'Inactief', s_waiting: 'Gepland', s_starting: 'Starten', s_running: 'Bezig', s_done: 'Klaar', s_uncertain: 'Onzeker',
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
@@ -945,7 +945,12 @@ class HomeEMSBase extends HTMLElement {
   connectedCallback() {
     Store.listeners.add(this._onStore);
     // live values (price, grid, SOC) change between plans: refresh while the page is visible
-    this._timer = setInterval(() => { if (this._hass && document.visibilityState !== 'hidden') Store.check(this._hass, this._config && this._config.entry_id); }, Store.LIVE_MS);
+    this._timer = setInterval(() => {
+      if (this._hass && document.visibilityState !== 'hidden') Store.check(this._hass, this._config && this._config.entry_id);
+      // countdowns tick between redraws (a redraw only comes when the data changes)
+      const sr = this.shadowRoot, cds = sr ? sr.querySelectorAll('.cd[data-until]') : [];
+      if (cds.length) { const f = new Fmt(this._hass, this.data || {}); cds.forEach(el => { el.textContent = fmtLeft(Number(el.dataset.until) - Date.now(), f); }); }
+    }, Store.LIVE_MS);
     this._onVisible = () => { if (document.visibilityState === 'visible' && this._hass) Store.check(this._hass, this.entryId); };
     document.addEventListener('visibilitychange', this._onVisible);
     if (!this._ro) this._ro = new ResizeObserver(() => this._render());
@@ -1115,6 +1120,8 @@ class HomeEMSStatusCard extends HomeEMSBase {
     .dev .n{font-weight:500;color:var(--primary-text-color)}
     .dev .m{color:var(--secondary-text-color);font-size:.8em;text-align:right;white-space:nowrap}
     .dev .d{grid-column:2/4;color:var(--secondary-text-color);font-size:.85em;line-height:1.4}
+    .dev .prot{display:block;color:var(--warning-color,#ff9f0a);font-weight:500;margin-top:2px}
+    .dev .cd{font-variant-numeric:tabular-nums}
     .next{margin:0;padding:0;list-style:none;font-size:.88em}
     .next li{display:flex;gap:10px;padding:3px 0;color:var(--primary-text-color)} .next .w{color:var(--secondary-text-color);min-width:88px}
     h4{margin:14px 0 4px;font-size:.72em;font-weight:500;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.06em}`;
@@ -1144,7 +1151,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
       heroColor = p.battery;
       devs.push(`<div class="dev"><span class="sw" style="background:${p.battery}"></span><span class="n">${esc(b.name)}</span>
         <span class="m">${esc(f.s('m_' + b.mode))}</span>
-        <span class="d">${esc(f.s('r_' + (b.reason || 'no_plan')))}${this._socBar(b.soc, b.min_soc, null, p.battery)}</span></div>`);
+        <span class="d">${esc(f.s('r_' + (b.reason || 'no_plan')))}${this._protBat(b, d, f)}${this._socBar(b.soc, b.min_soc, null, p.battery)}</span></div>`);
     }
     const sl = d.solar_limit;
     if (sl && sl.state && sl.state !== 'free') {
@@ -1159,7 +1166,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
       if (c.shortfall_kwh > 0.1) extra.push(f.s('ev_short', { v: f.n1(c.shortfall_kwh) }));
       devs.push(`<div class="dev"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span>
         <span class="m">${esc(f.s('e_' + c.mode))}${c.current_a ? ' · ' + f.n1(c.current_a) + ' A' : ''}</span>
-        <span class="d">${esc(f.s('c_' + (c.reason || 'mode_off')))}${extra.length ? ' ' + esc(extra.join(' · ')) : ''}
+        <span class="d">${esc(f.s('c_' + (c.reason || 'mode_off')))}${extra.length ? ' ' + esc(extra.join(' · ')) : ''}${this._protEv(c, d, f)}
         ${c.soc != null && c.connected ? this._socBar(c.soc, null, c.target_soc, p.devices) : ''}</span></div>`);
     }
     for (const l of d.loads || []) {
@@ -1196,6 +1203,24 @@ class HomeEMSStatusCard extends HomeEMSBase {
     const l = (d.loads || [])[0];
     if (l) return l.name + ': ' + f.load(l, d.active);
     return f.s(d.status === 'active' ? 'active_long' : 'shadow_long');
+  }
+  // the grid connection holds a device back: how, and when it goes up again (a countdown, see _countdowns)
+  _cd(until, d, f) {
+    return `<span class="cd" data-until="${until - d.now + Date.now()}">${esc(fmtLeft(until - d.now, f))}</span>`;
+  }
+  _protEv(c, d, f) {
+    if (!c.grid_limited || !c.connected) return '';
+    const head = esc(f.s('prot_ev', { a: f.n1(c.current_a || 0), w: f.n1(c.wanted_a || 0) }));
+    const up = c.up_at && c.up_at > d.now ? esc(f.s('prot_ev_up', { t: '\u0000' })).replace('\u0000', this._cd(c.up_at, d, f)) : esc(f.s('prot_ev_room'));
+    return `<span class="prot">${SHIELD}${head} · ${up}</span>`;
+  }
+  _protBat(b, d, f) {
+    if (b.guard_w) {
+      const back = b.guard_back_s ? esc(f.s('prot_bat_back', { t: '\u0000' })).replace('\u0000', this._cd(d.now + b.guard_back_s * 1000, d, f)) : esc(f.s('prot_bat_hold'));
+      return `<span class="prot">${SHIELD}${esc(f.s('prot_bat_guard', { w: f.watt(b.guard_w) }))} · ${back}</span>`;
+    }
+    if (b.grid_capped) return `<span class="prot">${SHIELD}${esc(f.s('prot_bat_charge', { a: f.watt(Math.max(0, b.setpoint_w || 0)), w: f.watt(b.want_w) }))}</span>`;
+    return '';
   }
   _tile(k, v, x) { return `<div class="tile"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="x">${esc(x)}</div></div>`; }
   _socBar(soc, min, target, color) {
@@ -2368,6 +2393,14 @@ const EV_DEV_CSS = `
 
 // the state of charge of a car, entered by hand: a small sheet over the page (outside the card, which redraws
 // every second), a slider with the value large above it, a few common values, Cancel and Save
+// a small shield before a line about protecting the grid connection
+const SHIELD = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.3-3 8-7 9.5-4-1.5-7-5.2-7-9.5V6z"/></svg>';
+// time left, as "45 s" or "2 min 05 s"
+function fmtLeft(ms, f) {
+  const t = Math.max(0, Math.round(ms / 1000));
+  return t < 60 ? f.s('cd_s', { s: t }) : f.s('cd_ms', { m: Math.floor(t / 60), s: String(t % 60).padStart(2, '0') });
+}
+
 function socDialog(card, entity, value, name) {
   const f = new Fmt(card._hass, card.data || {}), dark = card.dark;
   document.querySelectorAll('homeems-soc-dialog').forEach(x => x.remove());
@@ -2576,14 +2609,19 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     const proj = c.connected ? evProjection(c, d) : null;
     const hero = chargerDevice(c, d, f, sys, this.dark, { paused, chargeOn, charging, e, proj });
     const row = (l, v) => `<div class="row"><span class="l">${esc(l)}</span><span>${v}</span></div>`;
-    const cars = c.cars && c.cars.length && c.connected ? row(f.s('car_now'), esc(c.car || f.s('car_unknown'))) : '';
+    // the car (with its battery size) and the tag it charges with now
+    const carObj = (c.cars || []).find(v => v.id === c.car_id);
+    const cars = c.cars && c.cars.length && c.connected
+      ? row(f.s('car_now'), esc(c.car ? c.car + (carObj && carObj.capacity_kwh ? ` · ${f.n1(carObj.capacity_kwh)} kWh` : '') : f.s('car_unknown'))) : '';
+    const tagRow = c.tag_entity && c.connected ? row(f.s('tag_l'), esc(c.tag ? `${c.tag} · ${c.tag_car || f.s('tag_free')}` : f.s('tag_none')))
+      + (c.tag && !c.tag_car ? `<div class="note">${esc(f.s('tag_hint'))}</div>` : '') : '';
     const day = Optim.pick(e.ev_departure_day, c.departure_day || 'next');
     const depNote = day === 'none' ? f.s('dep_none_l') : c.departure ? f.s('dep_at', { t: f.when(c.departure, d.now) }) : '';
     // a car without a state of charge sensor: enter it by hand (a dialog)
     const socEnt = c.car_id ? ((d.entities || {})[c.car_id] || {}).vehicle_manual_soc : e.ev_manual_soc;
     const socRow = socEnt && c.connected ? row(f.s('soc_l'), `<span class="socv">${esc(c.soc != null ? f.pct(c.soc) + (c.soc_manual ? ' · ' + f.s('soc_manual') : '') : f.s('soc_unknown_s'))}</span>
       <button class="btn socbtn" data-act="socdlg|${socEnt}|${c.soc ?? ''}|${esc(c.car || c.name)}">${esc(f.s(c.soc != null ? 'soc_change' : 'soc_enter'))}</button>`) : '';
-    const goal = `<div class="grp">${cars}${socRow}
+    const goal = `<div class="grp">${cars}${tagRow}${socRow}
       ${row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
       ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`)) : ''}
       ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
@@ -2710,7 +2748,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     return `${this._head(this._config.title || f.s('eff_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s(k))}</span>`)}
       <div class="one">${this._config.details
         ? this._fold('eff-chart', f.s('fold_eff'), `${effChart(e, f, this.pal, true)}${plug}${this._lifeRows(e, f)}`) + this._fold('eff-tests', f.s('fold_tests'), this._testRows(d, b, f))
-        : `${effChart(e, f, this.pal, true)}${plug}${this._lifeRows(e, f)}${this._navy ? `<div class="btns"><button class="btn" id="effadv">${esc(f.s('et_details'))} ›</button></div>` : ''}`}</div>`;
+        : `${effChart(e, f, this.pal, true)}${plug}${this._lifeRows(e, f)}${this._inPanel ? `<div class="btns"><button class="btn" id="effadv">${esc(f.s('et_details'))} ›</button></div>` : ''}`}</div>`;
   }
   // what using the battery costs in lifetime, and how much of its capacity is left
   _lifeRows(e, f) {
@@ -3002,7 +3040,7 @@ const FLOW_CSS = `
   .smoke{animation:smoke 6s linear infinite;transform-box:fill-box;transform-origin:center}
   @media (prefers-reduced-motion:reduce){.smoke{animation:none;opacity:.3}}
   @media (prefers-reduced-motion:reduce){.breathe{animation:none;opacity:.5}}
-  .flow .scene{border-radius:14px;overflow:hidden;background:#22262e}
+  .flow .scene{border-radius:14px;overflow:hidden;background:#22262e} .flow .scene.day{background:#d3e8f8}
   .flow .status:empty{display:none}
   :host([hero]) ha-card{padding:0;overflow:hidden} :host([hero]) .flow .scene{border-radius:inherit}
   .flow svg{width:100%;height:auto;display:block}
@@ -3011,6 +3049,47 @@ const FLOW_CSS = `
   .flow .si .sp{color:var(--secondary-text-color);font-size:.92em;line-height:1.4;margin-top:2px}
   .flow .si .sm{color:var(--secondary-text-color);font-size:.82em;margin-top:3px;font-variant-numeric:tabular-nums}
 `;
+// The house picture for a light theme: every dark colour lifted (walls go near white, the roof and the ground a
+// light grey, the dusk sky a pale blue), so its order stays: what was darker stays darker. Light colours (lamps,
+// the cables' green, the sun) are left alone.
+// The parts that carry the picture get their own daylight colour (a clear sky, grass, green trees, an anthracite
+// roof, white walls): lifting alone made it all one grey-blue, as if in fog.
+const DAY = {
+  '#1b2029': '#7fb6e6', '#262c37': '#d3e8f8', // the plain sky (no weather entity): top, horizon
+  '#33598a': '#5e9fdc', '#7b9cc0': '#cfe5f7', // a clear sky
+  '#262a31': '#b4cf8f', '#1b1e23': '#8fb067', // grass
+  '#1a1f22': '#5f8f4e', '#192019': '#4f7f40', // trees, bushes
+  '#40454d': '#f4f5f7', '#2c2f35': '#e2e5ea', '#25282d': '#c9ced6', // walls: top, bottom, the end
+  '#1a1c21': '#3e434c', '#3b4048': '#6a707a', // roof, its edge
+  '#ffffff': '#e3e7ec', '#e9ecf0': '#cdd3da', '#c5cbd3': '#a9b1bc', // the home battery: top, front, side
+  '#f4f5f7': '#f4f5f7', // the values in the labels: as they are
+};
+function lightScene(svg) {
+  const lift = hex => {
+    const own = DAY[hex.toLowerCase()];
+    if (own) return own;
+    let h = hex.slice(1);
+    if (h.length === 3) h = h.split('').map(c => c + c).join('');
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    const d = mx - mn, sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    // near-white greys (the car, the battery, window frames) a shade darker, or they glare against the white
+    // walls by day; pure white (text) stays
+    if (l > 0.82 && l < 0.995 && sat < 0.25) {
+      const k = (0.82 + (l - 0.82) * 0.45) / l;
+      return '#' + [r, g, b].map(v => Math.round(v * k * 255).toString(16).padStart(2, '0')).join('');
+    }
+    if (l >= 0.4) return hex;
+    let hue = 0;
+    if (d) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    const L = Math.min(0.84, 0.3 + Math.max(0, l - 0.06) * 2.1), S = Math.min(1, sat * 1.1);
+    const c = (1 - Math.abs(2 * L - 1)) * S, x = c * (1 - Math.abs((hue % 2 + 2) % 2 - 1)), m = L - c / 2;
+    const k = Math.floor(((hue % 6) + 6) % 6);
+    const [R, G, B] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][k];
+    return '#' + [R, G, B].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+  };
+  return svg.replace(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g, lift);
+}
 /* ---- the weather above the house (flow card). Without a weather entity the sky stays the plain dusk. */
 const WX_KIND = {
   'sunny': 'clear', 'clear-night': 'clear', 'windy': 'clear', 'partlycloudy': 'partly', 'windy-variant': 'partly',
@@ -3720,7 +3799,9 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       }
     }
     const status = this._config.status === false ? '' : items.map(([hd, txt, mix]) => `<div class="si"><div class="sh">${esc(hd)}</div>${txt ? `<div class="sp">${esc(txt)}</div>` : ''}${mix ? `<div class="sm">${esc(mix)}</div>` : ''}</div>`).join('');
-    return `${this._config.title ? this._head(this._config.title) : ''}<div class="flow"><div class="scene">${svg}</div><div class="status">${status}</div></div>`;
+    // light theme: the same scene by day (the dark tones lifted; lights, cables and glow stay as they are)
+    const scene = this.dark ? svg : lightScene(svg);
+    return `${this._config.title ? this._head(this._config.title) : ''}<div class="flow"><div class="scene${this.dark ? '' : ' day'}">${scene}</div><div class="status">${status}</div></div>`;
   }
   afterRender(d, f) {
     if (super.afterRender) super.afterRender(d, f);
@@ -4341,7 +4422,17 @@ class HomeEMSPanel extends HTMLElement {
     super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
     this._onNav = ev => { if (ev.detail && TABS.includes(ev.detail.tab)) this._go(ev.detail.tab); };
   }
-  set hass(h) { this._hass = h; if (!this._built) this._build(); for (const c of this._cards) c.hass = h; this._update(); }
+  set hass(h) { this._hass = h; if (!this._built) this._build(); this._theme(); for (const c of this._cards) c.hass = h; this._update(); }
+  // light or dark: as Home Assistant shows it (its theme setting, or the device's when set to automatic)
+  get _isDark() { return !(this._hass && this._hass.themes && this._hass.themes.darkMode === false); }
+  _theme() {
+    const dark = this._isDark;
+    if (dark === this._dk) return;
+    this._dk = dark;
+    this.classList.toggle('light', !dark);
+    const cards = [...this._cards, ...(this._ev || []), this._dbgCard, ...Object.values(this._advResp || {})].filter(Boolean);
+    for (const c of cards) { c._navy = dark; if (c._render) c._render(); }
+  }
   set narrow(n) { this._narrow = n; this._update(); }
   set panel(p) { this._panel = p; }
   set route(_r) {}
@@ -4361,7 +4452,7 @@ class HomeEMSPanel extends HTMLElement {
   }
   _build() {
     this._built = true;
-    // HomeEMS has its own look: dark navy, whatever the Home Assistant theme. The cards inherit these variables.
+    // HomeEMS has its own look, dark or light as Home Assistant shows it. The cards inherit these variables.
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;min-height:100vh;color-scheme:dark;
         --primary-background-color:#000;--secondary-background-color:rgba(118,118,128,.24);--card-background-color:#1c1c1e;--ha-card-background:#1c1c1e;
@@ -4371,6 +4462,14 @@ class HomeEMSPanel extends HTMLElement {
         background:#000;color:var(--primary-text-color);
         font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Inter","Segoe UI Variable","Segoe UI",Roboto,sans-serif;
         -webkit-font-smoothing:antialiased;letter-spacing:-.01em}
+      :host(.light){color-scheme:light;
+        --primary-background-color:#f2f2f7;--secondary-background-color:rgba(118,118,128,.12);--card-background-color:#fff;--ha-card-background:#fff;
+        --primary-text-color:#1d1d1f;--secondary-text-color:rgba(60,60,67,.6);--divider-color:rgba(60,60,67,.29);--primary-color:#007aff;
+        --success-color:#34c759;--warning-color:#ff9500;--error-color:#ff3b30;--disabled-text-color:#aeaeb2;background:#f2f2f7}
+      :host(.light) header{background:rgba(242,242,247,.72);border-bottom-color:rgba(60,60,67,.29)}
+      :host(.light) .logo{box-shadow:0 0 0 .5px rgba(0,0,0,.1)}
+      :host(.light) .live,:host(.light) nav .pl{background:rgba(118,118,128,.12)}
+      :host(.light) nav button.on{background:#fff;color:#000}
       header{position:sticky;top:0;z-index:3;background:rgba(0,0,0,.72);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);
              border-bottom:.5px solid rgba(84,84,88,.55)}
       .bar{display:flex;align-items:center;gap:12px;padding:14px 20px 10px;max-width:1600px;margin:0 auto;box-sizing:border-box}
@@ -4430,7 +4529,7 @@ class HomeEMSPanel extends HTMLElement {
     const cfg = this._entry ? { entry_id: this._entry } : {};
     const add = (tag, conf, where) => {
       const el = document.createElement(tag);
-      el._navy = true;
+      el._navy = this._isDark; el._inPanel = true;
       el.setConfig(Object.assign({}, cfg, conf));
       this.shadowRoot.getElementById(where).appendChild(el);
       this._cards.push(el);
@@ -4496,7 +4595,7 @@ class HomeEMSPanel extends HTMLElement {
       const pane = this.shadowRoot.getElementById('p-charging');
       for (const ch of d.chargers) {
         const el = document.createElement('homeems-charger-card');
-        el._navy = true;
+        el._navy = this._isDark; el._inPanel = true;
         el.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { device: ch.id, settings: true, hours: 24 }));
         pane.appendChild(el); this._cards.push(el); el.hass = this._hass; this._ev.push(el);
       }
@@ -4517,7 +4616,7 @@ class HomeEMSPanel extends HTMLElement {
     const dbg = !!(ok && d.debug);
     if (dbg && !this._dbgCard) {
       const el = document.createElement('homeems-debug-card');
-      el._navy = true;
+      el._navy = this._isDark; el._inPanel = true;
       el.setConfig(this._entry ? { entry_id: this._entry } : {});
       this.shadowRoot.getElementById('p-debug').appendChild(el); this._cards.push(el); el.hass = this._hass; this._dbgCard = el;
     } else if (!dbg && this._dbgCard && ok) {
@@ -4567,7 +4666,7 @@ HomeEMSPanel.prototype._advanced = function (d, f) {
       let rc = this._advResp[rid];
       if (!rc) {
         rc = document.createElement('homeems-response-card');
-        rc._navy = true;
+        rc._navy = this._isDark; rc._inPanel = true;
         rc.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { device: rid }));
         this._cards.push(rc); rc.hass = this._hass; this._advResp[rid] = rc;
       }

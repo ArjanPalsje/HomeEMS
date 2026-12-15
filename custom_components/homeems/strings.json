@@ -1204,14 +1204,14 @@
             "name": "Name",
             "vehicle_charger": "Charger",
             "vehicle_tag_entity": "Tag entity",
-            "vehicle_tag": "Tag of this car",
+            "vehicle_tag": "Tags of this car",
             "ev_capacity_kwh": "Battery capacity",
             "ev_soc_entity": "State of charge sensor",
             "ev_charge_efficiency": "Charging efficiency"
           },
           "data_description": {
             "vehicle_tag_entity": "The entity that says which tag started the charging. go-e: \"Authorize Loading\" (select …_trx).",
-            "vehicle_tag": "Its state while this car charges. go-e: 1 for the first tag, 2 for the second, and so on. With the car plugged in and its tag used, the value now is filled in.",
+            "vehicle_tag": "One or more: the state of the tag entity while this car charges, one per card it charges with. go-e: 1 for the first tag, 2 for the second, and so on. With the car plugged in and its tag used, the value now is filled in.",
             "ev_soc_entity": "Optional. Without one, enter the state of charge by hand on the car's device; it is estimated from there."
           }
         }

@@ -17,9 +17,17 @@ from homeassistant.helpers import entity_registry as er
 
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
-from .const import CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
+
+def _tag_info(rt, ch) -> dict:
+    """The charger's tag now and the car that has it."""
+    ent, tag = rt.charger_tag(ch)
+    if ent is None:
+        return {"tag_entity": None, "tag": None, "tag_car": None}
+    car = next((v for v in rt.vehicles.values() if (v.charger_id in (None, ch.subentry_id)) and tag and v.has_tag(tag)), None)
+    return {"tag_entity": ent, "tag": tag, "tag_car": car.name if car else None}
 
 def _ms(ts: float | None) -> int | None:
     return int(ts * 1000) if ts else None
@@ -75,6 +83,12 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "capacity_kwh": _r(r.capacity_kwh, 2), "min_soc": r.min_soc, "max_soc": r.max_soc,
             "power_w": _r(r.power_w), "setpoint_w": _r(b.setpoint_w),
             "reason": b.decision.reason if b.decision else None,
+            # the grid connection: charging held below what it wants, or extra discharge to protect it (and the
+            # time until that is given back, at the rate it goes back now)
+            "grid_capped": b.grid_capped, "want_w": _r(b.want_w),
+            "guard_w": _r(b.guard.help_w) if b.guard is not None and b.guard.active else None,
+            "guard_back_s": (round(b.guard.help_w / b.guard.release_w * max(0.5, float(rt.conf.get(CONF_CONTROL_INTERVAL_S) or 1))) if b.guard is not None and b.guard.active
+                             and b.guard.release_w > 0 else None),
             "budget": _budget(rt.battery_budget(time.time())),
             "charge_cost": _r(b.ledger.average, 4),
             "efficiency": rt.battery_efficiency_info(),
@@ -100,10 +114,13 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "capacity_kwh": ch.car_conf.get(CONF_EV_CAPACITY_KWH),
             # the car charging now, when cars are set up by their tag (None: the charger's own car)
             "car": ch.car.name if ch.car else None, "car_id": ch.car.subentry_id if ch.car else None,
+            # the tag (card) that started the charging now, and the car it belongs to (None: no car has it)
+            **_tag_info(rt, ch),
             "cars": [{"id": v.subentry_id, "name": v.name, "soc": _r(v.soc.soc, 1), "soc_estimated": bool(v.soc.estimated),
-                      "capacity_kwh": v.conf.get(CONF_EV_CAPACITY_KWH)}
+                      "capacity_kwh": v.conf.get(CONF_EV_CAPACITY_KWH), "tags": v.tags}
                      for v in rt.vehicles.values() if v.charger_id == ch.subentry_id],
-            "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
+            "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1),
+            "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),
             "planned_kwh": _r(ch.planned_kwh, 2), "shortfall_kwh": _r(ch.shortfall_kwh, 2),

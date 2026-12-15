@@ -1204,14 +1204,14 @@
             "name": "Naam",
             "vehicle_charger": "Laadpaal",
             "vehicle_tag_entity": "Tag-entiteit",
-            "vehicle_tag": "Tag van deze auto",
+            "vehicle_tag": "Tags van deze auto",
             "ev_capacity_kwh": "Accucapaciteit",
             "ev_soc_entity": "Laadtoestandsensor",
             "ev_charge_efficiency": "Laadrendement"
           },
           "data_description": {
             "vehicle_tag_entity": "De entiteit die zegt welke tag het laden startte. go-e: \"Authorize Loading\" (select …_trx).",
-            "vehicle_tag": "De waarde ervan als deze auto laadt. go-e: 1 voor de eerste tag, 2 voor de tweede, enzovoort. Staat de auto aan de laadpaal met zijn tag, dan is de huidige waarde al ingevuld.",
+            "vehicle_tag": "Een of meer: de waarde van de tag-entiteit als deze auto laadt, één per pas waarmee hij laadt. go-e: 1 voor de eerste tag, 2 voor de tweede, enzovoort. Staat de auto aan de laadpaal met zijn tag, dan is de huidige waarde al ingevuld.",
             "ev_soc_entity": "Optioneel. Zonder sensor vul je de laadtoestand zelf in bij het apparaat van de auto; vanaf daar wordt hij geschat."
           }
         }

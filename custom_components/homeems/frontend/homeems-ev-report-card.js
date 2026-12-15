@@ -2045,37 +2045,50 @@ class MidEvChargingReportCard extends HTMLElement {
         ${q.map(z => `<div class="${z.cost === null ? 'bad' : ''}"><span>${F.time(z.start)}–${F.time(z.end)}${z.interpolated_kwh > 0.01 ? ' <i title="interpolated">~</i>' : ''}</span><span>${F.kwh3(z.kwh)}</span><span>${F.price4(z.base)}</span><span>${F.price4(z.effective)}</span><span>${z.cost === null ? 'missing' : F.price4(z.cost)}</span></div>`).join('')}</div>` : ''}
     </div>`;
   }
+  // Charts as HTML columns (bars and labels keep their shape at any width); only the price and power lines are SVG,
+  // stretched to the plot with a fixed line width.
   _barsSvg(list, F) {
-    const W = 600, H = 120, n = list.length, max = Math.max(...list.map(s => s.kwh), 0.001);
-    const slot = W / n, bw = Math.max(2, Math.min(28, slot * 0.7));
-    return `<svg viewBox="0 0 ${W} ${H + 16}" preserveAspectRatio="none" class="bars" role="img" aria-label="Energy per session">
-      ${list.map((s, i) => { const h = s.kwh / max * H; return `<rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="2"><title>${F.date(s.start)}: ${F.kwh(s.kwh)}</title></rect>`; }).join('')}
-      <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="axis"/>
-    </svg><div class="minilabel">Energy per session (kWh)</div>`;
+    const max = Math.max(...list.map(s => s.kwh), 0.001);
+    const every = Math.ceil(list.length / 10);
+    return `<div class="sc mini-sc" role="img" aria-label="Energy per session">
+      <div class="sc-y l"><span>${F.kwh(max)}</span><span>0</span></div>
+      <div class="sc-plot"><div class="sc-bars">${list.map(s => `<div class="col"><i style="height:${(s.kwh / max * 100).toFixed(1)}%" title="${F.date(s.start)}: ${F.kwh(s.kwh)}"></i></div>`).join('')}</div></div>
+      <div class="sc-y r"></div>
+      <div class="sc-x">${list.map((s, i) => `<span>${i % every === 0 ? F.date(s.start).slice(0, 5) : ''}</span>`).join('')}</div>
+    </div><div class="minilabel">Energy per session (kWh)</div>`;
   }
   _sessionSvg(x, F) {
-    const q = x.quarters, W = 600, H = 130;
+    const q = x.quarters, n = q.length;
     const maxE = Math.max(...q.map(z => z.kwh), 0.001);
     const ps = q.map(z => z.base).filter(v => v !== null);
-    const pMax = Math.max(0.01, ...ps), pMin = Math.min(0, ...ps);
-    const slot = W / q.length, bw = Math.max(1.5, slot * 0.72);
-    const pts = q.map((z, i) => z.base === null ? null : `${(i * slot + slot / 2).toFixed(1)},${(H - (z.base - pMin) / (pMax - pMin) * H).toFixed(1)}`).filter(Boolean).join(' ');
-    // optional power line from loaded data
+    const pMax = Math.max(0.01, ...ps), pMin = Math.min(0, ...ps), Y = v => (100 - (v - pMin) / (pMax - pMin) * 92).toFixed(2);
+    // the price per quarter as steps
+    let pr = '', open = false;
+    q.forEach((z, i) => {
+      if (z.base === null) { open = false; return; }
+      const x0 = (i / n * 1000).toFixed(1), x1 = ((i + 1) / n * 1000).toFixed(1), y = Y(z.base);
+      pr += `${open ? 'L' : 'M'}${x0} ${y}L${x1} ${y}`; open = true;
+    });
     let powerPath = '';
     if (this._data && this._data.power && this._data.power.length) {
-      const pw = this._data.power.filter(p => p.t >= q[0].start && p.t <= q[q.length - 1].end && p.v !== null);
+      const pw = this._data.power.filter(p => p.t >= q[0].start && p.t <= q[n - 1].end && p.v !== null);
       if (pw.length > 1) {
-        const step = Math.ceil(pw.length / 400), maxW = Math.max(...pw.map(p => p.v), 1), t0 = q[0].start, span = q[q.length - 1].end - t0;
-        powerPath = `<polyline class="pw" points="${pw.filter((_, i) => i % step === 0).map(p => `${((p.t - t0) / span * W).toFixed(1)},${(H - p.v / maxW * H).toFixed(1)}`).join(' ')}"/>`;
+        const step = Math.ceil(pw.length / 400), maxW = Math.max(...pw.map(p => p.v), 1), t0 = q[0].start, span = q[n - 1].end - t0;
+        powerPath = `<polyline class="pw" points="${pw.filter((_, i) => i % step === 0).map(p => `${((p.t - t0) / span * 1000).toFixed(1)},${(100 - p.v / maxW * 92).toFixed(2)}`).join(' ')}"/>`;
       }
     }
-    const every = Math.ceil(q.length / 8);
-    return `<svg viewBox="0 0 ${W} ${H + 18}" class="schart" preserveAspectRatio="none" role="img" aria-label="Energy and price per quarter">
-      ${q.map((z, i) => { const h = z.kwh / maxE * H; return `<rect class="${z.interpolated_kwh > z.measured_kwh ? 'ip' : ''}" x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, h).toFixed(1)}"><title>${F.time(z.start)} ${F.kwh3(z.kwh)} kWh · ${F.price4(z.base)}</title></rect>`; }).join('')}
-      ${powerPath}<polyline class="pr" points="${pts}"/>
-      ${q.map((z, i) => i % every === 0 ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${H + 14}">${F.time(z.start)}</text>` : '').join('')}
-    </svg><div class="legend"><i class="lb"></i>kWh per quarter <i class="lp"></i>price ${this._data && this._data.power ? '<i class="lw"></i>power' : ''}</div>`;
+    const every = Math.ceil(n / 8);
+    return `<div class="sc" role="img" aria-label="Energy and price per quarter">
+      <div class="sc-y l"><span>${F.kwh3(maxE)} kWh</span><span>0</span></div>
+      <div class="sc-plot">
+        <div class="sc-bars">${q.map(z => `<div class="col"><i class="${z.interpolated_kwh > z.measured_kwh ? 'ip' : ''}" style="height:${(z.kwh / maxE * 92).toFixed(1)}%" title="${F.time(z.start)} ${F.kwh3(z.kwh)} kWh · ${F.price4(z.base)}"></i></div>`).join('')}</div>
+        <svg class="sc-lines" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">${powerPath}<path class="pr" d="${pr}"/></svg>
+      </div>
+      <div class="sc-y r"><span class="p">${F.price(pMax)}</span><span class="p">${F.price(pMin)}</span></div>
+      <div class="sc-x">${q.map((z, i) => `<span>${i % every === 0 ? F.time(z.start) : ''}</span>`).join('')}</div>
+    </div><div class="legend"><i class="lb"></i>kWh per quarter <i class="lp"></i>price ${this._data && this._data.power ? '<i class="lw"></i>power' : ''}</div>`;
   }
+
 
   _tariffHint() {
     const t = this._s.tariff;
@@ -2389,13 +2402,21 @@ details.group:not([open]) .gtitle{margin-bottom:0}
 .kv b{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
 .flags{margin:4px 0 8px;padding-left:18px;font-size:12px}
 .flags li.error{color:var(--mev-err)}.flags li.warning{color:var(--mev-warn)}.flags li.info{color:var(--mev-mute)}
-.schart,.bars{width:100%;height:150px;display:block}
-.bars{height:110px}
-.schart rect,.bars rect{fill:var(--mev-accent)}
-.schart rect.ip{fill:color-mix(in srgb,var(--mev-accent) 45%,transparent)}
-.schart .pr{fill:none;stroke:var(--mev-warn);stroke-width:2;vector-effect:non-scaling-stroke}
-.schart .pw{fill:none;stroke:var(--mev-mute);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
-.schart text{font-size:10px;fill:var(--mev-mute);text-anchor:middle}
+.sc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:150px auto;column-gap:8px;margin-top:6px}
+.mini-sc{grid-template-rows:100px auto}
+.sc-y{display:flex;flex-direction:column;justify-content:space-between;font-size:10.5px;color:var(--mev-mute);font-variant-numeric:tabular-nums;padding:2px 0}
+.sc-y.l{text-align:right}.sc-y .p{color:var(--mev-warn)}
+.sc-plot{position:relative;border-bottom:1px solid var(--mev-line);
+  background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),var(--mev-line) calc(25% - 1px),var(--mev-line) 25%)}
+.sc-bars{position:absolute;inset:0;display:flex;align-items:flex-end}
+.sc-bars .col{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.sc-bars i{display:block;width:min(64%,34px);min-height:1px;background:var(--mev-accent);border-radius:4px 4px 1px 1px}
+.sc-bars i.ip{background:color-mix(in srgb,var(--mev-accent) 45%,transparent)}
+.sc-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.sc-lines .pr{fill:none;stroke:var(--mev-warn);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.sc-lines .pw{fill:none;stroke:var(--mev-mute);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.sc-x{grid-column:2;display:flex;font-size:10.5px;color:var(--mev-mute);font-variant-numeric:tabular-nums;padding-top:4px}
+.sc-x span{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:visible}
 .axis{stroke:var(--mev-line)}
 .legend,.minilabel{font-size:11px;color:var(--mev-mute);display:flex;gap:6px;align-items:center;margin-top:2px}
 .legend i{width:10px;height:10px;border-radius:2px;display:inline-block;margin-left:8px}

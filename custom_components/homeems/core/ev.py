@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 import math
+import re
 
 from .measurement import PeakHold
 from .timeline import Slot
@@ -157,6 +158,17 @@ EV_MODE_SMART = "smart"
 EV_MODES = [EV_MODE_OFF, EV_MODE_SOLAR, EV_MODE_NORMAL, EV_MODE_FAST, EV_MODE_SMART]
 
 
+def vehicle_tags(value: object) -> list[str]:
+    """The tags of a car: a list (as the settings keep it now), or one text, perhaps several split by commas."""
+    items = value if isinstance(value, (list, tuple)) else re.split(r"[,;\n]", str(value or ""))
+    out: list[str] = []
+    for t in items:
+        t = str(t).strip()
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
 @dataclass(slots=True)
 class EVPlanRequest:
     energy_kwh: float  # energy to deliver from the grid/solar (AC side)
@@ -234,8 +246,26 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         kwh = add_w * h / 1000
         remaining -= kwh
         cost += kwh * price
+    short = max(0.0, remaining)
+    # what does not fit before the departure: should the car still be there, it goes on charging right after it
+    if short > 0.01 and req.deadline is not None and not req.solar_only:
+        for k, s in enumerate(slots):
+            if remaining <= 1e-6:
+                break
+            if s.end <= req.deadline or not _under_cap(s, req):
+                continue
+            start = max(s.start, req.deadline)
+            room = max(0.0, max_import_w - s.load_w - s.fixed_load_w + s.solar_w)
+            cap = min(req.max_power_w, room) * (s.end - start) / (s.end - s.start) - power[k]
+            if cap < req.min_power_w * 0.999:
+                continue
+            add_w = min(cap, max(req.min_power_w, remaining / s.hours * 1000))
+            power[k] += add_w
+            kwh = add_w * s.hours / 1000
+            remaining -= kwh
+            cost += kwh * s.import_price
     delivered = req.energy_kwh - max(0.0, remaining)
-    return EVPlan(True, None, power, delivered, max(0.0, remaining), cost)
+    return EVPlan(True, None, power, delivered, short, cost)
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +321,8 @@ class CurrentController:
     last_tight_t: float = -1e9
     below_min_since: float | None = None
     above_min_since: float | None = None
+    grid_limited: bool = False  # below what the mode wants because of the grid connection (or waiting after it)
+    up_at: float | None = None  # when it may go up again (None: not limited, or no room yet at all)
     _load_peak: PeakHold = field(init=False)
 
     def __post_init__(self) -> None:
@@ -363,6 +395,16 @@ class CurrentController:
         if new != cur:
             self.last_change_t = now
         self.current_a = new
+        # why it is below what the mode wants, and when it may go up: the connection (now, or the calm time after it)
+        want = self._round(min(target, lim.max_current_a))
+        self.grid_limited = new < want - 1e-6 and (safety_cut or worst_free < want - 1e-6 or not calm)
+        self.up_at = None
+        # room now (the held peak of the others clears with the calm time)
+        if self.grid_limited and free_a > new + 0.5 and free_a >= lim.min_current_a:
+            t = max(now, self.last_tight_t + c.upscale_delay_s, self.last_change_t + c.response_s)
+            if new < lim.min_current_a and self.above_min_since is not None:
+                t = max(t, self.above_min_since + c.start_delay_s)
+            self.up_at = t
         return new
 
     def amps_for_power(self, watts: float) -> float:

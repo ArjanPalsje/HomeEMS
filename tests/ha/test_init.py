@@ -1440,3 +1440,41 @@ async def test_battery_charges_first_the_car_gets_the_rest(hass: HomeAssistant, 
     ch.mode = "normal"
     rt.conf["battery_first"] = False
     assert rt._free_for_charger(now, ch, phase_i) == room
+
+
+async def test_charging_on_past_an_estimated_target(hass: HomeAssistant, entry: MockConfigEntry,
+                                                    freezer: FrozenDateTimeFactory) -> None:
+    """The estimate says the target is reached, but it may be off: "charge on anyway" charges at full power until
+    the car itself takes nothing any more while offered current; then it switches itself off."""
+    from custom_components.homeems.runtime import CHARGE_ON_DONE_S
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    sid, ch = next(iter(rt.chargers.items()))
+    rt.update_charger(sid, manual_soc=95, target_soc=80)
+    sw = _entity(hass, "ev_charge_on")
+
+    async def tick(power: str = "0") -> None:
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass, grid_w=300)
+        hass.states.async_set("sensor.charger_power", power, {"unit_of_measurement": "W"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    await tick()
+    assert ch.reason == "target_reached" and ch.wanted_a == 0
+    await hass.services.async_call("switch", "turn_on", {"entity_id": sw}, blocking=True)
+    await tick()
+    assert ch.charge_on and ch.reason == "charge_on" and ch.wanted_a == ch.controller.limits.max_current_a
+    # the car still takes power: it goes on
+    ch.controller.current_a = ch.current_a = 16.0
+    ch.controller.last_change_t = 0.0
+    ch.charge_on_idle_s = CHARGE_ON_DONE_S + 10
+    await tick("3500")
+    assert ch.charge_on and ch.charge_on_idle_s == 0
+    # offered current, but the car takes nothing for long enough: full, charging on ends
+    ch.charge_on_idle_s = CHARGE_ON_DONE_S - 0.5
+    await tick("0")
+    await tick("0")
+    assert not ch.charge_on and ch.reason == "target_reached"
+    assert hass.states.get(sw).state == "off"

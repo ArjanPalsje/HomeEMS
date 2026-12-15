@@ -140,6 +140,12 @@
           "on": "mdi:pause-circle",
           "off": "mdi:play-circle-outline"
         }
+      },
+      "ev_charge_on": {
+        "default": "mdi:battery-arrow-up-outline",
+        "state": {
+          "on": "mdi:battery-arrow-up"
+        }
       }
     },
     "button": {

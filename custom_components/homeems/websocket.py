@@ -94,7 +94,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "soc": _r(ch.soc.soc, 1), "soc_estimated": bool(ch.soc.estimated),
             "target_soc": ch.target_soc, "min_soc": ch.min_soc, "departure": _ms(departure),
             "capacity_kwh": ch.conf.get(CONF_EV_CAPACITY_KWH),
-            "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1), "reason": ch.reason, "paused": ch.paused,
+            "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),
             "planned_kwh": _r(ch.planned_kwh, 2), "shortfall_kwh": _r(ch.shortfall_kwh, 2),

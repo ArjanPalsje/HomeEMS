@@ -168,6 +168,25 @@ class ChargerPauseSwitch(HomeEMSEntity, SwitchEntity):
         self.runtime.update_charger(self.subentry_id, paused=False)
 
 
+class ChargerChargeOnSwitch(HomeEMSEntity, SwitchEntity):
+    """On: charge on at full power past the (estimated) target, until the car stops taking power or is unplugged.
+    For when the estimated state of charge is off."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        c = rt.chargers[sid]
+        super().__init__(rt, "ev_charge_on", sid, c.name, "EV charger")
+
+    @property
+    def is_on(self) -> bool:
+        return self.runtime.chargers[self.subentry_id].charge_on
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.runtime.update_charger(self.subentry_id, charge_on=True, charge_on_idle_s=0.0)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.update_charger(self.subentry_id, charge_on=False, charge_on_idle_s=0.0)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ControlSwitch(rt), SelfTuningSwitch(rt)])
@@ -180,4 +199,4 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for sid in rt.loads:
         async_add_entities([LoadControlSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.chargers:
-        async_add_entities([ChargerPauseSwitch(rt, sid)], config_subentry_id=sid)
+        async_add_entities([ChargerPauseSwitch(rt, sid), ChargerChargeOnSwitch(rt, sid)], config_subentry_id=sid)

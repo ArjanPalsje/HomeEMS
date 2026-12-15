@@ -847,11 +847,14 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_CONNECTED_ENTITY, c): _ent(["sensor", "binary_sensor"]),
             },
             ("car", {
-                vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
-                _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
+                # the car's own battery, state of charge sensor and efficiency: set per car once cars are set up
+                **({} if self._has_cars() else {
+                    vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
+                    _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
+                }),
                 _req(CONF_DEFAULT_TARGET_SOC, c): _num(10, 100, 1, "%"),
                 _req(CONF_DEFAULT_DEPARTURE, c): TIME,
-                _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
+                **({} if self._has_cars() else {_req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01)}),
                 _req(CONF_EV_SOLAR_PRIORITY, c): BOOL,
             }, False),
             ("switching", {
@@ -872,7 +875,24 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
             }, True),
         )
 
+    def _has_cars(self) -> bool:
+        """Cars set up for this charger (a car without a charger: the only one): they carry the battery size."""
+        if self.source != "reconfigure":
+            return False
+        try:
+            me = self._get_reconfigure_subentry().subentry_id
+        except Exception:  # noqa: BLE001
+            return False
+        n = len(self._chargers())
+        return any(s.subentry_type == SUBENTRY_VEHICLE and (s.data.get(CONF_VEHICLE_CHARGER) == me
+                                                           or (not s.data.get(CONF_VEHICLE_CHARGER) and n == 1))
+                   for s in self._get_entry().subentries.values())
+
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
+        if self._has_cars():  # the fields not shown keep what they were (for a car no tag is known of)
+            for k in (CONF_EV_CAPACITY_KWH, CONF_EV_SOC_ENTITY, CONF_EV_EFFICIENCY):
+                if k not in data and self._data.get(k) is not None:
+                    data[k] = self._data[k]
         errors = {}
         if float(data.get(CONF_MIN_A, 6)) > float(data.get(CONF_MAX_A, 16)):
             errors[CONF_MIN_A] = "min_above_max"

@@ -415,3 +415,15 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
     sub = next(s for s in entry.subentries.values() if s.subentry_type == "vehicle")
     charger = next(s for s in entry.subentries.values() if s.subentry_type == "ev_charger")
     assert sub.title == "Leaf" and sub.data["vehicle_tag"] == ["2", "5"] and sub.data["vehicle_charger"] == charger.subentry_id
+    # with a car set up, the charger's own battery fields are gone (the car has them); what was set stays
+    hass.config_entries.async_update_subentry(entry, charger, data={**charger.data, "ev_capacity_kwh": 77})
+    with _no_setup():
+        result = await entry.start_subentry_reconfigure_flow(hass, charger.subentry_id)
+        car_keys = {str(k) for k in result["data_schema"].schema["car"].schema.schema}
+        assert "ev_capacity_kwh" not in car_keys and "ev_soc_entity" not in car_keys and "default_target_soc" in car_keys
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+            "name": "Driveway", "current_entity": "number.c", "charger_phases": "1", "min_current_a": 6, "max_current_a": 16,
+            "car": {"default_target_soc": 80, "default_departure": "07:00", "ev_solar_priority": False},
+            "switching": {}, "control": {}})
+    assert result["type"] == "abort", result
+    assert entry.subentries[charger.subentry_id].data["ev_capacity_kwh"] == 77

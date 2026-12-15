@@ -206,6 +206,33 @@ async def test_services(hass: HomeAssistant, entry: MockConfigEntry, freezer: Fr
         await hass.services.async_call(DOMAIN, "set_ev_soc", {"device_id": devs["Dishwasher"], "soc": 40}, blocking=True)
 
 
+async def test_departure_a_day_later_or_none(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    sid = next(iter(rt.chargers))
+    ch = rt.chargers[sid]
+    devs = {d.name: d.id for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)}
+    now = dt_util.now().timestamp()
+    nxt = rt.charger_deadline(ch, now)
+    assert nxt is not None and now < nxt <= now + 86400
+
+    # a day later: fixed when chosen, so it does not move on once the usual departure time passes
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "ev_departure_day"), "option": "day_later"}, blocking=True)
+    assert ch.departure_day == "day_later" and rt.charger_deadline(ch, now) == nxt + 86400
+    freezer.move_to(dt_util.utc_from_timestamp(nxt + 60))
+    assert rt.charger_deadline(ch, nxt + 60) == nxt + 86400
+    # ... and is for this charge only: when the car leaves it is the next departure again
+    ch.was_connected = True
+    ch.adapter.connected = lambda: False
+    await rt._control_charger(nxt + 60, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
+    assert not ch.connected and ch.departure_day == "next" and ch.departure_at is None
+
+    # no departure: no deadline, the plan takes the cheapest quarters it knows
+    await hass.services.async_call(DOMAIN, "set_ev_target", {"device_id": devs["Driveway"], "departure_day": "none"}, blocking=True)
+    assert ch.departure_day == "none" and rt.charger_deadline(ch, nxt + 60) is None
+    assert hass.states.get(_entity(hass, "ev_departure_day")).state == "none"
+
+
 async def test_unload(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
     await _setup(hass, entry, freezer)
     assert await hass.config_entries.async_unload(entry.entry_id)

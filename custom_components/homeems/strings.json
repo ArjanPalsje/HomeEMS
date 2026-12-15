@@ -1381,6 +1381,13 @@
         "3": "L3",
         "0": "All three (three-phase inverter)"
       }
+    },
+    "ev_departure_day": {
+      "options": {
+        "next": "Next departure",
+        "day_later": "A day later",
+        "none": "No departure"
+      }
     }
   },
   "entity": {
@@ -1523,6 +1530,14 @@
           "roundtrip": "Round-trip test",
           "curve": "Charge and discharge test",
           "manual": "Own table"
+        }
+      },
+      "ev_departure_day": {
+        "name": "Departure day",
+        "state": {
+          "next": "Next departure",
+          "day_later": "A day later",
+          "none": "No departure"
         }
       }
     },
@@ -1709,6 +1724,10 @@
         "mode": {
           "name": "Mode",
           "description": "Mode"
+        },
+        "departure_day": {
+          "name": "Departure day",
+          "description": "Next departure time, a day later (this charge only), or no departure."
         }
       }
     },

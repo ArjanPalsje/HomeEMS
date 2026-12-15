@@ -1381,6 +1381,13 @@
         "3": "L3",
         "0": "Alle drie (driefase-omvormer)"
       }
+    },
+    "ev_departure_day": {
+      "options": {
+        "next": "Eerstvolgende vertrek",
+        "day_later": "Een dag later",
+        "none": "Geen vertrektijd"
+      }
     }
   },
   "entity": {
@@ -1523,6 +1530,14 @@
           "roundtrip": "Round-trip-test",
           "curve": "Losse laad- en ontlaadtest",
           "manual": "Eigen tabel"
+        }
+      },
+      "ev_departure_day": {
+        "name": "Vertrekdag",
+        "state": {
+          "next": "Eerstvolgende vertrek",
+          "day_later": "Een dag later",
+          "none": "Geen vertrektijd"
         }
       }
     },
@@ -1709,6 +1724,10 @@
         "mode": {
           "name": "Modus",
           "description": "Modus"
+        },
+        "departure_day": {
+          "name": "Vertrekdag",
+          "description": "Eerstvolgende vertrektijd, een dag later (alleen deze laadbeurt) of geen vertrektijd."
         }
       }
     },

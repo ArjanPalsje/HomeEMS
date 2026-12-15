@@ -264,6 +264,9 @@ class ChargerRuntime:
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
     base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
     reaction: ReactionLearner = field(default_factory=ReactionLearner)  # the reaction time seen in normal control
+    power_jump_t: float = -1e9  # when its power last jumped (a car starting or stopping)
+    last_power_w: float | None = None
+    unplugged_t: float | None = None  # when the car was unplugged (None: plugged in, or not seen leaving)
     own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
     car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
 
@@ -442,6 +445,9 @@ class FlexRuntime:
 # ======================================================================= runtime
 
 
+CHARGER_JUMP_W = 1000.0  # a change of a charger's power this large is a car starting or stopping
+CHARGER_SETTLE_S = 12.0  # after a charger was switched or jumped: the battery holds this long (see _charger_settling)
+UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
 CHARGE_ON_DONE_S = 180.0  # charging on by hand ends when the car has taken nothing this long while offered current
@@ -670,7 +676,22 @@ class HomeEMSRuntime:
         self._unsubs.append(async_track_time_interval(self.hass, self._async_save_periodic, timedelta(minutes=5)))
         self.entry.async_create_background_task(self.hass, self._async_initial(), f"{DOMAIN}_initial")
 
+    async def _async_daily_history(self) -> None:
+        try:
+            await self.async_refresh_history()
+        except Exception:  # noqa: BLE001 - tried again tomorrow
+            _LOGGER.exception("Reading the history failed")
+        self.request_replan()
+
     async def _async_initial(self) -> None:
+        self._history_day = dt_util.now().date().isoformat()  # read below: a plan asked for meanwhile must not wait
+        # a first plan soon: from the last weeks only (a quick read); then the full history (years, for the yearly
+        # pattern) and the learned weighting, which can take minutes on a large recorder, and a plan with that
+        try:
+            await self.async_refresh_history(quick=True)
+        except Exception:  # noqa: BLE001 - the full read below tries again
+            _LOGGER.exception("Reading the recent history failed")
+        await self.async_plan()
         await self.async_refresh_history()
         await self.async_plan()
 
@@ -929,6 +950,11 @@ class HomeEMSRuntime:
         await self._release_solar()
 
     # ------------------------------------------------------------- battery
+    def _charger_settling(self, now: float) -> bool:
+        """A charger was switched on or off or given a much other current, or its car started or stopped, a moment
+        ago (small steps, as when following the sun, do not count)."""
+        return any(now - ch.power_jump_t < CHARGER_SETTLE_S for ch in self.chargers.values())
+
     def _protected_load_w(self) -> float:
         load = 0.0
         for ch in self.chargers.values():
@@ -1012,14 +1038,31 @@ class HomeEMSRuntime:
             bat.pi.state = None  # restart bumpless from 0 when leaving forced charging
         elif guarding:
             setpoint = bat.guard_base  # the guard helps the grid connection: the PI waits, it would work against it
+        elif bat.pi.state is not None and self._charger_settling(now):
+            # a charger was just switched, or its car started or stopped: the grid meter shows that at once, the
+            # charger's own (slower) meter, which the battery leaves to the grid, a few seconds later. Answering
+            # that gap would swing the battery from full discharge to charging: it holds until both agree
+            setpoint = max(-decision.max_discharge_w, min(decision.max_charge_w, bat.setpoint_w))
+            st = bat.pi.state
+            st.output = st.integral = setpoint  # the PI goes on from here, as if it had held itself
+            st.t, st.hold_until, st.hold_error = now, 0.0, 0.0
+            bat.pi.fast = False
         else:
             feedback = r.setpoint_w if r.setpoint_w is not None else measured
             if bat.pi.state is None and bat.setpoint_w != 0:
                 # leaving a fixed power (grid charging, a planned sale): start the PI from 0 W, not from that power
                 bat.pi.reset(now, 0.0)
-            setpoint = bat.pi.step(
-                now, grid_w, feedback, decision.max_charge_w, decision.max_discharge_w, decision.target_w,
-            )
+            # while a car charges, a jump of the grid meter may be the car (its own meter tells a few seconds later):
+            # no fast step then, only the normal, ramped control
+            fast_step = bat.pi.config.fast_step_w
+            if any((ch.last_power_w or 0.0) > CHARGING_W for ch in self.chargers.values()):
+                bat.pi.config.fast_step_w = 0.0
+            try:
+                setpoint = bat.pi.step(
+                    now, grid_w, feedback, decision.max_charge_w, decision.max_discharge_w, decision.target_w,
+                )
+            finally:
+                bat.pi.config.fast_step_w = fast_step
         setpoint, decision = self._guard_battery(now, bat, r, setpoint, decision, grid_w, phase_i)
         bat.decision = decision
         self._track_sale(bat, r, decision)
@@ -1911,6 +1954,13 @@ class HomeEMSRuntime:
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
             if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
                 ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
+            ch.unplugged_t = None if ch.connected else now
+        # a state of charge entered by hand was for this charge: once the car has been away a minute (not a
+        # flicker of the plug sensor) back to the energy target, until a new one is entered
+        if (not ch.connected and ch.unplugged_t is not None and now - ch.unplugged_t >= UNPLUG_FORGET_S
+                and ch.soc.forget_manual()):
+            self.request_replan()
+            self._schedule_save()
         ch.was_connected = ch.connected
         if ch.connected:
             self._pick_car(ch)
@@ -1924,6 +1974,10 @@ class HomeEMSRuntime:
                                 reported_at(self.hass.states.get(car.conf[CONF_EV_SOC_ENTITY])))
         kwh = ch.adapter.energy_kwh()
         power = ch.adapter.power_w()
+        if power is not None:
+            if ch.last_power_w is not None and abs(power - ch.last_power_w) >= CHARGER_JUMP_W:
+                ch.power_jump_t = now
+            ch.last_power_w = power
         for est in [ch.own_soc] + [car.soc for car in cars]:
             if est is ch.soc:
                 est.meter(kwh)
@@ -2142,6 +2196,8 @@ class HomeEMSRuntime:
         sent_t = time.time()
         sent = await ch.adapter.async_apply(amps, force=force)
         lo = ch.controller.limits.min_current_a
+        if sent and abs(amps - before) * self._voltage() * ch.phases >= CHARGER_JUMP_W:
+            ch.power_jump_t = sent_t  # switched on or off, or a big step: the battery holds while it settles
         if sent and amps != before and min(amps, before) >= lo:
             power = ch.adapter.power_w()
             if power is not None and power > CHARGING_W:
@@ -2691,16 +2747,18 @@ class HomeEMSRuntime:
         self.consumption.observe(h["s"], h["s"] + 900, fc_meas)
 
     # ------------------------------------------------------------- history
-    async def async_refresh_history(self) -> None:
-        """Daily: learned price pattern (current-price tariff) and the consumption profile."""
+    async def async_refresh_history(self, quick: bool = False) -> None:
+        """Daily: learned price pattern (current-price tariff) and the consumption profile. ``quick``: only the
+        consumption of the last weeks with the configured weighting (right after a start, for a first plan)."""
         if tariff_type(self.conf) == TARIFF_CURRENT:
             self.price_profile = await price_profile(
                 self.hass, self.conf.get(CONF_PRICE_ENTITY), int(_f(self.conf, CONF_PRICE_HISTORY_DAYS)))
         tz_now = dt_util.now()
         self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
-        await self._seed_battery_fits(tz_now)
-        await self._battery_counter_stats(tz_now)
-        days = max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
+        if not quick:
+            await self._seed_battery_fits(tz_now)
+            await self._battery_counter_stats(tz_now)
+        days = int(_f(self.conf, CONF_HISTORY_DAYS)) + 7 if quick else max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
         end = dt_util.start_of_local_day(tz_now)
         start = end - timedelta(days=days)
         add: list[str] = []
@@ -2747,6 +2805,9 @@ class HomeEMSRuntime:
                 parts[sid] = sorted(stats[ent].items())
         self.consumption.load_history(rows, parts)
         self._history_day = end.date().isoformat()
+        if quick:
+            self._apply_consumption()  # what was learned before, if anything; else the options
+            return
         _LOGGER.debug("Loaded %s hourly history rows for the consumption forecast", len(rows))
         # learn from the configured starting point, so every day starts from the same place
         self.consumption.apply(self._configured_consumption())
@@ -3322,8 +3383,9 @@ class HomeEMSRuntime:
         try:
             now = time.time()
             if self._history_day != dt_util.now().date().isoformat():
-                await self.async_refresh_history()
+                # a new day: the history is read again beside the planning, which goes on with what it has
                 self._history_day = dt_util.now().date().isoformat()
+                self.entry.async_create_background_task(self.hass, self._async_daily_history(), f"{DOMAIN}_history")
             self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             self._price_sig = price_signature(self.hass, self.conf)
             solar = self._prepare_solar(self._usable_solar(await build_solar(self.hass, self.conf)), now)

@@ -676,7 +676,8 @@
                 "battery_may_supply": "Thuisaccu mag de auto laden"
               },
               "data_description": {
-                "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd."
+                "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd.",
+                "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt."
               }
             },
             "switching": {
@@ -1141,11 +1142,13 @@
                 "solar_forecast_entries": "Integraties zonnevoorspelling",
                 "solar_forecast_entities": "Sensoren zonnevoorspelling",
                 "solar_combine": "Bronnen combineren",
-                "solar_scale": "Correctiefactor zon"
+                "solar_scale": "Correctiefactor zon",
+                "solar_learn": "Leren van de gemeten opbrengst"
               },
               "data_description": {
                 "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
-                "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast)."
+                "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast).",
+                "solar_learn": "Vergelijkt de voorspelling met wat de panelen leveren: per dag (een blijvend verschil) en over de afgelopen uren (het weer van vandaag), en stelt de planning daarop bij. Vraagt de zonnevermogensensor."
               }
             },
             "solar_limit": {
@@ -1862,6 +1865,10 @@
     "solar_forecast_unused": {
       "title": "Zonneverwachting niet gebruikt: geen sensor voor de opwek",
       "description": "HomeEMS heeft een zonneverwachting maar geen sensor voor wat de panelen opwekken. Het leert het verbruik van het huis uit de meter en de accu, dus zonnestroom achter de meter zit daar al in; de verwachting erbij tellen zou de zon dubbel tellen, of zon meetellen die deze meter nooit bereikt. De planning laat de verwachting daarom weg; een echt overschot wordt nog steeds in de accu opgeslagen, dat wordt aan de meter gemeten. Heb je zonnepanelen op deze aansluiting? Kies hun vermogenssensor bij HomeEMS → Configureren → Verbruik en zonnevoorspelling. Geen panelen hier? Haal daar de zonneverwachting weg."
+    },
+    "solar_source_empty": {
+      "title": "Zonvoorspellingsbron weggelaten: {names}",
+      "description": "{names} voorspelt (bijna) geen zon terwijl je andere zonvoorspelling dat wel doet. Een voorspellingsdienst die niet meer werkt zou de voorspelling omlaag trekken, dus laat HomeEMS hem voorlopig weg. Controleer die integratie (de instellingen, een API-sleutel of een limiet op het aantal aanvragen) of haal hem weg onder HomeEMS → Zonnepanelen."
     }
   }
 }

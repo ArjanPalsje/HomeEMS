@@ -42,7 +42,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
-    DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE,
+    DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED,
     CONF_PI_FAST_STEP,
@@ -80,7 +80,7 @@ from .core.battery_control import (
 )
 from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_health import BatteryHealth
-from .core.solar import SolarForecast
+from .core.solar import SolarForecast, SolarLearner
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.grid_guard import GridGuard
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
@@ -468,7 +468,9 @@ class HomeEMSRuntime:
         self.plan: PlanResult | None = None
         self.plan_error: str | None = None
         self.tariff: Tariff | None = None
-        self.savings_total = 0.0
+        self.savings_total = 0.0  # battery + solar panels
+        self.savings_battery = 0.0  # what the battery saved
+        self.savings_solar = 0.0  # what the solar panels saved and earned
         self.status = "starting"
         self.grid_w: float | None = None
         self.grid_check = GridResponseCheck()  # does the grid meter see the battery, right way round, in time?
@@ -505,6 +507,9 @@ class HomeEMSRuntime:
         self._tick_lock = asyncio.Lock()
         self._stopping = False  # unloading: no control step may write to a device any more
         self.history: list[dict] = []  # measured values per quarter hour (last 48 h)
+        self.solar_learner = SolarLearner()  # the solar forecast against what the panels produced
+        self._solar_raw: SolarForecast | None = None  # the forecast of the last plan, without the learned correction
+        self._solar_dropped: list[str] = []
         # what was planned per quarter (start ts): the first plan that covered it, and the last one before it began
         self._plan_first: dict[int, dict] = {}
         self._plan_last: dict[int, dict] = {}
@@ -1888,6 +1893,8 @@ class HomeEMSRuntime:
         surplus = -grid_without_car
         if ch.conf.get(CONF_EV_SOLAR_PRIORITY):
             surplus += max(0.0, battery_w)
+        else:
+            surplus -= self._battery_sun_room(battery_w)  # the home battery takes the sun first
         solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
         cur_soc = ch.soc.soc
@@ -2436,7 +2443,13 @@ class HomeEMSRuntime:
             return g * (imp if g > 0 else exp)
 
         without = grid_w - battery_w
-        self.savings_total += (cost(without) - cost(grid_w)) * dt / 3_600_000
+        bat_sav = (cost(without) - cost(grid_w)) * dt / 3_600_000
+        # the panels: what the grid would have cost without them (and without the battery), minus without the battery
+        sun = max(0.0, self.solar_w() or 0.0) if self.conf.get(CONF_SOLAR_POWER) else 0.0
+        sun_sav = (cost(without + sun) - cost(without)) * dt / 3_600_000
+        self.savings_battery += bat_sav
+        self.savings_solar += sun_sav
+        self.savings_total += bat_sav + sun_sav
         bat = self.battery
         if bat is None:
             return
@@ -2487,6 +2500,8 @@ class HomeEMSRuntime:
         self.ledger.add(dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat(), dt, grid_w, battery_w,
                         solar_raw, self.import_price, self.export_price,
                         self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited)
+        if self.active and self.pv_limited:
+            h["cut"] = True  # the panels were limited: this quarter says nothing about the forecast
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
         for k, v in enumerate((dt, grid_w * dt, battery_w * dt, solar_w * dt, dev_w * dt)):
             fine[k] += v
@@ -2560,11 +2575,17 @@ class HomeEMSRuntime:
             planned = {*self.chargers, *self.appliances, *(k for k, fl in self.loads.items() if fl.daily)}
         fc_meas = max(0.0, grid + solar - bat - sum(w for k, w in loads.items() if k in planned))
         expected = self.consumption.base_power_at(h["s"] + 450) if self.consumption.days else None
+        sun_fc = None
+        if self._solar_raw is not None and self._solar_raw.available and self.conf.get(CONF_SOLAR_POWER) and not h.get("cut"):
+            sun_fc = self._solar_raw.mean_power(h["s"], h["s"] + 900)
+            day = dt_util.as_local(dt_util.utc_from_timestamp(h["s"])).date().isoformat()
+            self.solar_learner.observe(day, h["s"], sun_fc, solar, t / 3600 if t < 900 else 0.25)
         self.history.append({
             "s": h["s"], "e": h["s"] + 900, "ip": h["ip"], "ep": h["ep"], "grid": round(grid), "bat": round(bat),
             "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat - sum(loads.values()))),
             "soc": round(soc, 1) if soc is not None else None,
             "fc": round(expected) if expected is not None else None, "fc_meas": round(fc_meas),
+            "sf": round(sun_fc) if sun_fc is not None else None,  # the solar forecast for it (without correction)
             # what was planned for this quarter: first (usually the day ahead) and just before it began
             "plan0": self._plan_first.get(int(h["s"])), "plan1": self._plan_last.get(int(h["s"])),
             "f": fine if any(x is not None for x in fine) else None,
@@ -2880,6 +2901,7 @@ class HomeEMSRuntime:
                 ch.subentry_id, EVPlanRequest(needed, deadline, min_w, max_w, solar_only,
                                               price_cap=ch.price_cap if ch.price_cap > 0 else None),
                 protected=not self.battery_may_charge_car(ch),
+                solar_priority=bool(ch.conf.get(CONF_EV_SOLAR_PRIORITY)),
             ))
         return out
 
@@ -2984,6 +3006,52 @@ class HomeEMSRuntime:
         return {"end": end.isoformat() if end else None, "days": days, "active": nm.active(time.time()),
                 "export_after": self.export_price_nonet, "export_cost": _f(self.conf, CONF_EXPORT_COST),
                 "by_law": not self.conf.get(CONF_NET_METERING_END) and end is not None}
+
+    def _battery_sun_room(self, battery_w: float) -> float:
+        """What the home battery could still take from the sun on top of what it takes now (W).
+
+        A car without solar priority only gets the surplus beyond this: otherwise the battery, which follows the
+        grid meter, would give way to the car and stay empty. Nothing while the battery may not charge now."""
+        bat = self.battery
+        if bat is None or not self.active or bat.mode == "off":
+            return 0.0
+        r = bat.adapter.reading()
+        d = bat.decision
+        if r.soc is None or r.soc >= r.max_soc - 1 or d is None or d.kind == "off":
+            return 0.0
+        max_ch = d.max_charge_w if d.max_charge_w is not None else (r.max_charge_w or 0.0)
+        return max(0.0, max_ch - max(0.0, battery_w))
+
+    def _prepare_solar(self, solar: SolarForecast, now: float) -> SolarForecast:
+        """Leave out a source that forecasts nothing, and correct the forecast by what the panels did."""
+        from homeassistant.helpers import issue_registry as ir
+
+        start = dt_util.start_of_local_day().timestamp()
+        dropped = solar.drop_empty(start, start + 2 * 86400)
+        iid = f"{self.entry.entry_id}_solar_source_empty"
+        if dropped:
+            if dropped != self._solar_dropped:
+                _LOGGER.warning("Solar forecast source(s) left out, they forecast nothing: %s", ", ".join(dropped))
+            ir.async_create_issue(self.hass, DOMAIN, iid, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                                  translation_key="solar_source_empty", translation_placeholders={"names": ", ".join(dropped)})
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, iid)
+        self._solar_dropped = dropped
+        self._solar_raw = solar.raw()
+        if self.conf.get(CONF_SOLAR_LEARN, True) and self.conf.get(CONF_SOLAR_POWER):
+            today = dt_util.now().date().isoformat()
+            factor, nowcast = self.solar_learner.factor(today), self.solar_learner.nowcast(now)
+            learner = self.solar_learner
+            solar.correction = lambda t: learner.scale_at(t, now, factor, nowcast)
+        return solar
+
+    def solar_info(self) -> dict | None:
+        """How the solar forecast compares with what the panels produced, and how it is corrected."""
+        if not self.conf.get(CONF_SOLAR_POWER) or self._solar_raw is None:
+            return None
+        return {**self.solar_learner.info(time.time(), dt_util.now().date().isoformat()),
+                "learning": bool(self.conf.get(CONF_SOLAR_LEARN, True)), "dropped": self._solar_dropped,
+                "sources": self._solar_raw.names}
 
     def _usable_solar(self, solar: SolarForecast) -> SolarForecast:
         """The solar forecast the plan may use.
@@ -3106,6 +3174,9 @@ class HomeEMSRuntime:
             sid: {"power_w": round(fl.power.value) if fl.power.value is not None else None, "ready": fl.power.ready}
             for sid, fl in self.loads.items()
         }
+        sun = self.solar_info()
+        if sun is not None:
+            out["solar"] = sun
         if self._cons_learned:
             out["consumption"] = {**self._cons_learned[1], "used": self.self_tuning}
             if self.consumption.reserve_q is not None:
@@ -3176,7 +3247,7 @@ class HomeEMSRuntime:
                 self._history_day = dt_util.now().date().isoformat()
             self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             self._price_sig = price_signature(self.hass, self.conf)
-            solar = self._usable_solar(await build_solar(self.hass, self.conf))
+            solar = self._prepare_solar(self._usable_solar(await build_solar(self.hass, self.conf)), now)
             for ch in self.chargers.values():
                 ch.connected = ch.adapter.connected()
             cfg = PlannerConfig(
@@ -3269,6 +3340,10 @@ class HomeEMSRuntime:
         data = await self.store.async_load() or {}
         self.active = bool(data.get("active", False))
         self.savings_total = float(data.get("savings_total", 0.0))
+        # older versions counted only the battery
+        self.savings_battery = float(data.get("savings_battery", self.savings_total))
+        self.savings_solar = float(data.get("savings_solar", 0.0))
+        self.savings_total = self.savings_battery + self.savings_solar
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
         self.ledger.restore(data.get("ledger") or {})
         self.ledger.seed(self.history, lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat())
@@ -3330,6 +3405,7 @@ class HomeEMSRuntime:
             self.battery.buffer = None
             led = b.get("ledger") or {}
             self.battery.ledger = ChargeCostLedger(led.get("energy_kwh", 0.0), led.get("cost", 0.0))
+        self.solar_learner.restore(data.get("solar_learn") or {})
         for sid, v in self.vehicles.items():
             v.soc.restore(((data.get("vehicles") or {}).get(sid) or {}).get("soc") or {})
         for sid, ch in self.chargers.items():
@@ -3383,7 +3459,7 @@ class HomeEMSRuntime:
     def _data(self) -> dict:
         return {
             "active": self.active,
-            "savings_total": self.savings_total,
+            "savings_total": self.savings_total, "savings_battery": self.savings_battery, "savings_solar": self.savings_solar,
             "history": self.history,
             "ledger": self.ledger.to_dict(),
             "pv_peak_w": self.pv_peak_w,
@@ -3427,6 +3503,7 @@ class HomeEMSRuntime:
                 for sid, ch in self.chargers.items()
             },
             "vehicles": {sid: {"soc": v.soc.to_dict()} for sid, v in self.vehicles.items()},
+            "solar_learn": self.solar_learner.to_dict(),
             "appliances": {
                 sid: {"job": app.job.to_dict() if app.job else None, "learned": app.learned.runs,
                       "auto_schedule": app.auto_schedule,

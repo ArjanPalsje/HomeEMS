@@ -24,7 +24,7 @@ T = {
         "title_m": "Energy report {p}", "title_y": "Energy report {p}", "made": "made on {d}",
         "measured": "measured on {n} of {l} days (from {f})", "all": "all {l} days measured",
         "imp": "From the grid", "exp": "To the grid", "net": "Net cost", "sol": "Solar", "use": "Used",
-        "sav": "Saved by the battery", "no_sensor": "no solar sensor", "avg": "avg {v} per kWh",
+        "sav": "Saved by the battery", "tsav": "Saved", "sav_split": "battery {a} · solar {b}", "no_sensor": "no solar sensor", "avg": "avg {v} per kWh",
         "self_use": "{v} used at home", "self_suff": "{v} self-sufficient", "bat_io": "{a} in · {b} out",
         "chart_d": "Per day: from and to the grid (kWh)", "chart_m": "Per month: from and to the grid (kWh)",
         "money": "Money", "m_imp": "Energy from the grid", "m_exp": "Energy to the grid", "m_net": "Net",
@@ -47,7 +47,7 @@ T = {
         "title_m": "Energieoverzicht {p}", "title_y": "Energieoverzicht {p}", "made": "gemaakt op {d}",
         "measured": "gemeten op {n} van {l} dagen (vanaf {f})", "all": "alle {l} dagen gemeten",
         "imp": "Afgenomen", "exp": "Teruggeleverd", "net": "Netto kosten", "sol": "Zonne-opwek", "use": "Verbruikt",
-        "sav": "Bespaard door de accu", "no_sensor": "geen zonnesensor", "avg": "gem. {v} per kWh",
+        "sav": "Bespaard door de accu", "tsav": "Bespaard", "sav_split": "accu {a} · zon {b}", "no_sensor": "geen zonnesensor", "avg": "gem. {v} per kWh",
         "self_use": "{v} zelf gebruikt", "self_suff": "{v} zelfvoorzienend", "bat_io": "{a} in · {b} uit",
         "chart_d": "Per dag: afgenomen en teruggeleverd (kWh)", "chart_m": "Per maand: afgenomen en teruggeleverd (kWh)",
         "money": "Geld", "m_imp": "Afgenomen energie", "m_exp": "Teruggeleverde energie", "m_net": "Netto",
@@ -162,7 +162,10 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
         (t["use"], f.kwh(data["use"]),
          t["self_suff"].format(v=f.pct(data["self_suff"])) if data["self_suff"] is not None else ""),
     ]
-    if ctx.has_battery:
+    if ctx.has_solar:  # the panels and the battery together
+        tiles.append((t["tsav"], f.money(data["sav"] + data.get("ssav", 0.0)),
+                      t["sav_split"].format(a=f.money(data["sav"]), b=f.money(data.get("ssav", 0.0))) if ctx.has_battery else ""))
+    elif ctx.has_battery:
         tiles.append((t["sav"], f.money(data["sav"]), t["bat_io"].format(a=f.kwh(data["bin"]), b=f.kwh(data["bout"]))))
     tw, th, gap = (W - 20) / 3, 54.0, 10.0
     for k, (label, value, note) in enumerate(tiles):

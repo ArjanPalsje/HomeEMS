@@ -75,6 +75,7 @@ class BatteryAdapter:
         self._stall_sign = 0
         self._last_kick_t: float | None = None
         self._kick_backoff = 300.0
+        self._stall_warned = False
 
     def _c(self, key: str) -> Any:
         return self.conf.get(key)
@@ -329,16 +330,24 @@ class BatteryAdapter:
         await self.async_set(setpoint, force=True)
         return f"battery ran at {measured:.0f} W instead of {setpoint:.0f} W: sent {setpoint:.0f} W again"
 
+    STALL_WARN_S = 600.0  # standing still this long with nothing to try: say so (once per stall)
+
     async def async_check_stall(self, now: float, setpoint: float, reading: BatteryReading) -> str | None:
-        """Re-select the control mode when the battery ignores a real setpoint. Returns a log message."""
+        """Wake a battery that ignores a real setpoint. Returns a log message.
+
+        With a kick option: select it, then the control mode again. Without one, a battery steered by a power plus a
+        direction select gets the other direction for a moment and then its own again (an Anker SOLIX that fell
+        into standby wakes up from that). With neither, a stall that lasts is reported once."""
         entity, option, kick = self._c(CONF_MODE_ENTITY), self._c(CONF_MODE_OPTION), self._c(CONF_STALL_OPTION)
-        if not entity or not option or not kick or kick == option:
-            return None
-        state = self.hass.states.get(entity)
+        use_mode = bool(entity and option and kick and kick != option)
+        dir_entity = self._c(CONF_DIRECTION_ENTITY) if self._c(CONF_CONTROL_TYPE) == CONTROL_DIRECTION else None
+        charge, discharge = self._c(CONF_DIRECTION_CHARGE), self._c(CONF_DIRECTION_DISCHARGE)
+        use_dir = not use_mode and bool(dir_entity and charge and discharge)
+        state = self.hass.states.get(entity) if use_mode else None
         sign = 1 if setpoint > 0 else -1
         measured = reading.power_w
         stalled = (
-            state is not None and state.state == option
+            (not use_mode or (state is not None and state.state == option))
             and abs(setpoint) >= self.STALL_MIN_W and measured is not None
             and measured * sign < max(50.0, 0.1 * abs(setpoint))
             and reading.soc is not None
@@ -349,24 +358,42 @@ class BatteryAdapter:
                 self._kick_backoff = 300.0  # the battery follows again
             self._stall_since = now if stalled else None
             self._stall_sign = sign if stalled else 0
+            self._stall_warned = False
+            return None
+        if not use_mode and not use_dir:
+            if now - self._stall_since >= self.STALL_WARN_S and not getattr(self, "_stall_warned", False):
+                self._stall_warned = True
+                return (f"battery_stalled: the battery has stood still for {(now - self._stall_since) / 60:.0f} min "
+                        f"although {setpoint:.0f} W is asked; set a kick option to let HomeEMS wake it")
             return None
         if now - self._stall_since < float(self._c(CONF_STALL_S) or 90):
             return None
         if self._last_kick_t is not None and now - self._last_kick_t < self._kick_backoff:
             return None
-        options = state.attributes.get("options")
-        if options and kick not in options:
-            return f"stall_kick_unknown_option: {kick}"
+        if use_mode:
+            options = state.attributes.get("options")
+            if options and kick not in options:
+                return f"stall_kick_unknown_option: {kick}"
         if self._last_kick_t is not None:
             self._kick_backoff = min(1800.0, self._kick_backoff * 2)
         self._last_kick_t = now
         self._stall_since = now
         try:
-            await self._select_mode(entity, kick)
-            await asyncio.sleep(2)
-            await self._select_mode(entity, option)
+            if use_mode:
+                await self._select_mode(entity, kick)
+                await asyncio.sleep(2)
+                await self._select_mode(entity, option)
+            else:
+                want, other = (charge, discharge) if sign > 0 else (discharge, charge)
+                for entity_id in dict.fromkeys([self._setpoint_entity(False), self._setpoint_entity(True)]):
+                    await self._write_number(0, entity_id)
+                await self._select_mode(dir_entity, other)
+                await asyncio.sleep(2)
+                await self._select_mode(dir_entity, want)
         except HomeAssistantError as err:
             return f"stall_kick_failed: {err}"
         self._custom_since = None
         await self.async_set(setpoint, force=True)
-        return f"battery stood still at {setpoint:.0f} W: selected {kick} and {option} again"
+        if use_mode:
+            return f"battery stood still at {setpoint:.0f} W: selected {kick} and {option} again"
+        return f"battery stood still at {setpoint:.0f} W: switched its direction to {other} and back to {want}"

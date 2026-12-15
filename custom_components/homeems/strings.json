@@ -583,7 +583,7 @@
                 "direction_entity": "Only for control with a setting plus a direction.",
                 "discharge_setpoint_entity": "Only for devices with one number for charging and another for discharging. Leave empty otherwise.",
                 "mode_entity": "Mode the battery must be in to accept settings from HomeEMS. For a switch the mode is on or off.",
-                "stall_kick_option": "When the battery stays at 0 W although HomeEMS asks for power, HomeEMS briefly selects this option and then the control mode again. Anker SOLIX: custom_mode. Leave empty to switch this off."
+                "stall_kick_option": "When the battery stays at 0 W although HomeEMS asks for power, HomeEMS briefly selects this option and then the control mode again. Anker SOLIX: custom_mode. Leave empty to switch this off. Left empty while HomeEMS steers with a direction select: it sets that to the other direction for a moment and back."
               }
             },
             "advanced": {

@@ -73,11 +73,31 @@ async def test_backoff_and_disabled(hass: HomeAssistant) -> None:
         assert await ad.async_check_stall(100, -2000, _reading(0))
         assert await ad.async_check_stall(250, -2000, _reading(0)) is None  # backoff 300 s
         assert await ad.async_check_stall(410, -2000, _reading(0))
-    off = BatteryAdapter(hass, {**CONF, "stall_kick_option": ""})
+    # no kick option and no direction select: nothing to try; a long stall is reported once
+    off = BatteryAdapter(hass, {**CONF, "stall_kick_option": "", "control_type": "number"})
     n = len(calls)
     assert await off.async_check_stall(0, 3000, _reading(0)) is None
     assert await off.async_check_stall(500, 3000, _reading(0)) is None
+    msg = await off.async_check_stall(601, 3000, _reading(0))
+    assert msg and msg.startswith("battery_stalled")
+    assert await off.async_check_stall(700, 3000, _reading(0)) is None  # once
     assert len(calls) == n
+
+
+async def test_direction_kick_without_kick_option(hass: HomeAssistant) -> None:
+    """An Anker SOLIX in standby wakes up when its direction goes the other way for a moment."""
+    calls = await _setup(hass)
+    hass.states.async_set("select.bat_dir", "discharge")
+    ad = BatteryAdapter(hass, {**CONF, "stall_kick_option": ""})
+    with patch("custom_components.homeems.adapters.battery.asyncio.sleep"):
+        assert await ad.async_check_stall(0, -800, _reading(0, soc=76)) is None
+        msg = await ad.async_check_stall(91, -800, _reading(0, soc=76))
+    assert msg and "charge" in msg
+    dirs = [c[1]["option"] for c in calls if c[0] == "select.select_option" and c[1]["entity_id"] == "select.bat_dir"]
+    assert dirs[:2] == ["charge", "discharge"]
+    assert not [c for c in calls if c[0] == "select.select_option" and c[1]["entity_id"] == MODE]
+    sets = [c[1]["value"] for c in calls if c[0] == "number.set_value"]
+    assert sets[0] == 0 and sets[-1] == 800  # first to 0 W, the asked power last
 
 
 async def test_restart_while_charging_sends_stop(hass: HomeAssistant) -> None:

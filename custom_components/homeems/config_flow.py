@@ -945,7 +945,30 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
             return {CONF_VEHICLE_TAG: "tag_required"}
         if CONF_VEHICLE_CHARGER not in data and self._chargers():
             data[CONF_VEHICLE_CHARGER] = self._chargers()[0].subentry_id
+        if self._tag_taken(data):
+            return {CONF_VEHICLE_TAG: "tag_in_use"}
         return {}
+
+    def _tag_taken(self, data: dict[str, Any]) -> bool:
+        """A tag of this car that another car at the same charger (same tag entity) has too: which car charges
+        could not be told."""
+        try:
+            me = self._get_reconfigure_subentry().subentry_id if self.source == "reconfigure" else None
+            subs = list(self._get_entry().subentries.values())
+        except Exception:  # noqa: BLE001
+            return False
+        mine = {t.lower() for t in data[CONF_VEHICLE_TAG]}
+        for s in subs:
+            if s.subentry_type != SUBENTRY_VEHICLE or s.subentry_id == me:
+                continue
+            if s.data.get(CONF_VEHICLE_TAG_ENTITY) != data.get(CONF_VEHICLE_TAG_ENTITY):
+                continue
+            if (s.data.get(CONF_VEHICLE_CHARGER) or None) not in (None, data.get(CONF_VEHICLE_CHARGER) or None) \
+                    and data.get(CONF_VEHICLE_CHARGER):
+                continue
+            if mine & {t.lower() for t in vehicle_tags(s.data.get(CONF_VEHICLE_TAG))}:
+                return True
+        return False
 
 
 class ApplianceSubentryFlow(_DeviceSubentryFlow):

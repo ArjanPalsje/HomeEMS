@@ -1217,7 +1217,8 @@
         }
       },
       "error": {
-        "tag_required": "Enter the tag of this car."
+        "tag_required": "Enter the tag of this car.",
+        "tag_in_use": "This tag already belongs to another car at this charger. A tag can belong to one car only; a car can have several tags."
       },
       "abort": {
         "reconfigure_successful": "Saved."

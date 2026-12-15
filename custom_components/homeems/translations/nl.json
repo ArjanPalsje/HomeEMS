@@ -1217,7 +1217,8 @@
         }
       },
       "error": {
-        "tag_required": "Vul de tag van deze auto in."
+        "tag_required": "Vul de tag van deze auto in.",
+        "tag_in_use": "Deze tag hoort al bij een andere auto aan deze laadpaal. Een tag kan maar bij één auto horen; een auto kan wel meerdere tags hebben."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."

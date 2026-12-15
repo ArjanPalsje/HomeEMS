@@ -231,8 +231,23 @@ class EMSSensor(HomeEMSEntity, SensorEntity):
         return fn(self.runtime, self._obj) if fn else None
 
 
+VEHICLE_SENSORS: tuple[EMSSensorDescription, ...] = (
+    EMSSensorDescription(key="vehicle_soc", value_fn=lambda rt, v: _round(v.soc.soc, 1),
+                         device_class=SensorDeviceClass.BATTERY, native_unit_of_measurement=PERCENTAGE,
+                         state_class=SensorStateClass.MEASUREMENT,
+                         attrs_fn=lambda rt, v: {"estimated": v.soc.estimated, "last_real_soc": v.soc.anchor_soc,
+                                                 "last_real_soc_at": _ts(v.soc.anchor_t).isoformat() if v.soc.anchor_t else None,
+                                                 "delivered_since_kwh": round(v.soc.delivered_kwh, 2),
+                                                 "charging_now": any(c.car is v for c in rt.chargers.values()),
+                                                 "tag": v.tag}),
+)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
+    for v in rt.vehicles.values():
+        async_add_entities([EMSSensor(rt, d, v, v.subentry_id, v.name, "Car") for d in VEHICLE_SENSORS],
+                           config_subentry_id=v.subentry_id)
     async_add_entities([EMSSensor(rt, d) for d in MAIN_SENSORS])
     if rt.battery is not None:
         b = rt.battery

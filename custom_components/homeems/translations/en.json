@@ -1182,6 +1182,39 @@
       "error": {
         "solar_power_required": "Choose the solar power sensor: the forecast and the inverter limit work against what the panels give now."
       }
+    },
+    "vehicle": {
+      "initiate_flow": {
+        "user": "Add car",
+        "reconfigure": "Edit car"
+      },
+      "entry_type": "Car",
+      "step": {
+        "details": {
+          "title": "Car",
+          "description": "A car of its own, recognised by the tag (card) it charges with. It gets its own state of charge: estimated from the energy that goes into this car only, and its own reading when it has a sensor. A car no tag tells apart uses the car settings of the charger.",
+          "data": {
+            "name": "Name",
+            "vehicle_charger": "Charger",
+            "vehicle_tag_entity": "Tag entity",
+            "vehicle_tag": "Tag of this car",
+            "ev_capacity_kwh": "Battery capacity",
+            "ev_soc_entity": "State of charge sensor",
+            "ev_charge_efficiency": "Charging efficiency"
+          },
+          "data_description": {
+            "vehicle_tag_entity": "The entity that says which tag started the charging. go-e: \"Authorize Loading\" (select …_trx).",
+            "vehicle_tag": "Its state while this car charges. go-e: 1 for the first tag, 2 for the second, and so on. With the car plugged in and its tag used, the value now is filled in.",
+            "ev_soc_entity": "Optional. Without one, enter the state of charge by hand on the car's device; it is estimated from there."
+          }
+        }
+      },
+      "error": {
+        "tag_required": "Enter the tag of this car."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
     }
   },
   "selector": {
@@ -1322,7 +1355,8 @@
         "hot_water": "Boiler",
         "switched": "Switched load",
         "monitor": "Measured device",
-        "solar": "Solar panels"
+        "solar": "Solar panels",
+        "vehicle": "Car"
       }
     },
     "house_style": {
@@ -1456,6 +1490,9 @@
           "tuned": "Tuned",
           "off": "Off"
         }
+      },
+      "vehicle_soc": {
+        "name": "State of charge"
       }
     },
     "select": {
@@ -1528,6 +1565,9 @@
       },
       "ev_priority_kwh": {
         "name": "Priority charge (kWh, without state of charge)"
+      },
+      "vehicle_manual_soc": {
+        "name": "State of charge (by hand)"
       }
     },
     "time": {

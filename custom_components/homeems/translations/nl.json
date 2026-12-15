@@ -1182,6 +1182,39 @@
       "error": {
         "solar_power_required": "Kies de sensor voor het zonnevermogen: de voorspelling en de omvormerbegrenzing werken met wat de panelen nu leveren."
       }
+    },
+    "vehicle": {
+      "initiate_flow": {
+        "user": "Auto toevoegen",
+        "reconfigure": "Auto bewerken"
+      },
+      "entry_type": "Auto",
+      "step": {
+        "details": {
+          "title": "Auto",
+          "description": "Een eigen auto, herkend aan de tag (laadpas) waarmee hij laadt. Hij krijgt een eigen laadtoestand: geschat uit de energie die alleen in deze auto gaat, en zijn eigen meting als hij een sensor heeft. Een auto die geen tag herkent, gebruikt de auto-instellingen van de laadpaal.",
+          "data": {
+            "name": "Naam",
+            "vehicle_charger": "Laadpaal",
+            "vehicle_tag_entity": "Tag-entiteit",
+            "vehicle_tag": "Tag van deze auto",
+            "ev_capacity_kwh": "Accucapaciteit",
+            "ev_soc_entity": "Laadtoestandsensor",
+            "ev_charge_efficiency": "Laadrendement"
+          },
+          "data_description": {
+            "vehicle_tag_entity": "De entiteit die zegt welke tag het laden startte. go-e: \"Authorize Loading\" (select …_trx).",
+            "vehicle_tag": "De waarde ervan als deze auto laadt. go-e: 1 voor de eerste tag, 2 voor de tweede, enzovoort. Staat de auto aan de laadpaal met zijn tag, dan is de huidige waarde al ingevuld.",
+            "ev_soc_entity": "Optioneel. Zonder sensor vul je de laadtoestand zelf in bij het apparaat van de auto; vanaf daar wordt hij geschat."
+          }
+        }
+      },
+      "error": {
+        "tag_required": "Vul de tag van deze auto in."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
     }
   },
   "selector": {
@@ -1322,7 +1355,8 @@
         "hot_water": "Boiler",
         "switched": "Schakelbare verbruiker",
         "monitor": "Meetapparaat",
-        "solar": "Zonnepanelen"
+        "solar": "Zonnepanelen",
+        "vehicle": "Auto"
       }
     },
     "house_style": {
@@ -1456,6 +1490,9 @@
           "tuned": "Afgesteld",
           "off": "Uit"
         }
+      },
+      "vehicle_soc": {
+        "name": "Laadtoestand"
       }
     },
     "select": {
@@ -1528,6 +1565,9 @@
       },
       "ev_priority_kwh": {
         "name": "Voorrang laden (kWh, zonder laadtoestand)"
+      },
+      "vehicle_manual_soc": {
+        "name": "Laadtoestand (zelf ingevuld)"
       }
     },
     "time": {

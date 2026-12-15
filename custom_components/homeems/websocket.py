@@ -93,7 +93,12 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "id": ch.subentry_id, "name": ch.name, "mode": ch.mode, "connected": ch.connected,
             "soc": _r(ch.soc.soc, 1), "soc_estimated": bool(ch.soc.estimated),
             "target_soc": ch.target_soc, "min_soc": ch.min_soc, "departure": _ms(departure),
-            "capacity_kwh": ch.conf.get(CONF_EV_CAPACITY_KWH),
+            "capacity_kwh": ch.car_conf.get(CONF_EV_CAPACITY_KWH),
+            # the car charging now, when cars are set up by their tag (None: the charger's own car)
+            "car": ch.car.name if ch.car else None, "car_id": ch.car.subentry_id if ch.car else None,
+            "cars": [{"id": v.subentry_id, "name": v.name, "soc": _r(v.soc.soc, 1), "soc_estimated": bool(v.soc.estimated),
+                      "capacity_kwh": v.conf.get(CONF_EV_CAPACITY_KWH)}
+                     for v in rt.vehicles.values() if v.charger_id == ch.subentry_id],
             "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),

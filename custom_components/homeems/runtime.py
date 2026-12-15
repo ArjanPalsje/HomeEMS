@@ -2089,7 +2089,9 @@ class HomeEMSRuntime:
             wanted, reason = lim.max_current_a, ch.mode
         else:  # smart
             planned_w = next((w for s, e, w in ch.plan_power if s <= now < e), 0.0)
-            planned_a = math.ceil(planned_w / per_amp_w) if planned_w > 0 else 0.0
+            # up to whole amps, but not for a rounding difference: the plan's maximum (16 A in W) back to amps can come
+            # out a hair above 16 (the learned charger ratio moves a little between plan and now), which is not 17 A
+            planned_a = min(lim.max_current_a, math.ceil(planned_w / per_amp_w - 0.05)) if planned_w > 0 else 0.0
             if planned_a and planned_a < lim.min_current_a:
                 planned_a = lim.min_current_a
             wanted = max(planned_a, solar_a if solar_a >= lim.min_current_a else 0.0)
@@ -2099,6 +2101,7 @@ class HomeEMSRuntime:
             # above the price limit: only what the sun gives
             wanted = solar_a if solar_a >= lim.min_current_a else 0.0
             reason = "solar" if wanted else "price_above_cap"
+        wanted = min(wanted, lim.max_current_a)  # never more than set for the charger (the sun can give more)
         ch.wanted_a, ch.reason = wanted, reason
         free = self._free_for_charger(now, ch, phase_i)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)

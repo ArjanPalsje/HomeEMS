@@ -241,8 +241,12 @@ def test_current_controller_tells_when_the_connection_holds_it_back():
         c.step(t, free_a=20, wanted_a=16)
     assert c.current_a == 16 and not c.grid_limited
     t += 1
-    c.step(t, free_a=10, wanted_a=16)  # the house takes more: down at once
+    c.step(t, free_a=10, wanted_a=17)  # the house takes more: down at once (and the mode asks above the maximum)
     assert c.current_a == 10 and c.grid_limited and c.up_at is None  # no room above it now
+    assert c.want_a == c.limits.max_current_a == 16  # what it holds back from: never above the charger's maximum
+    t += 1
+    c.step(t, free_a=11, wanted_a=16)  # the house stays high: inside the safety band, no countdown that keeps restarting
+    assert c.grid_limited and c.up_at is None
     t += 1
     c.step(t, free_a=20, wanted_a=16)  # room again: up after the calm time
     assert c.grid_limited and c.up_at == t - 1 + 120

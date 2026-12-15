@@ -323,6 +323,7 @@ class CurrentController:
     above_min_since: float | None = None
     grid_limited: bool = False  # below what the mode wants because of the grid connection (or waiting after it)
     up_at: float | None = None  # when it may go up again (None: not limited, or no room yet at all)
+    want_a: float = 0.0  # what the mode wants, within the charger's minimum and maximum (what it would charge at)
     _load_peak: PeakHold = field(init=False)
 
     def __post_init__(self) -> None:
@@ -397,10 +398,12 @@ class CurrentController:
         self.current_a = new
         # why it is below what the mode wants, and when it may go up: the connection (now, or the calm time after it)
         want = self._round(min(target, lim.max_current_a))
+        self.want_a = want
         self.grid_limited = new < want - 1e-6 and (safety_cut or worst_free < want - 1e-6 or not calm)
         self.up_at = None
-        # room now (the held peak of the others clears with the calm time)
-        if self.grid_limited and free_a > new + 0.5 and free_a >= lim.min_current_a:
+        # room now (the held peak of the others clears with the calm time); still tight (the house takes so much that
+        # the margin is inside the safety band): no time, it waits for the house to use less
+        if self.grid_limited and self.last_tight_t < now and free_a > new + 0.5 and free_a >= lim.min_current_a:
             t = max(now, self.last_tight_t + c.upscale_delay_s, self.last_change_t + c.response_s)
             if new < lim.min_current_a and self.above_min_since is not None:
                 t = max(t, self.above_min_since + c.start_delay_s)

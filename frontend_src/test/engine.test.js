@@ -296,3 +296,18 @@ test('hourly statistics (history purged): sessions from hourly meter readings, r
   close(r.sessions[1].kwh, 22, 1e-6);
   assert.ok(!r.issues.some(i => /meter_only|gap_/.test(i.code)), JSON.stringify(r.issues.map(i => i.code)));
 });
+
+test('5-minute statistics: session times to 5 minutes', () => {
+  // 18:00-18:35 at 11 kW: a reading at the end of each 5 minutes (rows h: 300000 ms)
+  const t0 = at(2026, 11, 3, 18, 0), M = 300000;
+  const rows = [];
+  let v = 500;
+  for (let i = 0; i < 12; i++) { if (i >= 1 && i < 8) v += 11 / 12; rows.push({ s: String(v), lu: (t0 + (i + 1) * M) / 1000, h: M }); }
+  const energy = E.normalizeEnergy(rows, 1);
+  const price = flatPrices(t0 - 3600000, t0 + 2 * 3600000, () => 0.25);
+  const r = E.buildReport({ energy, status: null, price }, month, { model: 'variable', negative_prices: 'pass' }, PC, {});
+  assert.equal(r.sessions.length, 1);
+  close(r.sessions[0].kwh, 7 * 11 / 12, 1e-6);
+  assert.equal(r.sessions[0].start, t0 + M);
+  assert.equal(r.sessions[0].end, t0 + 8 * M);
+});

@@ -61,7 +61,7 @@ const Engine = (() => {
       const t = rowTime(r), s = rowState(r);
       if (!isFinite(t)) continue;
       const x = isNum(s) ? { t, v: Number(s) * factor } : { t, v: null };
-      if (r.h) x.h = 1;                 // from hourly statistics
+      if (r.h) x.h = r.h === 1 ? 3600000 : r.h;   // from statistics: the length of its period (ms)
       out.push(x);
     }
     return dedupe(out);
@@ -241,7 +241,7 @@ const Engine = (() => {
       // the hour before the reading
       const hourly = !!p.h;
       if (hourly) {
-        made = [{ s: Math.max(prev.t, p.t - 3600000), e: p.t, kwh: d, kind: 'hourly' }];
+        made = [{ s: Math.max(prev.t, p.t - p.h), e: p.t, kwh: d, kind: 'hourly' }];
       } else if (gap <= spread) {
         made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
         lastRateKw = d / (gap / 3600000);

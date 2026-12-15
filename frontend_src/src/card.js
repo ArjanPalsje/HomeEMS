@@ -76,21 +76,29 @@ const HistoryLoader = (() => {
   }
   /**
    * Hourly long-term statistics (kept for ever) for the part of the period the state history no longer has:
-   * a meter's reading at the end of each hour, or a sensor's hourly mean. Rows carry h: 1.
+   * a meter's reading at the end of each period, or a sensor's mean. The 5-minute statistics first (kept as long
+   * as the recorder keeps its history), the hourly ones before those. Rows carry h: the period's length in ms.
    */
-  async function fetchStats(hass, entity, from, to, kind) {
-    const type = kind === 'energy' ? 'state' : 'mean';
-    const key = `${entity}|st|${type}|${from}|${to}`;
+  async function fetchStatsPeriod(hass, entity, from, to, type, period) {
+    const key = `${entity}|st|${type}|${period}|${from}|${to}`;
     const old = to < Date.now() - 2 * 3600000;
     let rows = old ? await cacheGet(key) : null;
     if (rows) return rows;
     const res = await hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(),
-      end_time: new Date(to).toISOString(), statistic_ids: [entity], period: 'hour', types: [type] });
-    const ms = x => typeof x === 'number' ? x : Date.parse(x);
+      end_time: new Date(to).toISOString(), statistic_ids: [entity], period, types: [type] });
+    const ms = x => typeof x === 'number' ? x : Date.parse(x), len = period === 'hour' ? 3600000 : 300000;
     rows = ((res && res[entity]) || []).filter(r => r[type] != null && isFinite(r[type]))
-      .map(r => ({ s: r[type], lu: (type === 'state' ? ms(r.end) : ms(r.start)) / 1000, h: 1 }));
+      .map(r => ({ s: r[type], lu: (type === 'state' ? ms(r.end) : ms(r.start)) / 1000, h: len }));
     if (old) cachePut(key, rows);
     return rows;
+  }
+  async function fetchStats(hass, entity, from, to, kind) {
+    const type = kind === 'energy' ? 'state' : 'mean';
+    const five = await fetchStatsPeriod(hass, entity, from, to, type, '5minute').catch(() => []);
+    const first = five.length ? five[0].lu * 1000 - (type === 'state' ? 300000 : 0) : to;
+    if (first <= from + 300000) return five;
+    const hours = await fetchStatsPeriod(hass, entity, from, first, type, 'hour').catch(() => []);
+    return hours.filter(r => r.lu * 1000 <= first).concat(five);
   }
   function chunkCount(from, to, days) { return Math.ceil((to - from) / ((days || 7) * 86400000)); }
   return { fetchEntity, fetchStats, chunkCount, clear };
@@ -301,7 +309,7 @@ class MidEvChargingReportCard extends HTMLElement {
     this._render();
     try {
       const raw = {};
-      let statsUntil = 0;
+      let statsUntil = 0, hourlyUntil = 0;
       for (const [k, days, attrs] of plan) {
         raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs, stopWhenEmpty: true }, n => {
           if (this._loading && this._loading.token === token) { this._loading.done += n; this._progress(); }
@@ -312,11 +320,16 @@ class MidEvChargingReportCard extends HTMLElement {
         if (k !== 'status' && first > from + 3600000) {
           const end = Math.min(first, to);
           const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => []);
-          const older = st.filter(r => r.lu * 1000 < end);
-          if (older.length) { raw[k] = older.concat(raw[k]); statsUntil = Math.max(statsUntil, end); }
+          // only whole periods before the first state: the period the history starts in is no older data
+          const older = st.filter(r => (r.lu * 1000) + (k === 'energy' ? 0 : r.h) <= end);
+          if (older.length) {
+            raw[k] = older.concat(raw[k]); statsUntil = Math.max(statsUntil, end);
+            const hr = older.filter(r => r.h === 3600000);
+            if (hr.length) hourlyUntil = Math.max(hourlyUntil, hr[hr.length - 1].lu * 1000);
+          }
         }
       }
-      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now(), statsUntil };
+      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now(), statsUntil, hourlyUntil };
       this._normalize();
       this._loading = null;
       this._compute();
@@ -382,8 +395,10 @@ class MidEvChargingReportCard extends HTMLElement {
       Object.assign({}, s.engine, { stats_until: d.statsUntil || 0 }), s.excluded);
     if (d.statsUntil > period.from) {
       const F = ReportOut.fmt(this._cfg());
-      this._report.issues.unshift({ level: 'warning', code: 'hourly_statistics', t: period.from,
-        msg: `The recorder no longer keeps detailed history before ${F.dt(d.statsUntil)}; that part comes from the hourly long-term statistics: session times are rounded to the hour and the price is the hourly mean.` });
+      this._report.issues.unshift({ level: d.hourlyUntil > period.from ? 'warning' : 'info', code: 'hourly_statistics', t: period.from,
+        msg: d.hourlyUntil > period.from
+          ? `Before ${F.dt(d.hourlyUntil)} only Home Assistant's hourly statistics exist: session times there are rounded to the hour and the price is the hourly mean. Up to ${F.dt(d.statsUntil)} the 5-minute statistics are used (times to 5 minutes).`
+          : `Before ${F.dt(d.statsUntil)} the 5-minute statistics are used (the detailed history starts later): session times there are rounded to 5 minutes.` });
     }
     if (d.window && (period.from < d.window.from || period.to > d.window.to + 60000) && !s.archive) { /* outside loaded window */ }
     if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {

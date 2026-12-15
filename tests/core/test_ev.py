@@ -221,3 +221,42 @@ def test_soc_estimate_of_a_car_away_counts_nothing():
     est.meter(27.0)  # +2 for this car again
     assert abs(est.delivered_kwh - 7.0) < 1e-9
     assert abs(est.soc - 54.0) < 1e-9
+
+
+def test_ev_plan_charges_on_after_departure_when_short():
+    # 2 h before departure at 3 kW cannot give 10 kWh: the rest right after departure (the car may still be there)
+    slots = _slots([0.30, 0.30, 0.40, 0.10, 0.10], load=0)
+    plan = plan_ev(slots, EVPlanRequest(energy_kwh=10, deadline=2 * H, min_power_w=1400, max_power_w=3000), 20000)
+    assert plan.power_by_slot[:2] == [3000, 3000]
+    assert abs(plan.shortfall_kwh - 4) < 1e-6  # still short at departure
+    assert plan.power_by_slot[2] == 3000 and abs(plan.power_by_slot[3] - 1400) < 1e-6  # on at once, not at 0.10
+    assert abs(plan.energy_kwh - 10) < 1e-6
+
+
+def test_current_controller_tells_when_the_connection_holds_it_back():
+    c = make_ctrl()
+    t = 0.0
+    for _ in range(200):
+        t += 1
+        c.step(t, free_a=20, wanted_a=16)
+    assert c.current_a == 16 and not c.grid_limited
+    t += 1
+    c.step(t, free_a=10, wanted_a=16)  # the house takes more: down at once
+    assert c.current_a == 10 and c.grid_limited and c.up_at is None  # no room above it now
+    t += 1
+    c.step(t, free_a=20, wanted_a=16)  # room again: up after the calm time
+    assert c.grid_limited and c.up_at == t - 1 + 120
+    for _ in range(130):
+        t += 1
+        c.step(t, free_a=20, wanted_a=16)
+    assert c.current_a > 10
+    c.step(t + 1, free_a=20, wanted_a=8)  # the mode wants less: not the connection
+    assert not c.grid_limited
+
+
+def test_vehicle_tags_from_old_and_new_settings():
+    from core.ev import vehicle_tags
+    assert vehicle_tags("2") == ["2"]
+    assert vehicle_tags("1, 3;4") == ["1", "3", "4"]  # one text with several
+    assert vehicle_tags(["2", " 5 ", "", "2"]) == ["2", "5"]
+    assert vehicle_tags(None) == []

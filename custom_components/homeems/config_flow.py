@@ -72,6 +72,7 @@ from .const import (
     CONF_ROUNDTRIP_EFF, roundtrip_setting, CONF_BATTERY_PHASE, CONF_GRID_GUARD, CONF_GRID_GUARD_A,
     CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE, CONF_BATTERY_CHARGES_CAR,
 )
+from .core.ev import vehicle_tags
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
 
@@ -896,7 +897,7 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
             self._data[CONF_VEHICLE_TAG_ENTITY] = tag
             now = self.hass.states.get(tag)
             if now is not None and now.state not in ("unknown", "unavailable", "null", "none", "0", ""):
-                self._data[CONF_VEHICLE_TAG] = now.state
+                self._data[CONF_VEHICLE_TAG] = [now.state]
         chargers = self._chargers()
         if chargers:
             self._data[CONF_VEHICLE_CHARGER] = chargers[0].subentry_id
@@ -910,14 +911,17 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
                 options=chargers, mode=sel.SelectSelectorMode.DROPDOWN))} if len(chargers) > 1 else {}),
             vol.Required(CONF_VEHICLE_TAG_ENTITY, **({"default": c[CONF_VEHICLE_TAG_ENTITY]} if c.get(CONF_VEHICLE_TAG_ENTITY) else {})):
                 _ent(["sensor", "select", "input_select", "input_text"]),
-            vol.Required(CONF_VEHICLE_TAG, **({"default": str(c[CONF_VEHICLE_TAG])} if c.get(CONF_VEHICLE_TAG) else {})): TEXT,
+            # one car, one or more tags (each card it may charge with)
+            vol.Required(CONF_VEHICLE_TAG, **({"default": vehicle_tags(c[CONF_VEHICLE_TAG])} if c.get(CONF_VEHICLE_TAG) else {})):
+                sel.TextSelector(sel.TextSelectorConfig(multiple=True)),
             vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
             _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
             _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
         })
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
-        if not str(data.get(CONF_VEHICLE_TAG) or "").strip():
+        data[CONF_VEHICLE_TAG] = vehicle_tags(data.get(CONF_VEHICLE_TAG))
+        if not data[CONF_VEHICLE_TAG]:
             return {CONF_VEHICLE_TAG: "tag_required"}
         if CONF_VEHICLE_CHARGER not in data and self._chargers():
             data[CONF_VEHICLE_CHARGER] = self._chargers()[0].subentry_id

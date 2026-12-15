@@ -29,6 +29,7 @@ class GridGuard:
     emergency_a: float = 3.0  # this far above the limit the battery does not wait for the charger
     help_w: float = 0.0
     over_since: float | None = None
+    release_w: float = 0.0  # how much of the help went back in the last step (0: not giving back)
 
     @property
     def active(self) -> bool:
@@ -39,6 +40,7 @@ class GridGuard:
         (0 when exporting); ``charger_can_reduce``: a charger on this phase is still above its minimum or still
         reacting; ``max_help_w``: the most the battery can give extra."""
         over = phase_a - self.limit_a
+        self.release_w = 0.0
         if over > -0.5:
             if self.over_since is None:
                 self.over_since = now
@@ -52,7 +54,8 @@ class GridGuard:
             self.over_since = None
             if self.help_w > 0:
                 gap_w = (self.limit_a - self.aim_below_a - phase_a) * self.voltage
-                self.help_w -= min(self.release_max_w, max(self.release_min_w, gap_w * self.release_gain))
+                self.release_w = min(self.release_max_w, max(self.release_min_w, gap_w * self.release_gain))
+                self.help_w -= self.release_w
         self.help_w = min(max(0.0, self.help_w), max(0.0, max_help_w))
         return self.help_w
 

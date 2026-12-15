@@ -95,7 +95,7 @@ from .core.flexload import (
 )
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
-    CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, SocEstimator,
+    CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, SocEstimator, vehicle_tags,
 )
 from .core.grid import GridConnection
 from .core.measurement import FusedChannel, SignalBuffer
@@ -216,6 +216,7 @@ class BatteryRuntime:
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
     guard: GridGuard | None = None  # keeps the current on its phase below a limit (when set up)
     guard_base: float | None = None  # the setpoint when the guard started helping (the PI rests meanwhile)
+    grid_capped: bool = False  # charging from the grid less than it wants: the connection has no more room
 
 
 @dataclass
@@ -267,6 +268,8 @@ class ChargerRuntime:
     power_jump_t: float = -1e9  # when its power last jumped (a car starting or stopping)
     last_power_w: float | None = None
     unplugged_t: float | None = None  # when the car was unplugged (None: plugged in, or not seen leaving)
+    last_deadline: float | None = None  # the departure planned for (smart mode)
+    overdue: bool = False  # that departure passed with the car still plugged in and not full: charge on now
     own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
     car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
 
@@ -304,11 +307,15 @@ class VehicleRuntime:
     soc: SocEstimator
     charger_id: str | None
     tag_entity: str | None
-    tag: str
+    tags: list[str]  # one car may charge with more than one tag (card)
 
     def charges_now(self, hass: HomeAssistant) -> bool:
         st = hass.states.get(self.tag_entity or "")
-        return st is not None and _norm_tag(st.state) == _norm_tag(self.tag) != ""
+        return st is not None and self.has_tag(st.state)
+
+    def has_tag(self, value: Any) -> bool:
+        v = _norm_tag(value)
+        return v != "" and v in (_norm_tag(t) for t in self.tags)
 
 
 def _norm_tag(value: Any) -> str:
@@ -544,6 +551,8 @@ class HomeEMSRuntime:
         self.last_tick = 0.0
         self.phases_measured = False  # the phase currents come from phase meters (else estimated from the grid power)
         self._failure_log: dict[str, float] = {}  # when a failing device was last logged
+        self._plan_done = asyncio.Event()  # set when no plan is being made
+        self._plan_done.set()
         self._grid_lost_t: float | None = None  # since when the grid meter gives nothing usable
         self._bat_good: tuple[float, object] | None = None  # (time, reading) of the last battery reading with a SoC
         self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
@@ -584,7 +593,7 @@ class HomeEMSRuntime:
                 self.vehicles[sub.subentry_id] = VehicleRuntime(
                     sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, conf,
                     SocEstimator(_f(conf, CONF_EV_CAPACITY_KWH), _f(conf, CONF_EV_EFFICIENCY)),
-                    conf.get(CONF_VEHICLE_CHARGER), conf.get(CONF_VEHICLE_TAG_ENTITY), str(conf.get(CONF_VEHICLE_TAG) or ""))
+                    conf.get(CONF_VEHICLE_CHARGER), conf.get(CONF_VEHICLE_TAG_ENTITY), vehicle_tags(conf.get(CONF_VEHICLE_TAG)))
             elif sub.subentry_type == SUBENTRY_APPLIANCE and sub.data.get(CONF_KIND) == KIND_MONITOR:
                 self.monitors[sub.subentry_id] = MonitorRuntime(sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, dict(sub.data))
             elif sub.subentry_type == SUBENTRY_APPLIANCE:
@@ -1088,6 +1097,7 @@ class HomeEMSRuntime:
             finally:
                 bat.pi.config.fast_step_w = fast_step
         setpoint, decision = self._guard_battery(now, bat, r, setpoint, decision, grid_w, phase_i)
+        bat.grid_capped = bat.want_w > setpoint + 50 and decision.reason != "grid_guard"
         bat.decision = decision
         self._track_sale(bat, r, decision)
         bat.setpoint_w = setpoint
@@ -1979,6 +1989,7 @@ class HomeEMSRuntime:
             if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
                 ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
             ch.unplugged_t = None if ch.connected else now
+            ch.overdue, ch.last_deadline = False, None
         # a state of charge entered by hand was for this charge: once the car has been away a minute (not a
         # flicker of the plug sensor) back to the energy target, until a new one is entered
         if (not ch.connected and ch.unplugged_t is not None and now - ch.unplugged_t >= UNPLUG_FORGET_S
@@ -2089,6 +2100,23 @@ class HomeEMSRuntime:
 
     def _cars_of(self, ch: ChargerRuntime) -> list[VehicleRuntime]:
         return [v for v in self.vehicles.values() if v.charger_id == ch.subentry_id]
+
+    def charger_tag(self, ch: ChargerRuntime) -> tuple[str | None, str | None]:
+        """(entity, tag now) of the charger's tag (the card that started the charging): from the cars set up for it,
+        else an entity of the charger's own device whose id ends in "_trx" (go-e). (None, None): not known."""
+        ent = next((v.tag_entity for v in self._cars_of(ch) if v.tag_entity), None)
+        if ent is None:
+            from homeassistant.helpers import entity_registry as er
+            reg = er.async_get(self.hass)
+            src = reg.async_get(ch.conf.get(CONF_CHARGER_POWER) or "")
+            if src is not None and src.device_id:
+                ent = next((e.entity_id for e in er.async_entries_for_device(reg, src.device_id)
+                            if e.entity_id.endswith("_trx")), None)
+        if ent is None:
+            return None, None
+        st = self.hass.states.get(ent)
+        tag = _norm_tag(st.state) if st is not None else ""
+        return ent, (st.state if tag and tag != "0" else None)
 
     def _pick_car(self, ch: ChargerRuntime) -> None:
         """The car plugged in, by the tag it charges with; none matching: the one known stays."""
@@ -3068,6 +3096,16 @@ class HomeEMSRuntime:
                 deadline = now + needed / max(0.1, max_w / 1000) * 3600 * 1.05 + 900
             elif ch.mode == EV_MODE_SMART:
                 deadline = self.charger_deadline(ch, now, local_now)
+                # the departure passed and the car is still here, not yet at its target: no waiting for tomorrow's
+                # cheap hours, it charges on now
+                if ch.last_deadline is not None and now >= ch.last_deadline and needed > 0.1:
+                    ch.overdue = True
+                if ch.overdue and needed <= 0.1:
+                    ch.overdue = False
+                ch.last_deadline = deadline
+                if ch.overdue:
+                    deadline = now + needed / max(0.1, max_w / 1000) * 3600 * 1.05 + 900
+                    ch.last_deadline = None
             else:
                 deadline = None
             if ch.mode == EV_MODE_SOLAR:
@@ -3411,9 +3449,14 @@ class HomeEMSRuntime:
 
     async def async_plan(self) -> None:
         if self._planning:
+            # a plan is being made (perhaps with older inputs): wait for it, then plan again, so whoever asks (a
+            # service, a changed setting) gets a plan made after the change
             self._replan_requested = True
-            return
+            await self._plan_done.wait()
+            if self._planning or not self._replan_requested:
+                return  # made meanwhile by the control loop
         self._planning = True
+        self._plan_done.clear()
         self._replan_requested = False
         try:
             now = time.time()
@@ -3445,6 +3488,7 @@ class HomeEMSRuntime:
             return
         finally:
             self._planning = False
+            self._plan_done.set()
             self.last_plan_t = time.time()
         self.plan = result
         self.plan_error = None if result.valid else result.reason

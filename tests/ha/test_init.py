@@ -1528,7 +1528,7 @@ async def test_each_tag_is_a_car_with_its_own_state_of_charge(hass: HomeAssistan
         subentries_data=[
             ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
             ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None,
-                               data={**car, "name": "Tesla", "vehicle_tag": "1", "ev_capacity_kwh": 50}),
+                               data={**car, "name": "Tesla", "vehicle_tag": ["1", "3"], "ev_capacity_kwh": 50}),
             ConfigSubentryData(subentry_type="vehicle", title="Leaf", unique_id=None,
                                data={**car, "name": "Leaf", "vehicle_tag": "2", "ev_capacity_kwh": 40}),
         ],
@@ -1567,6 +1567,14 @@ async def test_each_tag_is_a_car_with_its_own_state_of_charge(hass: HomeAssistan
                if x.translation_key == "vehicle_soc" and x.config_subentry_id == tesla.subentry_id)
     assert float(hass.states.get(ent).state) == pytest.approx(52.0)
     assert ch.energy_needed_kwh() == pytest.approx((ch.target_soc - 52.0) / 100 * 50 / 1.0)
+    # a car with two tags (cards): either one is that car; the tag now is shown with its car, or as not linked
+    from custom_components.homeems.websocket import _tag_info
+    await tick("2", 1010)
+    await tick("3", 1010)
+    assert ch.car is tesla
+    assert _tag_info(rt, ch) == {"tag_entity": "select.goe_trx", "tag": "3", "tag_car": "Tesla"}
+    await tick("4", 1010)
+    assert ch.car is tesla and _tag_info(rt, ch)["tag_car"] is None and _tag_info(rt, ch)["tag"] == "4"
 
 
 async def test_solar_learning_battery_sun_room_and_solar_savings(hass: HomeAssistant, entry: MockConfigEntry,

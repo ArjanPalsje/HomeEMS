@@ -109,6 +109,18 @@ from .core.tariff import Tariff
 _LOGGER = logging.getLogger(__name__)
 
 
+def house_rows(required: str, add: list[str], sub: list[str],
+               stats: dict[str, dict[float, float]]) -> list[tuple[float, float]]:
+    """Hourly house use from hourly means: the sum of ``add`` minus ``sub``. ``required`` (the grid, or the house
+    sensor) must have the hour; another sensor without it counts as 0: a solar inverter is unavailable at night, and a
+    sensor added later has no history yet, which must not throw away the hours the grid did measure."""
+    rows = []
+    for ts in stats.get(required, {}):
+        total = sum(stats.get(ent, {}).get(ts, 0.0) for ent in add) - sum(stats.get(ent, {}).get(ts, 0.0) for ent in sub)
+        rows.append((ts, max(0.0, total)))
+    return rows
+
+
 def _wmedian(values: list[float], weights: list[float]) -> float:
     """The time-weighted median: the value below which half of the time lies."""
     pairs = sorted(zip(values, weights))
@@ -1014,7 +1026,11 @@ class HomeEMSRuntime:
         bat.setpoint_w = setpoint
         # a fixed power (plan, test, manual charging) does not react to the grid: then the meter's answer shows
         fixed = self.active and decision.kind == "fixed"
-        self.grid_check.observe(now, r.power_w, grid_w, fixed)
+        # what the grid meter shows of the battery alone: without the devices HomeEMS steers, which react to the grid
+        # themselves (a charger turned down when the battery starts would make the meter seem to see only part of it)
+        steered = [c.adapter.power_w() for c in self.chargers.values()]
+        steered += [a.adapter.power_w() for a in self.appliances.values()] + [f.adapter.power_w() for f in self.loads.values()]
+        self.grid_check.observe(now, r.power_w, grid_w - sum(max(0.0, w or 0.0) for w in steered), fixed)
         bat.sp_check.observe(now, setpoint, r.power_w, fixed)
         if self.active:
             # a fast step goes out at once, past the minimum interval between writes (a hold follows it); so does a
@@ -2720,22 +2736,8 @@ class HomeEMSRuntime:
         # with an energy meter: its hourly energy is the most reliable measure of what the device used
         meters = {m.subentry_id: m.energy_entity for m in self.monitors.values() if m.subentry_id in apart and m.energy_entity}
         energy = await hourly_energy(self.hass, list(meters.values()), start, end) if meters else {}
-        base = stats.get(add[0], {})
-        rows = []
-        for ts in base:
-            total = 0.0
-            ok = True
-            for ent in add:
-                v = stats.get(ent, {}).get(ts)
-                if v is None:
-                    ok = False
-                    break
-                total += v
-            if not ok:
-                continue
-            for ent in sub:
-                total -= stats.get(ent, {}).get(ts, 0.0)
-            rows.append((ts, max(0.0, total)))
+        required = add[0] if self.conf.get(CONF_HOUSE_SOURCE) == HOUSE_SENSOR else self.conf.get(CONF_GRID_POWER) or add[0]
+        rows = house_rows(required, add, sub, stats)
         parts = {}
         for sid, ent in apart.items():
             kwh = energy.get(meters.get(sid) or "", {})

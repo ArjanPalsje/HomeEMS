@@ -245,3 +245,33 @@ test('SHA-256 matches a known vector', () => {
   assert.equal(E.sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   assert.equal(E.sha256(''), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
 });
+
+test('a session runs from plugging in to unplugging, pauses included; meter dips and blips are no errors', () => {
+  const t0 = at(2026, 11, 14, 20, 0), m = x => t0 + x * MIN;
+  // go-e car status: Idle, Wait for car, Charging, Complete (paused), Charging, ..., Idle
+  const rows = [[0, 'Idle'], [2, 'Wait for car'], [5, 'Charging'], [20, 'Complete'], [21, 'Charging'], [27, 'Idle'],
+    [57, 'unavailable'], [57.02, 'Idle'], [61, 'Wait for car'], [62, 'Charging'], [66, 'Complete'], [67, 'Charging'],
+    [80, 'Complete'], [90, 'Charging'], [114, 'Idle'], [135, 'Wait for car'], [136, 'Charging'], [140, 'Complete'],
+    [165, 'Charging'], [180, 'Complete']].map(([x, s]) => ({ lu: m(x) / 1000, s }));
+  const segs = [[5, 20], [21, 27], [62, 66], [67, 80], [90, 114], [136, 140], [165, 180]].map(([a, b]) => ({ s: m(a), e: m(b), kw: 3.3 }));
+  const energy = meter(segs, 10);
+  const i = energy.findIndex(p => p.t >= m(100));
+  energy.splice(i + 1, 0, { t: energy[i].t + 2000, v: energy[i].v - 0.06 });  // a reading a little low for a moment
+  energy.splice(5, 0, { t: m(57), v: null });                                   // the meter gone for a second
+  const input = { energy, status: E.normalizeStatus(rows), plug: E.normalizePlug(rows),
+    price: flatPrices(m(-60), m(240), () => 0.3) };
+  const r = E.buildReport(input, { from: m(-60), to: m(240) }, { model: 'fixed', fixed_price: 0.30 }, PC, {});
+  assert.equal(r.activity_source, 'plug');
+  assert.equal(r.sessions.length, 3);
+  close(r.sessions[0].start, m(2), 1, 'plugged in');
+  close(r.sessions[1].end, m(114), 1, 'unplugged');
+  assert.ok(r.sessions[2].end <= m(180) + 1000, 'still plugged in: to its last energy');
+  const kwh = segs.reduce((a, s) => a + 3.3 * (s.e - s.s) / 3600000, 0);
+  close(r.totals.kwh, kwh, 1e-6, 'the dip counts nothing twice');
+  assert.equal(JSON.stringify(r.issues.filter(x => x.level !== 'info').map(x => x.code)), '[]');
+  assert.equal(JSON.stringify(r.sessions.flatMap(s => s.flags.filter(f => f.level !== 'info').map(f => f.code))), '[]');
+});
+
+test('without a plug status the charging status still makes the sessions', () => {
+  assert.equal(E.normalizePlug([{ lu: 0, s: 'on' }, { lu: 1, s: 'on' }]), null);
+});

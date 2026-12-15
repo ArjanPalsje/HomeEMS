@@ -28,6 +28,11 @@ const Engine = (() => {
     stale_price_minutes: 60,          // a price older than this for a quarter is suspicious
     large_gap_minutes: 30,            // meter gaps longer than this are reported
     charging_states: ['charging', 'laden', 'lädt', 'laedt', 'ladend', 'charge', '2'],
+    // a status in this list means no car is plugged in; any other known status means one is (a session runs
+    // from plugging in to unplugging, pauses included)
+    unplugged_states: ['idle', '1', 'disconnected', 'not connected', 'not_connected', 'unplugged', 'no car', 'nocar',
+      'available', 'ready', 'standby', 'niet verbonden', 'geen auto', 'off', 'false'],
+    plug_merge_minutes: 2,            // a status blip shorter than this does not end a plugged-in session
   };
 
   const floorQ = t => Math.floor(t / Q) * Q;
@@ -80,6 +85,19 @@ const Engine = (() => {
       out.push({ t, v: unknown ? null : set.includes(s) });
     }
     return dedupe(out);
+  }
+  // The same status as plugged in (true) / not (false); null when unknown. Only of use when the status says both.
+  function normalizePlug(rows, unpluggedStates) {
+    const set = (unpluggedStates || DEFAULTS.unplugged_states).map(s => String(s).toLowerCase());
+    const out = [];
+    for (const r of rows || []) {
+      const t = rowTime(r), s = String(rowState(r) ?? '').toLowerCase();
+      if (!isFinite(t)) continue;
+      const unknown = s === 'unavailable' || s === 'unknown' || s === '';
+      out.push({ t, v: unknown ? null : !set.includes(s) });
+    }
+    const res = dedupe(out);
+    return res.some(p => p.v === true) && res.some(p => p.v === false) ? res : null;
   }
   // Prices: the effective start of a price is the block timestamp attribute
   // when present, otherwise the change time snapped back to the quarter
@@ -201,12 +219,22 @@ const Engine = (() => {
     for (let i = 0; i < energy.length; i++) {
       const p = energy[i];
       if (p.v === null) {
-        if (prev) issues.push({ level: 'warning', code: 'meter_unavailable', t: p.t,
-          msg: 'Energy meter unavailable from ' + iso(p.t) });
+        // a short drop-out loses nothing (the next reading carries the energy); only a long one is worth a note
+        let j = i + 1;
+        while (j < energy.length && energy[j].v === null) j++;
+        const back = j < energy.length ? energy[j].t : null;
+        if (prev && (back === null ? true : back - p.t > largeGap) && (i === 0 || energy[i - 1].v !== null))
+          issues.push({ level: 'warning', code: 'meter_unavailable', t: p.t,
+            msg: 'Energy meter unavailable from ' + iso(p.t) + (back === null ? '' : ' to ' + iso(back)) });
         continue;
       }
       if (!prev) { prev = p; continue; }
       const d = p.v - prev.v;
+      if (d < -EPS_KWH && -d < 0.5 * prev.v) {
+        // a reading a little low for a moment (some chargers' meters do that): skip it, the meter goes on from prev
+        const next = energy.slice(i + 1).find(x => x.v !== null);
+        if (next && next.v >= prev.v - EPS_KWH) continue;
+      }
       if (d < -EPS_KWH) {
         issues.push({ level: 'error', code: 'meter_decrease', t: p.t,
           msg: `Meter reading decreased by ${(-d).toFixed(3)} kWh at ${iso(p.t)} (reset or replaced meter). The step is ignored.` });
@@ -225,7 +253,7 @@ const Engine = (() => {
           const inside = clipIntervals(ints, prev.t, p.t);
           const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
           if (total > 0) {
-            made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * powerIntegral(power, iv.s, iv.e) / total, kind: 'interpolated' }))
+            made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * powerIntegral(power, iv.s, iv.e) / total, kind: 'interpolated', basis: 'power' }))
                          .filter(x => x.kwh > 0);
           }
         }
@@ -274,11 +302,14 @@ const Engine = (() => {
   }
 
   /* ------------------------------------------------------ sessions */
-  function detectSessions(pieces, activity, opts, issues) {
+  function detectSessions(pieces, activity, opts, issues, plugged) {
     const o = Object.assign({}, DEFAULTS, opts);
     const pause = o.session_pause_minutes * MIN;
     let windows;
-    if (activity && activity.length) {
+    if (plugged && plugged.length) {
+      // plugged in to unplugged is one session, however often the charging pauses in between
+      windows = mergeIntervals(plugged, o.plug_merge_minutes * MIN).map(w => ({ s: w.s, e: w.e, pieces: [], source: 'activity', plug: true }));
+    } else if (activity && activity.length) {
       windows = mergeIntervals(activity, pause).map(w => ({ s: w.s, e: w.e, pieces: [], source: 'activity' }));
     } else {
       windows = [];
@@ -286,7 +317,9 @@ const Engine = (() => {
     const stray = [];
     for (const pc of pieces) {
       const mid = (pc.s + pc.e) / 2;
-      let w = windows.find(x => mid >= x.s - pause && mid <= x.e + pause);
+      const dist = x => mid < x.s ? x.s - mid : mid > x.e ? mid - x.e : 0;
+      let w = null;
+      for (const x of windows) if (dist(x) <= pause && (!w || dist(x) < dist(w))) w = x;
       if (w) w.pieces.push(pc); else stray.push(pc);
     }
     // stray energy (or everything when no activity source) -> meter-only clusters
@@ -325,13 +358,13 @@ const Engine = (() => {
       const dur = p.e - p.s;
       const s = Math.max(p.s, from ?? -Infinity), e = Math.min(p.e, to ?? Infinity);
       if (dur <= 0) {                               // instantaneous: attribute to its quarter
-        if (p.e >= (from ?? -Infinity) && p.e <= (to ?? Infinity)) add(map, floorQ(p.e - 1), p.kwh, p.kind);
+        if (p.e >= (from ?? -Infinity) && p.e <= (to ?? Infinity)) add(map, floorQ(p.e - 1), p.kwh, p.basis || p.kind);
         continue;
       }
       if (e <= s) continue;
       for (let q = floorQ(s); q < e; q += Q) {
         const a = Math.max(q, s), b = Math.min(q + Q, e);
-        if (b > a) add(map, q, p.kwh * (b - a) / dur, p.kind);
+        if (b > a) add(map, q, p.kwh * (b - a) / dur, p.basis || p.kind);
       }
     }
     return [...map.values()].sort((a, b) => a.start - b.start);
@@ -341,6 +374,7 @@ const Engine = (() => {
     if (!r) { r = { start: q, end: q + Q, kwh: 0, measured_kwh: 0, interpolated_kwh: 0 }; map.set(q, r); }
     r.kwh += kwh;
     if (kind === 'measured') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;
+    if (kind === 'power') r.by_power_kwh = (r.by_power_kwh || 0) + kwh;
   }
 
   /* ------------------------------------------------------- pricing */
@@ -426,7 +460,21 @@ const Engine = (() => {
       activity = powerIntervals(input.power, o.power_threshold_w, endT); activitySource = 'power';
     }
     const pieces = buildPieces(input.energy || [], input.power, activity, o, issues);
-    const sessionsAll = detectSessions(pieces, activity, o, issues);
+    let plugged = null;
+    if (input.plug && input.plug.some(p => p.v === true)) {
+      plugged = boolIntervals(input.plug, endT);
+      const last = input.plug[input.plug.length - 1];
+      if (plugged.length && last.v === true) plugged[plugged.length - 1].open = true;
+    }
+    const sessionsAll = detectSessions(pieces, activity, o, issues, plugged && plugged.map(x => ({ s: x.s, e: x.e })));
+    if (plugged && plugged.length && plugged[plugged.length - 1].open) {
+      const lastS = sessionsAll[sessionsAll.length - 1], open = plugged[plugged.length - 1];
+      // still plugged in: the session runs to its last energy so far, not to the end of the data
+      if (lastS && lastS.end >= open.s && lastS.start <= open.e) {
+        lastS.ongoing = true;
+        lastS.end = Math.max(lastS.start, ...lastS.pieces.map(p => p.e));
+      }
+    }
     const prices = input.price || [];
     const sessions = [];
     for (const s of sessionsAll) {
@@ -456,12 +504,14 @@ const Engine = (() => {
       const stale = qs.filter(q => q.kwh > EPS_KWH && q.price_status === 'stale');
       const negative = qs.filter(q => q.kwh > EPS_KWH && q.base !== null && q.base < 0);
       const interpolated = qs.reduce((a, q) => a + q.interpolated_kwh, 0);
+      const byPower = qs.reduce((a, q) => a + (q.by_power_kwh || 0), 0);
       const flags = [];
       if (missing.length) flags.push({ level: 'error', code: 'missing_price', msg: `${missing.length} charged quarter(s) without a price.` });
       if (tariff.model === 'fixed_plus' && priced.missingMax) flags.push({ level: 'error', code: 'missing_price_max', msg: 'Highest session price incomplete: price missing for at least one charged quarter.' });
       if (stale.length) flags.push({ level: 'warning', code: 'stale_price', msg: `${stale.length} quarter(s) priced with a value older than ${o.stale_price_minutes} min.` });
       if (negative.length) flags.push({ level: 'info', code: 'negative_price', msg: `${negative.length} quarter(s) with a negative price.` });
-      if (interpolated > 0.01) flags.push({ level: interpolated / Math.max(kwh, 1e-9) > 0.1 ? 'warning' : 'info', code: 'interpolated', msg: `${interpolated.toFixed(3)} kWh (${(100 * interpolated / Math.max(kwh, 1e-9)).toFixed(1)}%) distributed over quarters by interpolation.` });
+      // spread by the measured power is as good as measured for the quarters: a note, not a warning
+      if (interpolated > 0.01) flags.push({ level: (interpolated - byPower) / Math.max(kwh, 1e-9) > 0.1 ? 'warning' : 'info', code: 'interpolated', msg: `${interpolated.toFixed(3)} kWh (${(100 * interpolated / Math.max(kwh, 1e-9)).toFixed(1)}%) distributed over quarters by interpolation.` });
       if (s.pieces.some(p => p.implausible)) flags.push({ level: 'error', code: 'implausible', msg: 'Contains an implausible meter step.' });
       if (sumCheck > 1e-6) flags.push({ level: 'error', code: 'sum_check', msg: `Quarter sum differs from meter total by ${sumCheck.toFixed(6)} kWh.` });
       const partial = Math.abs(kwhFull - kwh) > EPS_KWH;
@@ -502,7 +552,7 @@ const Engine = (() => {
       : (issues.some(i => i.level === 'warning') || included.some(s => s.flags.some(f => f.level === 'warning'))) ? 'warning' : 'ok';
     return {
       period, tariff, price_composition: pc, options: o,
-      activity_source: activitySource,
+      activity_source: plugged ? 'plug' : activitySource,
       sessions,
       totals: {
         sessions: included.length,
@@ -599,7 +649,7 @@ const Engine = (() => {
   return {
     Q, MIN, EPS_KWH, DEFAULTS,
     energyFactor, powerFactor,
-    normalizeEnergy, normalizePower, normalizeStatus, normalizePrice,
+    normalizeEnergy, normalizePower, normalizeStatus, normalizePlug, normalizePrice,
     buildPieces, detectSessions, toQuarters, priceAt, consumerPrice, applyVariableMarkup,
     buildReport, round, tzOffset, zonedToUtc, localParts, monthRange, sha256, floorQ,
   };
@@ -1587,6 +1637,7 @@ class MidEvChargingReportCard extends HTMLElement {
         min_session_kwh: Number(st.min_session_kwh ?? 0.05),
         max_power_kw: Number(st.max_power_kw ?? 25),
         charging_states: st.charging_states || Engine.DEFAULTS.charging_states,
+        unplugged_states: st.unplugged_states || Engine.DEFAULTS.unplugged_states,
       },
       info: {
         employee: rp.employee || '', employer: rp.employer || '', location: rp.location || '',
@@ -1715,6 +1766,7 @@ class MidEvChargingReportCard extends HTMLElement {
     d.energy = Engine.normalizeEnergy(d.raw.energy || [], Engine.energyFactor(u.energy) ?? 1);
     d.power = d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
     d.status = d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
+    d.plug = d.raw.status ? Engine.normalizePlug(d.raw.status, s.engine.unplugged_states) : null;
     d.price = Engine.normalizePrice(d.raw.price || []).map(p => ({ t: p.t, v: p.v === null ? null : p.v * priceFactor }));
     // history coverage
     const firstE = d.energy.find(p => p.v !== null), firstP = d.price.find(p => p.v !== null);
@@ -1723,7 +1775,16 @@ class MidEvChargingReportCard extends HTMLElement {
     d.historyNote = null;
     const lim = 10 * 60000;
     const F = ReportOut.fmt(this._cfg());
-    if (!firstE || firstE.t > period.from + lim) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
+    // energy history starts late, but the status or power history from before shows no charging: nothing is missing
+    const quietBefore = firstE && [d.status, d.power].some(ser => {
+      if (!ser || !ser.length || ser[0].t > period.from + lim) return false;
+      return !ser.some((p, i) => {
+        const end = i + 1 < ser.length ? ser[i + 1].t : Infinity;
+        const on = ser === d.status ? p.v === true : p.v !== null && p.v > (s.engine.power_threshold_w || 100);
+        return on && end > period.from && p.t < firstE.t;
+      });
+    });
+    if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
     else if (!firstP || firstP.t > period.from + lim) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
   }
   _compute() {
@@ -1732,7 +1793,7 @@ class MidEvChargingReportCard extends HTMLElement {
     const s = this._s, d = this._data;
     const pc = Object.assign({}, s.pc);
     if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
-    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
     if (d.window && (period.from < d.window.from || period.to > d.window.to + 60000) && !s.archive) { /* outside loaded window */ }
     if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {
       this._report.issues.unshift({ level: 'warning', code: 'archive_window', msg: 'Selected period extends beyond the data contained in the imported archive.' });
@@ -1932,7 +1993,7 @@ class MidEvChargingReportCard extends HTMLElement {
         <div><span>Meter end</span><b>${F.kwh3(x.meter_end)} kWh</b></div>
         <div><span>Highest price</span><b>${F.price(x.max_price_session)}</b></div>
         ${x.session_tariff !== null ? `<div><span>Session tariff (Fixed+)</span><b>${F.price(x.session_tariff)}</b></div>` : ''}
-        <div><span>Detected from</span><b>${esc(x.source === 'activity' ? (this._report.activity_source === 'status' ? 'charging status + meter' : 'charging power + meter') : 'meter readings only')}</b></div>
+        <div><span>Detected from</span><b>${esc(x.source === 'activity' ? (this._report.activity_source === 'plug' ? 'plugged in to unplugged + meter' : this._report.activity_source === 'status' ? 'charging status + meter' : 'charging power + meter') : 'meter readings only')}</b></div>
       </div>
       ${x.flags.length ? `<ul class="flags">${x.flags.map(f => `<li class="${f.level}">${esc(f.msg)}</li>`).join('')}</ul>` : ''}
       ${q.length > 1 ? this._sessionSvg(x, F) : ''}
@@ -2135,6 +2196,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (!this._data) return;
     const s = this._s, d = this._data, cfg = this._cfg();
     const series = { energy: d.energy, power: d.power, status: d.status, price: d.price };
+    if (d.plug) series.plug = d.plug;  // only when known, so older archives still check out
     const body = {
       format: 'mid-ev-charging-report-archive', format_version: 1, card_version: CARD_VERSION,
       created: new Date().toISOString(), tz: cfg.tz,
@@ -2164,7 +2226,7 @@ class MidEvChargingReportCard extends HTMLElement {
       else { const b = Engine.localParts(j.period.to, tz); const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`; const t = x => `${String(x.h).padStart(2, '0')}:${String(x.mi).padStart(2, '0')}`;
         Object.assign(this._s, { mode: 'custom', fromDate: d(a), fromTime: t(a), toDate: d(b), toTime: t(b) }); }
       this._s.archive = { name: file.name, entities: j.entities, integrity: ok };
-      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
+      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, plug: j.series.plug || null, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
       this._entityMsgs = ok ? [] : ['Archive integrity check FAILED: the data was modified after export. Reports from this archive are marked as estimate.'];
       if (!ok) this._data.historyNote = (this._data.historyNote ? this._data.historyNote + ' ' : '') + 'Archive integrity check failed.';
       this._error = null;

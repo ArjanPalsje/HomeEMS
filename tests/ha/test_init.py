@@ -1642,3 +1642,69 @@ async def test_debug_view(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -
     # off: no debug data, and the handler is gone after unloading
     assert await hass.config_entries.async_unload(e.entry_id)
     assert rt.debug.handler is None
+
+
+async def test_manual_soc_forgotten_after_unplugging(hass: HomeAssistant, entry: MockConfigEntry,
+                                                     freezer: FrozenDateTimeFactory) -> None:
+    """A state of charge entered by hand holds (and goes on with the charged energy) while the car stays plugged in;
+    a minute after unplugging it is forgotten, so the energy target counts again. A flicker does not forget it."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    sid, ch = next(iter(rt.chargers.items()))
+    plugged = {"v": True}
+    ch.adapter.connected = lambda: plugged["v"]
+
+    async def tick(seconds: int = 1, energy: str = "1000") -> None:
+        freezer.tick(timedelta(seconds=seconds))
+        _set_states(hass, grid_w=300)
+        hass.states.async_set("sensor.charger_energy", energy, {"unit_of_measurement": "kWh"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    await tick()
+    rt.update_charger(sid, manual_soc=40)
+    await tick(energy="1005")  # 5 kWh into a 50 kWh car
+    assert ch.soc.soc == pytest.approx(40 + 5 * ch.soc.efficiency / 50 * 100)
+    plugged["v"] = False
+    await tick(10)
+    plugged["v"] = True  # the plug sensor flickered
+    await tick()
+    assert ch.soc.soc is not None
+    plugged["v"] = False
+    for _ in range(7):
+        await tick(10)
+    assert ch.soc.soc is None and not ch.soc.manual_anchor
+
+
+async def test_battery_holds_while_a_car_starts_or_stops(hass: HomeAssistant, entry: MockConfigEntry,
+                                                        freezer: FrozenDateTimeFactory) -> None:
+    """The car stops: the grid meter shows it at once, the charger's slower meter later. The battery leaves the car
+    to the grid, so for a moment it would see 3 kW too little import and swing to full discharge (seen in a real
+    home: ±3.5 kW swings). It holds until the charger settled, then follows the house again."""
+    from custom_components.homeems.runtime import CHARGER_SETTLE_S
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    bat = rt.battery
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "battery_mode"),
+                                                               "option": "zero_grid"}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "control_active")}, blocking=True)
+
+    async def tick(grid: int, car: str) -> None:
+        freezer.tick(timedelta(seconds=1))
+        _set_states(hass, grid_w=grid)
+        hass.states.async_set("sensor.charger_power", car, {"unit_of_measurement": "W"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    for _ in range(20):  # the car charges 3300 W, the house 500 W covered by the battery: the grid shows the car
+        await tick(3300, "3300")
+    before = bat.setpoint_w
+    await tick(0, "3300")  # the car stopped: the grid meter shows it, the charger's meter not yet
+    await tick(0, "0")  # now it does: its power jumped
+    assert bat.setpoint_w == before and rt._charger_settling(time.time())
+    for _ in range(int(CHARGER_SETTLE_S) + 1):
+        await tick(0, "0")
+    assert not rt._charger_settling(time.time())
+    await tick(500, "0")
+    assert bat.setpoint_w < before  # follows the house again

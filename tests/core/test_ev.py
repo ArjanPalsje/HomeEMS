@@ -59,6 +59,27 @@ def test_manual_soc_and_clamp():
     assert est.soc == 100.0
 
 
+def test_manual_soc_goes_on_with_the_energy_and_is_forgotten_on_unplug():
+    """A state of charge entered by hand: charged energy and capacity carry it on; unplugged, it is forgotten (a
+    reading from the car is not)."""
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(100.0)
+    est.manual(0, 40)
+    est.meter(110.0)  # 10 kWh charged
+    assert est.soc == 60.0 and est.manual_anchor
+    saved = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    saved.restore(est.to_dict())  # survives a restart while plugged in
+    assert saved.soc == 60.0 and saved.manual_anchor
+    assert est.forget_manual() and est.soc is None
+    assert not est.forget_manual()
+    car = SocEstimator(capacity_kwh=50)
+    car.reading(0, 55)
+    assert not car.forget_manual() and car.soc == 55
+    car.manual(1, 30)
+    car.reading(2, 35)  # the car reports itself: no longer the hand-entered value
+    assert not car.forget_manual() and car.soc == 35
+
+
 def _slots(prices, load=500.0, solar=None):
     return [Slot(i * H, (i + 1) * H, p, 0.05, load_w=load, solar_w=(solar[i] if solar else 0.0)) for i, p in enumerate(prices)]
 

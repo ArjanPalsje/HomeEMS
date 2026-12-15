@@ -40,6 +40,7 @@ class SocEstimator:
     _last_power_t: float | None = None
     _last_power_w: float = 0.0
     trust_every_report: bool = False
+    manual_anchor: bool = False  # the anchor was entered by hand: it holds while the car stays plugged in
 
     def reading(self, t: float, soc: float | None, reported_t: float | None = None) -> None:
         """A SOC value from the car (``reported_t`` = when the car reported it)."""
@@ -53,6 +54,7 @@ class SocEstimator:
             self.anchor_t = rt
             self.anchor_meter_kwh = self.last_meter_kwh
             self.integrated_kwh = 0.0
+            self.manual_anchor = False
 
     def manual(self, t: float, soc: float) -> None:
         """User-entered SOC (for cars without any SOC sensor)."""
@@ -60,6 +62,17 @@ class SocEstimator:
         self.anchor_t = t
         self.anchor_meter_kwh = self.last_meter_kwh
         self.integrated_kwh = 0.0
+        self.manual_anchor = True
+
+    def forget_manual(self) -> bool:
+        """The car was unplugged: a state of charge entered by hand no longer says anything (the car is driven).
+        Returns True when one was forgotten; a reading from the car stays."""
+        if not self.manual_anchor:
+            return False
+        self.anchor_soc = self.anchor_t = self.anchor_meter_kwh = None
+        self.integrated_kwh = 0.0
+        self.manual_anchor = False
+        return True
 
     def meter(self, kwh: float | None) -> None:
         """Cumulative charger energy (kWh). Resets (lower values) are handled."""
@@ -122,11 +135,11 @@ class SocEstimator:
         return {
             "anchor_soc": self.anchor_soc, "anchor_t": self.anchor_t,
             "anchor_meter_kwh": self.anchor_meter_kwh, "integrated_kwh": self.integrated_kwh,
-            "last_meter_kwh": self.last_meter_kwh,
+            "last_meter_kwh": self.last_meter_kwh, "manual_anchor": self.manual_anchor,
         }
 
     def restore(self, data: dict) -> None:
-        for key in ("anchor_soc", "anchor_t", "anchor_meter_kwh", "integrated_kwh", "last_meter_kwh"):
+        for key in ("anchor_soc", "anchor_t", "anchor_meter_kwh", "integrated_kwh", "last_meter_kwh", "manual_anchor"):
             if key in data and data[key] is not None:
                 setattr(self, key, data[key])
 

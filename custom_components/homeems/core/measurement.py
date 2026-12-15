@@ -43,10 +43,12 @@ class SignalBuffer:
         self.max_age = max_age
         self._t: deque[float] = deque()
         self._v: deque[float] = deque()
+        self.down = False  # the meter itself says unavailable/unknown: its last value no longer holds
 
     def add(self, t: float, value: float | None) -> None:
         if value is None:
             return
+        self.down = False
         if self._t and t < self._t[-1]:
             return  # out of order: ignore
         self._t.append(t)
@@ -81,7 +83,7 @@ class SignalBuffer:
         return None if not self._t else now - self._t[-1]
 
     def fresh(self, now: float) -> bool:
-        if not self._t:
+        if not self._t or self.down:
             return False
         return self.max_age is None or now - self._t[-1] <= self.max_age
 
@@ -147,7 +149,11 @@ class FusedChannel:
         self.step_threshold = step_threshold
 
     def fresh(self, now: float) -> bool:
-        return self.accurate.fresh(now)
+        # the fast meter carries the circuit for a while when the accurate one is quiet (not when it is down)
+        if self.accurate.fresh(now):
+            return True
+        return (self.fast is not None and not self.accurate.down and self.accurate_value() is not None
+                and self.fast.fresh(now))
 
     def accurate_value(self) -> float | None:
         last = self.accurate.last()

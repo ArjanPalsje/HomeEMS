@@ -60,7 +60,9 @@ const Engine = (() => {
     for (const r of rows || []) {
       const t = rowTime(r), s = rowState(r);
       if (!isFinite(t)) continue;
-      out.push(isNum(s) ? { t, v: Number(s) * factor } : { t, v: null });
+      const x = isNum(s) ? { t, v: Number(s) * factor } : { t, v: null };
+      if (r.h) x.h = 1;                 // from hourly statistics
+      out.push(x);
     }
     return dedupe(out);
   }
@@ -235,7 +237,12 @@ const Engine = (() => {
       if (d <= 0) { prev = p; continue; }
       const gap = p.t - prev.t;
       let made = null;
-      if (gap <= spread) {
+      // hourly statistics: a meter reading at the end of each hour (unchanged hours dropped), so the step lies in
+      // the hour before the reading
+      const hourly = !!p.h;
+      if (hourly) {
+        made = [{ s: Math.max(prev.t, p.t - 3600000), e: p.t, kwh: d, kind: 'hourly' }];
+      } else if (gap <= spread) {
         made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
         lastRateKw = d / (gap / 3600000);
       } else {
@@ -272,7 +279,7 @@ const Engine = (() => {
           made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
           if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
             msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
-        } else if (gap > largeGap && d > 0.1) {
+        } else if (gap > largeGap && d > 0.1 && !hourly) {
           issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
             msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
         }
@@ -331,7 +338,7 @@ const Engine = (() => {
           msg: `Ignored ${kwh.toFixed(3)} kWh around ${iso(w.s)} (below minimum session size of ${o.min_session_kwh} kWh).` });
         continue;
       }
-      if (w.source === 'meter' && activity && activity.length) {
+      if (w.source === 'meter' && activity && activity.length && !w.pieces.every(p => p.kind === 'hourly')) {
         issues.push({ level: 'warning', code: 'meter_only_session', t: w.s,
           msg: `Energy at ${iso(w.s)} was not matched to a charging status/power period; session built from meter readings only.` });
       }

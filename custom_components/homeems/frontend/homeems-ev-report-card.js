@@ -68,7 +68,9 @@ const Engine = (() => {
     for (const r of rows || []) {
       const t = rowTime(r), s = rowState(r);
       if (!isFinite(t)) continue;
-      out.push(isNum(s) ? { t, v: Number(s) * factor } : { t, v: null });
+      const x = isNum(s) ? { t, v: Number(s) * factor } : { t, v: null };
+      if (r.h) x.h = 1;                 // from hourly statistics
+      out.push(x);
     }
     return dedupe(out);
   }
@@ -243,7 +245,12 @@ const Engine = (() => {
       if (d <= 0) { prev = p; continue; }
       const gap = p.t - prev.t;
       let made = null;
-      if (gap <= spread) {
+      // hourly statistics: a meter reading at the end of each hour (unchanged hours dropped), so the step lies in
+      // the hour before the reading
+      const hourly = !!p.h;
+      if (hourly) {
+        made = [{ s: Math.max(prev.t, p.t - 3600000), e: p.t, kwh: d, kind: 'hourly' }];
+      } else if (gap <= spread) {
         made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
         lastRateKw = d / (gap / 3600000);
       } else {
@@ -280,7 +287,7 @@ const Engine = (() => {
           made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
           if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
             msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
-        } else if (gap > largeGap && d > 0.1) {
+        } else if (gap > largeGap && d > 0.1 && !hourly) {
           issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
             msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
         }
@@ -339,7 +346,7 @@ const Engine = (() => {
           msg: `Ignored ${kwh.toFixed(3)} kWh around ${iso(w.s)} (below minimum session size of ${o.min_session_kwh} kWh).` });
         continue;
       }
-      if (w.source === 'meter' && activity && activity.length) {
+      if (w.source === 'meter' && activity && activity.length && !w.pieces.every(p => p.kind === 'hourly')) {
         issues.push({ level: 'warning', code: 'meter_only_session', t: w.s,
           msg: `Energy at ${iso(w.s)} was not matched to a charging status/power period; session built from meter readings only.` });
       }
@@ -1485,10 +1492,14 @@ const HistoryLoader = (() => {
    */
   async function fetchEntity(hass, entity, from, to, opt, onChunk) {
     const chunkMs = (opt.chunkDays || 7) * 86400000;
-    const rows = [];
+    const chunks = [];
     const now = Date.now();
-    for (let s = from; s < to; s += chunkMs) {
-      const e = Math.min(to, s + chunkMs);
+    const starts = [];
+    for (let s = from; s < to; s += chunkMs) starts.push(s);
+    // newest first: the recorder purges old states, and a chunk without any state (not even the one before its
+    // start) means nothing older is kept either; the rest then comes from the long-term statistics
+    for (let k = starts.length - 1; k >= 0; k--) {
+      const s = starts[k], e = Math.min(to, s + chunkMs);
       const key = `${entity}|${opt.withAttributes ? 'a' : 'm'}|${s}|${e}`;
       let chunk = e < now - 2 * 3600000 ? await cacheGet(key) : null;
       if (!chunk) {
@@ -1510,14 +1521,32 @@ const HistoryLoader = (() => {
         }
         if (e < now - 2 * 3600000) cachePut(key, chunk);
       }
-      // drop the clamped start-time row of later chunks (duplicate of previous state)
-      for (const r of chunk) rows.push(r);
-      if (onChunk) onChunk();
+      chunks.unshift(chunk);
+      if (onChunk) onChunk(1);
+      if (!chunk.length && opt.stopWhenEmpty) { if (onChunk) onChunk(k); break; }
     }
+    return [].concat(...chunks);
+  }
+  /**
+   * Hourly long-term statistics (kept for ever) for the part of the period the state history no longer has:
+   * a meter's reading at the end of each hour, or a sensor's hourly mean. Rows carry h: 1.
+   */
+  async function fetchStats(hass, entity, from, to, kind) {
+    const type = kind === 'energy' ? 'state' : 'mean';
+    const key = `${entity}|st|${type}|${from}|${to}`;
+    const old = to < Date.now() - 2 * 3600000;
+    let rows = old ? await cacheGet(key) : null;
+    if (rows) return rows;
+    const res = await hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(),
+      end_time: new Date(to).toISOString(), statistic_ids: [entity], period: 'hour', types: [type] });
+    const ms = x => typeof x === 'number' ? x : Date.parse(x);
+    rows = ((res && res[entity]) || []).filter(r => r[type] != null && isFinite(r[type]))
+      .map(r => ({ s: r[type], lu: (type === 'state' ? ms(r.end) : ms(r.start)) / 1000, h: 1 }));
+    if (old) cachePut(key, rows);
     return rows;
   }
   function chunkCount(from, to, days) { return Math.ceil((to - from) / ((days || 7) * 86400000)); }
-  return { fetchEntity, chunkCount, clear };
+  return { fetchEntity, fetchStats, chunkCount, clear };
 })();
 
 class MidEvChargingReportCard extends HTMLElement {
@@ -1725,13 +1754,22 @@ class MidEvChargingReportCard extends HTMLElement {
     this._render();
     try {
       const raw = {};
+      let statsUntil = 0;
       for (const [k, days, attrs] of plan) {
-        raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs }, () => {
-          if (this._loading && this._loading.token === token) { this._loading.done++; this._progress(); }
+        raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs, stopWhenEmpty: true }, n => {
+          if (this._loading && this._loading.token === token) { this._loading.done += n; this._progress(); }
         });
         if (!this._loading || this._loading.token !== token) return;     // superseded
+        // older than the recorder keeps: hourly statistics (no status there; sessions then come from the meter)
+        const first = raw[k].reduce((m, r) => Math.min(m, r.lu * 1000), Infinity);
+        if (k !== 'status' && first > from + 3600000) {
+          const end = Math.min(first, to);
+          const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => []);
+          const older = st.filter(r => r.lu * 1000 < end);
+          if (older.length) { raw[k] = older.concat(raw[k]); statsUntil = Math.max(statsUntil, end); }
+        }
       }
-      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now() };
+      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now(), statsUntil };
       this._normalize();
       this._loading = null;
       this._compute();
@@ -1793,7 +1831,13 @@ class MidEvChargingReportCard extends HTMLElement {
     const s = this._s, d = this._data;
     const pc = Object.assign({}, s.pc);
     if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
-    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc,
+      Object.assign({}, s.engine, { stats_until: d.statsUntil || 0 }), s.excluded);
+    if (d.statsUntil > period.from) {
+      const F = ReportOut.fmt(this._cfg());
+      this._report.issues.unshift({ level: 'warning', code: 'hourly_statistics', t: period.from,
+        msg: `The recorder no longer keeps detailed history before ${F.dt(d.statsUntil)}; that part comes from the hourly long-term statistics: session times are rounded to the hour and the price is the hourly mean.` });
+    }
     if (d.window && (period.from < d.window.from || period.to > d.window.to + 60000) && !s.archive) { /* outside loaded window */ }
     if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {
       this._report.issues.unshift({ level: 'warning', code: 'archive_window', msg: 'Selected period extends beyond the data contained in the imported archive.' });
@@ -1814,7 +1858,7 @@ class MidEvChargingReportCard extends HTMLElement {
     const cfg = this._cfg(), s = this._s, r = this._report, F = ReportOut.fmt(cfg);
     const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const T = r ? r.totals : null;
-    const years = []; const ny = Engine.localParts(Date.now(), cfg.tz).y; for (let y = ny - 3; y <= ny; y++) years.push(y);
+    const years = []; const ny = Engine.localParts(Date.now(), cfg.tz).y; for (let y = ny - 5; y <= ny; y++) years.push(y);
     const months = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, i, 1))));
     const tags = this._tags();
     const tm = s.tariff.model;

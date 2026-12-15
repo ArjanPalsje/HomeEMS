@@ -191,6 +191,7 @@ class MidEvChargingReportCard extends HTMLElement {
         min_session_kwh: Number(st.min_session_kwh ?? 0.05),
         max_power_kw: Number(st.max_power_kw ?? 25),
         charging_states: st.charging_states || Engine.DEFAULTS.charging_states,
+        unplugged_states: st.unplugged_states || Engine.DEFAULTS.unplugged_states,
       },
       info: {
         employee: rp.employee || '', employer: rp.employer || '', location: rp.location || '',
@@ -319,6 +320,7 @@ class MidEvChargingReportCard extends HTMLElement {
     d.energy = Engine.normalizeEnergy(d.raw.energy || [], Engine.energyFactor(u.energy) ?? 1);
     d.power = d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
     d.status = d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
+    d.plug = d.raw.status ? Engine.normalizePlug(d.raw.status, s.engine.unplugged_states) : null;
     d.price = Engine.normalizePrice(d.raw.price || []).map(p => ({ t: p.t, v: p.v === null ? null : p.v * priceFactor }));
     // history coverage
     const firstE = d.energy.find(p => p.v !== null), firstP = d.price.find(p => p.v !== null);
@@ -327,7 +329,16 @@ class MidEvChargingReportCard extends HTMLElement {
     d.historyNote = null;
     const lim = 10 * 60000;
     const F = ReportOut.fmt(this._cfg());
-    if (!firstE || firstE.t > period.from + lim) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
+    // energy history starts late, but the status or power history from before shows no charging: nothing is missing
+    const quietBefore = firstE && [d.status, d.power].some(ser => {
+      if (!ser || !ser.length || ser[0].t > period.from + lim) return false;
+      return !ser.some((p, i) => {
+        const end = i + 1 < ser.length ? ser[i + 1].t : Infinity;
+        const on = ser === d.status ? p.v === true : p.v !== null && p.v > (s.engine.power_threshold_w || 100);
+        return on && end > period.from && p.t < firstE.t;
+      });
+    });
+    if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
     else if (!firstP || firstP.t > period.from + lim) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
   }
   _compute() {
@@ -336,7 +347,7 @@ class MidEvChargingReportCard extends HTMLElement {
     const s = this._s, d = this._data;
     const pc = Object.assign({}, s.pc);
     if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
-    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc, s.engine, s.excluded);
     if (d.window && (period.from < d.window.from || period.to > d.window.to + 60000) && !s.archive) { /* outside loaded window */ }
     if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {
       this._report.issues.unshift({ level: 'warning', code: 'archive_window', msg: 'Selected period extends beyond the data contained in the imported archive.' });
@@ -536,7 +547,7 @@ class MidEvChargingReportCard extends HTMLElement {
         <div><span>Meter end</span><b>${F.kwh3(x.meter_end)} kWh</b></div>
         <div><span>Highest price</span><b>${F.price(x.max_price_session)}</b></div>
         ${x.session_tariff !== null ? `<div><span>Session tariff (Fixed+)</span><b>${F.price(x.session_tariff)}</b></div>` : ''}
-        <div><span>Detected from</span><b>${esc(x.source === 'activity' ? (this._report.activity_source === 'status' ? 'charging status + meter' : 'charging power + meter') : 'meter readings only')}</b></div>
+        <div><span>Detected from</span><b>${esc(x.source === 'activity' ? (this._report.activity_source === 'plug' ? 'plugged in to unplugged + meter' : this._report.activity_source === 'status' ? 'charging status + meter' : 'charging power + meter') : 'meter readings only')}</b></div>
       </div>
       ${x.flags.length ? `<ul class="flags">${x.flags.map(f => `<li class="${f.level}">${esc(f.msg)}</li>`).join('')}</ul>` : ''}
       ${q.length > 1 ? this._sessionSvg(x, F) : ''}
@@ -739,6 +750,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (!this._data) return;
     const s = this._s, d = this._data, cfg = this._cfg();
     const series = { energy: d.energy, power: d.power, status: d.status, price: d.price };
+    if (d.plug) series.plug = d.plug;  // only when known, so older archives still check out
     const body = {
       format: 'mid-ev-charging-report-archive', format_version: 1, card_version: CARD_VERSION,
       created: new Date().toISOString(), tz: cfg.tz,
@@ -768,7 +780,7 @@ class MidEvChargingReportCard extends HTMLElement {
       else { const b = Engine.localParts(j.period.to, tz); const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`; const t = x => `${String(x.h).padStart(2, '0')}:${String(x.mi).padStart(2, '0')}`;
         Object.assign(this._s, { mode: 'custom', fromDate: d(a), fromTime: t(a), toDate: d(b), toTime: t(b) }); }
       this._s.archive = { name: file.name, entities: j.entities, integrity: ok };
-      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
+      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, plug: j.series.plug || null, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
       this._entityMsgs = ok ? [] : ['Archive integrity check FAILED: the data was modified after export. Reports from this archive are marked as estimate.'];
       if (!ok) this._data.historyNote = (this._data.historyNote ? this._data.historyNote + ' ' : '') + 'Archive integrity check failed.';
       this._error = null;

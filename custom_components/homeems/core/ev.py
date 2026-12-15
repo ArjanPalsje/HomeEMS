@@ -66,6 +66,10 @@ class SocEstimator:
         if kwh is None:
             return
         if self.last_meter_kwh is not None and kwh < self.last_meter_kwh - 1e-6:
+            if kwh > self.last_meter_kwh * 0.5:
+                # a small dip (some chargers' meters read a little low for a moment, then go on): not a reset, and
+                # taking it as one would count the whole meter again
+                return
             # counter reset (e.g. a per-session counter): bank what we had
             if self.anchor_meter_kwh is not None:
                 self.integrated_kwh += self.last_meter_kwh - self.anchor_meter_kwh

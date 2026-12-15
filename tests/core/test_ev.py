@@ -40,6 +40,17 @@ def test_soc_estimate_handles_session_counter_reset():
     assert abs(est.soc - 30.0) < 1e-9
 
 
+def test_soc_estimate_ignores_a_meter_dipping_for_a_moment():
+    """A go-e meter reads 10.87, 10.81, 10.88: a dip, not a reset (that would count the whole meter again)."""
+    est = SocEstimator(capacity_kwh=87, efficiency=1.0)
+    est.meter(10.0)
+    est.reading(0, 56)
+    for kwh in (10.5, 10.87, 10.81, 10.88, 13.62, 13.58, 13.63, 14.36, 14.32, 14.37):
+        est.meter(kwh)
+    assert abs(est.delivered_kwh - 4.37) < 1e-6
+    assert abs(est.soc - (56 + 4.37 / 87 * 100)) < 1e-6
+
+
 def test_manual_soc_and_clamp():
     est = SocEstimator(capacity_kwh=10, efficiency=1.0)
     est.manual(0, 95)

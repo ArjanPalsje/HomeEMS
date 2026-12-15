@@ -140,7 +140,10 @@ def make_plan(
             _add_run(slots, a.key, a.profile, a.job.planned_start, a.protected)
     # 3. EVs; with the battery first, around the room its grid charging takes (planned without the cars)
     reserve: list[float] = [0.0] * len(slots)
-    if cfg.battery_first and battery is not None and evs:
+    ev_top = sum(ev.request.max_power_w for ev in evs)
+    tight = any(s.load_w + s.fixed_load_w + ev_top + (battery.max_charge_w if battery else 0.0) > max_import + s.solar_w
+                for s in slots)
+    if cfg.battery_first and battery is not None and evs and tight:  # only when they do not both fit anyway
         first = optimise([replace(s, loads=dict(s.loads)) for s in slots], battery, max_import, grid.max_export_w)
         if first.valid:
             by_start = {d.start: d.grid_charge_w for d in first.dispatch}

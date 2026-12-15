@@ -64,7 +64,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             **({"sc": _r(d.solar_charge_w)} if d and d.battery_w > 0 else {}),
             **({"lv": lv} if lv else {}),
         })
-    history = [{**h, "s": _ms(h["s"]), "e": _ms(h["e"])} for h in rt.history]
+    history = [{**{k: v for k, v in h.items() if k not in ("mm", "mmd", "mmn")}, "s": _ms(h["s"]), "e": _ms(h["e"])} for h in rt.history]
 
     battery = None
     if rt.battery is not None:
@@ -201,6 +201,24 @@ def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     connection.send_result(msg["id"], plan_payload(entries[0].runtime_data))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/history_minutes", vol.Optional("entry_id"): str,
+                                  vol.Optional("since"): vol.Coerce(int)})
+@callback
+def ws_history_minutes(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The measured quarters per minute: ``[{"s": ms, "mm": [[grid, house, solar, battery, devices] | None] * 15,
+    "mmd": the same as medians, "mmn": readings of the grid meter per minute}]``,
+    from ``since`` (ms) on; for the plan chart at its finest setting."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    if not entries:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    since = (msg.get("since") or 0) / 1000
+    connection.send_result(msg["id"], [{"s": _ms(h["s"]), "mm": h["mm"], "mmd": h.get("mmd"), "mmn": h.get("mmn")} for h in entries[0].runtime_data.history
+                                       if h.get("mm") and h["s"] >= since])
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/debug", vol.Optional("entry_id"): str})
 @callback
 def ws_debug(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -305,6 +323,7 @@ async def ws_response_test(hass: HomeAssistant, connection: websocket_api.Active
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
     websocket_api.async_register_command(hass, ws_debug)
+    websocket_api.async_register_command(hass, ws_history_minutes)
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_battery_table)
     websocket_api.async_register_command(hass, ws_response_test)

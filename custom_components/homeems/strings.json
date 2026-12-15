@@ -410,6 +410,7 @@
           "display_grid": "Grid in the overview",
           "display_solar": "Solar in the overview",
           "display_battery": "Battery in the overview",
+          "house_meters": "Meters for the house use",
           "debug_tab": "Show the debug tab"
         },
         "data_description": {
@@ -422,6 +423,7 @@
           "display_grid": "Combined: the calibrated meter plus what the fast meter moved since (what the control uses). Calibrated: only the calibrated meter. Fast: only the fast meter (the calibrated one when there is none).",
           "display_solar": "Which meter of the solar panels the overview shows; as for the grid.",
           "display_battery": "Which meter of the battery the overview shows; as for the grid.",
+          "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values.",
           "debug_tab": "Adds a Debug tab to the HomeEMS panel: every sensor with its value and what looks wrong, the flow of energy, the control's settings and state, and a log."
         }
       }
@@ -1270,6 +1272,13 @@
       "options": {
         "derived": "Calculated from grid, solar and battery",
         "sensor": "From a sensor"
+      }
+    },
+    "house_meters": {
+      "options": {
+        "fast": "Fast meters as far as possible",
+        "combined": "Hybrid (calibrated + fast)",
+        "accurate": "Only the slow (calibrated) meters"
       }
     },
     "solar_combine": {

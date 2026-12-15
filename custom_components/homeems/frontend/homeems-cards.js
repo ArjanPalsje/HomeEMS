@@ -56,7 +56,7 @@ const I18N = {
     next: 'Coming up', nothing_next: 'Nothing planned', plan_saves: 'The plan saves {v} over the next {h} h compared to no battery.',
     import_price: 'Import price', export_price: 'Export price', price: 'Price', power: 'Power', soc: 'Battery charge',
     house: 'House', devices: 'Car & appliances', battery_series: 'Battery (+ charge / − discharge)', bat_charge: 'Battery charging', bat_discharge: 'Battery discharging', solar: 'Solar',
-    now: 'now', min: 'min', table: 'Table', chart: 'Chart', pan_back: 'Earlier', pan_fwd: 'Later', pan_now: 'Now', zoom: 'Zoom', zoom_h: 'Show {h} hours', h_short: 'h', hide_series: 'Hide', show_series: 'Show', time: 'Time', grid_flow: 'Grid',
+    now: 'now', min: 'min', table: 'Table', chart: 'Chart', pan_back: 'Earlier', pan_fwd: 'Later', pan_now: 'Now', zoom: 'Zoom', zoom_h: 'Show {h} hours', res_l: 'Past', res_t: 'Detail of the measured past (minutes per point)', agg_t: 'How the measurements are put together', agg_auto: 'auto', agg_auto_t: 'Per minute: the median when the meter measures often (at least every 10 s), else the mean', agg_mean: 'mean', agg_median: 'median', agg_mean_t: 'Time-weighted mean: every peak counts', agg_median_t: 'Median: short peaks of the fast meter are left out', h_short: 'h', hide_series: 'Hide', show_series: 'Show', time: 'Time', grid_flow: 'Grid',
     measured: 'Measured', expected: 'Planned', measured_tag: 'measured', no_history: 'measurements appear here',
     a_charge_grid: 'charge from grid', a_charge_solar: 'charge from solar', a_discharge: 'discharge', a_export: 'sell to the grid', a_hold: 'hold', a_idle: 'idle',
     departure: 'departure', ready_by: 'ready by', planned: 'planned', cost_now: 'now: {v}', cost_planned: 'planned: {v}',
@@ -184,7 +184,7 @@ const I18N = {
     next: 'Wat komt er', nothing_next: 'Niets gepland', plan_saves: 'De planning bespaart {v} over de komende {h} uur ten opzichte van geen accu.',
     import_price: 'Afnameprijs', export_price: 'Terugleverprijs', price: 'Prijs', power: 'Vermogen', soc: 'Lading accu',
     house: 'Huis', devices: 'Auto & apparaten', battery_series: 'Accu (+ laden / − ontladen)', bat_charge: 'Accu laden', bat_discharge: 'Accu ontladen', solar: 'Zon',
-    now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', pan_back: 'Eerder', pan_fwd: 'Later', pan_now: 'Nu', zoom: 'Zoomen', zoom_h: '{h} uur tonen', h_short: 'u', hide_series: 'Verbergen', show_series: 'Tonen', time: 'Tijd', grid_flow: 'Net',
+    now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', pan_back: 'Eerder', pan_fwd: 'Later', pan_now: 'Nu', zoom: 'Zoomen', zoom_h: '{h} uur tonen', res_l: 'Verleden', res_t: 'Detail van het gemeten verleden (minuten per punt)', agg_t: 'Hoe de metingen worden samengenomen', agg_auto: 'auto', agg_auto_t: 'Per minuut: de mediaan als de meter vaak meet (minstens elke 10 s), anders het gemiddelde', agg_mean: 'gemiddeld', agg_median: 'mediaan', agg_mean_t: 'Tijdgewogen gemiddelde: elke piek telt mee', agg_median_t: 'Mediaan: korte pieken van de snelle meter vallen weg', h_short: 'u', hide_series: 'Verbergen', show_series: 'Tonen', time: 'Tijd', grid_flow: 'Net',
     measured: 'Gemeten', expected: 'Planning', measured_tag: 'gemeten', no_history: 'hier verschijnen de metingen',
     a_charge_grid: 'laden van net', a_charge_solar: 'laden met zon', a_discharge: 'ontladen', a_export: 'verkopen aan het net', a_hold: 'vasthouden', a_idle: 'rust',
     departure: 'vertrek', ready_by: 'klaar om', planned: 'gepland', cost_now: 'nu: {v}', cost_planned: 'gepland: {v}',
@@ -554,17 +554,51 @@ function wireEffTestCharts(root, f, p) {
 
 // Measured quarters in their 5-minute parts (``f``: [grid, house, solar, battery, devices]), so a short peak is not
 // averaged away; a part that was not measured keeps the quarter's value. The rest is passed on unchanged.
-function fineSlots(slots) {
-  const out = [];
+// the measured past at a chosen detail (minutes: 1, 5, 10 or 15): the measured parts (per minute from ``mins``,
+// else the 5-minute parts, else the quarter) put together over clock-aligned bins, as a time-weighted mean or, with
+// ``median``, as the time-weighted median of the minutes (short peaks of the fast meter do not pull it along);
+// the plan itself stays per quarter
+const RESOLUTIONS = [1, 5, 10, 15];
+const wMedian = list => {
+  const s = list.slice().sort((a, b) => a[0] - b[0]), half = s.reduce((a, q) => a + q[1], 0) / 2;
+  let acc = 0;
+  for (const [v, w] of s) { acc += w; if (acc >= half) return v; }
+  return s.length ? s[s.length - 1][0] : null;
+};
+// ``median``: true, false, or 'auto' (per minute: the median when the meter gave at least AUTO_READINGS readings
+// in it, else the mean: a median of a few readings says little)
+const AUTO_READINGS = 6;
+function pastSlots(slots, res, mins, median) {
+  if (res >= 15 && !median) return slots;
+  const KEYS = ['grid', 'house', 'solar', 'bat', 'dev'], out = [], bin = res * 60000;
+  let cur = null;
+  const flush = () => {
+    if (!cur) return;
+    const o = Object.assign({}, cur.q, { s: cur.s, e: cur.s + bin, _f: res < 15, pk: res < 15 ? null : cur.q.pk });
+    for (const k of KEYS) o[k] = cur.l[k].length ? (median === true ? wMedian(cur.l[k]) : cur.l[k].reduce((a, q) => a + q[0] * q[1], 0) / cur.l[k].reduce((a, q) => a + q[1], 0)) : (k === 'dev' ? 0 : null);
+    out.push(o); cur = null;
+  };
   for (const s of slots) {
-    if (!s.m || !Array.isArray(s.f)) { out.push(s); continue; }
-    const n = s.f.length, len = (s.e - s.s) / n;
-    s.f.forEach((v, k) => {
-      const part = Object.assign({}, s, { s: s.s + k * len, e: s.s + (k + 1) * len, _f: true, pk: k === 0 ? s.pk : null });
-      if (v) Object.assign(part, { grid: v[0], house: v[1], solar: v[2], bat: v[3], dev: v[4] });
-      out.push(part);
+    if (!s.m) { flush(); out.push(s); continue; }
+    const m = mins && mins[s.s];
+    const fine = !m ? null : median === 'auto' && m.mmd && m.mm ? m.mm.map((v, k) => ((m.mmn || [])[k] || 0) >= AUTO_READINGS ? m.mmd[k] : v)
+      : median ? m.mmd || m.mm : res < 5 ? m.mm : null;
+    const src = Array.isArray(fine) ? fine : Array.isArray(s.f) ? s.f : [null];
+    const len = (s.e - s.s) / src.length;
+    src.forEach((v, k) => {
+      const a = s.s + k * len, e = a + len;
+      const vals = v ? { grid: v[0], house: v[1], solar: v[2], bat: v[3], dev: v[4] }
+        : src.length === 1 ? { grid: s.grid, house: s.house, solar: s.solar, bat: s.bat, dev: sum(s.loads || {}) } : null;
+      // a part may span several bins (a quarter without parts at 5 minutes): spread over them
+      for (let t = a; t < e - 1;) {
+        const b0 = Math.floor(t / bin) * bin, b1 = Math.min(e, b0 + bin), w = b1 - t;
+        if (!cur || cur.s !== b0) { flush(); cur = { s: b0, q: s, l: {} }; for (const kk of KEYS) cur.l[kk] = []; }
+        if (vals) for (const kk of KEYS) if (vals[kk] != null) cur.l[kk].push([vals[kk], w]);
+        t = b1;
+      }
     });
   }
+  flush();
   return out;
 }
 
@@ -585,6 +619,10 @@ const PlanView = {
   hidden() { return new Set(this.get().hide || []); },
   toggle(k) { const v = this.get(), h = new Set(v.hide || []); if (h.has(k)) h.delete(k); else h.add(k); v.hide = [...h]; this.set(v); },
   zoom() { return Number(this.get().zoom) || null; },
+  res() { const r = Number(this.get().res); return RESOLUTIONS.includes(r) ? r : 5; },
+  agg() { const a = this.get().agg; return ['mean', 'median'].includes(a) ? a : 'auto'; },
+  setAgg(a) { const v = this.get(); v.agg = a; this.set(v); },
+  setRes(r) { const v = this.get(); v.res = r; this.set(v); },
   setZoom(h) { const v = this.get(); v.zoom = h || null; this.set(v); },
   key() { return localStorage.getItem('homeems-plan-view') || ''; },
 };
@@ -596,16 +634,23 @@ const PLANVIEW_CSS = `
   .zm button{border:none;background:none;color:var(--primary-text-color);font:inherit;font-size:.85em;font-weight:500;padding:1px 8px;border-radius:7px;cursor:pointer}
   .zm button.on{background:var(--a-knob,#fff);color:#000;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.15)}
   .x-dark .zm button.on{background:#636366;color:#fff}
+  .zm .zl{font-size:.8em;color:var(--secondary-text-color);padding:1px 4px 1px 6px;align-self:center}
   .devs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.82em;color:var(--secondary-text-color);margin:0 0 6px}
 `;
 // the zoom buttons: hours on the time axis (the card's own setting when none is chosen)
+function resNav(f, res) {
+  return `<span class="zm" role="group" title="${esc(f.s('res_t'))}" aria-label="${esc(f.s('res_t'))}"><span class="zl">${esc(f.s('res_l'))}</span>${RESOLUTIONS.map(r => `<button data-res="${r}" class="${r === res ? 'on' : ''}">${r}m</button>`).join('')}</span>`
+    + `<span class="zm" role="group" aria-label="${esc(f.s('agg_t'))}" title="${esc(f.s('agg_t'))}">${['auto', 'mean', 'median'].map(a => `<button data-agg="${a}" class="${a === PlanView.agg() ? 'on' : ''}" title="${esc(f.s('agg_' + a + '_t'))}">${esc(f.s('agg_' + a))}</button>`).join('')}</span>`;
+}
 function zoomNav(f, hours, own) {
   return `<span class="zm" role="group" aria-label="${esc(f.s('zoom'))}">${ZOOMS.map(h => `<button data-zoom="${h}" class="${h === hours ? 'on' : ''}" title="${esc(f.s('zoom_h', { h }))}">${h}${esc(f.s('h_short'))}</button>`).join('')}</span>`;
 }
 // zoom and hide controls of a plan or schedule card: the buttons, ctrl + wheel / pinch on the chart, the legend toggles
 function wireView(card) {
   const sr = card.shadowRoot;
-  for (const b of sr.querySelectorAll('.zm button')) b.onclick = () => PlanView.setZoom(Number(b.dataset.zoom));
+  for (const b of sr.querySelectorAll('.zm button[data-zoom]')) b.onclick = () => PlanView.setZoom(Number(b.dataset.zoom));
+  for (const b of sr.querySelectorAll('.zm button[data-res]')) b.onclick = () => PlanView.setRes(Number(b.dataset.res));
+  for (const b of sr.querySelectorAll('.zm button[data-agg]')) b.onclick = () => PlanView.setAgg(b.dataset.agg);
   for (const b of sr.querySelectorAll('button.lt')) b.onclick = () => PlanView.toggle(b.dataset.hide);
   const svg = sr.getElementById('svg');
   if (svg && !svg._zoomWired) {
@@ -1204,10 +1249,26 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
     const kpi = saving != null && saving > 0.005
       ? `<span class="kpi">${esc(f.s('saves_short', { h: Math.round((d.horizon_end - d.now) / 3600000) }))} <b>${esc(f.money(saving))}</b></span>` : '';
     return `<div class="hdr"><span class="title">${esc(this._config.title || f.s('plan_title'))}</span>
-        <span class="sub">${esc(updated)} · <button class="lnk" id="tbl">${esc(f.s(this._table ? 'chart' : 'table'))}</button>${this._table ? '' : zoomNav(f, this.hours) + panNav(f, tl)}</span></div>
+        <span class="sub">${esc(updated)} · <button class="lnk" id="tbl">${esc(f.s(this._table ? 'chart' : 'table'))}</button>${this._table ? '' : resNav(f, PlanView.res()) + zoomNav(f, this.hours) + panNav(f, tl)}</span></div>
       ${this._story(d, f, kpi)}
       ${this._table ? this._tableHtml(slots, d, f) : `<div class="legend">${legend}</div>${this._devChips(d, f, slots, hide)}
         <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>`}`;
+  }
+  // the past per minute: fetched apart (too much for every refresh), the new quarters once a minute
+  _fetchMinutes(d) {
+    if (this._mmBusy || (this._mmT && Date.now() - this._mmT < 60000) || !this._hass) return;
+    this._mmBusy = true;
+    const have = Object.keys(this._minutes || {}).map(Number), since = have.length ? Math.max(...have) + 1 : 0;
+    this._hass.callWS({ type: 'homeems/history_minutes', ...(d.entry_id ? { entry_id: d.entry_id } : {}), since })
+      .then(rows => {
+        const mm = Object.assign({}, this._minutes || {}), first = d.history && d.history.length ? d.history[0].s : 0;
+        for (const r of rows || []) mm[r.s] = { mm: r.mm, mmd: r.mmd, mmn: r.mmn };
+        for (const k of Object.keys(mm)) if (Number(k) < first) delete mm[k];
+        this._minutes = mm; this._mmT = Date.now();
+        if ((rows || []).length) this.rerender();
+      })
+      .catch(() => { this._mmT = Date.now(); })
+      .finally(() => { this._mmBusy = false; });
   }
   // the devices in the plan, each to hide on its own (from the devices line, the tooltip and the schedule)
   _devChips(d, f, slots, hide) {
@@ -1280,7 +1341,9 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
   }
   _draw(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
-    const { x0, x1, slots: quarters } = timeline(d, this.hours, this._pan), slots = fineSlots(quarters);
+    const res = PlanView.res(), agg = PlanView.agg(), med = agg === 'median' ? true : agg === 'auto' ? 'auto' : false, { x0, x1, slots: quarters } = timeline(d, this.hours, this._pan);
+    const slots = pastSlots(quarters, res, this._minutes, med);
+    if (res < 5 || med) this._fetchMinutes(d);
     if (!svg) return;
     const p = this.pal, W = Math.max(280, this.clientWidth - 32), narrow = W < 520;
     const hasBat = !!d.battery;

@@ -44,7 +44,7 @@ from .adapters.sources import (
 from .const import (
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, CONF_DEBUG_TAB,
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -107,6 +107,36 @@ from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP, TEST_PCT, TEST_RUN
 from .core.tariff import Tariff
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _wmedian(values: list[float], weights: list[float]) -> float:
+    """The time-weighted median: the value below which half of the time lies."""
+    pairs = sorted(zip(values, weights))
+    half, acc = sum(weights) / 2, 0.0
+    for v, w in pairs:
+        acc += w
+        if acc >= half:
+            return v
+    return pairs[-1][0]
+
+
+def _minute_medians(samples: list[tuple]) -> tuple[list[list[int] | None], list[int]]:
+    """Per minute of a quarter [grid, house, solar, battery, devices] as time-weighted medians of the control steps
+    (``(minute, dt, grid, battery, solar, devices)``), None for a minute with too little measured; and per minute
+    how many readings the grid meter gave (its sample rate: a median of a few readings says little)."""
+    out: list[list[int] | None] = []
+    counts: list[int] = []
+    for m in range(15):
+        rows = [r for r in samples if r[0] == m and r[1] > 0]
+        counts.append(sum(1 for k, r in enumerate(rows) if k == 0 or r[2] != rows[k - 1][2]) if rows else 0)
+        if sum(r[1] for r in rows) < 12:
+            out.append(None)
+            continue
+        w = [r[1] for r in rows]
+        house = [max(0.0, r[2] + r[4] - r[3] - r[5]) for r in rows]
+        out.append([round(_wmedian([r[2] for r in rows], w)), round(_wmedian(house, w)), round(_wmedian([r[4] for r in rows], w)),
+                    round(_wmedian([r[3] for r in rows], w)), round(_wmedian([r[5] for r in rows], w))])
+    return out, counts
 
 
 def _f(conf: dict, key: str) -> float:
@@ -1522,10 +1552,30 @@ class HomeEMSRuntime:
     def live_power(self) -> dict:
         """Power right now (W): solar, the grid (+ import), the battery (+ charging), EV and appliances, and the house.
 
-        Grid, solar and battery each show the meter chosen under Display; the house is the sum of those same values
-        (grid + solar − battery − EV − appliances), so the overview always adds up.
+        Grid, solar and battery each show the meter chosen under Display; the house is grid + solar − battery − EV −
+        appliances from the meters chosen for the house (the same values, so the overview adds up, when those match).
         """
         now = time.time()
+
+        def choice(key: str) -> str:
+            return self.conf.get(key) or METER_COMBINED
+
+        ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values())
+        apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
+        apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
+        s = self.meter_value("solar", choice(CONF_DISPLAY_SOLAR), now)
+        g = self.meter_value("grid", choice(CONF_DISPLAY_GRID), now)
+        b = self.meter_value("battery", choice(CONF_DISPLAY_BATTERY), now)
+        house_meter = choice(CONF_HOUSE_METERS)
+        hs, hg, hb = s, g, b
+        if any(choice(k) != house_meter for k in (CONF_DISPLAY_SOLAR, CONF_DISPLAY_GRID, CONF_DISPLAY_BATTERY)):
+            hs, hg, hb = (self.meter_value(k, house_meter, now) for k in ("solar", "grid", "battery"))
+        house = None if hg is None else max(0.0, hg + (hs or 0.0) - (hb or 0.0) - ev - apps)
+        return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "devices_w": apps, "house_w": house}
+
+    def meter_value(self, what: str, meter: str, now: float) -> float | None:
+        """Grid, solar or battery power (W) from one meter: "combined" (what the control uses), "accurate" (only the
+        calibrated meter) or "fast" (the fast meter while it is fresh, else the combined value)."""
 
         def grid(meter: str) -> float | None:
             if self.grid_w is None:  # no fresh calibrated meter: unknown, as for the control
@@ -1554,15 +1604,7 @@ class HomeEMSRuntime:
                     return shown
             return adapter.reading().power_w
 
-        def choice(key: str) -> str:
-            return self.conf.get(key) or METER_COMBINED
-
-        ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values())
-        apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
-        apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
-        s, g, b = solar(choice(CONF_DISPLAY_SOLAR)), grid(choice(CONF_DISPLAY_GRID)), battery(choice(CONF_DISPLAY_BATTERY))
-        house = None if g is None else max(0.0, g + (s or 0.0) - (b or 0.0) - ev - apps)
-        return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "devices_w": apps, "house_w": house}
+        return {"grid": grid, "solar": solar, "battery": battery}[what](meter)
 
     def battery_budget(self, now: float) -> dict | None:
         """How the stored energy is divided: house until the next recharge, buffer, tradable."""
@@ -2486,12 +2528,20 @@ class HomeEMSRuntime:
                               "ip": self.import_price, "ep": self.export_price, "e0": {}, "e0_t": now, "pw": {},
                               # per 5 minutes [t, grid, bat, solar, devices] (W·s), the minute running now and the
                               # highest / lowest minute means: so short peaks still show in the history
-                              "f": [[0.0] * 5 for _ in range(3)], "m": None, "pk": None}
+                              "f": [[0.0] * 5 for _ in range(3)], "mm": [[0.0] * 5 for _ in range(15)], "m": None, "pk": None}
         self._track_monitor_energy(now, h)
         if dt <= 0:
             return
         solar_raw = self.solar_w()
         solar_w = solar_raw or 0.0
+        # the ledger (savings) keeps the control's values; the measured past follows the meters chosen for the house
+        ctl_grid, ctl_bat = grid_w, battery_w
+        house_meter = self.conf.get(CONF_HOUSE_METERS) or METER_COMBINED
+        if house_meter != METER_COMBINED:
+            g, b, so = (self.meter_value(k, house_meter, now) for k in ("grid", "battery", "solar"))
+            grid_w = grid_w if g is None else g
+            battery_w = battery_w if b is None else b
+            solar_w = solar_w if so is None else max(0.0, so)
         h["t"] += dt
         h["grid"] += grid_w * dt
         h["bat"] += battery_w * dt
@@ -2508,14 +2558,18 @@ class HomeEMSRuntime:
             if w:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
         dev_w = sum(max(0.0, w) for _sid, w in devices if w)
-        self.ledger.add(dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat(), dt, grid_w, battery_w,
+        self.ledger.add(dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat(), dt, ctl_grid, ctl_bat,
                         solar_raw, self.import_price, self.export_price,
                         self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited)
         if self.active and self.pv_limited:
             h["cut"] = True  # the panels were limited: this quarter says nothing about the forecast
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
+        per_min = h.setdefault("mm", [[0.0] * 5 for _ in range(15)])[min(14, int((now - h["s"]) // 60))]
         for k, v in enumerate((dt, grid_w * dt, battery_w * dt, solar_w * dt, dev_w * dt)):
             fine[k] += v
+            per_min[k] += v
+        # every control step, for the median per minute (short peaks of the fast meter do not pull it along)
+        h.setdefault("smp", []).append((min(14, int((now - h["s"]) // 60)), dt, grid_w, battery_w, solar_w, dev_w))
         minute = int(now // 60)
         if h["m"] is not None and h["m"][0] != minute:
             self._close_minute(h)
@@ -2563,6 +2617,15 @@ class HomeEMSRuntime:
                 continue
             g, b, so, dv = fg / ft, fb / ft, fs / ft, fd / ft
             fine.append([round(g), round(max(0.0, g + so - b - dv)), round(so), round(b), round(dv)])
+        # per minute, the same (served apart: too much to send with every refresh of the plan)
+        minutes = []
+        for ft, fg, fb, fs, fd in h.get("mm") or []:
+            if ft < 12:
+                minutes.append(None)
+                continue
+            g, b, so, dv = fg / ft, fb / ft, fs / ft, fd / ft
+            minutes.append([round(g), round(max(0.0, g + so - b - dv)), round(so), round(b), round(dv)])
+        medians, readings = _minute_medians(h.get("smp") or [])
         loads = {k: round(v / t) for k, v in h["loads"].items() if v / t >= 1}
         # a measured device whose power meter missed part of the quarter: its energy meter tells what it used
         wall = time.time() - h.get("e0_t", time.time())
@@ -2600,6 +2663,9 @@ class HomeEMSRuntime:
             # what was planned for this quarter: first (usually the day ahead) and just before it began
             "plan0": self._plan_first.get(int(h["s"])), "plan1": self._plan_last.get(int(h["s"])),
             "f": fine if any(x is not None for x in fine) else None,
+            "mm": minutes if any(x is not None for x in minutes) else None,
+            "mmd": medians if any(x is not None for x in medians) else None,  # the same as time-weighted medians
+            "mmn": readings,  # readings of the grid meter per minute
             # the highest minute of all use (devices included), the highest and lowest minute of the grid
             "pk": [round(v) for v in h["pk"]] if h.get("pk") else None,
         })

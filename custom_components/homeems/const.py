@@ -121,6 +121,7 @@ CONF_SOLAR_ENTRIES = "solar_forecast_entries"
 CONF_SOLAR_ENTITIES = "solar_forecast_entities"
 CONF_SOLAR_COMBINE = "solar_combine"
 CONF_SOLAR_SCALE = "solar_scale"
+CONF_SOLAR_LEARN = "solar_learn"  # correct the forecast by what the panels produced
 CONF_WEATHER_ENTITY = "weather_entity"
 CONF_HOUSE_STYLE = "house_style"
 # roller shutters on the windows of the house picture: (window key, option); the picture follows their position
@@ -426,6 +427,7 @@ DEFAULTS: dict[str, object] = {
     CONF_FALLBACK_W: 400.0,
     CONF_SOLAR_COMBINE: "mean",
     CONF_SOLAR_SCALE: 1.0,
+    CONF_SOLAR_LEARN: True,
     CONF_HOUSE_STYLE: HOUSE_DETACHED,
     CONF_CONTROL_INTERVAL_S: 1.0,
     CONF_PLAN_INTERVAL_S: 300.0,
@@ -557,5 +559,5 @@ def roundtrip_setting(conf: dict) -> dict:
 # the settings of the solar panels (their own subentry; older versions kept them in the hub's options)
 SOLAR_KEYS = (
     CONF_SOLAR_POWER, CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_ENTRIES,
-    CONF_SOLAR_ENTITIES, CONF_SOLAR_COMBINE, CONF_SOLAR_SCALE, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W,
+    CONF_SOLAR_ENTITIES, CONF_SOLAR_COMBINE, CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W,
 )

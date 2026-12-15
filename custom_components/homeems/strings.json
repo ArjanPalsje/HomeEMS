@@ -676,7 +676,8 @@
                 "battery_may_supply": "Home battery may charge the car"
               },
               "data_description": {
-                "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value."
+                "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value.",
+                "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take."
               }
             },
             "switching": {
@@ -1141,11 +1142,13 @@
                 "solar_forecast_entries": "Solar forecast integrations",
                 "solar_forecast_entities": "Solar forecast sensors",
                 "solar_combine": "Combine sources",
-                "solar_scale": "Solar correction factor"
+                "solar_scale": "Solar correction factor",
+                "solar_learn": "Learn from the measured production"
               },
               "data_description": {
                 "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
-                "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast)."
+                "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast).",
+                "solar_learn": "Compares the forecast with what the panels produce: per day (a lasting difference) and over the last hours (today's weather), and corrects the plan accordingly. Needs the solar power sensor."
               }
             },
             "solar_limit": {
@@ -1862,6 +1865,10 @@
     "solar_forecast_unused": {
       "title": "Solar forecast not used: no solar power sensor",
       "description": "HomeEMS has a solar forecast but no sensor for what the panels produce. It learns the house use from the grid meter and the battery, so any solar power behind the meter is already in it; adding the forecast would count the sun twice, or count sun that never reaches this meter. The plan therefore leaves the forecast out; a real surplus is still stored in the battery, it is measured at the meter. Do you have solar panels on this connection? Choose their power sensor under HomeEMS → Configure → Consumption and solar forecast. No panels here? Remove the solar forecast there."
+    },
+    "solar_source_empty": {
+      "title": "Solar forecast source left out: {names}",
+      "description": "{names} forecasts (almost) no sun while your other solar forecast does. A forecast service that stopped working would pull the forecast down, so HomeEMS leaves it out for now. Check that integration (its settings, an API key or a rate limit) or remove it under HomeEMS → Solar panels."
     }
   }
 }

@@ -343,7 +343,7 @@ async def _has_solar_platform(hass: HomeAssistant, domain: str) -> bool:
 
 
 async def build_solar(hass: HomeAssistant, conf: dict[str, Any]) -> SolarForecast:
-    sources = []
+    sources, names = [], []
     for entry_id in conf.get(CONF_SOLAR_ENTRIES) or []:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.state is not ConfigEntryState.LOADED:
@@ -358,13 +358,15 @@ async def build_solar(hass: HomeAssistant, conf: dict[str, Any]) -> SolarForecas
         blocks = blocks_from_energy_platform(data)
         if blocks:
             sources.append(blocks)
+            names.append(f"{integration.name}{f' ({entry.title})' if entry.title else ''}")
     for entity_id in conf.get(CONF_SOLAR_ENTITIES) or []:
         state = hass.states.get(entity_id)
         if state is not None:
             blocks = blocks_from_attributes(state.attributes)
             if blocks:
                 sources.append(blocks)
-    return SolarForecast(sources, conf.get(CONF_SOLAR_COMBINE) or "mean", float(conf.get(CONF_SOLAR_SCALE) or 1.0))
+                names.append(state.name or entity_id)
+    return SolarForecast(sources, conf.get(CONF_SOLAR_COMBINE) or "mean", float(conf.get(CONF_SOLAR_SCALE) or 1.0), names)
 
 
 # --------------------------------------------------------------------- history

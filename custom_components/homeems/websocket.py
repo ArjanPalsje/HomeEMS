@@ -180,7 +180,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "created": _ms(plan.created) if plan else None, "horizon_end": _ms(plan.horizon_end) if plan else None,
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
         "grid_w": _r(rt.grid_w), "free_current_a": _r(rt.free_current_a, 1),
-        "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2),
+        "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2), "savings_battery": _r(rt.savings_battery, 2), "savings_solar": _r(rt.savings_solar, 2),
         "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info(),
         "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads, "monitors": monitors,
         "slots": slots, "history": history, "tuning": rt.tuning_info(),

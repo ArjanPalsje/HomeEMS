@@ -4,7 +4,8 @@ Order (each step sees the loads of the previous steps):
 
 1. price slots with the household forecast and the solar forecast;
 2. loads that are already fixed (running appliances, locked starts);
-3. EV charging (cheapest slots before the departure time);
+3. EV charging (cheapest slots before the departure time); the solar surplus
+   the home battery takes is held for it first (unless a car has solar priority);
 4. waiting appliance jobs (cheapest start before their deadline);
 5. flexible loads (heating, cooling, hot water, daily switched loads);
 6. the home battery schedule (dynamic programming) on top of all of that.
@@ -34,6 +35,7 @@ class EVInput:
     key: str
     request: EVPlanRequest
     protected: bool = True
+    solar_priority: bool = False  # the sun goes to this car before the home battery
 
 
 @dataclass(slots=True)
@@ -138,20 +140,33 @@ def make_plan(
     for a in appliances:
         if a.locked and a.job.planned_start is not None:
             _add_run(slots, a.key, a.profile, a.job.planned_start, a.protected)
-    # 3. EVs; with the battery first, around the room its grid charging takes (planned without the cars)
-    reserve: list[float] = [0.0] * len(slots)
+    # 3. EVs; with the battery first, around the room its grid charging takes (planned without the cars), and
+    #    the sun goes to the home battery first: a car only gets the surplus the battery does not take
+    reserve: list[float] = [0.0] * len(slots)  # the battery's grid charging
+    sun_reserve: list[float] = [0.0] * len(slots)  # the sun the battery takes
     ev_top = sum(ev.request.max_power_w for ev in evs)
     tight = any(s.load_w + s.fixed_load_w + ev_top + (battery.max_charge_w if battery else 0.0) > max_import + s.solar_w
                 for s in slots)
-    if cfg.battery_first and battery is not None and evs and tight:  # only when they do not both fit anyway
+    grid_first = cfg.battery_first and tight  # only when they do not both fit anyway
+    sunny = any(s.solar_w > s.load_w + s.fixed_load_w + 50 for s in slots)
+    sun_first = sunny and any(not ev.solar_priority for ev in evs)
+    if battery is not None and evs and (grid_first or sun_first):
         first = optimise([replace(s, loads=dict(s.loads)) for s in slots], battery, max_import, grid.max_export_w)
         if first.valid:
-            by_start = {d.start: d.grid_charge_w for d in first.dispatch}
-            reserve = [max(0.0, by_start.get(s.start, 0.0)) for s in slots]
+            by_start = {d.start: d for d in first.dispatch}
+            if grid_first:
+                reserve = [max(0.0, by_start[s.start].grid_charge_w) if s.start in by_start else 0.0 for s in slots]
+            if sun_first:
+                sun_reserve = [max(0.0, by_start[s.start].solar_charge_w) if s.start in by_start else 0.0 for s in slots]
     for s, r in zip(slots, reserve):
         s.fixed_load_w += r
     for ev in evs:
+        held = [0.0 if ev.solar_priority else r for r in sun_reserve]
+        for s, r in zip(slots, held):
+            s.solar_w -= r
         plan = plan_ev(slots, ev.request, max_import)
+        for s, r in zip(slots, held):
+            s.solar_w += r
         result.ev[ev.key] = plan
         for s, w in zip(slots, plan.power_by_slot):
             if w <= 0:

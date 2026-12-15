@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 MAX_DAYS = 800  # a little over two years: this year and the whole of last year
-KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "net", "nimp", "nearn", "nexp", "ncost",
+KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "ssav", "net", "nimp", "nearn", "nexp", "ncost",
         "neg_s", "cut_s")
 H = 3_600_000.0  # W·s per kWh
 
@@ -62,6 +62,9 @@ class EnergyLedger:
                 return g * (import_price if g > 0 else ep)
 
             d["sav"] += (cost(without) - cost(grid_w)) * dt / H
+            # the solar panels: what the grid would have cost without them (and the battery), minus without the battery
+            if solar_w is not None:
+                d["ssav"] += (cost(without + sol) - cost(without)) * dt / H
             if export_nonet is not None:
                 d["net"] += exp_kwh * (ep - export_nonet)  # what net metering gave above the export price without it
             if import_price < 0 or ep < 0:
@@ -153,6 +156,7 @@ class EnergyLedger:
 def _derived(t: dict) -> dict:
     """Net cost, self-sufficiency and the share of the solar energy used at home."""
     t["net_cost"] = t.get("cost", 0.0) - t.get("rev", 0.0)
+    t["tsav"] = t.get("sav", 0.0) + t.get("ssav", 0.0)  # saved in all: battery and solar panels
     use, sol, imp, exp = t.get("use", 0.0), t.get("sol", 0.0), t.get("imp", 0.0), t.get("exp", 0.0)
     t["self_suff"] = max(0.0, min(1.0, 1 - imp / use)) if use > 0.05 else None
     t["self_use"] = max(0.0, min(1.0, 1 - exp / sol)) if sol > 0.05 else None

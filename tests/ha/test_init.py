@@ -1554,3 +1554,35 @@ async def test_each_tag_is_a_car_with_its_own_state_of_charge(hass: HomeAssistan
                if x.translation_key == "vehicle_soc" and x.config_subentry_id == tesla.subentry_id)
     assert float(hass.states.get(ent).state) == pytest.approx(52.0)
     assert ch.energy_needed_kwh() == pytest.approx((ch.target_soc - 52.0) / 100 * 50 / 1.0)
+
+
+async def test_solar_learning_battery_sun_room_and_solar_savings(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                   freezer: FrozenDateTimeFactory) -> None:
+    """The forecast is corrected by what the panels made, the battery keeps its room for the sun before a car
+    without solar priority, and the savings count the panels as well."""
+    from custom_components.homeems.core.solar import SolarForecast
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.conf = {**rt.conf, "solar_power_entity": "sensor.solar"}
+    now = time.time()
+    for k in range(7):  # a week: the panels make 30 % more than forecast
+        for q in range(16):
+            rt.solar_learner.observe(f"2020-01-0{k + 1}", now - (8 - k) * 86400 + q * 900, 1000.0, 1300.0)
+    fc = rt._prepare_solar(SolarForecast([[(now + 86400, now + 90000, 1000.0)]], names=["A"]), now)
+    assert abs(fc.mean_power(now + 86400, now + 87300) - 1300.0) < 1.0
+    assert abs(rt._solar_raw.mean_power(now + 86400, now + 87300) - 1000.0) < 1e-6
+    assert rt.tuning_info()["solar"]["days"] == 7
+    rt.conf["solar_learn"] = False
+    fc = rt._prepare_solar(SolarForecast([[(now + 86400, now + 90000, 1000.0)]]), now)
+    assert fc.mean_power(now + 86400, now + 87300) == 1000.0
+    # the home battery's room for the sun: nothing while control is off
+    assert rt._battery_sun_room(0.0) == 0.0
+    # the savings: the panels too
+    rt.import_price, rt.export_price = 0.30, 0.05
+    before_s = rt.savings_solar
+    hass.states.async_set("sensor.solar", "2000", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    rt._bookkeeping(now, 3600.0, -500.0, 1000.0)
+    assert abs(rt.savings_solar - before_s - (0.5 * 0.30 + 1.5 * 0.05)) < 1e-3
+    assert abs(rt.savings_total - rt.savings_battery - rt.savings_solar) < 1e-9

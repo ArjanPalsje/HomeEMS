@@ -619,9 +619,25 @@ function wireView(card) {
     }, { passive: false });
   }
 }
+// the scroll position (ms from the standard window), shared by the plan and the schedule while the page is open
+const PanSync = {
+  v: 0,
+  set(src, v, final) { this.v = v; window.dispatchEvent(new CustomEvent('homeems-pan', { detail: { src, final } })); },
+};
 const viewMixin = cls => class extends cls {
-  connectedCallback() { super.connectedCallback(); this._onView = () => this.rerender(); window.addEventListener('homeems-view', this._onView); }
-  disconnectedCallback() { super.disconnectedCallback(); window.removeEventListener('homeems-view', this._onView); }
+  connectedCallback() {
+    this._pan = PanSync.v;
+    super.connectedCallback();
+    this._onView = () => this.rerender(); window.addEventListener('homeems-view', this._onView);
+    this._onPan = ev => {
+      if (ev.detail.src === this || !this.data) return;
+      this._pan = PanSync.v;
+      if (ev.detail.final) this.rerender();
+      else if (!this._panRaf) this._panRaf = requestAnimationFrame(() => { this._panRaf = 0; if (this.data && !this._table) this._draw(this.data, new Fmt(this._hass, this.data)); });
+    };
+    window.addEventListener('homeems-pan', this._onPan);
+  }
+  disconnectedCallback() { super.disconnectedCallback(); window.removeEventListener('homeems-view', this._onView); window.removeEventListener('homeems-pan', this._onPan); }
   get hours() { return PlanView.zoom() || Number(this._config.hours) || 12; }
   extraKey() { return PlanView.key(); }
 };
@@ -952,39 +968,55 @@ class HomeEMSBase extends HTMLElement {
   }
   rerender() { this._key = null; this._render(); }
   // scroll a time chart: the buttons move half a window, dragging (or swiping) and a sideways wheel follow the pointer
-  _wirePan(d, hours) {
-    const t = timeline(d, hours, this._pan), span = t.x1 - t.x0, sr = this.shadowRoot;
-    const go = v => { this._pan = Math.round(v / 900000) * 900000; this._hovering = false; this.rerender(); };
-    for (const b of sr.querySelectorAll('.pan button')) b.onclick = () => { const k = Number(b.dataset.pan); go(k ? t.pan + k * span / 2 : 0); };
+  // scroll a time chart: the buttons move half a window; dragging (or swiping) and a sideways wheel move the chart
+  // along with the pointer, redrawn as it goes (``redraw``); the plan and the schedule scroll together
+  _wirePan(d, hours, redraw) {
+    const sr = this.shadowRoot, t = timeline(d, hours, this._pan), span = t.x1 - t.x0;
+    const setPan = (v, final) => {
+      const pan = timeline(d, hours, v).pan;
+      this._pan = final ? Math.round(pan / 900000) * 900000 : pan;
+      PanSync.set(this, this._pan, final);
+      if (final) { this._hovering = false; this.rerender(); return; }
+      if (!this._panRaf) this._panRaf = requestAnimationFrame(() => { this._panRaf = 0; if (redraw) redraw(); });
+    };
+    for (const b of sr.querySelectorAll('.pan button')) b.onclick = () => { const k = Number(b.dataset.pan); setPan(k ? t.pan + k * span / 2 : 0, true); };
     const svg = sr.getElementById('svg');
-    if (!svg || (t.back < 60000 && t.fwd < 60000)) return;
+    if (!svg || svg._panWired || (t.back < 60000 && t.fwd < 60000)) return;
+    svg._panWired = true;
     svg.style.touchAction = 'pan-y';
-    svg.parentElement.style.overflow = 'hidden';
-    const msPerPx = () => span / Math.max(1, svg.getBoundingClientRect().width * 0.9);
-    const show = dx => { svg.style.transform = dx ? `translateX(${dx}px)` : ''; };
-    let sx = null, dx = 0, pid = null;
-    svg.addEventListener('pointerdown', ev => { if (ev.button) return; sx = ev.clientX; dx = 0; pid = ev.pointerId; });
+    svg.style.userSelect = 'none';
+    // the drawing area is about 90% of the width: a pixel dragged is that much time
+    const msPerPx = () => (timeline(d, hours, this._pan).x1 - timeline(d, hours, this._pan).x0) / Math.max(1, svg.getBoundingClientRect().width * 0.9);
+    let sx = null, p0 = 0, pid = null, moved = false;
+    svg.addEventListener('pointerdown', ev => { if (ev.button) return; sx = ev.clientX; p0 = this._pan || 0; pid = ev.pointerId; moved = false; });
     svg.addEventListener('pointermove', ev => {
       if (sx == null || ev.pointerId !== pid) return;
-      dx = ev.clientX - sx;
-      if (Math.abs(dx) > 6) { if (!svg.hasPointerCapture(pid)) svg.setPointerCapture(pid); svg.style.cursor = 'grabbing'; show(dx); }
+      const dx = ev.clientX - sx;
+      if (!moved && Math.abs(dx) <= 6) return;
+      if (!moved) { moved = true; this._panning = true; this._hovering = true; try { svg.setPointerCapture(pid); } catch (e) { /* pointer already gone */ } svg.style.cursor = 'grabbing'; }
+      setPan(p0 - dx * msPerPx(), false);
     });
     const end = ev => {
-      if (sx == null) return;
-      sx = null; svg.style.cursor = ''; show(0);
-      if (ev.type === 'pointerup' && Math.abs(dx) > 6) go(t.pan - dx * msPerPx());
+      if (sx == null || ev.pointerId !== pid) return;
+      sx = null; svg.style.cursor = ''; this._panning = false;
+      if (moved) setPan(this._pan, true);
     };
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
-    let acc = 0, timer = null;
+    let timer = null;
     svg.addEventListener('wheel', ev => {
-      if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return; // only sideways: the page keeps its vertical scroll
+      // sideways only (a touchpad, shift + wheel): the page keeps its vertical scroll; ctrl + wheel zooms
+      const dxw = ev.deltaX || (ev.shiftKey ? ev.deltaY : 0);
+      if (ev.ctrlKey || !dxw || Math.abs(ev.deltaX) < Math.abs(ev.deltaY) && !ev.shiftKey) return;
       ev.preventDefault();
-      acc += ev.deltaX; show(-acc);
+      // a mouse wheel moves a notch (about 100 px) at a time: a tenth of the window per notch, a touchpad follows the finger
+      const px = ev.deltaMode === 1 ? dxw * 16 : dxw;
+      const step = Math.abs(px) >= 50 ? Math.sign(px) * span / 10 : px * msPerPx();
+      setPan((this._pan || 0) + step, false);
       clearTimeout(timer);
-      timer = setTimeout(() => { const a = acc; acc = 0; show(0); go(t.pan + a * msPerPx()); }, 180);
+      timer = setTimeout(() => setPan(this._pan, true), 250);
     }, { passive: false });
   }
-  hover(on) { this._hovering = on; if (!on && this._pendingRender) { this._pendingRender = false; this._render(); } }
+  hover(on) { if (!on && this._panning) return; this._hovering = on; if (!on && this._pendingRender) { this._pendingRender = false; this._render(); } }
   // true when an hour label at t would overlap the day label of the midnight before it
   _nearDay(t, X, f) {
     for (let k = 1; k <= 24; k++) {
@@ -1236,7 +1268,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
   afterRender(d, f) {
     const btn = this.shadowRoot.getElementById('tbl');
     if (btn) btn.onclick = () => { this._table = !this._table; this.rerender(); };
-    if (!this._table) { this._draw(d, f); this._wirePan(d, this.hours); wireView(this); }
+    if (!this._table) { this._draw(d, f); this._wirePan(d, this.hours, () => this._draw(d, f)); wireView(this); }
   }
   _tableHtml(slots, d, f) {
     const rows = slots.map(s => `<tr><td>${esc(f.when(s.s, d.now))}${s.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}</td>
@@ -1524,11 +1556,14 @@ class HomeEMSScheduleCard extends viewMixin(HomeEMSBase) {
       <div class="wrap"><svg id="svg"></svg><div class="tip" id="tip"></div></div>`;
   }
   afterRender(d, f) {
+    this._draw(d, f);
+    this._wirePan(d, this.hours, () => this._draw(d, f));
+    wireView(this);
+  }
+  _draw(d, f) {
     const svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
     const { x0, x1, slots } = timeline(d, this.hours, this._pan);
     if (!svg) return;
-    this._wirePan(d, this.hours);
-    wireView(this);
     const hide = PlanView.hidden(), shown = id => !hide.has('dev:' + id);
     const p = this.pal, ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
     const W = Math.max(280, this.clientWidth - 32), labelW = Math.min(130, W * 0.28), R = 8, iw = W - labelW - R;
@@ -1611,7 +1646,11 @@ class HomeEMSScheduleCard extends viewMixin(HomeEMSBase) {
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', f.s('schedule_title'));
     svg.innerHTML = parts.join('');
+    this._tipState = { W, H, items, rowH };
+    if (svg._tipWired) return; // the listeners stay on the svg; each drawing leaves what they need in _tipState
+    svg._tipWired = true;
     svg.addEventListener('mousemove', ev => {
+      const { W, H, items, rowH } = this._tipState;
       const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width, my = (ev.clientY - r.top) * H / r.height;
       const it = items.find(o => mx >= o.x - 3 && mx <= o.x + o.w + 3 && my >= o.y && my <= o.y + rowH);
       if (!it) { tip.style.display = 'none'; return; }

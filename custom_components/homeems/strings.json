@@ -409,7 +409,8 @@
           "cover_up3": "Roller shutter: right window upstairs",
           "display_grid": "Grid in the overview",
           "display_solar": "Solar in the overview",
-          "display_battery": "Battery in the overview"
+          "display_battery": "Battery in the overview",
+          "debug_tab": "Show the debug tab"
         },
         "data_description": {
           "house_style": "The house drawn on the overview.",
@@ -420,7 +421,8 @@
           "cover_up3": "Only for a semi-detached house (three windows upstairs).",
           "display_grid": "Combined: the calibrated meter plus what the fast meter moved since (what the control uses). Calibrated: only the calibrated meter. Fast: only the fast meter (the calibrated one when there is none).",
           "display_solar": "Which meter of the solar panels the overview shows; as for the grid.",
-          "display_battery": "Which meter of the battery the overview shows; as for the grid."
+          "display_battery": "Which meter of the battery the overview shows; as for the grid.",
+          "debug_tab": "Adds a Debug tab to the HomeEMS panel: every sensor with its value and what looks wrong, the flow of energy, the control's settings and state, and a log."
         }
       }
     },

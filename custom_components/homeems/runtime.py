@@ -44,7 +44,7 @@ from .adapters.sources import (
 from .const import (
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED,
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, CONF_DEBUG_TAB,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -81,6 +81,7 @@ from .core.battery_control import (
 from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_health import BatteryHealth
 from .core.solar import SolarForecast, SolarLearner
+from .debug import DebugMonitor
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.grid_guard import GridGuard
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
@@ -510,6 +511,7 @@ class HomeEMSRuntime:
         self.solar_learner = SolarLearner()  # the solar forecast against what the panels produced
         self._solar_raw: SolarForecast | None = None  # the forecast of the last plan, without the learned correction
         self._solar_dropped: list[str] = []
+        self.debug: DebugMonitor | None = DebugMonitor(self) if self.conf.get(CONF_DEBUG_TAB) else None
         # what was planned per quarter (start ts): the first plan that covered it, and the last one before it began
         self._plan_first: dict[int, dict] = {}
         self._plan_last: dict[int, dict] = {}
@@ -615,6 +617,8 @@ class HomeEMSRuntime:
 
     # ------------------------------------------------------------- lifecycle
     async def async_start(self) -> None:
+        if self.debug is not None:
+            self.debug.start()
         await self._restore()
         entities = self._watched_entities()
         if entities:
@@ -629,6 +633,8 @@ class HomeEMSRuntime:
         await self.async_plan()
 
     async def async_stop(self) -> None:
+        if self.debug is not None:
+            self.debug.stop()
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -786,6 +792,11 @@ class HomeEMSRuntime:
             except Exception:  # noqa: BLE001 - never let the loop die
                 _LOGGER.exception("HomeEMS control step failed")
                 self.status = "error"
+            if self.debug is not None:
+                try:
+                    self.debug.tick(time.time())
+                except Exception:  # noqa: BLE001 - the debug view must never stop the control
+                    _LOGGER.debug("Debug view failed", exc_info=True)
             if self._replan_requested and not self._planning:
                 self.entry.async_create_background_task(self.hass, self.async_plan(), f"{DOMAIN}_plan")
             elif time.time() - self.last_plan_t > _f(self.conf, CONF_PLAN_INTERVAL_S) and not self._planning:

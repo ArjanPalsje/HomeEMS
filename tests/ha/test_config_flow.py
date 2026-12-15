@@ -427,3 +427,34 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
             "switching": {}, "control": {}})
     assert result["type"] == "abort", result
     assert entry.subentries[charger.subentry_id].data["ev_capacity_kwh"] == 77
+
+
+async def test_subentry_car_tag_used_by_another_car(recorder_mock, hass: HomeAssistant) -> None:
+    """A tag can belong to one car only: a second car with it is refused; another tag is fine."""
+    from homeassistant.config_entries import ConfigSubentryData  # noqa: PLC0415
+
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1},
+                            subentries_data=[
+                                ConfigSubentryData(subentry_type="ev_charger", title="Driveway",
+                                                   data={"current_entity": "number.c"}, unique_id=None),
+                                ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None,
+                                                   data={"name": "Tesla", "vehicle_tag_entity": "select.goe_123_trx",
+                                                         "vehicle_tag": ["1", "3"], "ev_capacity_kwh": 75})])
+    entry.add_to_hass(hass)
+    hass.states.async_set("select.goe_123_trx", "null")
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "vehicle"), context={"source": "user"})
+    form = {"name": "Leaf", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": ["2", "3"], "ev_capacity_kwh": 40,
+            "ev_charge_efficiency": 0.9}
+    bad = await hass.config_entries.subentries.async_configure(result["flow_id"], form)
+    assert bad["errors"] == {"vehicle_tag": "tag_in_use"}
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(bad["flow_id"], {**form, "vehicle_tag": ["2"]})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # the car itself, saved again with its own tags: no error
+    tesla = next(s for s in entry.subentries.values() if s.title == "Tesla")
+    with _no_setup():
+        result = await entry.start_subentry_reconfigure_flow(hass, tesla.subentry_id)
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+            "name": "Tesla", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": ["1", "3"], "ev_capacity_kwh": 75,
+            "ev_charge_efficiency": 0.9})
+    assert result["type"] == "abort" and result["reason"] == "reconfigure_successful"

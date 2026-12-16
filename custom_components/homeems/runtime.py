@@ -478,6 +478,9 @@ class HomeEMSRuntime:
                     self.conf[key] = DEFAULTS[key]
             self.conf.update({k: v for k, v in solar.data.items() if k in SOLAR_KEYS})
         self.store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        # the energy per hour of every day (for the history tab): large, so apart and saved less often
+        self.day_store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.days")
+        self._days_saved = 0.0
         self.grid = GridConnection(
             phases=int(self.conf[CONF_PHASES]),
             fuse_a=_f(self.conf, CONF_FUSE_A),
@@ -2716,9 +2719,10 @@ class HomeEMSRuntime:
             if w:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
         dev_w = sum(max(0.0, w) for _sid, w in devices if w)
-        self.ledger.add(dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat(), dt, ctl_grid, ctl_bat,
+        local = dt_util.as_local(dt_util.utc_from_timestamp(now))
+        self.ledger.add(local.date().isoformat(), dt, ctl_grid, ctl_bat,
                         solar_raw, self.import_price, self.export_price,
-                        self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited)
+                        self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited, hour=local.hour)
         if self.active and self.pv_limited:
             h["cut"] = True  # the panels were limited: this quarter says nothing about the forecast
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
@@ -3373,6 +3377,104 @@ class HomeEMSRuntime:
             return self.ledger.month(int(period[:4]), int(period[5:7]))
         return self.ledger.year(int(period[:4]))
 
+    async def day_report(self, day: str) -> dict:
+        """One day for the history tab: the totals HomeEMS counted and its energy per hour. A day HomeEMS has no hours
+        of (before it kept them, or before it was installed) is read from the recorder's hourly statistics of the
+        configured sensors, as far as they go back: then without money, and an hour nets import and export."""
+        from .core.report import HOUR_KEYS, _derived  # noqa: PLC0415
+
+        out = self.ledger.day(day)
+        source = "ems" if out and out.get("hours") else None
+        if source is None:
+            rec = await self._day_from_recorder(day)
+            if rec is not None:
+                source = "recorder"
+                if out is None:  # nothing counted that day: the totals are the sum of the hours
+                    out = _derived({k: sum(rec[k]) for k in HOUR_KEYS} | {"t": 0.0})
+                    out["dev"] = {sid: sum(v) for sid, v in rec["dev"].items()}
+                out["hours"] = rec
+        names = self.device_names()
+        kinds = {sid: k for k, group in (("charger", self.chargers), ("appliance", self.appliances), ("load", self.loads),
+                                         ("monitor", self.monitors)) for sid in group}
+        days = sorted(self.ledger.days)
+        return {"day": day, "first": days[0] if days else None, "source": source, "data": out,
+                "devices": [{"id": sid, "name": names.get(sid, sid), "kind": kinds.get(sid)} for sid in (out or {}).get("dev") or {}],
+                "has_solar": self.ledger.has_solar or bool(self.conf.get(CONF_SOLAR_POWER)), "has_battery": self.battery is not None}
+
+    async def _day_series(self, day: str, period: str) -> list[tuple[float, dict]] | None:
+        """The configured sensors' mean power per ``period`` (``5minute`` or ``hour``) over a local day, with HomeEMS's
+        signs: ``[(ts, {"grid": + import, "sol", "bat": + charging, "use", "dev": {id: W}})]``."""
+        from datetime import date as _date  # noqa: PLC0415
+
+        try:
+            d0 = _date.fromisoformat(day)
+        except ValueError:
+            return None
+        start, end = dt_util.start_of_local_day(d0), dt_util.start_of_local_day(d0 + timedelta(days=1))
+        grid = self.conf.get(CONF_GRID_POWER)
+        if not grid:
+            return None
+        solar = self.conf.get(CONF_SOLAR_POWER)
+        bc = self.battery.conf if self.battery is not None else {}
+        devs = {c.subentry_id: c.conf.get(CONF_CHARGER_POWER) for c in self.chargers.values()}
+        devs |= {x.subentry_id: x.conf.get(CONF_POWER_ENTITY) for g in (self.appliances, self.loads, self.monitors) for x in g.values()}
+        devs = {k: v for k, v in devs.items() if v}
+        ids = [grid, solar, bc.get(CONF_BATTERY_POWER), bc.get(CONF_CHARGE_POWER), bc.get(CONF_DISCHARGE_POWER), *devs.values()]
+        stats = await hourly_means(self.hass, [i for i in ids if i], start, end, period)
+        if not stats.get(grid):
+            return None
+
+        def at(ent: str | None, ts: float) -> float:
+            return (stats.get(ent) or {}).get(ts, 0.0) if ent else 0.0
+
+        out = []
+        for ts in sorted(stats[grid]):
+            g = stats[grid][ts] * (-1 if self.conf.get(CONF_GRID_POWER_INVERT) else 1)
+            sol = max(0.0, at(solar, ts))
+            if bc.get(CONF_BATTERY_POWER):
+                b = at(bc[CONF_BATTERY_POWER], ts) * (-1 if bc.get(CONF_BATTERY_POWER_INVERT) else 1)
+            else:
+                b = at(bc.get(CONF_CHARGE_POWER), ts) - at(bc.get(CONF_DISCHARGE_POWER), ts)
+            out.append((ts, {"grid": g, "sol": sol, "bat": b, "use": max(0.0, g + sol - b),
+                             "dev": {sid: max(0.0, at(e, ts)) for sid, e in devs.items() if stats.get(e)}}))
+        return out
+
+    async def _day_from_recorder(self, day: str) -> dict | None:
+        rows = await self._day_series(day, "hour")
+        if not rows:
+            return None
+        hours: dict = {k: [0.0] * 24 for k in ("imp", "exp", "sol", "bin", "bout", "use")}
+        hours["dev"] = {}
+        for ts, r in rows:
+            h = dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour
+            for k, w in (("imp", max(0.0, r["grid"])), ("exp", max(0.0, -r["grid"])), ("sol", r["sol"]), ("bin", max(0.0, r["bat"])),
+                         ("bout", max(0.0, -r["bat"])), ("use", r["use"])):
+                hours[k][h] += w / 1000
+            for sid, w in r["dev"].items():
+                hours["dev"].setdefault(sid, [0.0] * 24)[h] += w / 1000
+        return hours
+
+    async def day_power(self, day: str) -> dict:
+        """The power over a day for the history tab: per 5 minutes while the recorder still has those (about 10
+        days), else per hour; mean W with HomeEMS's signs."""
+        step, rows = 300, await self._day_series(day, "5minute")
+        if not rows:
+            # the sensors keep no statistics (or the recorder is off): HomeEMS's own quarters of the last two days
+            rows = [(q["s"], {"grid": q["grid"], "sol": max(0.0, q.get("solar") or 0.0), "bat": q.get("bat") or 0.0,
+                              "use": max(0.0, q["grid"] + max(0.0, q.get("solar") or 0.0) - (q.get("bat") or 0.0)),
+                              "dev": {k: max(0.0, v) for k, v in (q.get("loads") or {}).items()}})
+                    for q in self.history if q.get("grid") is not None
+                    and dt_util.as_local(dt_util.utc_from_timestamp(q["s"])).date().isoformat() == day]
+            step = 900
+        if not rows:
+            step, rows = 3600, await self._day_series(day, "hour")
+        rows = rows or []
+        devs = sorted({sid for _ts, r in rows for sid in r["dev"]})
+        r1 = lambda v: round(v, 1)  # noqa: E731
+        return {"day": day, "step": step, "t": [int(ts * 1000) for ts, _r in rows],
+                **{k: [r1(r[k]) for _ts, r in rows] for k in ("grid", "sol", "bat", "use")},
+                "dev": {sid: [r1(r["dev"].get(sid, 0.0)) for _ts, r in rows] for sid in devs}}
+
     def report_pdf(self, period: str) -> bytes:
         return self.report_job(period)()
 
@@ -3617,7 +3719,11 @@ class HomeEMSRuntime:
         self.savings_total = self.savings_battery + self.savings_solar
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
         self.ledger.restore(data.get("ledger") or {})
-        self.ledger.seed(self.history, lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat())
+        self.ledger.restore_hours(await self.day_store.async_load() or {})
+        tz_day = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()  # noqa: E731
+        tz_hour = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour  # noqa: E731
+        self.ledger.seed(self.history, tz_day, tz_hour)
+        self.ledger.seed_hours(self.history, tz_day, tz_hour)
         self.pv_peak_w = float(data.get("pv_peak_w", 0.0))
         self.pv_limited = bool(data.get("pv_limited", False))
         self.pv_restore = data.get("pv_restore") if self.pv_limited else None
@@ -3798,9 +3904,19 @@ class HomeEMSRuntime:
 
     async def _save(self) -> None:
         await self.store.async_save(self._data())
+        await self._save_days(force=True)
+
+    async def _save_days(self, force: bool = False) -> None:
+        """The hours of the days: at most every 15 minutes (and when stopping)."""
+        if not self.ledger.hours_changed or (not force and time.time() - self._days_saved < 900):
+            return
+        self.ledger.hours_changed = False
+        self._days_saved = time.time()
+        await self.day_store.async_save(self.ledger.hours_dict())
 
     async def _async_save_periodic(self, _now: datetime | None = None) -> None:
         self._schedule_save()
+        await self._save_days()
 
     # ------------------------------------------------------------- setters used by entities/services
     async def async_set_active(self, active: bool) -> None:

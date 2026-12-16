@@ -102,20 +102,17 @@ class EvNotifier:
     def to_dict(self) -> dict:
         return {"tag_people": self.tag_people, "prefs": self.prefs, "seen": self.seen}
 
-    def set_people(self, charger_id: str, tag: str, people: list[str], by: str | None = None) -> None:
-        """Link a tag to persons. Anyone may be added; only oneself may be taken off (``by``: the person asking; None:
-        no check), so nobody can switch off someone else's notifications."""
+    def link(self, charger_id: str, tag: str, person: str, linked: bool) -> None:
+        """A person links a tag to themselves, or unlinks it (and with that, their choices of it)."""
         key = tag_key(charger_id, tag)
-        people = sorted({p for p in people if p.startswith("person.")})
-        if any(p not in people and p != by for p in self.tag_people.get(key, [])) and by is not None:
-            raise PermissionError("not_yours")
+        people = set(self.tag_people.get(key, []))
+        (people.add if linked else people.discard)(person)
         if people:
-            self.tag_people[key] = people
+            self.tag_people[key] = sorted(people)
         else:
             self.tag_people.pop(key, None)
-        for p, tags in self.prefs.items():  # no longer linked: no more messages of that tag
-            if p not in people:
-                tags.pop(key, None)
+        if not linked:
+            self.prefs.get(person, {}).pop(key, None)
 
     def set_prefs(self, person: str, charger_id: str, tag: str, events: list[str]) -> None:
         key = tag_key(charger_id, tag)

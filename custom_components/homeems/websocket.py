@@ -357,14 +357,14 @@ def _person_of(hass: HomeAssistant, user_id: str | None) -> str | None:
 
 
 def notify_payload(rt: HomeEMSRuntime, user_id: str | None) -> dict:
-    """Per charger its tags (of its cars, seen there, or linked), the persons linked to each, and what the person of
-    this user wants to hear of them."""
+    """Per charger its tags (of its cars, seen there, or linked) and, for the person of this user only, whether a tag is
+    theirs and what they want to hear of it: nobody sees who else is linked to a tag or what they chose."""
     from .ev_notify import tag_key  # noqa: PLC0415
 
     n = rt.notifier
     me = _person_of(rt.hass, user_id)
-    persons = [{"id": s.entity_id, "name": s.attributes.get("friendly_name") or s.entity_id}
-               for s in sorted(rt.hass.states.async_all("person"), key=lambda x: str(x.attributes.get("friendly_name") or x.entity_id))]
+    st = rt.hass.states.get(me) if me else None
+    name = (st.attributes.get("friendly_name") if st else None) or me
     chargers = []
     for cid, ch in rt.chargers.items():
         cars = [v for v in rt.vehicles.values() if v.charger_id in (None, cid)]
@@ -377,11 +377,10 @@ def notify_payload(rt: HomeEMSRuntime, user_id: str | None) -> dict:
         for t in tags:
             key = tag_key(cid, t)
             car = next((v.name for v in cars if v.has_tag(t)), None)
-            people = n.tag_people.get(key, [])
-            rows.append({"tag": t, "car": car, "people": people,
-                         "mine": n.prefs.get(me, {}).get(key, []) if me and me in people else None})
+            linked = bool(me) and me in n.tag_people.get(key, [])
+            rows.append({"tag": t, "car": car, "linked": linked, "mine": n.prefs.get(me, {}).get(key, []) if linked else None})
         chargers.append({"id": cid, "name": ch.name, "tags": rows})
-    return {"me": me, "phones": n.phones(me) if me else [], "persons": persons, "chargers": chargers, "events": list(EV_EVENTS)}
+    return {"me": me, "name": name, "phones": n.phones(me) if me else [], "chargers": chargers, "events": list(EV_EVENTS)}
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ev_notify", vol.Optional("entry_id"): str})
@@ -394,28 +393,24 @@ def ws_ev_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     connection.send_result(msg["id"], notify_payload(rt, connection.user.id if connection.user else None))
 
 
-@websocket_api.require_admin
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/ev_tag_people", vol.Optional("entry_id"): str,
     vol.Required("charger"): str, vol.Required("tag"): vol.All(str, vol.Length(min=1, max=64)),
-    vol.Required("people"): [str],
+    vol.Required("linked"): bool,
 })
 @callback
 def ws_ev_tag_people(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Link a tag of a charger to persons (an empty list: to nobody)."""
+    """This user's person: this tag is theirs (or no longer)."""
     rt = _entry_rt(hass, msg)
     if rt is None or msg["charger"] not in rt.chargers:
         connection.send_error(msg["id"], "not_found", "Unknown charger")
         return
-    if any(hass.states.get(p) is None or not p.startswith("person.") for p in msg["people"]):
-        connection.send_error(msg["id"], "invalid_format", "Unknown person")
+    me = _person_of(hass, connection.user.id if connection.user else None)
+    if me is None:
+        connection.send_error(msg["id"], "no_person", "This user is not a person in Home Assistant")
         return
-    try:
-        # only oneself can be taken off a tag: nobody switches off someone else's notifications
-        rt.notifier.set_people(msg["charger"], msg["tag"], msg["people"], by=_person_of(hass, connection.user.id if connection.user else None) or "")
-    except PermissionError:
-        connection.send_error(msg["id"], "not_yours", "Only that person can take themselves off this tag")
-        return
+    # each person links or unlinks only themselves: nobody switches someone else's notifications on or off
+    rt.notifier.link(msg["charger"], msg["tag"], me, msg["linked"])
     rt._schedule_save()
     connection.send_result(msg["id"], notify_payload(rt, connection.user.id if connection.user else None))
 

@@ -1769,16 +1769,19 @@ async def test_push_notifications_per_person_and_tag(hass: HomeAssistant, freeze
     hass.services.async_register("notify", "mobile_app_anna", _capture)
     rt.notifier.phones = lambda person: ["mobile_app_anna"] if person == "person.anna" else []
     n = rt.notifier
-    n.set_people(ch.subentry_id, "1", ["person.anna", "person.bob"])
+    n.link(ch.subentry_id, "1", "person.anna", True)
+    n.link(ch.subentry_id, "1", "person.bob", True)
     n.set_prefs("person.anna", ch.subentry_id, "1", ["connect", "disconnect", "power"])
     with pytest.raises(ValueError):
         n.set_prefs("person.anna", ch.subentry_id, "9", ["connect"])  # not linked to her
     # the dashboard: the tag with its car, both persons, and what Anna chose
     data = notify_payload(rt, "u-anna")
     row = next(t for t in data["chargers"][0]["tags"] if t["tag"] == "1")
-    assert data["me"] == "person.anna" and row["car"] == "Tesla" and row["people"] == ["person.anna", "person.bob"]
-    assert row["mine"] == ["connect", "disconnect", "power"]
-    assert notify_payload(rt, "u-bob")["chargers"][0]["tags"][0]["mine"] == []
+    assert data["me"] == "person.anna" and row == {"tag": "1", "car": "Tesla", "linked": True, "mine": ["connect", "disconnect", "power"]}
+    # nobody sees who else has a tag, or what they chose
+    import json as _json
+    bob = notify_payload(rt, "u-bob")
+    assert bob["chargers"][0]["tags"][0]["mine"] == [] and "person.anna" not in _json.dumps(bob) and "Anna" not in _json.dumps(bob)
 
     t = time.time() + 100
     ch.connected, ch.current_a, ch.session_kwh = False, 0.0, 0.0
@@ -1803,11 +1806,8 @@ async def test_push_notifications_per_person_and_tag(hass: HomeAssistant, freeze
     rt._notify_charger(t + 90, ch)
     await hass.async_block_till_done()
     assert len(sent) == 3 and "4.2 kWh" in sent[2]["message"] and "Tesla" in sent[2]["message"] and "unplugged" in sent[2]["message"]
-    # nobody takes someone else off a tag (that would switch off their notifications); oneself, yes
-    with pytest.raises(PermissionError):
-        n.set_people(ch.subentry_id, "1", ["person.bob"], by="person.bob")  # Bob would take Anna off
-    n.set_people(ch.subentry_id, "2", ["person.anna"], by="person.bob")  # adding someone is fine
-    # Bob chose nothing: no phone of his was ever asked; a tag unlinked: Anna's choice goes too
-    n.set_people(ch.subentry_id, "1", ["person.bob"], by="person.anna")
+    # unlinking oneself takes one's choices with it; the others stay
+    n.link(ch.subentry_id, "1", "person.anna", False)
+    n.link(ch.subentry_id, "2", "person.anna", True)
     assert "person.anna" not in n.tag_people[f"{ch.subentry_id}|1"] and f"{ch.subentry_id}|1" not in n.prefs["person.anna"]
     assert rt._data()["notify"]["tag_people"] == {f"{ch.subentry_id}|1": ["person.bob"], f"{ch.subentry_id}|2": ["person.anna"]}

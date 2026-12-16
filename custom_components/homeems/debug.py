@@ -342,6 +342,6 @@ class DebugMonitor:
         nodes = self.nodes(now, rows)
         return {
             "now": now, "nodes": nodes, "sensors": rows, "checks": self.rt.sensor_checks(),
-            "control": self.control(now), "log": list(self.log)[::-1],
+            "control": self.control(now), "log": list(self.log)[::-1], "meters": self.rt.autoconf_info(),
             "logger_level": logging.getLevelName(logging.getLogger(LOGGER_NAME).getEffectiveLevel()).lower(),
         }

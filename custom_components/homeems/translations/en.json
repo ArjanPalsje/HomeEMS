@@ -224,7 +224,8 @@
           "grid_fast_delay_s": "Delay of the fast meter",
           "phase_current_entities": "Phase currents (accurate)",
           "phase_current_fast_entities": "Phase currents (fast)",
-          "voltage_entity": "Voltage sensor"
+          "voltage_entity": "Voltage sensor",
+          "auto_delays": "Learn the delays"
         },
         "data_description": {
           "grid_delay_s": "Time between a real change and the meter reporting it.",
@@ -232,7 +233,8 @@
           "grid_fast_power_entity": "Optional meter on the same connection that updates quickly (e.g. 10×/s). Used to detect changes; the accurate meter stays the reference.",
           "phase_current_entities": "One sensor per phase, in phase order.",
           "phase_current_fast_entities": "Same order as the accurate phase currents.",
-          "grid_fast_invert": "Turn on when the fast meter counts the other way than the calibrated one: it must show import as positive after this setting. A wrong sign makes the fast correction push the wrong way."
+          "grid_fast_invert": "Turn on when the fast meter counts the other way than the calibrated one: it must show import as positive after this setting. A wrong sign makes the fast correction push the wrong way.",
+          "auto_delays": "HomeEMS measures how many seconds each slow (calibrated) meter lags its fast meter (grid, solar, battery) and uses that. The delays below are then only the starting point. Shown under Insights › Self-learning and sensors."
         },
         "description": "Optionally add a fast meter next to the accurate one. HomeEMS uses the fast meter to detect changes and the accurate meter for precise control."
       },
@@ -423,7 +425,7 @@
           "display_grid": "Combined: the calibrated meter plus what the fast meter moved since (what the control uses). Calibrated: only the calibrated meter. Fast: only the fast meter (the calibrated one when there is none).",
           "display_solar": "Which meter of the solar panels the overview shows; as for the grid.",
           "display_battery": "Which meter of the battery the overview shows; as for the grid.",
-          "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values.",
+          "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values. Default: as many fast meters as possible, because the house is a difference of three meters and slow meters next to a fast one make it jump with changing sun or battery, sometimes to 0 W. Automatic: HomeEMS computes the house with all three choices side by side and picks the one that least often drops impossibly below 0 W and is calmest.",
           "debug_tab": "Adds a Debug tab to the HomeEMS panel: every sensor with its value and what looks wrong, the flow of energy, the control's settings and state, and a log."
         }
       }
@@ -1279,6 +1281,7 @@
     },
     "house_meters": {
       "options": {
+        "auto": "Automatic (HomeEMS chooses)",
         "fast": "Fast meters as far as possible",
         "combined": "Hybrid (calibrated + fast)",
         "accurate": "Only the slow (calibrated) meters"

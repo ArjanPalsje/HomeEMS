@@ -957,6 +957,29 @@ async def test_reports_download_websocket_and_service(hass: HomeAssistant, entry
     # kept over a restart
     assert rt._data()["ledger"]["days"]
 
+    # one day for the history tab: the totals and the energy per hour, counted by HomeEMS
+    today = dt_util.now().date().isoformat()
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/day", "day": today})
+    msg = await ws.receive_json()
+    r = msg["result"]
+    hour = dt_util.now().hour
+    assert msg["success"] and r["source"] == "ems" and r["first"] == today and r["data"]["imp"] > 0
+    assert abs(sum(r["data"]["hours"]["imp"]) - r["data"]["imp"]) < 1e-6 and r["data"]["hours"]["imp"][hour] > 0
+    assert any(x["name"] == "Washer" for x in r["devices"])
+    # a day without anything: no data, no error
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/day", "day": "2001-01-01"})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"]["data"] is None and msg["result"]["source"] is None
+    # the power over the day: no recorder in the test, so HomeEMS's own quarters
+    rt.history.append({"s": time.time() // 900 * 900 - 900, "grid": 500.0, "bat": -200.0, "solar": 300.0, "loads": {}})
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/day_power", "day": dt_util.as_local(dt_util.utc_from_timestamp(rt.history[-1]["s"])).date().isoformat()})
+    msg = await ws.receive_json()
+    pw = msg["result"]
+    assert msg["success"] and pw["step"] == 900 and pw["grid"][-1] == 500.0 and pw["use"][-1] == 1000.0 and len(pw["t"]) == len(pw["sol"])
+    # the hours are saved apart
+    await rt._save_days(force=True)
+    assert today in await rt.day_store.async_load()
+
 
 async def test_negative_prices_limit_the_panels(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
     """At an export price below zero the inverter's power limit follows the grid to zero (only with control on);

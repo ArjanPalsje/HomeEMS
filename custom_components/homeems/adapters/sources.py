@@ -399,7 +399,7 @@ async def state_series(
 
 
 async def hourly_means(
-    hass: HomeAssistant, entity_ids: list[str], start: datetime, end: datetime
+    hass: HomeAssistant, entity_ids: list[str], start: datetime, end: datetime, period: str = "hour"
 ) -> dict[str, dict[float, float]]:
     """Hourly mean statistics per entity: ``{entity: {hour_start_ts: mean}}``.
 
@@ -413,7 +413,7 @@ async def hourly_means(
 
     def _query() -> dict:
         return statistics_during_period(
-            hass, start, end, set(entity_ids), "hour", {"power": "W"}, {"mean"}
+            hass, start, end, set(entity_ids), period, {"power": "W"}, {"mean"}
         )
 
     try:

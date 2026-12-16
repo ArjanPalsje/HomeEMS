@@ -282,6 +282,30 @@ def ws_report(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
                                        "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info()})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/day", vol.Optional("entry_id"): str,
+                                  vol.Required("day"): vol.Match(r"^\d{4}-\d{2}-\d{2}$")})
+@websocket_api.async_response
+async def ws_day(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """One day: its totals and its energy per hour (the history tab)."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    connection.send_result(msg["id"], await rt.day_report(msg["day"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/day_power", vol.Optional("entry_id"): str,
+                                  vol.Required("day"): vol.Match(r"^\d{4}-\d{2}-\d{2}$")})
+@websocket_api.async_response
+async def ws_day_power(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The power over one day (the history tab)."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    connection.send_result(msg["id"], await rt.day_power(msg["day"]))
+
+
 def dt_util_now_month() -> str:
     from homeassistant.util import dt as dt_util
 
@@ -446,6 +470,8 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_debug)
     websocket_api.async_register_command(hass, ws_history_minutes)
     websocket_api.async_register_command(hass, ws_report)
+    websocket_api.async_register_command(hass, ws_day)
+    websocket_api.async_register_command(hass, ws_day_power)
     websocket_api.async_register_command(hass, ws_battery_table)
     websocket_api.async_register_command(hass, ws_response_test)
     websocket_api.async_register_command(hass, ws_ev_notify)

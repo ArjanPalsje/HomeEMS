@@ -24,7 +24,7 @@ const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/
 const I18N = {
   en: {
     status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
-    tab_overview: 'Now', tab_planning: 'Plan', tab_devices: 'Devices', tab_charging: 'EV charger', tab_advanced: 'Insights', tab_debug: 'Debug',
+    tab_overview: 'Now', tab_planning: 'Plan', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', 
     ins_review: 'Looking back', ins_review_sub: 'plan against what really happened', ins_learn: 'Self-learning and sensors',
     ins_learn_sub: 'what HomeEMS learned about this home and how the meters behave', ins_devices: 'Per device',
     ins_devices_sub: 'efficiency and reaction tests', fold_settings: 'Settings', fold_tests: 'Settings and tests', fold_eff: 'Efficiency by power and capacity', rt_not_yet: 'Not measured yet.', rt_not_avail: 'Not available for this device.', sect_goal: 'Goal', sect_plan: 'Plan',
@@ -152,7 +152,7 @@ const I18N = {
   },
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
-    tab_overview: 'Nu', tab_planning: 'Plan', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_advanced: 'Inzicht', tab_debug: 'Debug',
+    tab_overview: 'Nu', tab_planning: 'Plan', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', 
     ins_review: 'Terugblik', ins_review_sub: 'het plan tegenover wat er echt gebeurde', ins_learn: 'Zelflerend en sensoren',
     ins_learn_sub: 'wat HomeEMS van dit huis leerde en hoe de meters zich gedragen', ins_devices: 'Per apparaat',
     ins_devices_sub: 'rendement en reactietests', fold_settings: 'Instellingen', fold_tests: 'Instellingen en tests', fold_eff: 'Rendement per vermogen en capaciteit', rt_not_yet: 'Nog niet gemeten.', rt_not_avail: 'Niet beschikbaar voor dit apparaat.', sect_goal: 'Doel', sect_plan: 'Plan',
@@ -4498,7 +4498,7 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
   }
 }
 
-const TABS = ['overview', 'planning', 'devices', 'charging', 'advanced', 'debug'];
+const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advanced', 'debug'];
 class HomeEMSPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
@@ -4613,6 +4613,7 @@ class HomeEMSPanel extends HTMLElement {
       <section class="pane one" id="p-planning"><div id="pl-main" class="insec"></div><div class="duo" id="pl-price"></div></section>
       <section class="pane one" id="p-devices"></section>
       <section class="pane one" id="p-charging"></section>
+      <section class="pane one" id="p-history"></section>
       <section class="pane one" id="p-debug"></section>
       <section class="pane one" id="p-advanced">
         <div class="insec"><h2 id="h-review"></h2><div class="duo" id="ins-review"></div></div>
@@ -4643,6 +4644,8 @@ class HomeEMSPanel extends HTMLElement {
     add('homeems-price-heatmap-card', {}, 'pl-price');
     // Devices: per device its state, controls and (folded) settings
     add('homeems-devices-card', { tuning: false }, 'p-devices');
+    // History: one day looked back on (any day HomeEMS counted, or the recorder still has)
+    add('homeems-day-card', {}, 'p-history');
     // Insights: looking back, what was learned, per device the technical details
     add('homeems-review-card', {}, 'ins-review');
     add('homeems-usage-card', {}, 'ins-review');
@@ -5044,6 +5047,233 @@ class HomeEMSUsageCard extends HomeEMSSingleCard {
     for (const btn of this.shadowRoot.querySelectorAll('.pills button')) btn.addEventListener('click', () => { this._day = btn.dataset.day; this.rerender(); });
   }
 }
+const DAY_CSS = `
+  .dy-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .dy-nav button.ar{font:inherit;font-size:1.05em;line-height:1;width:32px;height:32px;border:none;border-radius:10px;cursor:pointer;
+    background:rgba(127,127,127,.12);color:var(--primary-text-color)} .dy-nav button.ar[disabled]{opacity:.35;cursor:default}
+  .dy-nav input{font:inherit;font-size:.9em;color:var(--primary-text-color);background:rgba(127,127,127,.12);border:none;border-radius:10px;padding:6px 10px;color-scheme:inherit}
+  .dy-nav .td{font:inherit;font-size:.86em;border:none;border-radius:10px;padding:7px 12px;cursor:pointer;background:rgba(127,127,127,.12);color:var(--primary-text-color)}
+  .dy-nav .td.on{background:var(--primary-color);color:#fff}
+  .dy-d{font-size:1.5em;font-weight:700;letter-spacing:-.02em;margin:6px 0 2px}
+  .dy-h{font-size:.86em;font-weight:600;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em;margin:16px 0 2px}
+  .dy-w{position:relative} .dy-w svg{display:block;width:100%;touch-action:pan-y}
+  .rp-k div.ev b{color:inherit}
+`;
+// One day looked back on: the totals (solar, house, car, grid, battery, money), per hour and per device
+class HomeEMSDayCard extends HomeEMSSingleCard {
+  static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
+  get css() { return super.css + ENERGY_CSS + REPORT_CSS + USAGE_CSS + DAY_CSS; }
+  extraKey() { const r = this._days && this._days[this._sel], w = this._pw && this._pw[this._sel]; return `${this._sel || ''}|${r ? r.t : 0}|${this._mode || ''}|${w ? w.at : 0}`; }
+  _getPw(d, day) {
+    this._pw = this._pw || {};
+    const r = this._pw[day], today = day === this._today(new Fmt(this._hass, d));
+    if (this._pwLoading === day || (r && !(r.error && Date.now() - r.at > 30000) && !(today && Date.now() - r.at > 120000))) return r;
+    this._pwLoading = day;
+    this._hass.callWS({ type: 'homeems/day_power', day, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
+      .then(x => { this._pw[day] = { ...x, at: Date.now() }; })
+      .catch(() => { this._pw[day] = { error: true, at: Date.now() }; })
+      .finally(() => { if (this._pwLoading === day) this._pwLoading = null; this.rerender(); });
+    return r;
+  }
+  _today(f) { return f.ymd(Date.now()); }
+  _shift(day, n) { const t = new Date(day + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  _get(d, f, day) {
+    this._days = this._days || {};
+    const r = this._days[day], today = day === this._today(f);
+    if (this._loading === day || (r && !(r.error && Date.now() - r.t > 30000) && !(today && Date.now() - r.t > 120000))) return r;
+    this._loading = day;
+    this._hass.callWS({ type: 'homeems/day', day, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
+      .then(x => { this._days[day] = { ...x, t: Date.now() }; })
+      .catch(() => { this._days[day] = { error: true, t: Date.now() }; })
+      .finally(() => { if (this._loading === day) this._loading = null; this.rerender(); });
+    return r;
+  }
+  body(d, f) {
+    const today = this._today(f), day = this._sel = this._sel && this._sel <= today ? this._sel : today, p = this.pal;
+    const r = this._get(d, f, day);
+    const long = new Intl.DateTimeFormat(f.lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(day + 'T12:00:00Z'));
+    const nav = `<div class="dy-nav"><button class="ar" data-go="-1" aria-label="${esc(f.s('dy_prev'))}" title="${esc(f.s('dy_prev'))}">‹</button>
+      <input type="date" class="dy-in" value="${day}" max="${today}" aria-label="${esc(f.s('dy_pick'))}">
+      <button class="ar" data-go="1" aria-label="${esc(f.s('dy_next'))}" title="${esc(f.s('dy_next'))}"${day >= today ? ' disabled' : ''}>›</button>
+      <button class="td ${day === today ? 'on' : ''}" data-today>${esc(f.s('dy_today'))}</button></div>`;
+    const head = `<div class="rp-h"><span class="title">${esc(this._config.title || f.s('dy_title'))}</span>${nav}</div><div class="dy-d">${esc(long)}</div>`;
+    if (!r) return `${head}<div class="empty">${esc(f.s('dy_loading'))}</div>`;
+    if (r.error) return `${head}<div class="empty">${esc(f.s('rp_error'))}</div>`;
+    const x = r.data;
+    if (!x) return `${head}<div class="empty">${esc(f.s('dy_none'))}</div>`;
+    const kwh = v => `${f.n1(v || 0)} kWh`, rec = r.source === 'recorder';
+    const devs = r.devices || [], cars = devs.filter(v => v.kind === 'charger');
+    const ev = cars.reduce((a, c) => a + ((x.dev || {})[c.id] || 0), 0);
+    const tile = (l, v, n, dot) => `<div><small>${dot ? `<i class="sw" style="background:${dot};margin-right:6px;vertical-align:-1px"></i>` : ''}${esc(l)}</small><b>${esc(v)}</b>${n ? `<i>${esc(n)}</i>` : ''}</div>`;
+    const tiles = [];
+    if (r.has_solar || x.sol > 0.05) tiles.push(tile(f.s('dy_sol'), kwh(x.sol), x.self_use != null ? f.s('dy_selfuse', { v: f.pct(x.self_use * 100) }) : '', p.solar));
+    tiles.push(tile(f.s('dy_use'), kwh(x.use), x.self_suff != null ? f.s('dy_self', { v: f.pct(x.self_suff * 100) }) : '', p.house));
+    if (cars.length) tiles.push(tile(f.s('dy_ev'), kwh(ev), cars.length > 1 ? cars.map(c => `${c.name} ${f.n1((x.dev || {})[c.id] || 0)}`).join(' · ') : '', p.devices));
+    tiles.push(tile(f.s('rp_imp'), kwh(x.imp), rec ? '' : f.money(x.cost)), tile(f.s('rp_exp'), kwh(x.exp), rec ? '' : f.money(x.rev)));
+    if (r.has_battery || x.bin > 0.05) tiles.push(tile(f.s('dy_bat_in'), kwh(x.bin), f.s('dy_bat_out', { v: kwh(x.bout) }), p.battery));
+    if (!rec) {
+      tiles.push(tile(f.s('rp_net'), f.money(x.net_cost), x.avg_imp != null ? f.s('rp_avg', { v: f.price(x.avg_imp) }) : ''));
+      if ((x.tsav || 0) !== 0) tiles.push(tile(f.s('dy_sav'), f.money(x.tsav), r.has_battery && r.has_solar ? f.s('rp_sav_split', { a: f.money(x.sav || 0), b: f.money(x.ssav || 0) }) : ''));
+    }
+    // per hour: use (the car apart) with solar as a line; the grid, from it up and to it down. kWh, one axis each
+    const hs = x.hours, notes = [], mode = this._mode || 'energy';
+    let charts = '';
+    const pills = `<div class="pills" style="margin-top:14px">${['energy', 'power'].map(m => `<button data-mode="${m}" class="${m === mode ? 'on' : ''}">${esc(f.s('dy_m_' + m))}</button>`).join('')}</div>`;
+    this._tipRows = null;
+    if (mode === 'power') charts = this._powerCharts(d, f, day, cars, p);
+    else if (hs) {
+      const evh = Array.from({ length: 24 }, (_, h) => cars.reduce((a, c) => a + ((hs.dev[c.id] || [])[h] || 0), 0));
+      const W = Math.max(280, (this.clientWidth || 640) - 40), L = 34, T = 10, B = 20, sw = (W - L) / 24, bw = Math.max(3, sw * 0.62);
+      const bx = h => L + h * sw + (sw - bw) / 2, cx = h => L + h * sw + sw / 2;
+      const ticks = h => (h % (sw >= 22 ? 2 : 3) === 0 ? `<text x="${cx(h).toFixed(1)}" y="${'{H}'}" font-size="10" text-anchor="middle" fill="${p.ink2}">${String(h).padStart(2, '0')}</text>` : '');
+      // chart 1
+      const H1 = 170, top1 = Math.max(0.1, ...hs.use, ...hs.sol), s1 = (H1 - T - B) / top1, z1 = H1 - B;
+      let c1 = '';
+      for (let h = 0; h < 24; h++) {
+        const car = Math.min(evh[h], hs.use[h]), rest = hs.use[h] - car;
+        c1 += `<rect x="${bx(h).toFixed(1)}" y="${(z1 - rest * s1).toFixed(1)}" width="${bw.toFixed(1)}" height="${(rest * s1).toFixed(1)}" rx="2" fill="${p.house}"/>`;
+        if (car > 0.005) c1 += `<rect x="${bx(h).toFixed(1)}" y="${(z1 - hs.use[h] * s1).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, car * s1 - 2).toFixed(1)}" rx="2" fill="${p.devices}"/>`;
+        c1 += ticks(h).replace('{H}', H1 - 5);
+      }
+      const solPath = hs.sol.some(v => v > 0.005) ? `<path d="${hs.sol.map((v, h) => `${h ? 'L' : 'M'}${cx(h).toFixed(1)} ${(z1 - v * s1).toFixed(1)}`).join('')}" fill="none" stroke="${p.solar}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+      const grid1 = [0.5, 1].map(k => `<line x1="${L}" x2="${W}" y1="${(z1 - top1 * k * s1).toFixed(1)}" y2="${(z1 - top1 * k * s1).toFixed(1)}" stroke="${p.grid}"/><text x="${L - 5}" y="${(z1 - top1 * k * s1 + 3).toFixed(1)}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(top1 * k))}</text>`).join('');
+      const lg1 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s('dy_house'))}</span>${cars.length ? `<span><i style="background:${p.devices}"></i>${esc(f.s('dy_car'))}</span>` : ''}${hs.sol.some(v => v > 0.005) ? `<span><i style="background:${p.solar}"></i>${esc(f.s('dy_sol'))}</span>` : ''}<span class="ls">kWh</span></div>`;
+      // chart 2
+      const H2 = 140, up = Math.max(0.1, ...hs.imp), dn = Math.max(0, ...hs.exp), s2 = (H2 - T - B) / (up + dn), z2 = T + up * s2;
+      let c2 = '';
+      for (let h = 0; h < 24; h++) {
+        c2 += `<rect x="${bx(h).toFixed(1)}" y="${(z2 - hs.imp[h] * s2).toFixed(1)}" width="${bw.toFixed(1)}" height="${(hs.imp[h] * s2).toFixed(1)}" rx="2" fill="${p.house}"/>`;
+        if (hs.exp[h] > 0.005) c2 += `<rect x="${bx(h).toFixed(1)}" y="${(z2 + 1).toFixed(1)}" width="${bw.toFixed(1)}" height="${(hs.exp[h] * s2).toFixed(1)}" rx="2" fill="${p.solar}"/>`;
+        c2 += ticks(h).replace('{H}', H2 - 5);
+      }
+      const ax2 = `<line x1="${L}" x2="${W}" y1="${z2.toFixed(1)}" y2="${z2.toFixed(1)}" stroke="${p.axis}"/><text x="${L - 5}" y="${T + 8}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(up))}</text>`
+        + (dn > 0 ? `<text x="${L - 5}" y="${H2 - B}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(dn))}</text>` : '');
+      const lg2 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s('rp_imp'))}</span><span><i style="background:${p.solar}"></i>${esc(f.s('rp_exp'))}</span><span class="ls">kWh</span></div>`;
+      const hover = (H, z) => `<line class="dy-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-dasharray="2 3" visibility="hidden"/>`;
+      // what the tip shows per hour
+      this._tipRows = Array.from({ length: 24 }, (_, h) => [
+        ...(hs.sol.some(v => v > 0.005) ? [[f.s('dy_sol'), hs.sol[h], p.solar]] : []), [f.s('dy_use'), hs.use[h], p.house],
+        ...(cars.length ? [[f.s('dy_car'), evh[h], p.devices]] : []), [f.s('rp_imp'), hs.imp[h]], [f.s('rp_exp'), hs.exp[h]],
+        ...(r.has_battery ? [[f.s('dy_bat'), null, p.battery, f.s('rp_bat_io', { a: kwh(hs.bin[h]), b: kwh(hs.bout[h]) })]] : [])]);
+      const geo = `data-l="${L}" data-sw="${sw.toFixed(3)}" data-w="${W}"`;
+      charts = `<div class="dy-h">${esc(f.s('dy_c1'))}</div><div class="dy-w" ${geo}><svg viewBox="0 0 ${W} ${H1}" role="img" aria-label="${esc(f.s('dy_c1'))}">
+          <line x1="${L}" x2="${W}" y1="${z1}" y2="${z1}" stroke="${p.axis}"/>${grid1}${c1}${solPath}${hover(H1, z1)}</svg><div class="tip"></div></div>${lg1}
+        <div class="dy-h">${esc(f.s('dy_c2'))}</div><div class="dy-w" ${geo}><svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(f.s('dy_c2'))}">${ax2}${c2}${hover(H2, z2)}</svg><div class="tip"></div></div>${lg2}`;
+    }
+    // per device, the rest of the house as its own row
+    const named = devs.map(v => ({ ...v, v: (x.dev || {})[v.id] || 0 })).filter(v => v.v >= 0.005).sort((a, b) => b.v - a.v);
+    const restV = Math.max(0, (x.use || 0) - named.reduce((a, v) => a + v.v, 0));
+    const rows = [...named, { id: 'rest', name: f.s('dy_rest'), v: restV, rest: true }], total = rows.reduce((a, v) => a + v.v, 0), max = Math.max(1e-9, ...rows.map(v => v.v));
+    const list = `<div class="dy-h">${esc(f.s('dy_devs'))}</div><div class="us">${rows.map(v => `<div class="r" title="${esc(v.name)}: ${esc(f.n1(v.v))} kWh"><div class="n">${esc(v.name)}</div>
+      <div class="track"><div class="bar" style="width:${(v.v / max * 100).toFixed(1)}%;background:${v.rest ? p.house : v.kind === 'charger' ? p.devices : p.discharge}"></div></div>
+      <div class="v">${esc(f.n1(v.v))} kWh<small>${total > 0 ? Math.round(v.v / total * 100) : 0}%</small></div></div>`).join('')}</div>`;
+    if (rec) notes.push(f.s('dy_rec'));
+    else if (x.t > 0 && day !== today && x.t < 23.5 * 3600) notes.push(f.s('dy_partial', { h: f.n1(x.t / 3600) }));
+    return `${head}<div class="rp-k">${tiles.join('')}</div>${pills}${charts}${list}${notes.map(n => `<div class="why rp-n">${esc(n)}</div>`).join('')}`;
+  }
+  // the power over the day (kW): use, the car and solar; the grid (up: import) and the battery (up: charging)
+  _powerCharts(d, f, day, cars, p) {
+    const pw = this._getPw(d, day);
+    if (!pw) return `<div class="empty">${esc(f.s('dy_loading'))}</div>`;
+    if (pw.error) return `<div class="empty">${esc(f.s('rp_error'))}</div>`;
+    if (!pw.t.length) return `<div class="empty">${esc(f.s('dy_p_none'))}</div>`;
+    const min = pw.t.map(t => { const [h, m] = f.hm(t).split(':').map(Number); return h * 60 + m + pw.step / 120; });
+    const ev = pw.t.map((_, i) => cars.reduce((a, c) => a + ((pw.dev[c.id] || [])[i] || 0), 0)) , hasSol = pw.sol.some(v => v > 20), hasBat = pw.bat.some(v => Math.abs(v) > 20);
+    const W = Math.max(280, (this.clientWidth || 640) - 40), L = 34, T = 10, B = 20, X = m => L + m / 1440 * (W - L);
+    const xt = H => Array.from({ length: 13 }, (_, k) => k * 2).filter(h => h < 24 && (W > 420 || h % 4 === 0)).map(h => `<text x="${X(h * 60).toFixed(1)}" y="${H - 5}" font-size="10" text-anchor="middle" fill="${p.ink2}">${String(h).padStart(2, '0')}</text>`).join('');
+    const line = (vals, y, c, w = 2) => `<path d="${vals.map((v, i) => `${i ? 'L' : 'M'}${X(min[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const area = (vals, y, z, c) => `<path d="M${X(min[0]).toFixed(1)} ${z.toFixed(1)}${vals.map((v, i) => `L${X(min[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}L${X(min[min.length - 1]).toFixed(1)} ${z.toFixed(1)}Z" fill="${c}" fill-opacity=".28" stroke="none"/>`;
+    const kw = v => f.n1(v / 1000);
+    // chart 1
+    const H1 = 180, top1 = Math.max(500, ...pw.use, ...pw.sol), y1 = v => H1 - B - v / top1 * (H1 - T - B);
+    const g1 = [0.5, 1].map(k => `<line x1="${L}" x2="${W}" y1="${y1(top1 * k).toFixed(1)}" y2="${y1(top1 * k).toFixed(1)}" stroke="${p.grid}"/><text x="${L - 5}" y="${(y1(top1 * k) + 3).toFixed(1)}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(kw(top1 * k))}</text>`).join('');
+    const c1 = (hasSol ? area(pw.sol, y1, y1(0), p.solar) + line(pw.sol, y1, p.solar) : '') + line(pw.use, y1, p.house) + (cars.length && ev.some(v => v > 20) ? line(ev, y1, p.devices) : '');
+    const lg1 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s('dy_use'))}</span>${cars.length ? `<span><i style="background:${p.devices}"></i>${esc(f.s('dy_car'))}</span>` : ''}${hasSol ? `<span><i style="background:${p.solar}"></i>${esc(f.s('dy_sol'))}</span>` : ''}<span class="ls">kW</span></div>`;
+    // chart 2: signed, zero in the middle of what there is
+    const H2 = 170, up = Math.max(500, ...pw.grid, ...pw.bat), dn = Math.max(0, ...pw.grid.map(v => -v), ...pw.bat.map(v => -v));
+    const y2 = v => T + (up - v) / (up + dn) * (H2 - T - B), z2 = y2(0);
+    const c2 = area(pw.grid.map(v => Math.max(0, v)), y2, z2, p.house) + area(pw.grid.map(v => Math.min(0, v)), y2, z2, p.solar)
+      + line(pw.grid, y2, p.ink2, 1.2) + (hasBat ? line(pw.bat, y2, p.battery) : '');
+    const ax2 = `<line x1="${L}" x2="${W}" y1="${z2.toFixed(1)}" y2="${z2.toFixed(1)}" stroke="${p.axis}"/><text x="${L - 5}" y="${T + 8}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(kw(up))}</text>`
+      + (dn > 0 ? `<text x="${L - 5}" y="${H2 - B}" font-size="10" text-anchor="end" fill="${p.ink2}">−${esc(kw(dn))}</text>` : '');
+    const lg2 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s('rp_imp'))}</span><span><i style="background:${p.solar}"></i>${esc(f.s('rp_exp'))}</span>${hasBat ? `<span><i style="background:${p.battery}"></i>${esc(f.s('dy_bat_l'))}</span>` : ''}<span class="ls">kW</span></div>`;
+    const hv = H => `<line class="dy-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-dasharray="2 3" visibility="hidden"/>`;
+    const to = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
+    this._pwTip = { min, L, W, rows: pw.t.map((t, i) => [f.hm(t) + (pw.step > 300 ? ' – ' + to((min[i] - pw.step / 120) + pw.step / 60) : ''), [
+      ...(hasSol ? [[f.s('dy_sol'), pw.sol[i], p.solar]] : []), [f.s('dy_use'), pw.use[i], p.house],
+      ...(cars.length ? [[f.s('dy_car'), ev[i], p.devices]] : []), [f.s('dy_grid_l'), pw.grid[i]], ...(hasBat ? [[f.s('dy_bat_l'), pw.bat[i], p.battery]] : [])]]) };
+    const note = pw.step >= 3600 ? `<div class="why rp-n">${esc(f.s('dy_p_hour'))}</div>` : '';
+    return `<div class="dy-h">${esc(f.s('dy_p1'))}</div><div class="dy-w pw"><svg viewBox="0 0 ${W} ${H1}" role="img" aria-label="${esc(f.s('dy_p1'))}">
+        <line x1="${L}" x2="${W}" y1="${y1(0)}" y2="${y1(0)}" stroke="${p.axis}"/>${g1}${c1}${xt(H1)}${hv(H1)}</svg><div class="tip"></div></div>${lg1}
+      <div class="dy-h">${esc(f.s('dy_p2'))}</div><div class="dy-w pw"><svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(f.s('dy_p2'))}">${ax2}${c2}${xt(H2)}${hv(H2)}</svg><div class="tip"></div></div>${lg2}${note}`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    const root = this.shadowRoot, go = day => { this._sel = day; this.rerender(); };
+    for (const b of root.querySelectorAll('[data-mode]')) b.addEventListener('click', () => { this._mode = b.dataset.mode; this.rerender(); });
+    for (const b of root.querySelectorAll('[data-go]')) b.addEventListener('click', () => go(this._shift(this._sel, +b.dataset.go)));
+    const td = root.querySelector('[data-today]');
+    if (td) td.addEventListener('click', () => go(this._today(f)));
+    const inp = root.querySelector('.dy-in');
+    if (inp) inp.addEventListener('change', () => { if (/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) { inp.blur(); go(inp.value <= this._today(f) ? inp.value : this._today(f)); } });
+    // hover (or touch): one hour, in both charts at once
+    const wraps = [...root.querySelectorAll('.dy-w')];
+    // the line in both charts, the tip only in the one under the pointer
+    if (wraps.length && wraps[0].classList.contains('pw')) return this._pwHover(wraps, f);
+    const show = (h, at) => wraps.forEach(w => {
+      const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), xl = svg.querySelector('.dy-x');
+      if (h == null || !this._tipRows) { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); return; }
+      const L = +w.dataset.l, sw = +w.dataset.sw, W = +w.dataset.w, x = L + h * sw + sw / 2;
+      xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
+      if (w !== at) { tip.style.display = 'none'; return; }
+      tip.innerHTML = `<b>${String(h).padStart(2, '0')}:00 – ${String((h + 1) % 24).padStart(2, '0')}:00</b>` + this._tipRows[h].map(([l, v, c, txt]) =>
+        `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c};margin-right:6px"></i>` : ''}${esc(l)}</span><span>${esc(txt || `${f.n1(v || 0)} kWh`)}</span></div>`).join('');
+      tip.style.display = 'block';
+      const px = x / W * svg.clientWidth, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`;
+      tip.style.top = '6px';
+    });
+    for (const w of wraps) {
+      const at = ev => {
+        const svg = w.querySelector('svg'), rect = svg.getBoundingClientRect(), W = +w.dataset.w;
+        const x = (ev.clientX - rect.left) / rect.width * W, h = Math.floor((x - +w.dataset.l) / +w.dataset.sw);
+        show(h >= 0 && h < 24 ? h : null, w);
+      };
+      w.addEventListener('pointermove', at); w.addEventListener('pointerdown', at);
+      w.addEventListener('pointerleave', () => show(null));
+    }
+  }
+  _pwHover(wraps, f) {
+    const tp = this._pwTip;
+    if (!tp) return;
+    const show = (i, at) => wraps.forEach(w => {
+      const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), xl = svg.querySelector('.dy-x');
+      if (i == null) { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); return; }
+      const x = tp.L + tp.min[i] / 1440 * (tp.W - tp.L);
+      xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
+      if (w !== at) { tip.style.display = 'none'; return; }
+      const [when, rows] = tp.rows[i];
+      tip.innerHTML = `<b>${esc(when)}</b>` + rows.map(([l, v, c]) => `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c};margin-right:6px"></i>` : ''}${esc(l)}</span><span>${esc(f.watt(v))}</span></div>`).join('');
+      tip.style.display = 'block';
+      const px = x / tp.W * svg.clientWidth, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`;
+      tip.style.top = '6px';
+    });
+    for (const w of wraps) {
+      const at = ev => {
+        const rect = w.querySelector('svg').getBoundingClientRect(), x = (ev.clientX - rect.left) / rect.width * tp.W;
+        const m = (x - tp.L) / (tp.W - tp.L) * 1440;
+        if (m < 0 || m > 1440) return show(null);
+        let best = 0;
+        for (let k = 1; k < tp.min.length; k++) if (Math.abs(tp.min[k] - m) < Math.abs(tp.min[best] - m)) best = k;
+        show(best, w);
+      };
+      w.addEventListener('pointermove', at); w.addEventListener('pointerdown', at);
+      w.addEventListener('pointerleave', () => show(null));
+    }
+  }
+}
 const HEATMAP_CSS = `
   .hm{display:grid;grid-template-columns:auto repeat(24,1fr);gap:2px;align-items:center;margin-top:8px}
   .hm .d{font-size:.84em;color:var(--secondary-text-color);padding-right:8px;white-space:nowrap}
@@ -5101,6 +5331,7 @@ const CARDS = [
   ['homeems-efficiency-card', HomeEMSEfficiencyCard, 'HomeEMS battery efficiency', 'The battery\'s charge, discharge and round-trip efficiency against power, as learned and used in the plan.'],
   ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
   ['homeems-review-card', HomeEMSReviewCard, 'HomeEMS look-back', 'Plan against reality: what the battery and the house did compared with the plan, and what stood out.'],
+  ['homeems-day-card', HomeEMSDayCard, 'HomeEMS day in review', 'Pick a day: solar, house use, the car, the grid and the battery, per hour and per device.'],
   ['homeems-usage-card', HomeEMSUsageCard, 'HomeEMS use per device', 'How much each device used today or yesterday, and the rest of the house.'],
   ['homeems-debug-card', HomeEMSDebugCard, 'HomeEMS debug', 'Every sensor with its value and what looks wrong, the flow, the control and a log (with the debug tab turned on).'],
   ['homeems-price-heatmap-card', HomeEMSPriceHeatmapCard, 'HomeEMS price per hour', 'Yesterday, today and tomorrow\'s electricity price per hour, cheap to expensive.'],

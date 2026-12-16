@@ -273,6 +273,8 @@ CONF_ENABLE_ON = "enable_on_option"
 CONF_ENABLE_OFF = "enable_off_option"
 CONF_CHARGER_POWER = "charger_power_entity"
 CONF_CHARGER_ENERGY = "charger_energy_entity"
+# the charger's power is taken off the house consumption (live house power and the consumption forecast)
+CONF_CHARGER_HOUSE_EXCLUDE = "charger_house_exclude"
 CONF_CONNECTED_ENTITY = "connected_entity"
 CONF_CONNECTED_STATES = "connected_states"
 CONF_CHARGER_PHASES = "charger_phases"
@@ -501,6 +503,7 @@ DEFAULTS: dict[str, object] = {
     CONF_DEFAULT_DEPARTURE: "07:00:00",
     CONF_BATTERY_MAY_SUPPLY: False,
     CONF_EV_SOLAR_PRIORITY: True,
+    CONF_CHARGER_HOUSE_EXCLUDE: True,
     # appliance
     CONF_ACTUATOR: ACTUATOR_BUTTON,
     CONF_SWITCH_OFF_AFTER: False,

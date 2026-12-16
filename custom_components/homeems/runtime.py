@@ -55,7 +55,7 @@ from .const import (
     CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
-    CONF_EV_SOLAR_PRIORITY, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
+    CONF_EV_SOLAR_PRIORITY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
     CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S, CONF_GRID_POWER,
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
@@ -1671,6 +1671,7 @@ class HomeEMSRuntime:
             return self.conf.get(key) or METER_COMBINED
 
         ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values())
+        ev_house = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values() if self._charger_off_house(c))
         apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
         apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
         s = self.meter_value("solar", choice(CONF_DISPLAY_SOLAR), now)
@@ -1680,8 +1681,13 @@ class HomeEMSRuntime:
         hs, hg, hb = s, g, b
         if any(choice(k) != house_meter for k in (CONF_DISPLAY_SOLAR, CONF_DISPLAY_GRID, CONF_DISPLAY_BATTERY)):
             hs, hg, hb = (self.meter_value(k, house_meter, now) for k in ("solar", "grid", "battery"))
-        house = None if hg is None else max(0.0, hg + (hs or 0.0) - (hb or 0.0) - ev - apps)
+        house = None if hg is None else max(0.0, hg + (hs or 0.0) - (hb or 0.0) - ev_house - apps)
         return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "devices_w": apps, "house_w": house}
+
+    @staticmethod
+    def _charger_off_house(ch) -> bool:
+        """Whether this charger's power is taken off the house consumption (its own setting, on by default)."""
+        return bool(ch.conf.get(CONF_CHARGER_HOUSE_EXCLUDE, True))
 
     def meter_value(self, what: str, meter: str, now: float) -> float | None:
         """Grid, solar or battery power (W) from one meter: "combined" (what the control uses), "accurate" (only the
@@ -2808,7 +2814,7 @@ class HomeEMSRuntime:
         # the house as the consumption forecast sees it: without the loads HomeEMS plans itself
         planned = set()
         if self.conf.get(CONF_HOUSE_EXCLUDE_PLANNED, True):
-            planned = {*self.chargers, *self.appliances, *(k for k, fl in self.loads.items() if fl.daily)}
+            planned = {*(k for k, c in self.chargers.items() if self._charger_off_house(c)), *self.appliances, *(k for k, fl in self.loads.items() if fl.daily)}
         fc_meas = max(0.0, grid + solar - bat - sum(w for k, w in loads.items() if k in planned))
         expected = self.consumption.base_power_at(h["s"] + 450) if self.consumption.days else None
         sun_fc = None
@@ -2873,7 +2879,8 @@ class HomeEMSRuntime:
                     if bc.get(CONF_DISCHARGE_POWER):
                         add.append(bc[CONF_DISCHARGE_POWER])
         if self.conf.get(CONF_HOUSE_EXCLUDE_PLANNED, True):
-            sub += [c.conf[CONF_CHARGER_POWER] for c in self.chargers.values() if c.conf.get(CONF_CHARGER_POWER)]
+            sub += [c.conf[CONF_CHARGER_POWER] for c in self.chargers.values()
+                    if c.conf.get(CONF_CHARGER_POWER) and self._charger_off_house(c)]
             sub += [a.conf[CONF_POWER_ENTITY] for a in self.appliances.values() if a.conf.get(CONF_POWER_ENTITY)]
             # daily switched loads are planned on their own; thermal loads stay in the house profile
             sub += [fl.conf[CONF_POWER_ENTITY] for fl in self.loads.values() if fl.daily and fl.conf.get(CONF_POWER_ENTITY)]

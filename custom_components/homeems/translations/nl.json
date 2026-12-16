@@ -659,11 +659,13 @@
             "max_current_a": "Maximale stroom",
             "charger_power_entity": "Laadvermogen",
             "charger_energy_entity": "Energiemeter",
+            "charger_house_exclude": "Van huisverbruik aftrekken",
             "connected_entity": "Auto aangesloten"
           },
           "data_description": {
             "current_entity": "Getal-entiteit voor de laadstroom in A.",
             "charger_energy_entity": "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten.",
+            "charger_house_exclude": "Aan (standaard): het laadvermogen wordt van het huisverbruik en de verbruiksvoorspelling afgetrokken. Uit: de laadpaal telt mee als huisverbruik.",
             "connected_entity": "Sensor die laat zien of er een auto is aangesloten.",
             "charger_phase": "Bij drie fasen en een eenfasige laadpaal: de fase waarop hij zit. Voor hulp van de accu bij overbelasting moet dit de fase van de accu zijn."
           },

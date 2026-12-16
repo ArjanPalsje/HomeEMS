@@ -125,6 +125,7 @@ F = {
     "enable_off_option": ("Option for stopping", "Keuze voor stoppen", None, None),
     "charger_power_entity": ("Charging power", "Laadvermogen", None, None),
     "charger_energy_entity": ("Energy meter", "Energiemeter", "Cumulative kWh; used for the SOC estimate and charging reports.", "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten."),
+    "charger_house_exclude": ("Take off house consumption", "Van huisverbruik aftrekken", "On (default): the charging power is subtracted from the house consumption and its forecast. Off: it counts as part of the house.", "Aan (standaard): het laadvermogen wordt van het huisverbruik en de verbruiksvoorspelling afgetrokken. Uit: de laadpaal telt mee als huisverbruik."),
     "connected_entity": ("Car connected", "Auto aangesloten", "Sensor that shows whether a car is plugged in.", "Sensor die laat zien of er een auto is aangesloten."),
     "connected_states": ("States that mean 'connected'", "Toestanden voor 'aangesloten'", "Leave empty for on / true.", "Leeg laten voor on / true."),
     "charger_phases": ("Charger phases", "Fasen laadpaal", None, None),
@@ -221,7 +222,7 @@ BAT = (["name", "soc_entity", "capacity_kwh", "capacity_entity", "control_type",
                                               "measure_delay_s"]),
 })
 CHG = (["name", "current_entity", "charger_phases", "charger_phase", "min_current_a", "max_current_a",
-        "charger_power_entity", "charger_energy_entity", "connected_entity"], {
+        "charger_power_entity", "charger_energy_entity", "charger_house_exclude", "connected_entity"], {
     "car": (("Car", "Auto"), ["ev_capacity_kwh", "ev_soc_entity", "default_target_soc", "default_departure",
                               "ev_charge_efficiency", "ev_solar_priority", "battery_may_supply"]),
     "switching": (("Switching and connection", "Schakelen en aansluiting"), ["enable_entity", "enable_on_option",

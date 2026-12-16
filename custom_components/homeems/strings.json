@@ -659,11 +659,13 @@
             "max_current_a": "Maximum current",
             "charger_power_entity": "Charging power",
             "charger_energy_entity": "Energy meter",
+            "charger_house_exclude": "Take off house consumption",
             "connected_entity": "Car connected"
           },
           "data_description": {
             "current_entity": "Number entity for the charging current in A.",
             "charger_energy_entity": "Cumulative kWh; used for the SOC estimate and charging reports.",
+            "charger_house_exclude": "On (default): the charging power is subtracted from the house consumption and its forecast. Off: it counts as part of the house.",
             "connected_entity": "Sensor that shows whether a car is plugged in.",
             "charger_phase": "With three phases coming in and a one-phase charger: the phase it is on. For help from the battery against overload it must be the battery's phase."
           },

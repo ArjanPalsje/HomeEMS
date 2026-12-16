@@ -966,13 +966,25 @@ async def test_reports_download_websocket_and_service(hass: HomeAssistant, entry
     assert msg["success"] and r["source"] == "ems" and r["first"] == today and r["data"]["imp"] > 0
     assert abs(sum(r["data"]["hours"]["imp"]) - r["data"]["imp"]) < 1e-6 and r["data"]["hours"]["imp"][hour] > 0
     assert any(x["name"] == "Washer" for x in r["devices"])
+    # devices removed later keep their name (kept in the ledger); one removed before names were kept has none
+    assert any(v["name"] == "Washer" for v in rt.ledger.names.values())
+    rt.ledger.names["01OLDPLUG"] = {"name": "Old plug", "kind": "monitor"}
+    rt.ledger.days[today]["dev"].update({"01OLDPLUG": 1.0, "01M9TH64ZCT5BSDFMVNE92G6V8": 0.5})
+    await ws.send_json({"id": 5, "type": f"{DOMAIN}/day", "day": today})
+    devs = {x["id"]: x for x in (await ws.receive_json())["result"]["devices"]}
+    assert devs["01OLDPLUG"]["name"] == "Old plug" and devs["01OLDPLUG"]["removed"]
+    assert devs["01M9TH64ZCT5BSDFMVNE92G6V8"]["name"] is None and not any(x["removed"] for k, x in devs.items() if not k.startswith("01"))
+    await ws.send_json({"id": 6, "type": f"{DOMAIN}/report"})
+    dev = (await ws.receive_json())["result"]["data"]["dev"]
+    assert dev["Old plug"] == 1.0 and "Removed device" in dev and not any(k.startswith("01") for k in dev)
+    assert rt._data()["ledger"]["names"]["01OLDPLUG"]["name"] == "Old plug"
     # a day without anything: no data, no error
-    await ws.send_json({"id": 3, "type": f"{DOMAIN}/day", "day": "2001-01-01"})
+    await ws.send_json({"id": 7, "type": f"{DOMAIN}/day", "day": "2001-01-01"})
     msg = await ws.receive_json()
     assert msg["success"] and msg["result"]["data"] is None and msg["result"]["source"] is None
     # the power over the day: no recorder in the test, so HomeEMS's own quarters
     rt.history.append({"s": time.time() // 900 * 900 - 900, "grid": 500.0, "bat": -200.0, "solar": 300.0, "loads": {}})
-    await ws.send_json({"id": 4, "type": f"{DOMAIN}/day_power", "day": dt_util.as_local(dt_util.utc_from_timestamp(rt.history[-1]["s"])).date().isoformat()})
+    await ws.send_json({"id": 8, "type": f"{DOMAIN}/day_power", "day": dt_util.as_local(dt_util.utc_from_timestamp(rt.history[-1]["s"])).date().isoformat()})
     msg = await ws.receive_json()
     pw = msg["result"]
     assert msg["success"] and pw["step"] == 900 and pw["grid"][-1] == 500.0 and pw["use"][-1] == 1000.0 and len(pw["t"]) == len(pw["sol"])
@@ -1183,6 +1195,7 @@ async def test_fast_meters_on_battery_and_solar(hass: HomeAssistant, freezer: Fr
     live = rt.live_power()
     assert live["solar_w"] == 3000 and rt.solar_w() == 3000 and live["grid_w"] == rt.grid_w  # no fast grid meter
     # the house follows the meters chosen for it (hybrid: the control's values), whatever the overview shows
+    rt.conf["house_meters"] = "combined"
     hybrid = max(0.0, rt.grid_w + rt.solar_w() - bat.adapter.reading().power_w)
     assert live["house_w"] == hybrid
     rt.conf["display_solar"] = "accurate"
@@ -1834,3 +1847,34 @@ async def test_push_notifications_per_person_and_tag(hass: HomeAssistant, freeze
     n.link(ch.subentry_id, "2", "person.anna", True)
     assert "person.anna" not in n.tag_people[f"{ch.subentry_id}|1"] and f"{ch.subentry_id}|1" not in n.prefs["person.anna"]
     assert rt._data()["notify"]["tag_people"] == {f"{ch.subentry_id}|1": ["person.bob"], f"{ch.subentry_id}|2": ["person.anna"]}
+
+
+async def test_autoconf_reported_and_kept(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """The learned delays, the meters' deviation and the house choice are shown (Insights, debug) and kept."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    info = rt.tuning_info()["autoconf"]
+    assert info["auto_delays"] is True and info["house_setting"] == "auto" and info["house_meters"] == "fast"
+    from custom_components.homeems.core.autoconf import LagLearner
+
+    rt._autoconf(time.time())  # a step runs without errors (it never stops the control, so call it directly)
+    rt._autoconf(time.time() + 61)
+    assert rt.house_judge.buckets
+    rt.lag_learners["grid"] = learner = LagLearner(1.0)
+    learner.votes.extend([4.0] * 6)
+    learner.steady_rows.append((1.0, 1000.0, 1050.0))
+    data = rt._data()["autoconf"]
+    assert all(v["votes"] == [4.0] * 6 and v["steady"] for v in data["lags"].values())
+    info = rt.autoconf_info()
+    assert all(v["learned"] == 4.0 and v["deviation"]["pct"] == 5.0 for v in info["delays"].values())
+
+
+def test_house_meters_default_fast_and_old_choice_kept() -> None:
+    """The house is computed from the fast meters by default; a choice an older version stored as ``display_house``
+    is taken over, but a newer explicit choice wins."""
+    from custom_components.homeems.const import DEFAULTS, with_old_choices
+
+    assert DEFAULTS["house_meters"] == "auto"
+    assert with_old_choices({"display_house": "accurate"})["house_meters"] == "accurate"
+    assert with_old_choices({"display_house": "accurate", "house_meters": "combined"})["house_meters"] == "combined"
+    assert "house_meters" not in with_old_choices({"display_house": "nonsense"})

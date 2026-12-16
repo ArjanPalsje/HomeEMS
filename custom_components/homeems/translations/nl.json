@@ -224,7 +224,8 @@
           "grid_fast_delay_s": "Vertraging snelle meter",
           "phase_current_entities": "Fasestromen (geijkt)",
           "phase_current_fast_entities": "Fasestromen (snel)",
-          "voltage_entity": "Spanningssensor"
+          "voltage_entity": "Spanningssensor",
+          "auto_delays": "Vertragingen zelf leren"
         },
         "data_description": {
           "grid_delay_s": "Tijd tussen een echte verandering en de melding van de meter.",
@@ -232,7 +233,8 @@
           "grid_fast_power_entity": "Optionele meter op dezelfde aansluiting die snel bijwerkt (bijv. 10×/s). Wordt gebruikt om veranderingen te zien; de geijkte meter blijft de referentie.",
           "phase_current_entities": "Eén sensor per fase, in volgorde van de fasen.",
           "phase_current_fast_entities": "Zelfde volgorde als de geijkte fasestromen.",
-          "grid_fast_invert": "Zet aan als de snelle meter andersom telt dan de geijkte: na deze instelling moet afname positief zijn. Een verkeerd teken laat de snelle bijregeling de verkeerde kant op duwen."
+          "grid_fast_invert": "Zet aan als de snelle meter andersom telt dan de geijkte: na deze instelling moet afname positief zijn. Een verkeerd teken laat de snelle bijregeling de verkeerde kant op duwen.",
+          "auto_delays": "HomeEMS meet zelf hoeveel seconden elke trage (geijkte) meter achterloopt op zijn snelle meter (net, zon, accu) en gebruikt dat. De vertragingen hieronder zijn dan alleen het startpunt. Te zien onder Inzicht › Zelflerend en sensoren."
         },
         "description": "Voeg eventueel een snelle meter toe naast de geijkte meter. HomeEMS gebruikt de snelle meter om veranderingen te zien en de geijkte meter om precies te regelen."
       },
@@ -423,7 +425,7 @@
           "display_grid": "Gecombineerd: de geijkte meter plus wat de snelle meter sindsdien veranderde (waar de regeling mee werkt). Geijkt: alleen de geijkte meter. Snel: alleen de snelle meter (de geijkte als die er niet is).",
           "display_solar": "Welke meter van de zonnepanelen het overzicht toont; zoals bij het net.",
           "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net.",
-          "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden.",
+          "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden. Standaard: zoveel mogelijk snelle meters, want het huis is een verschil van drie meters en trage meters naast een snelle laten het bij wisselende zon of accu verspringen, soms naar 0 W. Automatisch: HomeEMS rekent het huis met alle drie de keuzes tegelijk en kiest de keuze die het minst vaak onmogelijk onder 0 W zakt en het rustigst is.",
           "debug_tab": "Voegt een tab Debug toe aan het HomeEMS-paneel: alle sensoren met hun waarde en wat er niet klopt, de energiestroom, de eigenschappen en toestand van de regeling, en een logboek."
         }
       }
@@ -1279,6 +1281,7 @@
     },
     "house_meters": {
       "options": {
+        "auto": "Automatisch (HomeEMS kiest)",
         "fast": "Zoveel mogelijk snelle meters",
         "combined": "Hybride (geijkt + snel)",
         "accurate": "Alleen de langzame (geijkte) meters"

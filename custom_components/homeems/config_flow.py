@@ -23,7 +23,7 @@ from homeassistant.helpers.translation import async_get_translations
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from .const import (
     CONF_GRID_FAST_INVERT,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS, CONF_DEBUG_TAB, CONF_HOUSE_METERS, HOUSE_METERS,
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS, CONF_DEBUG_TAB, CONF_HOUSE_METERS, HOUSE_METERS, with_old_choices, CONF_AUTO_DELAYS,
     CONF_PI_FAST_STEP,
     SOLAR_PRESETS,
     SUBENTRY_SOLAR, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY,
@@ -166,6 +166,7 @@ def grid_schema(c: dict[str, Any]) -> vol.Schema:
 
 def meters_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
+        _req(CONF_AUTO_DELAYS, c): BOOL,
         _req(CONF_GRID_DELAY_S, c): _num(0, 30, 0.1, "s"),
         _req(CONF_GRID_MAX_AGE_S, c): _num(2, 600, 1, "s"),
         _opt(CONF_GRID_FAST_POWER, c): POWER,
@@ -450,7 +451,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
     @property
     def _conf(self) -> dict[str, Any]:
         if self._data is None:
-            self._data = dict(self.config_entry.options)
+            self._data = with_old_choices(dict(self.config_entry.options))
         return self._data
 
     def _store(self, user_input: dict[str, Any], schema: vol.Schema) -> None:

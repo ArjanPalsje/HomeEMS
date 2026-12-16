@@ -40,7 +40,7 @@ T = {
         "neg_text": "{h} with a price below zero. Taken from the grid then: {a} (earned {b}). Delivered then: {c} "
                     "(cost {d}).",
         "neg_cut": "The solar inverter was limited for {h}.",
-        "devices": "Devices", "d_name": "Device", "d_kwh": "Energy", "d_share": "Share of use",
+        "devices": "Devices", "removed": "Removed device", "d_name": "Device", "d_kwh": "Energy", "d_share": "Share of use",
         "page": "page {n}", "hours": "{v} h", "nothing": "No measurements in this period yet.",
     },
     "nl": {
@@ -63,7 +63,7 @@ T = {
         "neg_text": "{h} met een prijs onder nul. Toen afgenomen: {a} (verdiend {b}). Toen teruggeleverd: {c} "
                     "(kostte {d}).",
         "neg_cut": "De omvormer is {h} beperkt.",
-        "devices": "Apparaten", "d_name": "Apparaat", "d_kwh": "Energie", "d_share": "Deel van verbruik",
+        "devices": "Apparaten", "removed": "Verwijderd apparaat", "d_name": "Apparaat", "d_kwh": "Energie", "d_share": "Deel van verbruik",
         "page": "pagina {n}", "hours": "{v} uur", "nothing": "Nog geen metingen in deze periode.",
     },
 }
@@ -278,8 +278,12 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
     y += 12
 
     # ---- devices
-    dev = sorted(((ctx.devices.get(sid, sid), v) for sid, v in (data.get("dev") or {}).items() if v >= 0.05),
-                 key=lambda r: -r[1])
+    # a device removed before its name was kept: under one line (no internal ids in the report)
+    per: dict[str, float] = {}
+    for sid, v in (data.get("dev") or {}).items():
+        name = ctx.devices.get(sid) or t["removed"]
+        per[name] = per.get(name, 0.0) + v
+    dev = sorted(((n, v) for n, v in per.items() if v >= 0.05), key=lambda r: -r[1])
     if dev:
         y = need(y, 50)
         pdf.text(M, y, t["devices"], 10.5, bold=True, color=INK)

@@ -44,7 +44,7 @@ from .adapters.sources import (
 from .const import (
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
+    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
     CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -99,6 +99,7 @@ from .core.ev import (
     CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, SocEstimator, vehicle_tags,
 )
 from .core.grid import GridConnection
+from .core.autoconf import HouseMeterJudge, LagLearner
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.timeline import interp_curve
@@ -469,7 +470,7 @@ class HomeEMSRuntime:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self.conf: dict[str, Any] = {**DEFAULTS, **entry.data, **entry.options}
+        self.conf: dict[str, Any] = {**DEFAULTS, **with_old_choices({**entry.data, **entry.options})}
         solar = next((s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_SOLAR), None)
         if solar is not None:  # the solar panels' own settings
             for key in SOLAR_KEYS:
@@ -508,6 +509,15 @@ class HomeEMSRuntime:
             FusedChannel(acc, self.phase_fast[i] if i < len(self.phase_fast) else None)
             for i, acc in enumerate(self.phase_accurate)
         ]
+        # what HomeEMS works out itself: each slow meter's delay behind its fast meter, and the meters for the house
+        self.lag_learners: dict[str, LagLearner] = {}
+        if self.grid_fast is not None:
+            self.lag_learners["grid"] = LagLearner(_f(self.conf, CONF_GRID_DELAY_S))
+        if self.solar_channel is not None:
+            self.lag_learners["solar"] = LagLearner(_f(self.conf, CONF_SOLAR_DELAY_S))
+        self.house_judge = HouseMeterJudge()
+        self._lag_t = 0.0
+        self._lag_saved: dict | None = None
         self.consumption = ConsumptionForecast(
             timezone=hass.config.time_zone,
             weekday_weight=_f(self.conf, CONF_WEEKDAY_WEIGHT),
@@ -904,6 +914,10 @@ class HomeEMSRuntime:
         dt = min(5.0, now - self.last_tick) if self.last_tick else 0.0
         self.last_tick = now
         self._sample(now)
+        try:
+            self._autoconf(now)
+        except Exception:  # noqa: BLE001 - learning must never stop the control
+            _LOGGER.exception("Auto-configuration step failed")
         for test in self.response_tests.values():
             # a test whose device stopped answering the control (unavailable, no state of charge) ends here
             if test.running and now - test.started > RESPONSE_TEST_MAX_S:
@@ -1677,12 +1691,62 @@ class HomeEMSRuntime:
         s = self.meter_value("solar", choice(CONF_DISPLAY_SOLAR), now)
         g = self.meter_value("grid", choice(CONF_DISPLAY_GRID), now)
         b = self.meter_value("battery", choice(CONF_DISPLAY_BATTERY), now)
-        house_meter = choice(CONF_HOUSE_METERS)
+        house_meter = self.house_meters()
         hs, hg, hb = s, g, b
         if any(choice(k) != house_meter for k in (CONF_DISPLAY_SOLAR, CONF_DISPLAY_GRID, CONF_DISPLAY_BATTERY)):
             hs, hg, hb = (self.meter_value(k, house_meter, now) for k in ("solar", "grid", "battery"))
         house = None if hg is None else max(0.0, hg + (hs or 0.0) - (hb or 0.0) - ev_house - apps)
         return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "devices_w": apps, "house_w": house}
+
+    def house_meters(self) -> str:
+        """The meters the house is computed from: as chosen, or (automatic) the ones judged most sensible."""
+        choice = self.conf.get(CONF_HOUSE_METERS) or METER_AUTO
+        if choice == METER_AUTO:
+            return self.house_judge.choice or METER_FAST
+        return choice
+
+    def _autoconf(self, now: float) -> None:
+        """Each step: the house by every meter choice, side by side; each minute: the delay of each slow meter."""
+        ev = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values() if self._charger_off_house(c))
+        apps = sum(max(0.0, a.adapter.power_w() or 0.0) for a in self.appliances.values())
+        apps += sum(max(0.0, fl.adapter.power_w() or 0.0) for fl in self.loads.values())
+        house = {}
+        for m in HouseMeterJudge.OPTIONS:
+            g = self.meter_value("grid", m, now)
+            house[m] = None if g is None else g + (self.meter_value("solar", m, now) or 0.0) - (self.meter_value("battery", m, now) or 0.0) - ev - apps
+        self.house_judge.observe(now, house)
+        if now - self._lag_t < 60:
+            return
+        self._lag_t = now
+        pairs = {"grid": (self.grid_accurate, self.grid_fast)}
+        if self.solar_channel is not None:
+            pairs["solar"] = (self.solar_channel.accurate, self.solar_channel.fast)
+        bat = self.battery
+        if bat is not None and bat.adapter.channel is not None and bat.adapter.channel.fast is not None:
+            if "battery" not in self.lag_learners:
+                self.lag_learners["battery"] = LagLearner(_f(bat.conf, CONF_BATTERY_DELAY_S))
+                self.lag_learners["battery"].restore((self._lag_saved or {}).get("battery"))
+            pairs["battery"] = (bat.adapter.channel.accurate, bat.adapter.channel.fast)
+        for key, learner in self.lag_learners.items():
+            slow, fast = pairs.get(key, (None, None))
+            if slow is None or fast is None:
+                continue
+            learner.judge(slow, fast, now)
+            learner.steady(slow, fast, now)
+            # used once learned (and while learning is on); else the delay from the settings
+            lag = learner.learned
+            slow.delay = (lag + fast.delay) if (lag is not None and self.conf.get(CONF_AUTO_DELAYS, True)) else learner.configured
+
+    def autoconf_info(self) -> dict:
+        names = {"grid": "grid", "solar": "solar", "battery": "battery"}
+        return {
+            "auto_delays": bool(self.conf.get(CONF_AUTO_DELAYS, True)),
+            "delays": {names[k]: {"learned": v.learned, "configured": v.configured, "votes": len(v.votes),
+                                  "corr": None if v.last_corr is None else round(v.last_corr, 2), "deviation": v.deviation()}
+                       for k, v in self.lag_learners.items()},
+            "house_setting": self.conf.get(CONF_HOUSE_METERS) or METER_AUTO,
+            "house_meters": self.house_meters(), "house_scores": self.house_judge.scores(),
+        }
 
     @staticmethod
     def _charger_off_house(ch) -> bool:
@@ -2703,7 +2767,7 @@ class HomeEMSRuntime:
         solar_w = solar_raw or 0.0
         # the ledger (savings) keeps the control's values; the measured past follows the meters chosen for the house
         ctl_grid, ctl_bat = grid_w, battery_w
-        house_meter = self.conf.get(CONF_HOUSE_METERS) or METER_COMBINED
+        house_meter = self.house_meters()
         if house_meter != METER_COMBINED:
             g, b, so = (self.meter_value(k, house_meter, now) for k in ("grid", "battery", "solar"))
             grid_w = grid_w if g is None else g
@@ -3371,8 +3435,19 @@ class HomeEMSRuntime:
         return {"next_start": iso(start), "next_end": iso(end), "lowest_import_price": low_imp,
                 "lowest_export_price": low_exp, "solar_limited": self.limiter.state != FREE}
 
-    def device_names(self) -> dict[str, str]:
-        names: dict[str, str] = {}
+    def device_kinds(self) -> dict[str, str]:
+        return {sid: kind for kind, group in (("charger", self.chargers), ("appliance", self.appliances), ("load", self.loads),
+                                              ("monitor", self.monitors)) for sid in group}
+
+    def remember_names(self) -> None:
+        """Keep the name of every device in the ledger: one removed later is still named in the history."""
+        kinds = self.device_kinds()
+        for sid, name in self.device_names(current=True).items():
+            self.ledger.names[sid] = {"name": name, "kind": kinds.get(sid)}
+
+    def device_names(self, current: bool = False) -> dict[str, str]:
+        """The name per device id: the devices there are now, and (unless ``current``) the ones removed since."""
+        names: dict[str, str] = {} if current else {k: v["name"] for k, v in self.ledger.names.items()}
         for group in (self.chargers, self.appliances, self.loads, self.monitors):
             for sid, dev in group.items():
                 names[sid] = dev.name
@@ -3400,12 +3475,12 @@ class HomeEMSRuntime:
                     out = _derived({k: sum(rec[k]) for k in HOUR_KEYS} | {"t": 0.0})
                     out["dev"] = {sid: sum(v) for sid, v in rec["dev"].items()}
                 out["hours"] = rec
-        names = self.device_names()
-        kinds = {sid: k for k, group in (("charger", self.chargers), ("appliance", self.appliances), ("load", self.loads),
-                                         ("monitor", self.monitors)) for sid in group}
+        names, kinds, now = self.device_names(), self.device_kinds(), self.device_names(current=True)
+        kinds = {k: v.get("kind") for k, v in self.ledger.names.items()} | kinds
         days = sorted(self.ledger.days)
         return {"day": day, "first": days[0] if days else None, "source": source, "data": out,
-                "devices": [{"id": sid, "name": names.get(sid, sid), "kind": kinds.get(sid)} for sid in (out or {}).get("dev") or {}],
+                "devices": [{"id": sid, "name": names.get(sid), "kind": kinds.get(sid), "removed": sid not in now}
+                            for sid in (out or {}).get("dev") or {}],
                 "has_solar": self.ledger.has_solar or bool(self.conf.get(CONF_SOLAR_POWER)), "has_battery": self.battery is not None}
 
     async def _day_series(self, day: str, period: str) -> list[tuple[float, dict]] | None:
@@ -3523,6 +3598,7 @@ class HomeEMSRuntime:
                 # the round trip against power: [[W, efficiency], ...] once learned
                 "roundtrip_curve": [[round(w), round(e, 3)] for w, e in curve] if seen else [],
             }
+        out["autoconf"] = self.autoconf_info()
         out["chargers"] = {
             sid: {"ratio": round(ch.power_ratio.value, 3) if ch.power_ratio.value is not None else None,
                   "ready": ch.power_ratio.ready}
@@ -3726,6 +3802,7 @@ class HomeEMSRuntime:
         self.savings_total = self.savings_battery + self.savings_solar
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
         self.ledger.restore(data.get("ledger") or {})
+        self.remember_names()
         self.ledger.restore_hours(await self.day_store.async_load() or {})
         tz_day = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()  # noqa: E731
         tz_hour = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour  # noqa: E731
@@ -3739,6 +3816,11 @@ class HomeEMSRuntime:
         self._plan_first = {int(k): v for k, v in (plans.get("first") or {}).items()}
         self._plan_last = {int(k): v for k, v in (plans.get("last") or {}).items()}
         self._prune_plans(time.time())
+        auto = data.get("autoconf") or {}
+        self._lag_saved = auto.get("lags") or {}
+        for key, learner in self.lag_learners.items():
+            learner.restore(self._lag_saved.get(key))
+        self.house_judge.restore(auto.get("house"))
         tune = data.get("tuning") or {}
         self.self_tuning = bool(tune.get("enabled", True))
         self._step_s = {k: float(v) for k, v in (data.get("step_s") or {}).items() if isinstance(v, (int, float))}
@@ -3856,6 +3938,7 @@ class HomeEMSRuntime:
             "response_results": self.response_results,
             "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
                       "last": {str(k): v for k, v in self._plan_last.items()}},
+            "autoconf": {"lags": {k: v.to_dict() for k, v in self.lag_learners.items()}, "house": self.house_judge.to_dict()},
             "tuning": {
                 "enabled": self.self_tuning,
                 "battery_id": self.battery.subentry_id if self.battery else None,  # what was learned is of this battery

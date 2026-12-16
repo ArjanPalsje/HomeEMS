@@ -28,6 +28,8 @@ class EnergyLedger:
         # less often) and as long as the days
         self.hours: dict[str, dict] = {}
         self.hours_changed = False
+        # every device ever counted: id -> {"name", "kind"}, so a device removed later keeps its name in the history
+        self.names: dict[str, dict] = {}
 
     def add(self, day: str, dt: float, grid_w: float, battery_w: float, solar_w: float | None,
             import_price: float | None, export_price: float | None, export_nonet: float | None,
@@ -190,10 +192,11 @@ class EnergyLedger:
             if d.get("dev"):
                 out["dev"] = {s: round(v, 4) for s, v in d["dev"].items()}
             return out
-        return {"days": {k: rnd(v) for k, v in self.days.items()}, "solar": self.has_solar}
+        return {"days": {k: rnd(v) for k, v in self.days.items()}, "solar": self.has_solar, "names": self.names}
 
     def restore(self, data: dict) -> None:
         self.has_solar = bool(data.get("solar"))
+        self.names = {k: dict(v) for k, v in (data.get("names") or {}).items() if isinstance(v, dict) and v.get("name")}
         for k, v in (data.get("days") or {}).items():
             if isinstance(v, dict):
                 d = {key: float(v.get(key, 0.0)) for key in KEYS}

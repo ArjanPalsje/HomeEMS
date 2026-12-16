@@ -276,7 +276,11 @@ def ws_report(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     period = msg.get("period") or (periods[0] if periods else dt_util_now_month())
     data = rt.report_data(period)
     names = rt.device_names()
-    data["dev"] = {names.get(k, k): round(v, 3) for k, v in (data.get("dev") or {}).items()}
+    removed = "Verwijderd apparaat" if str(hass.config.language or "").startswith("nl") else "Removed device"
+    dev: dict[str, float] = {}
+    for k, v in (data.get("dev") or {}).items():  # a device removed before its name was kept: no internal id
+        dev[names.get(k) or removed] = dev.get(names.get(k) or removed, 0.0) + v
+    data["dev"] = {k: round(v, 3) for k, v in dev.items()}
     connection.send_result(msg["id"], {"period": period, "periods": periods, "data": data,
                                        "has_solar": rt.ledger.has_solar, "has_battery": rt.battery is not None,
                                        "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info()})

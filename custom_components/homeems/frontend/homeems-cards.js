@@ -24,7 +24,7 @@ const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/
 const I18N = {
   en: {
     status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
-    tab_overview: 'Now', tab_planning: 'Plan', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', 
+    tab_overview: 'Now', tab_planning: 'Plan', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', dy_bat_sun: 'of which solar {v} ({p})', 
     ins_review: 'Looking back', ins_review_sub: 'plan against what really happened', ins_learn: 'Self-learning and sensors',
     ins_learn_sub: 'what HomeEMS learned about this home and how the meters behave', ins_devices: 'Per device',
     ins_devices_sub: 'efficiency and reaction tests', fold_settings: 'Settings', fold_tests: 'Settings and tests', fold_eff: 'Efficiency by power and capacity', rt_not_yet: 'Not measured yet.', rt_not_avail: 'Not available for this device.', sect_goal: 'Goal', sect_plan: 'Plan',
@@ -152,7 +152,7 @@ const I18N = {
   },
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
-    tab_overview: 'Nu', tab_planning: 'Plan', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', 
+    tab_overview: 'Nu', tab_planning: 'Plan', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', dy_bat_sun: 'waarvan zon {v} ({p})', 
     ins_review: 'Terugblik', ins_review_sub: 'het plan tegenover wat er echt gebeurde', ins_learn: 'Zelflerend en sensoren',
     ins_learn_sub: 'wat HomeEMS van dit huis leerde en hoe de meters zich gedragen', ins_devices: 'Per apparaat',
     ins_devices_sub: 'rendement en reactietests', fold_settings: 'Instellingen', fold_tests: 'Instellingen en tests', fold_eff: 'Rendement per vermogen en capaciteit', rt_not_yet: 'Nog niet gemeten.', rt_not_avail: 'Niet beschikbaar voor dit apparaat.', sect_goal: 'Doel', sect_plan: 'Plan',
@@ -2393,12 +2393,24 @@ const EV_DEV_CSS = `
   .ev .sock .glow.breath{animation:evbreath 2.8s ease-in-out infinite}
   .ev .sock .glow.slow{animation:evbreath 5.5s ease-in-out infinite}
   .ev .sock .hole{position:absolute;inset:26px;border-radius:50%;background:#050506;box-shadow:inset 0 3px 6px rgba(0,0,0,.9)}
+  .ev .sock .t2{position:absolute;inset:7px;width:90px;height:90px;filter:drop-shadow(0 1px 0 rgba(255,255,255,.08))}
   .ev .plug{position:absolute;top:44px;left:50%;width:52px;margin-left:-26px;height:68px;border-radius:24px 24px 18px 18px;
     background:linear-gradient(90deg,#1a1b1d 0%,#3b3d41 45%,#1f2022 100%);box-shadow:0 6px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12)}
   .ev .plug::before{content:'';position:absolute;top:6px;left:50%;width:22px;height:13px;margin-left:-11px;border-radius:4px;
     background:linear-gradient(180deg,#4a4c50,#2a2b2e);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
   .ev .cable{position:absolute;top:104px;bottom:0;left:50%;width:30px;margin-left:-15px;
     background:linear-gradient(90deg,#141516 0%,#34363a 45%,#18191b 100%)}`;
+
+// an empty Type 2 socket (no car plugged in): the round face with the flat top and its seven holes,
+// two small ones (signal) at the top, three in the middle and two below
+const TYPE2_SOCKET = (() => {
+  const pin = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r + 1.3}" fill="#44474d"/><circle cx="${x}" cy="${y}" r="${r}" fill="#030304"/>`;
+  return `<svg class="t2" viewBox="0 2.8 60 60" aria-hidden="true"><defs><radialGradient id="t2f" cx="50%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#232427"/><stop offset="1" stop-color="#101113"/></radialGradient></defs>
+    <path d="M17.4 9.5H42.6A25 25 0 1 1 17.4 9.5Z" fill="#060607" stroke="#5a5d63" stroke-width="1.4"/>
+    <path d="M19.2 12.5H40.8A22 22 0 1 1 19.2 12.5Z" fill="url(#t2f)"/>
+    ${pin(23.5, 19.5, 2.4)}${pin(36.5, 19.5, 2.4)}${pin(16.5, 31, 3.6)}${pin(30, 31, 3.6)}${pin(43.5, 31, 3.6)}${pin(23.5, 43, 3.6)}${pin(36.5, 43, 3.6)}</svg>`;
+})();
 
 // the state of charge of a car, entered by hand: a small sheet over the page (outside the card, which redraws
 // every second), a slider with the value large above it, a few common values, Cancel and Save
@@ -2532,7 +2544,7 @@ function chargerDevice(c, d, f, sys, dark, st) {
     <h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>
     <div class="mid"><div class="ringbox">${ring}${under}</div><div class="stats">${stats.join('')}</div></div>
     ${cards}${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}</div>`;
-  const low = `<div class="low"><div class="sock"><span class="glow ${state === 'charging' ? 'breath' : state === 'waiting' ? 'slow' : ''}" style="${ph(state === 'charging' ? 2800 : 5500)}"></span><span class="hole"></span></div>
+  const low = `<div class="low"><div class="sock"><span class="glow ${state === 'charging' ? 'breath' : state === 'waiting' ? 'slow' : ''}" style="${ph(state === 'charging' ? 2800 : 5500)}"></span>${c.connected ? '<span class="hole"></span>' : TYPE2_SOCKET}</div>
     ${c.connected ? '<div class="cable"></div><div class="plug"></div>' : ''}</div>`;
   const wall = dark ? 'linear-gradient(160deg,#2a2a2c 0%,#18181a 100%)' : 'linear-gradient(160deg,#f1f0ee 0%,#dedcd8 100%)';
   const alu = dark ? 'linear-gradient(160deg,#6b6e73 0%,#4a4d52 45%,#3a3c40 100%)' : 'linear-gradient(160deg,#f7f7f8 0%,#dcdde0 40%,#c4c6ca 100%)';
@@ -5129,7 +5141,7 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     const kwh = v => `${f.n1(v || 0)} kWh`, rec = r.source === 'recorder';
     const devs = r.devices || [], cars = devs.filter(v => v.kind === 'charger');
     const ev = cars.reduce((a, c) => a + ((x.dev || {})[c.id] || 0), 0);
-    const tile = (l, v, n, dot) => `<div><small>${dot ? `<i class="sw" style="background:${dot};margin-right:6px;vertical-align:-1px"></i>` : ''}${esc(l)}</small><b>${esc(v)}</b>${n ? `<i>${esc(n)}</i>` : ''}</div>`;
+    const tile = (l, v, n, dot) => `<div><small>${dot ? `<i class="sw" style="background:${dot};margin-right:6px;vertical-align:-1px"></i>` : ''}${esc(l)}</small><b>${esc(v)}</b>${n ? `<i>${Array.isArray(n) ? n.map(esc).join('<br>') : esc(n)}</i>` : ''}</div>`;
     const tiles = [];
     if (r.has_solar || x.sol > 0.05) tiles.push(tile(f.s('dy_sol'), kwh(x.sol), x.self_use != null ? f.s('dy_selfuse', { v: f.pct(x.self_use * 100) }) : '', p.solar));
     // the house without the car: what the chargers loaded is counted apart (also for days long ago: kept per device)
@@ -5138,7 +5150,18 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
       : tile(f.s('dy_use'), kwh(x.use), self, p.house));
     if (cars.length) tiles.push(tile(f.s('dy_ev'), kwh(ev), cars.length > 1 ? cars.map(c => `${c.name || f.s('dy_removed')} ${f.n1((x.dev || {})[c.id] || 0)}`).join(' · ') : '', p.devices));
     tiles.push(tile(f.s('rp_imp'), kwh(x.imp), rec ? '' : f.money(x.cost)), tile(f.s('rp_exp'), kwh(x.exp), rec ? '' : f.money(x.rev)));
-    if (r.has_battery || x.bin > 0.05) tiles.push(tile(f.s('dy_bat_in'), kwh(x.bin), f.s('dy_bat_out', { v: kwh(x.bout) }), p.battery));
+    if (r.has_battery || x.bin > 0.05) {
+      // how much of the charge came from the sun: per hour, the solar the house did not use and that was not exported
+      // (the house is served first), at most what went into the battery; from the day totals when no hours are kept
+      const fromSun = (sol, exp, use, bin, bout) => Math.min(bin, Math.max(0, Math.max(0, sol - exp) - Math.max(0, use - bout)));
+      const hh = x.hours;
+      const sun = hh && hh.bin ? hh.bin.reduce((a, b, i) => a + fromSun(hh.sol[i] || 0, hh.exp[i] || 0, hh.use[i] || 0, b || 0, hh.bout[i] || 0), 0)
+        : fromSun(x.sol || 0, x.exp || 0, x.use || 0, x.bin || 0, x.bout || 0);
+      const subs = [];
+      if ((r.has_solar || x.sol > 0.05) && x.bin > 0.05) subs.push(f.s('dy_bat_sun', { v: kwh(sun), p: f.pct(Math.min(100, sun / x.bin * 100)) }));
+      subs.push(f.s('dy_bat_out', { v: kwh(x.bout) }));
+      tiles.push(tile(f.s('dy_bat_in'), kwh(x.bin), subs, p.battery));
+    }
     if (!rec) {
       tiles.push(tile(f.s('rp_net'), f.money(x.net_cost), x.avg_imp != null ? f.s('rp_avg', { v: f.price(x.avg_imp) }) : ''));
       if ((x.tsav || 0) !== 0) tiles.push(tile(f.s('dy_sav'), f.money(x.tsav), r.has_battery && r.has_solar ? f.s('rp_sav_split', { a: f.money(x.sav || 0), b: f.money(x.ssav || 0) }) : ''));

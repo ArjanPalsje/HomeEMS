@@ -17,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
+from .ev_notify import EVENTS as EV_EVENTS
 from .const import CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
@@ -342,6 +343,108 @@ async def ws_response_test(hass: HomeAssistant, connection: websocket_api.Active
         connection.send_error(msg["id"], err.reason, err.reason)
 
 
+# ------------------------------------------------------------------ notifications per person and tag
+def _entry_rt(hass: HomeAssistant, msg: dict[str, Any]) -> HomeEMSRuntime | None:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    return entries[0].runtime_data if entries else None
+
+
+def _person_of(hass: HomeAssistant, user_id: str | None) -> str | None:
+    """The person (person.*) a Home Assistant user is."""
+    return next((s.entity_id for s in hass.states.async_all("person") if user_id and s.attributes.get("user_id") == user_id), None)
+
+
+def notify_payload(rt: HomeEMSRuntime, user_id: str | None) -> dict:
+    """Per charger its tags (of its cars, seen there, or linked), the persons linked to each, and what the person of
+    this user wants to hear of them."""
+    from .ev_notify import tag_key  # noqa: PLC0415
+
+    n = rt.notifier
+    me = _person_of(rt.hass, user_id)
+    persons = [{"id": s.entity_id, "name": s.attributes.get("friendly_name") or s.entity_id}
+               for s in sorted(rt.hass.states.async_all("person"), key=lambda x: str(x.attributes.get("friendly_name") or x.entity_id))]
+    chargers = []
+    for cid, ch in rt.chargers.items():
+        cars = [v for v in rt.vehicles.values() if v.charger_id in (None, cid)]
+        tags: list[str] = []
+        for t in [t for v in cars for t in v.tags] + n.seen.get(cid, []) + [
+                k.split("|", 1)[1] for k in n.tag_people if k.startswith(cid + "|")]:
+            if t and t.strip().lower() not in (x.strip().lower() for x in tags) and t.strip().lower() not in ("0", "null"):
+                tags.append(t)
+        rows = []
+        for t in tags:
+            key = tag_key(cid, t)
+            car = next((v.name for v in cars if v.has_tag(t)), None)
+            people = n.tag_people.get(key, [])
+            rows.append({"tag": t, "car": car, "people": people,
+                         "mine": n.prefs.get(me, {}).get(key, []) if me and me in people else None})
+        chargers.append({"id": cid, "name": ch.name, "tags": rows})
+    return {"me": me, "phones": n.phones(me) if me else [], "persons": persons, "chargers": chargers, "events": list(EV_EVENTS)}
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ev_notify", vol.Optional("entry_id"): str})
+@callback
+def ws_ev_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    connection.send_result(msg["id"], notify_payload(rt, connection.user.id if connection.user else None))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/ev_tag_people", vol.Optional("entry_id"): str,
+    vol.Required("charger"): str, vol.Required("tag"): vol.All(str, vol.Length(min=1, max=64)),
+    vol.Required("people"): [str],
+})
+@callback
+def ws_ev_tag_people(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Link a tag of a charger to persons (an empty list: to nobody)."""
+    rt = _entry_rt(hass, msg)
+    if rt is None or msg["charger"] not in rt.chargers:
+        connection.send_error(msg["id"], "not_found", "Unknown charger")
+        return
+    if any(hass.states.get(p) is None or not p.startswith("person.") for p in msg["people"]):
+        connection.send_error(msg["id"], "invalid_format", "Unknown person")
+        return
+    try:
+        # only oneself can be taken off a tag: nobody switches off someone else's notifications
+        rt.notifier.set_people(msg["charger"], msg["tag"], msg["people"], by=_person_of(hass, connection.user.id if connection.user else None) or "")
+    except PermissionError:
+        connection.send_error(msg["id"], "not_yours", "Only that person can take themselves off this tag")
+        return
+    rt._schedule_save()
+    connection.send_result(msg["id"], notify_payload(rt, connection.user.id if connection.user else None))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/ev_notify_prefs", vol.Optional("entry_id"): str,
+    vol.Required("charger"): str, vol.Required("tag"): str, vol.Required("events"): [vol.In(EV_EVENTS)],
+})
+@callback
+def ws_ev_notify_prefs(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What the person of this user wants to hear of a tag linked to them."""
+    rt = _entry_rt(hass, msg)
+    user = connection.user.id if connection.user else None
+    me = _person_of(hass, user)
+    if rt is None or msg["charger"] not in rt.chargers:
+        connection.send_error(msg["id"], "not_found", "Unknown charger")
+        return
+    if me is None:
+        connection.send_error(msg["id"], "no_person", "This user is not a person in Home Assistant")
+        return
+    try:
+        rt.notifier.set_prefs(me, msg["charger"], msg["tag"], msg["events"])
+    except ValueError:
+        connection.send_error(msg["id"], "not_linked", "This tag is not linked to you")
+        return
+    rt._schedule_save()
+    connection.send_result(msg["id"], notify_payload(rt, user))
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
@@ -350,3 +453,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_battery_table)
     websocket_api.async_register_command(hass, ws_response_test)
+    websocket_api.async_register_command(hass, ws_ev_notify)
+    websocket_api.async_register_command(hass, ws_ev_tag_people)
+    websocket_api.async_register_command(hass, ws_ev_notify_prefs)

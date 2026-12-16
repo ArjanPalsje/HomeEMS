@@ -93,6 +93,7 @@ from .core.flexload import (
     LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
     SwitchState, ThermalSettings, switch_decision, target_temperature,
 )
+from .ev_notify import EvNotifier
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
     CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, SocEstimator, vehicle_tags,
@@ -561,6 +562,7 @@ class HomeEMSRuntime:
         # same step took last time (kept across restarts)
         self.busy: dict | None = None
         self._step_s: dict[str, float] = {}
+        self.notifier = EvNotifier(hass)  # push notifications of the chargers, per person and tag
         self._price_sig: tuple = ()
         self._replan_requested = True
         self._planning = False
@@ -943,6 +945,10 @@ class HomeEMSRuntime:
                 await self._control_charger(now, ch, grid_w, phase_i, battery_w)
             except Exception:  # noqa: BLE001
                 self._log_failure(ch.subentry_id, f"Control of charger {ch.name} failed")
+            try:
+                self._notify_charger(now, ch)
+            except Exception:  # noqa: BLE001 - a notification must never stop the control
+                _LOGGER.exception("Charger notification failed")
         for app in self.appliances.values():
             try:
                 await self._control_appliance(now, app)
@@ -1103,7 +1109,9 @@ class HomeEMSRuntime:
             finally:
                 bat.pi.config.fast_step_w = fast_step
         setpoint, decision = self._guard_battery(now, bat, r, setpoint, decision, grid_w, phase_i)
-        bat.grid_capped = bat.want_w > setpoint + 50 and decision.reason != "grid_guard"
+        # held back only while it wants to charge from the grid (want_w 0: not charging from the grid at all, e.g. it
+        # supplies the house; a discharge setpoint is no "charging less than it wants")
+        bat.grid_capped = bat.want_w > 50 and bat.want_w > max(0.0, setpoint) + 50 and decision.reason != "grid_guard"
         bat.decision = decision
         self._track_sale(bat, r, decision)
         bat.setpoint_w = setpoint
@@ -2107,6 +2115,23 @@ class HomeEMSRuntime:
         new = ch.controller.step(now, free_a=free, wanted_a=wanted)
         await self._apply_charger(ch, new)
 
+    def _notify_charger(self, now: float, ch: ChargerRuntime) -> None:
+        """Push notifications of plugging in, unplugging and power changes, to the persons of the session's tag."""
+        _, tag = self.charger_tag(ch)
+        tag = str(tag).strip() if tag else None
+        if self.notifier.note_tag(ch.subentry_id, tag):
+            self._schedule_save()
+        car = next((v for v in self._cars_of(ch) if tag and v.has_tag(tag)), None) or ch.car
+        v = self._voltage() * ch.phases * self.charger_ratio(ch)
+        cur = self.hass.config.currency or "EUR"
+        sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(cur, cur)
+        cost = f"{sym} {ch.session_cost:.2f}".replace(".", "," if (self.hass.config.language or "").startswith("nl") else ".")
+        for event, sess_tag, title, message in self.notifier.step(
+                now, ch.subentry_id, ch.name, ch.connected, tag, car.name if car else None, ch.current_a,
+                ch.current_a * v / 1000, ch.reason, ch.controller.grid_limited, ch.session_kwh,
+                cost if ch.session_kwh > 0.01 else None):
+            self.notifier.send(ch.subentry_id, sess_tag, event, title, message)
+
     def _cars_of(self, ch: ChargerRuntime) -> list[VehicleRuntime]:
         return [v for v in self.vehicles.values() if v.charger_id == ch.subentry_id]
 
@@ -2791,6 +2816,8 @@ class HomeEMSRuntime:
             "s": h["s"], "e": h["s"] + 900, "ip": h["ip"], "ep": h["ep"], "grid": round(grid), "bat": round(bat),
             "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat - sum(loads.values()))),
             "soc": round(soc, 1) if soc is not None else None,
+            # per charger with a car plugged in: the car's state of charge at the end of the quarter (for the session chart)
+            "evsoc": {sid: round(ch.soc.soc, 1) for sid, ch in self.chargers.items() if ch.connected and ch.soc.soc is not None} or None,
             "fc": round(expected) if expected is not None else None, "fc_meas": round(fc_meas),
             "sf": round(sun_fc) if sun_fc is not None else None,  # the solar forecast for it (without correction)
             # what was planned for this quarter: first (usually the day ahead) and just before it began
@@ -3602,6 +3629,7 @@ class HomeEMSRuntime:
         tune = data.get("tuning") or {}
         self.self_tuning = bool(tune.get("enabled", True))
         self._step_s = {k: float(v) for k, v in (data.get("step_s") or {}).items() if isinstance(v, (int, float))}
+        self.notifier.restore(data.get("notify"))
         self._apply_consumption()
         # what was learned of another battery (replaced: removed and added again) does not apply to this one; saved
         # before this was kept (no id): it is this battery's
@@ -3705,6 +3733,7 @@ class HomeEMSRuntime:
         return {
             "active": self.active,
             "step_s": self._step_s,
+            "notify": self.notifier.to_dict(),
             "savings_total": self.savings_total, "savings_battery": self.savings_battery, "savings_solar": self.savings_solar,
             "history": self.history,
             "ledger": self.ledger.to_dict(),

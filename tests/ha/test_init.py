@@ -1474,6 +1474,20 @@ async def test_battery_charges_first_the_car_gets_the_rest(hass: HomeAssistant, 
     await hass.async_block_till_done()
     assert rt.battery.decision.reason == "manual_charge"
     assert rt.battery.want_w == 2000  # its full power, whatever the room now
+    # discharging (supplying the house): never "charging less than it wants because of the connection"
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "battery_mode"), "option": "zero_grid"},
+                                   blocking=True)
+    freezer.tick(timedelta(seconds=1))
+    _set_states(hass, grid_w=4000)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert rt.battery.want_w == 0 and rt.battery.setpoint_w < -50 and not rt.battery.grid_capped
+    await hass.services.async_call("select", "select_option", {"entity_id": _entity(hass, "battery_mode"), "option": "charge"},
+                                   blocking=True)
+    freezer.tick(timedelta(seconds=1))
+    _set_states(hass, grid_w=4000)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
     now = time.time()
     phase_i = rt._phase_currents(now, rt.grid_w)
     room = rt._free_room(now, ch, phase_i)
@@ -1725,3 +1739,75 @@ async def test_battery_holds_while_a_car_starts_or_stops(hass: HomeAssistant, en
     assert not rt._charger_settling(time.time())
     await tick(500, "0")
     assert bat.setpoint_w < before  # follows the house again
+
+
+async def test_push_notifications_per_person_and_tag(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A tag linked to persons: each hears of plugging in, unplugging and power changes as they chose, with the car."""
+    from custom_components.homeems.websocket import notify_payload
+
+    car = {"vehicle_tag_entity": "select.goe_trx", "ev_charge_efficiency": 1.0}
+    e = MockConfigEntry(
+        domain=DOMAIN, title="HomeEMS", options=OPTIONS,
+        subentries_data=[
+            ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
+            ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None,
+                               data={**car, "name": "Tesla", "vehicle_tag": ["1"], "ev_capacity_kwh": 50}),
+        ],
+    )
+    e.add_to_hass(hass)
+    hass.states.async_set("select.goe_trx", "null")
+    hass.states.async_set("person.anna", "home", {"friendly_name": "Anna", "user_id": "u-anna", "device_trackers": []})
+    hass.states.async_set("person.bob", "home", {"friendly_name": "Bob", "user_id": "u-bob", "device_trackers": []})
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    sent: list[dict] = []
+
+    async def _capture(call) -> None:
+        sent.append(dict(call.data))
+
+    hass.services.async_register("notify", "mobile_app_anna", _capture)
+    rt.notifier.phones = lambda person: ["mobile_app_anna"] if person == "person.anna" else []
+    n = rt.notifier
+    n.set_people(ch.subentry_id, "1", ["person.anna", "person.bob"])
+    n.set_prefs("person.anna", ch.subentry_id, "1", ["connect", "disconnect", "power"])
+    with pytest.raises(ValueError):
+        n.set_prefs("person.anna", ch.subentry_id, "9", ["connect"])  # not linked to her
+    # the dashboard: the tag with its car, both persons, and what Anna chose
+    data = notify_payload(rt, "u-anna")
+    row = next(t for t in data["chargers"][0]["tags"] if t["tag"] == "1")
+    assert data["me"] == "person.anna" and row["car"] == "Tesla" and row["people"] == ["person.anna", "person.bob"]
+    assert row["mine"] == ["connect", "disconnect", "power"]
+    assert notify_payload(rt, "u-bob")["chargers"][0]["tags"][0]["mine"] == []
+
+    t = time.time() + 100
+    ch.connected, ch.current_a, ch.session_kwh = False, 0.0, 0.0
+    rt._notify_charger(t, ch)
+    ch.connected = True
+    rt._notify_charger(t + 1, ch)  # plugged in, no tag yet: nothing
+    hass.states.async_set("select.goe_trx", "1")
+    rt._notify_charger(t + 5, ch)
+    await hass.async_block_till_done()
+    assert len(sent) == 1 and "Tesla (tag 1)" in sent[0]["message"] and "Driveway" in sent[0]["title"]
+    ch.current_a = 10.0
+    rt._notify_charger(t + 10, ch)
+    rt._notify_charger(t + 30, ch)  # not steady long enough yet
+    await hass.async_block_till_done()
+    assert len(sent) == 1
+    rt._notify_charger(t + 80, ch)
+    await hass.async_block_till_done()
+    assert len(sent) == 2 and "10 A" in sent[1]["message"] and "Tesla" in sent[1]["message"]
+    ch.session_kwh, ch.session_cost = 4.25, 1.2
+    ch.connected = False
+    hass.states.async_set("select.goe_trx", "null")
+    rt._notify_charger(t + 90, ch)
+    await hass.async_block_till_done()
+    assert len(sent) == 3 and "4.2 kWh" in sent[2]["message"] and "Tesla" in sent[2]["message"] and "unplugged" in sent[2]["message"]
+    # nobody takes someone else off a tag (that would switch off their notifications); oneself, yes
+    with pytest.raises(PermissionError):
+        n.set_people(ch.subentry_id, "1", ["person.bob"], by="person.bob")  # Bob would take Anna off
+    n.set_people(ch.subentry_id, "2", ["person.anna"], by="person.bob")  # adding someone is fine
+    # Bob chose nothing: no phone of his was ever asked; a tag unlinked: Anna's choice goes too
+    n.set_people(ch.subentry_id, "1", ["person.bob"], by="person.anna")
+    assert "person.anna" not in n.tag_people[f"{ch.subentry_id}|1"] and f"{ch.subentry_id}|1" not in n.prefs["person.anna"]
+    assert rt._data()["notify"]["tag_people"] == {f"{ch.subentry_id}|1": ["person.bob"], f"{ch.subentry_id}|2": ["person.anna"]}

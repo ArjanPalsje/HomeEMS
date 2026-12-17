@@ -13,8 +13,15 @@ curtailed:
 
 Two kinds of control: a number (a power limit in W, kW or % of the peak
 power), driven to keep the grid at zero, or a switch (the inverter on or off),
-switched off only when delivering the expected surplus would cost more than
+switched off only when delivering the surplus would cost more than
 importing what the house uses. Pure logic; the runtime reads and writes.
+
+For the switch, an unknown surplus (no forecast) is not zero. While the
+panels produce, the measured export is the surplus: off once it has paid to
+be off for ``START_S`` (with a margin of ``HYST_W``). While they are off,
+the export cannot be measured: the forecast surplus decides, or else the
+surplus measured just before switching off, for ``HOLD_S``. With neither the
+panels go back on to measure again, and ``limitation`` tells why.
 """
 
 from __future__ import annotations
@@ -30,6 +37,8 @@ START_S = 20.0
 DEADBAND_W = 30.0
 MIN_WRITE_S = 10.0  # between two changes of a number limit
 MIN_SWITCH_S = 300.0  # between two switchings of an inverter switch
+HYST_W = 100.0  # switch: the surplus must be this far past break-even to switch off, or below it to switch on
+HOLD_S = 1800.0  # switch: how long the surplus measured before switching off still counts without a forecast
 
 
 @dataclass(slots=True)
@@ -41,9 +50,10 @@ class CurtailInputs:
     solar_w: float | None  # measured production, when there is a sensor
     battery_room: bool  # the battery could take more now (not full, not at its maximum charging power)
     peak_w: float  # the most the panels give: the limit when not curtailing
-    # for a switch: what the house uses and the solar surplus expected (from the plan) when the panels are off
+    # for a switch: what the house uses and the solar surplus expected (from the plan); None: not known (no
+    # forecast), which is not the same as none
     use_w: float = 0.0
-    surplus_w: float = 0.0
+    surplus_w: float | None = 0.0
 
 
 class SolarLimiter:
@@ -55,6 +65,10 @@ class SolarLimiter:
         self._written_t = 0.0
         self.on = True  # switch
         self._switched_t = -1e9
+        self._pays_since: float | None = None  # switch: since when being off pays (measured)
+        self._seen_w: float | None = None  # switch: the surplus measured last while producing
+        self._seen_t = -1e9
+        self.limitation: str | None = None  # switch: why it cannot decide on evidence now (None: it can)
 
     def _why(self, i: CurtailInputs) -> str | None:
         if i.import_price is not None and i.import_price < 0:
@@ -108,16 +122,45 @@ class SolarLimiter:
     def _free(self) -> None:
         self.state, self.reason, self.limit_w, self._export_since = FREE, None, None, None
 
+    def _export_negative(self, i: CurtailInputs) -> bool:
+        """Switch: whether to produce at a negative export price (the battery cannot take more)."""
+        ip = i.import_price if i.import_price is not None else 0.0
+        price = -(i.export_price or 0.0)
+        # delivering the surplus costs surplus x |export price|; off costs what the house then imports: the surplus
+        # above which being off pays
+        even = max(0.0, i.use_w) * ip / price if price > 0 else float("inf")
+        if self.on:
+            measured = max(0.0, -i.grid_w)
+            if measured >= START_EXPORT_W and measured > even + HYST_W:
+                self._pays_since = self._pays_since if self._pays_since is not None else i.now
+            else:
+                self._pays_since = None
+            return self._pays_since is None or i.now - self._pays_since < START_S
+        self._pays_since = None
+        if i.surplus_w is not None:
+            surplus = i.surplus_w  # the forecast
+        elif self._seen_w is not None and i.now - self._seen_t <= HOLD_S:
+            surplus = self._seen_w  # measured just before switching off
+        else:
+            self.limitation = "surplus_unknown"  # no forecast and no recent measurement: on again to measure
+            return True
+        return surplus < even - HYST_W
+
     def switch(self, i: CurtailInputs) -> bool:
         """Whether an inverter on a switch should produce. Off only when that pays, at most every ``MIN_SWITCH_S``."""
         why = self._why(i)
         want = True
+        self.limitation = None
+        if self.on:
+            # producing: the export measured now is the surplus (the best evidence there is)
+            self._seen_w, self._seen_t = max(0.0, -i.grid_w), i.now
         if why == "import_negative":
             want = False
+            self._pays_since = None
         elif why == "export_negative" and not i.battery_room:
-            ip = i.import_price if i.import_price is not None else 0.0
-            # delivering the surplus costs surplus x |export price|; off costs what the house then imports
-            want = i.surplus_w * -(i.export_price or 0.0) <= max(0.0, i.use_w) * ip
+            want = self._export_negative(i)
+        else:
+            self._pays_since = None
         if want != self.on and i.now - self._switched_t >= MIN_SWITCH_S:
             self.on, self._switched_t = want, i.now
         if not self.on:

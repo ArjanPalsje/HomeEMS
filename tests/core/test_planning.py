@@ -2,8 +2,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from core.appliance import (
-    JOB_DONE, JOB_EXPIRED, JOB_RUNNING, JOB_STARTING, JOB_UNCERTAIN, PROFILE_HEAT_FIRST, Job, JobTracker,
-    LearnedProfile, RunProfile, TrackerConfig, TrackerInputs, best_start,
+    JOB_DONE, JOB_EXPIRED, JOB_FAILED, JOB_RUNNING, JOB_STARTING, JOB_UNCERTAIN, JOB_WAITING, PROFILE_HEAT_FIRST, Job,
+    JobTracker, LearnedProfile, RunProfile, TrackerConfig, TrackerInputs, best_start, replaceable,
 )
 from core.battery_plan import BatterySpec
 from core.consumption import ConsumptionForecast
@@ -337,3 +337,101 @@ def test_battery_first_on_a_full_connection():
     assert any(b >= 3500 - 1 and abs(e - (5520 - 500 - 3500)) < 1 for b, e in first)  # battery full power, car the rest
     later = cheap(make_plan(0.0, tariff, cons, SolarForecast(), grid, bat, [ev], config=PlannerConfig(battery_first=False)))
     assert all(e >= 3700 - 1 and b <= 5520 - 500 - 3700 + 1 for b, e in later)
+
+
+# --- review point 12: simulated and executed appliance jobs kept apart -----------------------------------------------
+
+
+def _tracker(**kw):
+    return JobTracker(TrackerConfig(confirm_timeout_s=60, await_send=True, **kw))
+
+
+def test_job_is_starting_only_after_the_command_was_sent():
+    tr = _tracker()
+    job = Job("j", 0, 10 * H, H, 1, planned_start=100)
+    assert tr.step(job, TrackerInputs(100, ready=True, running=None)) == "start"
+    assert job.status == JOB_WAITING  # asked, not yet sent
+    assert tr.step(job, TrackerInputs(101, ready=True, running=None)) is None  # never asked twice meanwhile
+    assert not replaceable(job, tr)
+    tr.mark_sent(job, 102)
+    assert job.status == JOB_STARTING and job.command_t == 102
+    tr.step(job, TrackerInputs(108, ready=True, running=None))
+    assert job.status == JOB_RUNNING  # no running detection: running after a sent command
+    # a device that confirms the start itself
+    tr2 = _tracker()
+    job2 = Job("k", 0, 10 * H, H, 1, planned_start=0)
+    assert tr2.step(job2, TrackerInputs(0, ready=True, running=False)) == "start"
+    tr2.mark_confirmed(job2, 3)
+    assert job2.status == JOB_RUNNING and job2.started_t == 3
+
+
+def test_job_in_shadow_mode_never_runs_without_feedback():
+    tr = _tracker()
+    job = Job("j", 0, 2 * H, H, 1, planned_start=0)
+    for t in range(0, int(2 * H), 60):
+        if tr.step(job, TrackerInputs(t, ready=True, running=None)) == "start":
+            tr.mark_not_sent(job, "shadow_mode_not_started")  # shadow mode: nothing written
+        assert job.status in (JOB_WAITING, JOB_EXPIRED)
+    assert job.status == JOB_EXPIRED
+    # with running detection, a start by hand is still followed (feedback from the device)
+    tr2 = _tracker()
+    job2 = Job("k", 0, 2 * H, H, 1, planned_start=0)
+    assert tr2.step(job2, TrackerInputs(0, ready=True, running=False)) == "start"
+    tr2.mark_not_sent(job2, "shadow_mode_not_started")
+    tr2.step(job2, TrackerInputs(60, ready=True, running=True))
+    assert job2.status == JOB_RUNNING and job2.message == "started_externally"
+
+
+def test_job_refused_start_fails_and_is_not_retried():
+    tr = _tracker()
+    job = Job("j", 0, 10 * H, H, 1, planned_start=0)
+    assert tr.step(job, TrackerInputs(0, ready=True, running=False)) == "start"
+    tr.mark_failed(job, "service refused")
+    assert job.status == JOB_FAILED and job.message == "service refused"
+    assert tr.step(job, TrackerInputs(10, ready=True, running=False)) is None
+
+
+def test_job_never_starts_after_its_latest_start():
+    """Planned close to the latest start, ready only after it: the start window does not stretch the latest start."""
+    for await_send in (False, True):
+        tr = JobTracker(TrackerConfig(start_window_s=600, await_send=await_send))
+        job = Job("j", 0, finish_by=2 * H, duration_s=H, energy_kwh=1, planned_start=H - 60)  # latest start: H
+        assert tr.step(job, TrackerInputs(H - 60, ready=False, running=False)) is None
+        assert tr.step(job, TrackerInputs(H + 120, ready=True, running=False)) is None  # within the window, too late
+        assert job.status == JOB_EXPIRED and job.command_t is None
+
+
+def test_replanning_keeps_a_running_job_and_its_tracker():
+    tr = _tracker()
+    job = Job("j", 0, 10 * H, 2 * H, 1.5, planned_start=0)
+    tr.step(job, TrackerInputs(0, ready=True, running=False))
+    tr.mark_sent(job, 1)
+    tr.step(job, TrackerInputs(10, ready=True, running=True, power_w=1000))
+    tr.step(job, TrackerInputs(70, ready=True, running=True, power_w=1000))
+    tr.step(job, TrackerInputs(130, ready=True, running=True, power_w=1000))
+    assert job.status == JOB_RUNNING and not replaceable(job, tr)
+    assert replaceable(Job("old", 0, H, 60, 0.1, status=JOB_DONE)) and replaceable(None)
+    # a replan during the cycle keeps the running job where it is (locked at its real start)
+    start = 0.0
+    tariff = DynamicTariff(import_blocks=[(start + i * H, start + (i + 1) * H, p) for i, p in enumerate([0.4, 0.1] * 4)])
+    cons = ConsumptionForecast(timezone="UTC", extra_pct=0, fallback_w=300)
+    grid = GridConnection(phases=1, fuse_a=25, voltage=230, safety_margin_a=0)
+    job.planned_start = job.started_t
+    run = ApplianceInput("washer", job, RunProfile(2 * H, 1.5), locked=True)
+    plan = make_plan(600.0, tariff, cons, SolarForecast(), grid, None, appliances=[run])
+    assert job.planned_start == 10 and "washer" not in plan.appliances
+    assert plan.slots[0].loads.get("washer", 0) > 0
+    assert job.measured_kwh > 0  # the tracker's measurement goes on with the same tracker
+
+
+# --- review point 10 (planner side): the slot with the departure carries only the charging time as load ------------
+
+
+def test_planner_counts_the_departure_slot_load_until_the_departure():
+    tariff = DynamicTariff(import_blocks=[(i * 900.0, (i + 1) * 900.0, 0.1) for i in range(8)])
+    cons = ConsumptionForecast(timezone="UTC", extra_pct=0, fallback_w=0)
+    grid = GridConnection(phases=1, fuse_a=25, voltage=230, safety_margin_a=0)
+    ev = EVInput("ev1", EVPlanRequest(energy_kwh=0.5, deadline=600.0, min_power_w=1380, max_power_w=3680))
+    plan = make_plan(0.0, tariff, cons, SolarForecast(), grid, None, [ev])
+    assert abs(plan.ev["ev1"].power_by_slot[0] - 3000) < 1e-6
+    assert abs(plan.slots[0].loads["ev1"] - 2000) < 1e-6  # 3 kW for 10 of the 15 minutes

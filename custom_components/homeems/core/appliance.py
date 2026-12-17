@@ -9,7 +9,8 @@ rest at the import price. Starts that would exceed the grid connection are
 skipped.
 
 :class:`JobTracker` is the state machine for one job:
-``waiting -> starting -> running -> done`` with ``uncertain`` (start not
+``waiting -> starting -> running -> done`` (``starting`` only after a sent command, see
+:class:`JobTracker`) with ``uncertain`` (start not
 confirmed; never retried automatically, to avoid a double start),
 ``expired`` (could not start in time), ``failed`` and ``cancelled``.
 """
@@ -182,7 +183,10 @@ class Job:
 class TrackerConfig:
     confirm_timeout_s: float = 60.0
     end_debounce_s: float = 180.0
-    start_window_s: float = 600.0  # how long after the planned start we may still start
+    start_window_s: float = 600.0  # how long after the planned start we may still start (never after the latest start)
+    # the caller reports what happened to a "start": the job becomes ``starting`` only after ``mark_sent`` (a shadow
+    # mode or refused start never does). False: the old way, ``starting`` as soon as the start is asked
+    await_send: bool = False
 
 
 @dataclass(slots=True)
@@ -193,34 +197,62 @@ class TrackerInputs:
     power_w: float | None = None
 
 
+# a job in these states is being executed: a new request must not replace it (nor its tracker), see ``replaceable``
+IN_PROGRESS_STATES = {JOB_STARTING, JOB_RUNNING}
+
+
+def replaceable(job: Job | None, tracker: JobTracker | None = None) -> bool:
+    """Whether a new request may replace ``job`` (and its tracker): not while it starts or runs, nor while a start
+    was asked and its result not yet reported."""
+    if job is None:
+        return True
+    if job.status in IN_PROGRESS_STATES:
+        return False
+    return not (tracker is not None and tracker.start_requested_t is not None)
+
+
 class JobTracker:
-    """Advance one job; returns the command to execute (``"start"``/``"stop"``/``None``)."""
+    """Advance one job; returns the command to execute (``"start"``/``"stop"``/``None``).
+
+    The latest start (``finish_by - duration``) is binding: no start after it. With ``await_send`` the job stays
+    ``waiting`` after a ``"start"`` until the caller reports the result: :meth:`mark_sent` (the command went out:
+    ``starting``), :meth:`mark_confirmed` (the device confirmed: ``running``), :meth:`mark_not_sent` (shadow mode or
+    not ready any more: still ``waiting``) or :meth:`mark_failed` (refused: ``failed``, never retried). Without
+    feedback from the device a job only becomes ``running`` after a sent command.
+    """
 
     def __init__(self, config: TrackerConfig) -> None:
         self.config = config
         self._not_running_since: float | None = None
         self._last_power_t: float | None = None
         self._last_power_w: float = 0.0
+        self.start_requested_t: float | None = None  # a "start" was returned and its result not reported yet
 
     def step(self, job: Job, i: TrackerInputs) -> str | None:
         c = self.config
         if job.status == JOB_WAITING:
             latest = job.finish_by - job.duration_s
             if i.running:
-                # started by hand or by the device itself
+                # started by hand or by the device itself (or the start just asked, confirmed by the device)
                 job.status, job.started_t = JOB_RUNNING, i.now
-                job.message = "started_externally"
+                job.message = "started_externally" if self.start_requested_t is None else None
+                self.start_requested_t = None
                 return None
+            if self.start_requested_t is not None:
+                return None  # the result of the start asked is not reported yet: never ask twice
             if job.planned_start is None:
                 if i.now > latest:
                     job.status, job.message = JOB_EXPIRED, "no_feasible_start"
                 return None
             if i.now >= job.planned_start:
-                if i.now > max(latest, job.planned_start + c.start_window_s):
+                if i.now > latest + 1e-6 or i.now > job.planned_start + c.start_window_s:
                     job.status, job.message = JOB_EXPIRED, "not_ready_in_time"
                     return None
                 if i.ready:
-                    job.status, job.command_t = JOB_STARTING, i.now
+                    if c.await_send:
+                        self.start_requested_t = i.now
+                    else:
+                        job.status, job.command_t = JOB_STARTING, i.now
                     return "start"
                 job.message = "waiting_for_ready"
             return None
@@ -250,6 +282,33 @@ class JobTracker:
                     self._not_running_since = None
                     return "stop"
         return None
+
+    def mark_sent(self, job: Job, t: float) -> None:
+        """The start command was really sent at ``t``: the job is ``starting`` until the device confirms it."""
+        self.start_requested_t = None
+        if job.status == JOB_WAITING:
+            job.status, job.command_t, job.message = JOB_STARTING, t, None
+
+    def mark_confirmed(self, job: Job, t: float) -> None:
+        """The device confirmed the start (a response or state that proves it runs)."""
+        self.start_requested_t = None
+        if job.status in (JOB_WAITING, JOB_STARTING, JOB_UNCERTAIN):
+            if job.command_t is None:
+                job.command_t = t
+            job.status, job.started_t, job.message = JOB_RUNNING, t, None
+
+    def mark_not_sent(self, job: Job, reason: str) -> None:
+        """No command went out (shadow mode, no longer ready, not this job any more): the job stays ``waiting``
+        (and expires at its latest start)."""
+        self.start_requested_t = None
+        if job.status == JOB_WAITING:
+            job.message = reason
+
+    def mark_failed(self, job: Job, reason: str) -> None:
+        """The start was refused or failed: ``failed`` (not retried automatically, to avoid a double start)."""
+        self.start_requested_t = None
+        if job.status in (JOB_WAITING, JOB_STARTING):
+            job.status, job.message = JOB_FAILED, reason
 
     def _integrate(self, job: Job, i: TrackerInputs) -> None:
         if i.power_w is None:

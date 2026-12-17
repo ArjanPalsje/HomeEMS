@@ -11,7 +11,7 @@ export price always, also while net metering applies.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .prices import Block
@@ -227,16 +227,55 @@ class FixedTariff(Tariff):
     def horizon_end(self, now: float) -> float:
         return now + 48 * HOUR
 
+    def _cuts(self, start: float, end: float) -> list[float]:
+        """The moments in [start, end] at which the price may change: local midnight (weekend), the start and
+        end of the low rate (both readings of a wall time around a clock change) and the end of net metering."""
+        tz = ZoneInfo(self.timezone)
+        cuts = {start, end}
+        walls = [time(0, 0)]
+        if self.low_price is not None:
+            walls += [_parse_hhmm(self.low_start), _parse_hhmm(self.low_end)]
+        day = datetime.fromtimestamp(start, tz).date() - timedelta(days=1)
+        last = datetime.fromtimestamp(end, tz).date() + timedelta(days=1)
+        while day <= last:
+            for wall in walls:
+                for fold in (0, 1):
+                    ts = datetime.combine(day, wall, tz).replace(fold=fold).timestamp()
+                    if start < ts < end:
+                        cuts.add(ts)
+            day += timedelta(days=1)
+        nm_end = self.net_metering.end_ts
+        if self.net_metering.enabled and nm_end is not None and start < nm_end < end:
+            cuts.add(nm_end)
+        return sorted(cuts)
+
     def blocks(self, start: float, end: float) -> list[tuple[float, float, float, float]]:
+        """Blocks split exactly where the price changes (e.g. a low rate from 23:07), the same moment ``prices``
+        switches at; equal neighbours are merged."""
         out: list[tuple[float, float, float, float]] = []
-        t = start
-        step = 900.0
-        while t < end:
-            nxt = min(end, (t // step) * step + step)
-            imp, exp = self.prices(t)
-            if out and out[-1][2] == imp and out[-1][3] == exp and out[-1][1] == t:
-                out[-1] = (out[-1][0], nxt, imp, exp)
+
+        def add(s: float, e: float) -> None:
+            imp, exp = self.prices(s)
+            if out and out[-1][2] == imp and out[-1][3] == exp and out[-1][1] == s:
+                out[-1] = (out[-1][0], e, imp, exp)
             else:
-                out.append((t, nxt, imp, exp))
-            t = nxt
+                out.append((s, e, imp, exp))
+
+        cuts = self._cuts(start, end)
+        for s, e in zip(cuts, cuts[1:]):
+            # a wall time inside a skipped hour switches when the clock jumps: find that moment (to the second)
+            while e - s > 1 and self.prices(e - 1e-3) != self.prices(s):
+                lo, hi = s, e
+                while hi - lo > 1:
+                    mid = (lo + hi) / 2
+                    if self.prices(mid) == self.prices(s):
+                        lo = mid
+                    else:
+                        hi = mid
+                whole = float(round(hi))
+                if lo < whole <= hi and self.prices(whole) != self.prices(s):
+                    hi = whole
+                add(s, hi)
+                s = hi
+            add(s, e)
         return out

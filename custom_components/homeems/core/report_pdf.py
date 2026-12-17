@@ -42,6 +42,9 @@ T = {
         "neg_cut": "The solar inverter was limited for {h}.",
         "devices": "Devices", "removed": "Removed device", "d_name": "Device", "d_kwh": "Energy", "d_share": "Share of use",
         "page": "page {n}", "hours": "{v} h", "nothing": "No measurements in this period yet.",
+        "coverage": "Data coverage",
+        "cov_meas": "Measured {p} of the time HomeEMS ran ({h} without a measurement).",
+        "cov_price": "No price was known for {k} of the grid energy ({p} priced): the amounts marked * are incomplete.",
     },
     "nl": {
         "title_m": "Energieoverzicht {p}", "title_y": "Energieoverzicht {p}", "made": "gemaakt op {d}",
@@ -65,6 +68,9 @@ T = {
         "neg_cut": "De omvormer is {h} beperkt.",
         "devices": "Apparaten", "removed": "Verwijderd apparaat", "d_name": "Apparaat", "d_kwh": "Energie", "d_share": "Deel van verbruik",
         "page": "pagina {n}", "hours": "{v} uur", "nothing": "Nog geen metingen in deze periode.",
+        "coverage": "Datadekking",
+        "cov_meas": "{p} van de tijd dat HomeEMS draaide is gemeten ({h} zonder meting).",
+        "cov_price": "Voor {k} van de netenergie was geen prijs bekend ({p} geprijsd): de bedragen met * zijn onvolledig.",
     },
 }
 
@@ -151,11 +157,18 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
         footer()
         return pdf.output()
 
+    # ---- coverage: money without a price for part of the energy is a lower bound, marked with *
+    cov = data.get("coverage") or {}
+    star = " *" if cov.get("money_complete") is False else ""
+
+    def money_s(v: float) -> str:
+        return f.money(v) + star
+
     # ---- key figures: two rows of three tiles
     tiles = [
-        (t["imp"], f.kwh(data["imp"]), f.money(data["cost"])),
-        (t["exp"], f.kwh(data["exp"]), f.money(data["rev"])),
-        (t["net"], f.money(data["net_cost"]), t["avg"].format(v=f.price(data["avg_imp"])) if data["avg_imp"] else ""),
+        (t["imp"], f.kwh(data["imp"]), money_s(data["cost"])),
+        (t["exp"], f.kwh(data["exp"]), money_s(data["rev"])),
+        (t["net"], money_s(data["net_cost"]), t["avg"].format(v=f.price(data["avg_imp"])) if data["avg_imp"] else ""),
         (t["sol"], f.kwh(data["sol"]) if ctx.has_solar else "—",
          (t["self_use"].format(v=f.pct(data["self_use"])) if data["self_use"] is not None else "") if ctx.has_solar
          else t["no_sensor"]),
@@ -228,8 +241,8 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
         return ty + 22
 
     col = (W - 30) / 2
-    money = [(t["m_imp"], f.money(data["cost"])), (t["m_exp"], f.money(-data["rev"])),
-             (t["m_net"], f.money(data["net_cost"]))]
+    money = [(t["m_imp"], money_s(data["cost"])), (t["m_exp"], money_s(-data["rev"])),
+             (t["m_net"], money_s(data["net_cost"]))]
     if data["avg_imp"] is not None:
         money.append((t["m_avg_imp"], f.price(data["avg_imp"])))
     if data["avg_exp"] is not None:
@@ -244,6 +257,21 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
         bat.append((t["b_sav"], f.money(data["sav"])))
         y2 = table(M + col + 30, y, t["battery"], bat, col)
     y = max(y1, y2)
+
+    # ---- coverage: only when something was not measured or not priced
+    cov_lines = []
+    if cov.get("measured") is not None and cov["measured"] < 0.995:
+        cov_lines.append(t["cov_meas"].format(p=f.pct(cov["measured"]), h=f.hours(cov.get("gap_s") or 0.0, t)))
+    if cov.get("money_complete") is False:
+        cov_lines.append(t["cov_price"].format(k=f.kwh(cov.get("unpriced_kwh") or 0.0),
+                                               p=f.pct(cov["priced_energy"]) if cov.get("priced_energy") is not None else "—"))
+    if cov_lines:
+        y = need(y, 60)
+        pdf.text(M, y, t["coverage"], 10.5, bold=True, color=INK)
+        y += 16
+        for line in cov_lines:
+            y = pdf.wrap(M, y, line, W, 9, INK) + 3
+        y += 12
 
     # ---- net metering
     first = date.fromisoformat(data["first"]) if data.get("first") else ctx.today

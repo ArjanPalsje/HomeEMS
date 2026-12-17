@@ -15,9 +15,11 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_DEVICE_ID
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
@@ -81,11 +83,32 @@ def _local(value: datetime | None) -> datetime | None:
     return dt_util.as_local(value)
 
 
+async def _authorize(hass: HomeAssistant, call: ServiceCall, device_id: str | None = None, admin: bool = False) -> None:
+    """May the caller do this? An automation or script (no user) may; an admin may; another user only with control
+    over the device's entities (``device_id``) or, for an action on all of HomeEMS, over one of its entities."""
+    user_id = call.context.user_id
+    if not user_id:
+        return
+    user = await hass.auth.async_get_user(user_id)
+    if user is None:
+        raise UnknownUser(context=call.context)
+    if user.is_admin:
+        return
+    if admin:
+        raise Unauthorized(context=call.context)
+    reg = er.async_get(hass)
+    entities = ([e.entity_id for e in er.async_entries_for_device(reg, device_id)] if device_id else
+                [e.entity_id for e in reg.entities.values() if e.platform == DOMAIN])
+    if not any(user.permissions.check_entity(eid, POLICY_CONTROL) for eid in entities):
+        raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services (once, for all entries)."""
 
     async def schedule(call: ServiceCall) -> ServiceResponse:
         runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        await _authorize(hass, call, call.data[ATTR_DEVICE_ID])
         if sub not in runtime.appliances:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_appliance")
         job = await runtime.async_schedule(
@@ -96,12 +119,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def cancel(call: ServiceCall) -> None:
         runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        await _authorize(hass, call, call.data[ATTR_DEVICE_ID])
         if sub not in runtime.appliances:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_appliance")
         await runtime.async_cancel(sub)
 
     async def set_ev_target(call: ServiceCall) -> None:
         runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        await _authorize(hass, call, call.data[ATTR_DEVICE_ID])
         if sub not in runtime.chargers:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_a_charger")
         values: dict[str, Any] = {}
@@ -117,11 +142,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def set_ev_soc(call: ServiceCall) -> None:
         runtime, sub = _resolve(hass, call.data[ATTR_DEVICE_ID])
+        await _authorize(hass, call, call.data[ATTR_DEVICE_ID])
         if sub not in runtime.chargers:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_a_charger")
         runtime.update_charger(sub, manual_soc=call.data[ATTR_SOC])
 
     async def replan(call: ServiceCall) -> None:
+        await _authorize(hass, call)
         for entry in hass.config_entries.async_loaded_entries(DOMAIN):
             entry.runtime_data.request_replan()
             await entry.runtime_data.async_plan()
@@ -135,6 +162,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def save_report(call: ServiceCall) -> ServiceResponse:
         """Write the report of a month or year as PDF into the configuration folder (not served on the web)."""
+        await _authorize(hass, call, admin=True)  # writes a file
         period = call.data.get("period")
         if not period:
             first = dt_util.now().date().replace(day=1)
@@ -207,8 +235,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> b
         manufacturer=NAME, model="Energy management", sw_version=VERSION,
     )
     runtime.hub_device_id = hub.id
-    await runtime.async_start()
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    try:
+        await runtime.async_start()
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        # a setup that fails halfway leaves nothing running: timers, listeners and tasks of this entry go
+        await runtime.async_stop()
+        raise
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 

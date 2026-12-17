@@ -1033,7 +1033,10 @@ async def test_negative_prices_limit_the_panels(hass: HomeAssistant, entry: Mock
     hass.states.async_set("switch.inverter", "off")
     assert rt.pv_limited
     await rt.async_set_active(False)
-    assert ons and ons[-1].data["entity_id"] == "switch.inverter" and not rt.pv_limited
+    assert ons and ons[-1].data["entity_id"] == "switch.inverter" and rt.pv_limited  # sent, not yet shown
+    hass.states.async_set("switch.inverter", "on")
+    await rt._release_solar()
+    assert not rt.pv_limited  # given back once the inverter shows it
 
 
 async def test_solar_limit_given_back_and_left_alone(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
@@ -1054,18 +1057,21 @@ async def test_solar_limit_given_back_and_left_alone(hass: HomeAssistant, entry:
     assert float(writes[-1].data["value"]) == 0 and rt.pv_limited
     hass.states.async_set("number.pv_limit", "0", attrs)
     await rt._safe_state()  # the meter went quiet
-    # back to the limit it had before ours (the user's 2500 W), not to the maximum
-    assert float(writes[-1].data["value"]) == 2500 and not rt.pv_limited
+    # back to the limit it had before ours (the user's 2500 W), not to the maximum; given back once the inverter shows it
+    assert float(writes[-1].data["value"]) == 2500 and rt.pv_limited
+    hass.states.async_set("number.pv_limit", "2500", attrs)
+    await rt._release_solar()
+    assert not rt.pv_limited
     n = len(writes)
     hass.states.async_set("number.pv_limit", "4000", attrs)
-    await rt._control_solar(now + 20, 300.0, 0.0)  # still negative: limited again
+    await rt._control_solar(now + 20, 300.0, 0.0)  # still negative: limited again (from the full 4000 W now)
     hass.states.async_set("number.pv_limit", "0", attrs)
     assert len(writes) == n + 1 and rt.pv_limited
     await rt.async_stop()
     pv = [w for w in writes if w.data["entity_id"] == "number.pv_limit"]
     assert float(pv[-1].data["value"]) == 4000  # what it had before this limit
-    # the charger as without HomeEMS: its maximum current
-    assert float([w for w in writes if w.data["entity_id"] == "number.charger_current"][-1].data["value"]) == 16
+    # the charger is not let loose at its maximum on unload (review point 5): at most what it had
+    assert float([w for w in writes if w.data["entity_id"] == "number.charger_current"][-1].data["value"]) < 16
 
 
 async def test_net_metering_ending_notice(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
@@ -1434,6 +1440,7 @@ async def test_car_starting_is_not_taken_for_another_load(hass: HomeAssistant, e
         ch.controller.current_a = 16.0
         rt.phases_measured = True
         t0 = 1000.0
+        ch.raise_t = t0  # HomeEMS just sent it 16 A: a rise now may be the car (not without such a command)
         ch.power_buffer.add(t0, 0.0)  # the charger's meter: nothing yet
         assert rt._free_for_charger(t0 + 1, ch, [2.0]) == pytest.approx(22.0)
         # the car starts: 2 + 15 A on the phase, the charger still says 0 W
@@ -1467,6 +1474,7 @@ async def test_car_start_read_halfway_is_not_another_load(hass: HomeAssistant, e
         ch.controller.current_a = 16.0
         rt.phases_measured = True
         t0 = 1000.0
+        ch.raise_t = t0  # HomeEMS just sent it 16 A: a rise now may be the car (not without such a command)
         ch.power_buffer.add(t0, 0.0)
         assert rt._free_for_charger(t0 + 1, ch, [2.0]) == pytest.approx(22.0)
         assert rt._free_for_charger(t0 + 2, ch, [8.0]) == pytest.approx(22.0)  # starting
@@ -1943,10 +1951,11 @@ async def test_autoconf_reported_and_kept(hass: HomeAssistant, entry: MockConfig
     rt._autoconf(time.time() + 61)
     assert rt.house_judge.buckets
     rt.lag_learners["grid"] = learner = LagLearner(1.0)
-    learner.votes.extend([4.0] * 6)
+    t_vote = time.time()
+    learner.votes.extend([(t_vote, 4.0)] * 6)  # votes carry their time (they expire)
     learner.steady_rows.append((1.0, 1000.0, 1050.0))
     data = rt._data()["autoconf"]
-    assert all(v["votes"] == [4.0] * 6 and v["steady"] for v in data["lags"].values())
+    assert all(v["votes"] == [[t_vote, 4.0]] * 6 and v["steady"] for v in data["lags"].values())
     info = rt.autoconf_info()
     assert all(v["learned"] == 4.0 and v["deviation"]["pct"] == 5.0 for v in info["delays"].values())
 

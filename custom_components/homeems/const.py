@@ -273,6 +273,8 @@ CONF_TRADE_MAX_EXPORT_W = "trade_max_export_w"
 CONF_MODE_ENTITY = "mode_entity"
 CONF_DISCHARGE_SETPOINT_ENTITY = "discharge_setpoint_entity"
 CONF_MODE_OPTION = "mode_option"
+# an option of the mode entity that physically stops the battery: used where 0 W cannot be written
+CONF_STOP_OPTION = "stop_option"
 CONF_MODE_RESTORE_S = "mode_restore_s"
 CONF_STALL_OPTION = "stall_kick_option"
 CONF_STALL_S = "stall_s"

@@ -44,6 +44,27 @@ const Engine = (() => {
     return null;
   }
   const isNum = v => v !== null && v !== '' && isFinite(Number(v));
+  // Price units -> factor to <currency>/kWh. Accepts EUR/kWh, €/kWh, ct/kWh, c/kWh, cent/kWh, EUR/MWh, €/MWh, EUR/Wh
+  // (and the same with the configured currency code or symbol). null: not a price per energy we know; '' (no unit)
+  // is not guessed either.
+  const CUR_SYMBOLS = { EUR: '€', USD: '$', GBP: '£', CHF: 'chf', SEK: 'kr', NOK: 'kr', DKK: 'kr' };
+  function priceUnitFactor(unit, currency) {
+    const u = String(unit || '').trim().toLowerCase().replace(/\s+/g, '').replace(/^€/, 'eur').replace(/^\u20ac/, 'eur');
+    const m = /^([^/]+)\/(k?wh|mwh)$/.exec(u);
+    if (!m) return null;
+    const cur = String(currency || 'EUR').toLowerCase(), sym = String(CUR_SYMBOLS[String(currency || 'EUR').toUpperCase()] || '').toLowerCase();
+    const money = m[1];
+    let mf = null;
+    if (money === cur || money === 'eur' && cur === 'eur' || (sym && money === sym)) mf = 1;
+    else if (['ct', 'c', 'cent', 'cents', 'eurocent', 'eurct', 'p', 'pence'].includes(money)) mf = 0.01;
+    if (mf === null) return null;
+    const ef = { wh: 1000, kwh: 1, mwh: 0.001 }[m[2]];
+    return mf * ef;
+  }
+  // Which series a tariff form needs: the fixed compensation is kWh x a fixed price, without a price entity.
+  function requiredSeries(model) {
+    return { energy: true, price: model === 'variable' || model === 'fixed_plus' };
+  }
 
   /* ------------------------------------------------- normalise HA history */
   // HA history rows: {s|state, lu|last_updated, lc|last_changed, a|attributes}
@@ -96,11 +117,19 @@ const Engine = (() => {
   // Prices: the effective start of a price is the block timestamp attribute
   // when present, otherwise the change time snapped back to the quarter
   // boundary when the change happened within 5 minutes after it.
-  function normalizePrice(rows) {
+  // opts (optional): { factor: default factor to <currency>/kWh, currency }; a row that carries its own unit is
+  // converted with that unit, a row whose unit is unknown has no price (v null, unit_error true).
+  function normalizePrice(rows, opts) {
     const out = [];
+    const conv = opts ? (opts.factor ?? 1) : 1;
     for (const r of rows || []) {
       const t = rowTime(r), s = rowState(r), a = rowAttr(r) || {};
       if (!isFinite(t)) continue;
+      let k = conv, unitError = false;
+      if (opts && opts.rowUnits !== false && a.unit_of_measurement) {
+        const rf = priceUnitFactor(a.unit_of_measurement, opts.currency);
+        if (rf === null) unitError = true; else k = rf;
+      }
       let start = null;
       const ts = a.timestamp || (a.full_block && a.full_block.from);
       if (ts && isFinite(Date.parse(ts))) start = Date.parse(ts);
@@ -108,7 +137,9 @@ const Engine = (() => {
         const f = floorQ(t);
         start = (t - f) <= 5 * MIN ? f : t;
       }
-      out.push({ t: start, v: isNum(s) ? Number(s) : null, raw_t: t });
+      const p = { t: start, v: isNum(s) && !unitError ? Number(s) * k : null, raw_t: t };
+      if (unitError) p.unit_error = true;
+      out.push(p);
     }
     out.sort((a, b) => a.t - b.t || a.raw_t - b.raw_t);
     // keep the last record per effective start
@@ -545,6 +576,10 @@ const Engine = (() => {
     const totalKwh = included.reduce((a, s) => a + s.kwh, 0);
     const complete = included.every(s => s.cost !== null);
     const totalCost = round(included.reduce((a, s) => a + (s.cost || 0), 0), 2);
+    // coverage: the energy with a known price, and the energy that was measured rather than interpolated
+    const qsum = fn => included.reduce((a, s) => a + s.quarters.reduce((b, q) => b + fn(q), 0), 0);
+    const kwhPriced = qsum(q => (q.cost === null ? 0 : q.kwh));
+    const kwhInterp = qsum(q => Math.max(0, Math.min(q.kwh, q.interpolated_kwh || 0)));
     // Gather severity
     const sessionErrors = included.flatMap(s => s.flags.filter(f => f.level === 'error').map(f => Object.assign({ session: s.id }, f)));
     const level = (issues.some(i => i.level === 'error') || sessionErrors.length) ? 'error'
@@ -560,6 +595,11 @@ const Engine = (() => {
         cost: complete ? totalCost : null,
         cost_partial: totalCost,
         avg_price: complete && totalKwh > EPS_KWH ? totalCost / totalKwh : null,
+        kwh_priced: kwhPriced,
+        kwh_interpolated: kwhInterp,
+        price_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, kwhPriced / totalKwh)) : null,
+        measured_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, 1 - kwhInterp / totalKwh)) : null,
+        cost_complete: complete,
       },
       issues, quality: level,
     };
@@ -591,12 +631,36 @@ const Engine = (() => {
     const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
     return asUtc - Math.floor(t / 1000) * 1000;
   }
-  // Local wall time in tz -> UTC epoch ms (handles DST)
+  // Local wall time in tz -> UTC epoch ms (handles DST). Policy for the clock changes: a wall time that occurs
+  // twice (autumn, 02:30 in Amsterdam) is its first occurrence; a wall time that does not exist (spring, 02:30) moves
+  // forward by the length of the gap (03:30 summer time).
   function zonedToUtc(y, mo, d, h, mi, tz) {
     const guess = Date.UTC(y, mo - 1, d, h || 0, mi || 0);
-    let t = guess - tzOffset(guess, tz);
-    t = guess - tzOffset(t, tz);
-    return t;
+    const offs = [tzOffset(guess - 86400000, tz), tzOffset(guess + 86400000, tz), tzOffset(guess, tz)];
+    const hits = [...new Set(offs)].map(o => guess - o).filter(t => {
+      const p = localParts(t, tz);
+      return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) === guess;
+    });
+    if (hits.length) return Math.min(...hits);
+    return guess - Math.min(...offs);   // in the gap: the offset from before it
+  }
+  // The local calendar date after y-mo-d (no 86 400 s steps: days of 23 and 25 hours).
+  function nextLocalDate(y, mo, d) {
+    const n = new Date(Date.UTC(y, mo - 1, d + 1));
+    return { y: n.getUTCFullYear(), mo: n.getUTCMonth() + 1, d: n.getUTCDate() };
+  }
+  // A custom report period from local dates and times; an end time of 00:00 (or none) means the end of the end
+  // date, i.e. midnight starting the next local date.
+  function customRange(fromDate, fromTime, toDate, toTime, tz) {
+    if (!fromDate || !toDate) return null;
+    const ymd = x => String(x).split('-').map(Number), hm = x => String(x || '00:00').split(':').map(Number);
+    const [fy, fmo, fd] = ymd(fromDate), [fh, fmi] = hm(fromTime);
+    let [ty, tmo, td] = ymd(toDate);
+    const [th, tmi] = hm(toTime);
+    if (![fy, fmo, fd, fh, fmi, ty, tmo, td, th, tmi].every(Number.isFinite)) return null;
+    if (!toTime || (th === 0 && tmi === 0)) ({ y: ty, mo: tmo, d: td } = nextLocalDate(ty, tmo, td));
+    const from = zonedToUtc(fy, fmo, fd, fh, fmi, tz), to = zonedToUtc(ty, tmo, td, th, tmi, tz);
+    return to > from ? { from, to } : null;
   }
   function localParts(t, tz) {
     const dtf = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23',
@@ -647,9 +711,9 @@ const Engine = (() => {
 
   return {
     Q, MIN, EPS_KWH, DEFAULTS,
-    energyFactor, powerFactor,
+    energyFactor, powerFactor, priceUnitFactor, requiredSeries,
     normalizeEnergy, normalizePower, normalizeStatus, normalizePlug, normalizePrice,
     buildPieces, detectSessions, toQuarters, priceAt, consumerPrice, applyVariableMarkup,
-    buildReport, round, tzOffset, zonedToUtc, localParts, monthRange, sha256, floorQ,
+    buildReport, round, tzOffset, zonedToUtc, nextLocalDate, customRange, localParts, monthRange, sha256, floorQ,
   };
 })();

@@ -1,3 +1,5 @@
+import math
+
 from core.ev import (
     ChargerLimits, CurrentControlConfig, CurrentController, EVPlanRequest, SocEstimator, plan_ev,
 )
@@ -264,3 +266,231 @@ def test_vehicle_tags_from_old_and_new_settings():
     assert vehicle_tags("1, 3;4") == ["1", "3", "4"]  # one text with several
     assert vehicle_tags(["2", " 5 ", "", "2"]) == ["2", "5"]
     assert vehicle_tags(None) == []
+
+
+# --- review point 11: SOC anchors and energy counting with changing sources ---------------------------------------
+
+
+def test_old_telemetry_does_not_replace_a_newer_manual_soc():
+    """An old 25 % from the car (reported before the 60 % entered by hand) leaves the manual anchor alone."""
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.reading(100, 25, reported_t=100)
+    est.manual(500, 60)
+    est.reading(600, 25, reported_t=100)  # the same old report, seen again
+    assert est.soc == 60 and est.manual_anchor
+    est.reading(700, 64, reported_t=650)  # a report after the manual entry: a real new reading
+    assert est.soc == 64 and not est.manual_anchor
+    # without a report time: only a value the car changed counts
+    car = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    car.reading(0, 25)
+    car.manual(10, 60)
+    for t in (20, 30, 40):
+        car.reading(t, 25)
+    assert car.soc == 60
+    car.reading(50, 27)  # the car woke up with a new value
+    assert car.soc == 27
+    # after a restart (nothing seen yet) an unchanged old value does not undo the manual anchor either
+    again = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    again.restore({"anchor_soc": 60, "anchor_t": 10, "manual_anchor": True})
+    again.reading(60, 25)
+    assert again.soc == 60
+
+
+def test_soc_meter_gap_falls_back_to_power_and_the_meter_settles_it():
+    """A meter that was seen goes unavailable: power is integrated; when it returns its own increase replaces that
+    estimate (no double counting)."""
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(10.0)
+    est.power(0, 3600)
+    est.reading(0, 40)
+    assert est.source == "meter"
+    est.meter(None)  # unavailable
+    est.power(900, 3600)
+    est.power(1800, 3600)  # half an hour at 3.6 kW: 1.8 kWh
+    assert est.source == "power"
+    assert abs(est.delivered_kwh - 1.8) < 1e-9  # not stuck while the meter is away
+    est.meter(12.0)  # back: it counted 2.0 kWh over the gap
+    est.power(1801, 3600)
+    assert abs(est.delivered_kwh - 2.0) < 1e-9
+    est.meter(13.0)
+    assert abs(est.delivered_kwh - 3.0) < 1e-9
+
+
+def test_soc_meter_reset_during_a_gap_loses_nothing():
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(8.0)
+    est.reading(0, 20)
+    est.power(0, 3600)
+    est.meter(9.0)  # +1
+    est.meter(None)
+    for t in (900, 1800, 2700, 3600):
+        est.power(t, 3600)  # +3.6 estimated over the gap
+    est.meter(0.5)  # back after a reset (a new session counter): 0.5 since the reset
+    assert abs(est.delivered_kwh - (1 + 3.6)) < 1e-9  # the gap was at least 0.5: the estimate stays
+    est.meter(1.5)
+    assert abs(est.delivered_kwh - (1 + 3.6 + 1.0)) < 1e-9
+
+
+def test_soc_anchor_set_while_the_meter_is_away():
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(10.0)
+    est.reading(0, 40)
+    est.power(0, 3600)
+    est.meter(None)
+    est.power(500, 3600)
+    est.power(1000, 3600)  # 1 kWh before the new reading
+    est.reading(1000, 50)
+    assert est.soc == 50
+    est.power(1500, 3600)
+    est.power(2000, 3600)  # 1 kWh after it
+    est.meter(12.5)  # the meter: 2.5 kWh over the whole gap; 1 kWh of it estimated before the anchor
+    assert abs(est.delivered_kwh - 1.5) < 1e-9
+
+
+def test_session_energy_from_a_meter_only_and_from_power_only():
+    from core.ev import SessionEnergy
+    # only a cumulative meter: the session follows it, with a reset and a dip
+    m = SessionEnergy()
+    assert m.update(0, 100.0, None) == 0.0  # the baseline
+    m.update(60, 101.0, None)
+    m.update(120, 100.9, None)  # a dip: nothing
+    m.update(180, 101.5, None)
+    assert abs(m.kwh - 1.5) < 1e-9 and m.source == "meter"
+    m.update(240, 0.2, None)  # a reset of the counter: 0.2 since
+    assert abs(m.kwh - 1.7) < 1e-9
+    m.start()  # a new session: what the meter showed does not count
+    m.update(300, 0.4, None)
+    assert abs(m.kwh - 0.2) < 1e-9
+    # only power
+    p = SessionEnergy()
+    for t in range(0, 3601, 10):
+        p.update(t, None, 3600.0)
+    assert abs(p.kwh - 3.6) < 1e-9 and p.source == "power"
+    p.update(3700, None, 3600.0)  # a gap longer than max_dt_s: not guessed
+    assert abs(p.kwh - 3.6) < 1e-9
+
+
+def test_session_energy_meter_away_and_back_counts_once():
+    from core.ev import SessionEnergy
+    e = SessionEnergy()
+    e.update(0, 5.0, 3600.0)
+    for t in range(10, 610, 10):
+        e.update(t, None, 3600.0)  # meter unavailable 10 min: 0.6 kWh from power
+    assert abs(e.kwh - 0.6) < 1e-9 and e.source == "power"
+    e.update(610, 5.7, 3600.0)  # back: the meter counted 0.7 over the gap, 0.6 counted already
+    assert abs(e.kwh - 0.7) < 1e-9 and e.source == "meter"
+    # away again and back after a reset to 0.1: the gap is at least what was estimated
+    for t in range(620, 1220, 10):
+        e.update(t, None, 3600.0)
+    e.update(1220, 0.1, 3600.0)
+    assert abs(e.kwh - 1.3) < 1e-9
+    e.update(1280, 0.2, 3600.0)
+    assert abs(e.kwh - 1.4) < 1e-9
+
+
+# --- review point 10: an EV plan matches the charging time the commands give ----------------------------------------
+
+
+def _quarters(prices, load=0.0):
+    return [Slot(i * 900.0, (i + 1) * 900.0, p, 0.0, load_w=load) for i, p in enumerate(prices)]
+
+
+def _executed_kwh(slots, plan, req, volts):
+    """What the commands the runtime derives from the plan deliver before the departure: whole amps (as the runtime
+    rounds: up, not for a rounding hair), the start delay after a pause, charging until the departure."""
+    per_amp = volts * req.phases
+    total, prev = 0.0, (1 if req.charging else 0)
+    for s, w in zip(slots, plan.power_by_slot):
+        amps = math.ceil(w / per_amp - 0.05) if w > 0 else 0
+        if amps and amps * per_amp < req.min_power_w:
+            amps = math.ceil(req.min_power_w / per_amp)
+        if amps == 0:
+            prev = 0
+            continue
+        begin = s.start + (req.start_delay_s if not prev else 0.0)
+        end = min(s.end, req.deadline) if req.deadline is not None else s.end
+        total += amps * per_amp * max(0.0, end - begin) / 3_600_000
+        prev = amps
+    return total
+
+
+def test_ev_plan_with_the_departure_inside_a_slot_counts_only_the_time_before_it():
+    """Departure 10 minutes into a quarter: the plan counts power x 10 min, not x 15 min (it counted 0.6 kWh where
+    the power gave 0.4)."""
+    slots = _quarters([0.10, 0.30, 0.30])
+    req = EVPlanRequest(energy_kwh=2.0, deadline=600.0, min_power_w=1380, max_power_w=3680)
+    plan = plan_ev(slots, req, 20000)
+    assert plan.power_by_slot[0] == 3680  # full power while the car is there, not scaled down
+    assert abs(plan.energy_before_departure_kwh - 3680 * 600 / 3_600_000) < 1e-9
+    assert abs(plan.shortfall_kwh - (2.0 - 3680 * 600 / 3_600_000)) < 1e-9
+    # enough time: the power for 0.5 kWh in the 10 minutes left; the slot's mean load counts those 10 minutes
+    small = plan_ev(slots, EVPlanRequest(energy_kwh=0.5, deadline=600.0, min_power_w=1380, max_power_w=3680), 20000)
+    assert abs(small.power_by_slot[0] - 3000) < 1e-9 and small.shortfall_kwh == 0
+    assert abs(small.energy_before_departure_kwh - 0.5) < 1e-9
+    assert abs(small.charge_s_by_slot[0] - 600) < 1e-9
+    assert abs(small.mean_power(0, slots[0]) - 2000) < 1e-9
+
+
+def test_ev_plan_in_whole_amps_with_a_start_delay_matches_the_commands():
+    slots = _quarters([0.30, 0.10, 0.20, 0.25])
+    for charging in (False, True):
+        req = EVPlanRequest(energy_kwh=0.4, deadline=900 + 600.0, min_power_w=6 * 230, max_power_w=16 * 230,
+                            volts=230.0, phases=1, start_delay_s=60.0, charging=charging)
+        plan = plan_ev(slots, req, 20000)
+        for w in plan.power_by_slot:
+            assert abs(w / 230 - round(w / 230)) < 1e-9  # whole amps
+        executed = _executed_kwh(slots, plan, req, 230.0)
+        assert abs(plan.energy_before_departure_kwh - executed) < 1e-9
+        assert executed >= 0.4 - 1e-9 and plan.shortfall_kwh == 0
+    # the cheap quarter (with the departure in it) starts after a pause: 12 A for 9 min, not 11 A for 10 min
+    assert plan.power_by_slot[1] == 12 * 230
+
+
+def test_ev_plan_after_a_pause_and_a_new_session_in_the_same_slot():
+    """A session that starts halfway (paused charger, new car): the start delay is counted, the commands deliver what
+    the plan says; continuing an ongoing charge needs no delay."""
+    slots = _quarters([0.10, 0.10, 0.10, 0.10])
+    base = dict(energy_kwh=3.0, deadline=3600.0, min_power_w=6 * 230 * 3, max_power_w=16 * 230 * 3, volts=230.0,
+                phases=3, start_delay_s=120.0)
+    new = plan_ev(slots, EVPlanRequest(**base, charging=False), 20000)
+    going = plan_ev(slots, EVPlanRequest(**base, charging=True), 20000)
+    for p, charging in ((new, False), (going, True)):
+        req = EVPlanRequest(**base, charging=charging)
+        assert abs(p.energy_before_departure_kwh - _executed_kwh(slots, p, req, 230.0)) < 1e-9
+        assert p.energy_before_departure_kwh >= 3.0 - 1e-9
+    assert sum(new.power_by_slot) >= sum(going.power_by_slot)
+
+
+# --- review point 31: reaction time from the power before the command, per vehicle ------------------------------------
+
+
+def test_reaction_uses_the_power_before_the_command_and_real_report_times():
+    from core.ev import ReactionLearner, ReactionLearners, reaction_key
+    r = ReactionLearner()
+    # 10 -> 14 A at 230 V: the step is already done when the write is confirmed (3220 W read after it)
+    r.sent(100.0, 3220.0, 920.0, before_w=2300.0)
+    r.seen(103.0, 3220.0, measured_t=101.5)
+    assert r.samples == [1.5]  # learned from 2300 -> 3220, timed by the meter's own report
+    # a reading reported before the command is not its response
+    r.sent(200.0, 2300.0, 920.0, before_w=2300.0)
+    r.seen(205.0, 3300.0, measured_t=199.0)
+    assert r.pending is not None and len(r.samples) == 1
+    r.seen(210.0, 3300.0, measured_t=208.0)
+    assert r.samples == [1.5, 8.0]
+    # per vehicle: two cars with different reactions do not mix
+    book = ReactionLearners()
+    for i in range(3):
+        a = book.get(reaction_key("car_a", 3))
+        a.sent(i * 100.0, None, 2000.0, before_w=4000.0)
+        a.seen(i * 100.0 + 4, 6000.0)
+        b = book.get(reaction_key("car_b", 1))
+        b.sent(i * 100.0, None, 900.0, before_w=1400.0)
+        b.seen(i * 100.0 + 20, 2300.0)
+    assert book.get(reaction_key("car_a", 3)).value == 4.0
+    assert book.get(reaction_key("car_b", 1)).value == 20.0
+    again = ReactionLearners()
+    again.restore(book.to_dict())
+    assert again.get(reaction_key("car_b", 1)).value == 20.0
+    old = ReactionLearners()
+    old.restore({"samples": [8.0, 9.0, 9.0]}, legacy_key=reaction_key(None, 0))  # an old single record
+    assert old.get(reaction_key(None, 0)).value == 9.0

@@ -205,15 +205,47 @@ def _numbers(value: Any) -> list[float] | None:
     return out
 
 
-def blocks_from_values(values: list[float], day_start: float, day_end: float, scale: float = 1.0) -> list[Block]:
-    """Positional prices for one local day: 24 hourly or 96 quarter values.
+# a positional list holds one value per hour, half hour or quarter of the local day
+POSITIONAL_STEPS = (3600.0, 1800.0, 900.0)
 
-    The day is split evenly, so 23/25 (or 92/100) values on daylight-saving
-    days fit as well. Gaps (NaN) are skipped.
+
+def positional_step(count: int, day_start: float, day_end: float) -> float | None:
+    """The length of one value when ``count`` values fill the local day [day_start, day_end), else None.
+
+    The day has 23, 24 or 25 hours (daylight saving), so a valid list has 23/24/25 hourly, 46/48/50 half-hourly
+    or 92/96/100 quarter values. Any other count (say 95 on a normal day: a quarter is missing, but which one?)
+    cannot be placed in time.
+    """
+    length = day_end - day_start
+    if count <= 0 or length <= 0:
+        return None
+    for step in POSITIONAL_STEPS:
+        if abs(count * step - length) < 1:
+            return step
+    return None
+
+
+def positional_error(count: int, day_start: float, day_end: float) -> str | None:
+    """Why ``count`` positional values do not fit the local day (None: they do)."""
+    if positional_step(count, day_start, day_end) is not None:
+        return None
+    hours = (day_end - day_start) / 3600
+    valid = ", ".join(str(int(round(hours * 3600 / s))) for s in POSITIONAL_STEPS)
+    return f"{count} values do not fit a day of {hours:g} h (expected {valid})"
+
+
+def blocks_from_values(values: list[float], day_start: float, day_end: float, scale: float = 1.0) -> list[Block]:
+    """Positional prices for one local day: one value per hour, half hour or quarter.
+
+    The count must fit the length of the local day (23/24/25 or 92/96/100 on daylight-saving days, see
+    ``positional_step``); a list that does not fit gives no blocks (an explicit gap) instead of being stretched
+    over the day. Gaps (NaN) are skipped and stay gaps.
     """
     if not values or day_end <= day_start:
         return []
-    step = (day_end - day_start) / len(values)
+    step = positional_step(len(values), day_start, day_end)
+    if step is None:
+        return []
     out: list[Block] = []
     for i, v in enumerate(values):
         if v != v:  # NaN
@@ -241,6 +273,14 @@ def parse_day(
         if nums is not None:
             return blocks_from_values(nums, day_start, day_end, scale)
     return parse_forecast(attributes, attribute, value_key, scale)
+
+
+def day_list_error(attributes: Mapping[str, Any], attribute: str | None, day_start: float, day_end: float) -> str | None:
+    """Why the positional list in ``attribute`` does not fit the local day (None: it fits or is not positional)."""
+    if not attribute:
+        return None
+    nums = _numbers(attributes.get(attribute))
+    return positional_error(len(nums), day_start, day_end) if nums is not None else None
 
 
 # --------------------------------------------------------------------- profile from history

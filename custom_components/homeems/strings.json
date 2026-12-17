@@ -581,6 +581,7 @@
                 "discharge_setpoint_entity": "Separate setting for discharging",
                 "mode_entity": "Operating mode (select or switch)",
                 "mode_option": "Mode for control by HomeEMS",
+                "stop_option": "Mode that stops the battery (when 0 W cannot be set)",
                 "mode_restore_s": "Check the mode every",
                 "stall_kick_option": "Kick option when the battery stands still",
                 "stall_s": "Stand-still time before a kick"
@@ -629,7 +630,8 @@
         "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
-        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
       },
       "abort": {
         "reconfigure_successful": "Saved.",
@@ -740,7 +742,8 @@
         "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
-        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1116,7 +1119,8 @@
         "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
-        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
+        "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1195,7 +1199,8 @@
         "solar_exists": "Solar panels are already set up."
       },
       "error": {
-        "solar_power_required": "Choose the solar power sensor: the forecast and the inverter limit work against what the panels give now."
+        "solar_power_required": "Choose the solar power sensor: the forecast and the inverter limit work against what the panels give now.",
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
       }
     },
     "vehicle": {
@@ -1226,7 +1231,8 @@
       },
       "error": {
         "tag_required": "Enter the tag of this car.",
-        "tag_in_use": "This tag already belongs to another car at this charger. A tag can belong to one car only; a car can have several tags."
+        "tag_in_use": "This tag already belongs to another car at this charger. A tag can belong to one car only; a car can have several tags.",
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1890,6 +1896,10 @@
     "solar_source_empty": {
       "title": "Solar forecast source left out: {names}",
       "description": "{names} forecasts (almost) no sun while your other solar forecast does. A forecast service that stopped working would pull the forecast down, so HomeEMS leaves it out for now. Check that integration (its settings, an API key or a rate limit) or remove it under HomeEMS → Solar panels."
+    },
+    "actuator_conflict": {
+      "title": "Devices write the same entity",
+      "description": "{names} all write to {entities}. Two devices giving one entity opposite commands is not safe, so HomeEMS controls none of them until each entity has one device. Change the devices' settings."
     }
   }
 }

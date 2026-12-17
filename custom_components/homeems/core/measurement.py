@@ -143,10 +143,16 @@ class FusedChannel:
     Without a fast meter it is simply the latest accurate value.
     """
 
-    def __init__(self, accurate: SignalBuffer, fast: SignalBuffer | None = None, step_threshold: float = 0.0) -> None:
+    # how long an accurate reading may serve as the level the fast meter's changes are added to; older, the fast
+    # meter alone carries the circuit (its own level, uncalibrated) rather than a stale level plus a lost change
+    CAL_MAX_AGE = 300.0
+
+    def __init__(self, accurate: SignalBuffer, fast: SignalBuffer | None = None, step_threshold: float = 0.0,
+                 cal_max_age: float | None = None) -> None:
         self.accurate = accurate
         self.fast = fast
         self.step_threshold = step_threshold
+        self.cal_max_age = self.CAL_MAX_AGE if cal_max_age is None else cal_max_age
 
     def fresh(self, now: float) -> bool:
         # the fast meter carries the circuit for a while when the accurate one is quiet (not when it is down)
@@ -154,6 +160,21 @@ class FusedChannel:
             return True
         return (self.fast is not None and not self.accurate.down and self.accurate_value() is not None
                 and self.fast.fresh(now))
+
+    def _calibrated(self, now: float) -> bool:
+        """The accurate reading is recent enough, and the fast meter still knows what it read at that moment."""
+        last = self.accurate.last()
+        if last is None or self.accurate.down or now - last.t > self.cal_max_age:
+            return False
+        return self.fast is None or self.fast.at(last.t - self.accurate.delay) is not None
+
+    def quality(self, now: float) -> str:
+        """How the value is made: "fused" (accurate level + fast change), "accurate" (the accurate meter alone,
+        fresh), "fast" (the fast meter alone: no usable calibration), or "none" (nothing fresh to go by)."""
+        fast_ok = self.fast is not None and self.fast.fresh(now)
+        if fast_ok:
+            return "fused" if self._calibrated(now) else "fast"
+        return "accurate" if self.accurate.fresh(now) else "none"
 
     def accurate_value(self) -> float | None:
         last = self.accurate.last()
@@ -167,6 +188,8 @@ class FusedChannel:
         if last is None:
             return 0.0
         moment = last.t - self.accurate.delay
+        if now - last.t > self.cal_max_age:
+            return 0.0
         then = self.fast.at(moment)
         current = self.fast.at(now - self.fast.delay)
         if then is None or current is None:
@@ -187,11 +210,14 @@ class FusedChannel:
 
     def value(self, now: float) -> float | None:
         base = self.accurate_value()
-        if base is None:
-            if self.fast is not None and self.fast.fresh(now):
+        fast_ok = self.fast is not None and self.fast.fresh(now)
+        if base is None or (fast_ok and not self._calibrated(now)):
+            # no level to add the change to (none yet, too old, or the fast meter's reading of that moment is gone):
+            # the fast meter's own value, not a stale level that misses everything since
+            if fast_ok:
                 last = self.fast.last()
                 return None if last is None else last.value
-            return None
+            return base
         return base + self.change_since_accurate(now)
 
 

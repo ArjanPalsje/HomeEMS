@@ -21,6 +21,7 @@ from homeassistant.helpers import selector as sel
 from homeassistant.helpers.translation import async_get_translations
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
+from . import ownership
 from .const import (
     CONF_GRID_FAST_INVERT,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS, CONF_DEBUG_TAB, CONF_HOUSE_METERS, HOUSE_METERS, with_old_choices, CONF_AUTO_DELAYS,
@@ -46,7 +47,7 @@ from .const import (
     CONF_HOUSE_EXCLUDE_PLANNED, CONF_HOUSE_SOURCE, CONF_LEARN, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY, CONF_PRICE_PREDICT_H,
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
-    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST,
+    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST,
     CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
@@ -643,6 +644,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
                     **_clean(_normalise(_flatten(user_input)))}
             data[CONF_NAME] = str(data.get(CONF_NAME) or "").strip() or name  # an emptied name: the default
             found = self._validate(data)
+            found.update(self._ownership_errors(data))
             main = _main_keys(schema)
             errors = {(k if k in main else "base"): v for k, v in found.items()}
             if not errors:
@@ -655,6 +657,25 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id=step_id, data_schema=self.add_suggested_values_to_schema(schema, _nest(schema, _for_form(self._data))),
             errors=errors)
+
+    def _ownership_errors(self, data: dict[str, Any]) -> dict[str, str]:
+        """An entity this device would write that another HomeEMS device writes already: one writer per actuator."""
+        try:
+            entry = self._get_entry()
+            own = self._get_reconfigure_subentry().subentry_id if self.source == "reconfigure" else None
+            sub_type = self._subentry_type
+        except Exception:  # noqa: BLE001 - outside a real flow (tests of the schema): nothing to compare
+            return {}
+        mine = ownership.write_entities(sub_type, data)
+        errors: dict[str, str] = {}
+        for other in entry.subentries.values():
+            if other.subentry_id == own:
+                continue
+            taken = mine & ownership.write_entities(other.subentry_type, other.data)
+            for key in ownership.WRITE_KEYS.get(sub_type, ()):
+                if data.get(key) in taken:
+                    errors[key] = "actuator_in_use"
+        return errors
 
     async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         return await self._form("details", user_input, {})
@@ -799,6 +820,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_DISCHARGE_SETPOINT_ENTITY, c): _ent(["number", "input_number"]),
                 _opt(CONF_MODE_ENTITY, c): _ent(["select", "input_select", "switch", "input_boolean"]),
                 _opt(CONF_MODE_OPTION, c): TEXT,
+                _opt(CONF_STOP_OPTION, c): TEXT,
                 _req(CONF_MODE_RESTORE_S, c): _num(10, 3600, 5, "s"),
                 _opt(CONF_STALL_OPTION, c): TEXT,
                 _req(CONF_STALL_S, c): _num(30, 3600, 5, "s"),

@@ -57,3 +57,33 @@ def test_aligned_reads_same_moment():
     moment, values = aligned({"a": a, "b": b}, 10)
     assert moment == 6
     assert values == {"a": 7, "b": 100}
+
+
+def test_fused_channel_falls_back_to_fast_when_the_calibration_is_stale():
+    """An accurate reading too old (or a fast buffer that no longer holds the moment it describes) must not hold the
+    level: 2 kW accurate long ago, the fast meter now 6 kW -> 6 kW and quality "fast", not 2 kW."""
+    slow = SignalBuffer(delay=2.0, max_age=None)
+    fast = SignalBuffer(delay=0.0, max_age=5, keep=60)
+    ch = FusedChannel(slow, fast, cal_max_age=120)
+    fast.add(0, 2000)
+    slow.add(2, 2000)
+    assert ch.value(3) == 2000 and ch.quality(3) == "fused"
+    for t in range(10, 400, 2):
+        fast.add(t, 6000)
+    assert ch.value(399) == 6000 and ch.quality(399) == "fast"
+    # the fast buffer lost the calibration moment although the accurate reading is young enough
+    slow2 = SignalBuffer(delay=100.0)
+    fast2 = SignalBuffer(max_age=5, keep=30)
+    ch2 = FusedChannel(slow2, fast2, cal_max_age=1000)
+    for t in range(0, 300, 2):
+        fast2.add(t, 2000 if t < 200 else 6000)
+    slow2.add(290, 2000)  # describes t=190: long gone from the fast buffer
+    assert ch2.value(299) == 6000 and ch2.quality(299) == "fast"
+    # calibration again: the fused value
+    slow2.add(298, 6100)  # describes 198 -> still gone; a fresh accurate value describing a kept moment:
+    slow3 = SignalBuffer(delay=1.0, max_age=30)
+    ch3 = FusedChannel(slow3, fast2, cal_max_age=1000)
+    slow3.add(296, 6100)  # describes 295, fast read 6000 then
+    assert ch3.value(299) == 6100 and ch3.quality(299) == "fused"
+    # nothing fresh at all: quality none
+    assert ch3.quality(2000) == "none"

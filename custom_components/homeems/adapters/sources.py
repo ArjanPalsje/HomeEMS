@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, time as dtime, timedelta
 import logging
 import time
@@ -24,7 +25,9 @@ from ..const import (
     CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT,
     TARIFF_DAY_NIGHT, TARIFF_DYNAMIC,
 )
-from ..core.prices import blocks_from_profile, merge_blocks, parse_day, parse_forecast, profile_from_history
+from ..core.prices import (
+    blocks_from_profile, day_list_error, merge_blocks, parse_day, parse_forecast, profile_from_history,
+)
 from ..core.solar import SolarForecast, blocks_from_attributes, blocks_from_energy_platform
 from ..core.tariff import DynamicTariff, ExportRule, FixedTariff, NetMetering, PriceComposition, Tariff
 from . import as_float
@@ -95,8 +98,22 @@ def day_blocks(
         if state is None:
             continue
         d0, d1 = _day_bounds(hass, now, offset)
+        _warn_day_list(entity_id, attr, state.attributes, d0, d1)
         parts.append(parse_day(state.attributes, attr or None, d0, d1, value_key or None, scale))
     return merge_blocks(*parts)
+
+
+_DAY_LIST_WARNED: set[tuple] = set()
+
+
+def _warn_day_list(entity_id: str, attr: str | None, attributes, d0: float, d1: float) -> str | None:
+    """Log (once per entity, attribute and day) a positional price list that does not fit the local day: those
+    prices are left out (a gap) rather than stretched over the day."""
+    error = day_list_error(attributes, attr or None, d0, d1)
+    if error and (key := (entity_id, attr, d0)) not in _DAY_LIST_WARNED:
+        _DAY_LIST_WARNED.add(key)
+        _LOGGER.warning("Prices in %s.%s are left out: %s", entity_id, attr, error)
+    return error
 
 
 def offset_fn(hass: HomeAssistant):
@@ -271,11 +288,38 @@ def price_entity_ids(conf: dict[str, Any]) -> list[str]:
     return sorted({i for i in ids if i})
 
 
+def _price_content(attrs, attributes: list[str | None], value_keys: list[str | None]) -> int:
+    """A hash of the price blocks an entity gives: changes with any price and any block boundary."""
+    parts: list = []
+    for attr in attributes:
+        if attr:
+            raw = attrs.get(attr)
+            if isinstance(raw, list) and raw and not any(isinstance(v, (dict, list)) for v in raw):
+                # positional list: its values (placed on the local day by day_blocks)
+                parts.append((attr, tuple(None if isinstance(v, float) and v != v else v for v in raw)))
+                continue
+        for key in value_keys:
+            try:
+                blocks = parse_forecast(attrs, attr, key)
+            except Exception:  # noqa: BLE001 - a malformed attribute must not break the state listener
+                blocks = []
+            parts.append((attr, key, tuple(blocks)))
+    return hash(tuple(parts))
+
+
 def price_signature(hass: HomeAssistant, conf: dict[str, Any]) -> tuple:
-    """Changes when the prices change (used to trigger a new plan)."""
+    """Changes when the prices change (used to trigger a new plan).
+
+    Per sensor it holds a hash of the parsed price blocks (every value and every start and end), so a
+    correction of one price or one block boundary in a list of the same length gives a new signature.
+    """
     sig = []
     current = tariff_type(conf) == TARIFF_CURRENT
     export_ids = set(conf.get(CONF_EXPORT_ENTITIES) or [])
+    price_attr = conf.get(CONF_PRICE_ATTRIBUTE) or None
+    tomorrow_attr = conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE) or None
+    keys = list(dict.fromkeys([conf.get(CONF_PRICE_VALUE_KEY) or None, conf.get(CONF_MARKET_VALUE_KEY) or None,
+                               conf.get(CONF_EXPORT_VALUE_KEY) or None]))
     for entity_id in price_entity_ids(conf):
         state = hass.states.get(entity_id)
         if state is not None:
@@ -283,7 +327,14 @@ def price_signature(hass: HomeAssistant, conf: dict[str, Any]) -> tuple:
             size = sum(len(v) for v in attrs.values() if isinstance(v, (list, dict)))
             # a sensor with only the current price (often the export price) changes its state, not a list
             live = current or (entity_id in export_ids and not size)
-            sig.append((entity_id, size, str(state.last_updated.date()), state.state if live else None))
+            if entity_id == conf.get(CONF_PRICE_TOMORROW_ENTITY) and entity_id != conf.get(CONF_PRICE_ENTITY):
+                used = [tomorrow_attr]
+            elif conf.get(CONF_PRICE_ENTITY) and tomorrow_attr:
+                used = [price_attr, tomorrow_attr]
+            else:
+                used = [price_attr]
+            content = _price_content(attrs, list(dict.fromkeys(used)), keys) if size else None
+            sig.append((entity_id, size, content, str(state.last_updated.date()), state.state if live else None))
     return tuple(sig)
 
 
@@ -355,7 +406,11 @@ async def price_profile(hass: HomeAssistant, entity_id: str | None, days: int) -
 # --------------------------------------------------------------------- solar
 
 
-async def solar_forecast_entries(hass: HomeAssistant) -> dict[str, str]:
+# how long one solar forecast source may take; a slower one is left out of this plan
+SOLAR_SOURCE_TIMEOUT_S = 10.0
+
+
+async def solar_forecast_entries(hass: HomeAssistant, timeout: float = SOLAR_SOURCE_TIMEOUT_S) -> dict[str, str]:
     """Config entries whose integration offers an energy solar forecast."""
     out: dict[str, str] = {}
     checked: dict[str, bool] = {}
@@ -363,7 +418,11 @@ async def solar_forecast_entries(hass: HomeAssistant) -> dict[str, str]:
         if entry.state is not ConfigEntryState.LOADED or entry.domain in ("homeems",):
             continue
         if entry.domain not in checked:
-            checked[entry.domain] = await _has_solar_platform(hass, entry.domain)
+            try:
+                checked[entry.domain] = await asyncio.wait_for(_has_solar_platform(hass, entry.domain), timeout)
+            except TimeoutError:
+                _LOGGER.warning("Checking %s for a solar forecast took longer than %.0f s", entry.domain, timeout)
+                checked[entry.domain] = False
         if checked[entry.domain]:
             out[entry.entry_id] = f"{entry.title or entry.domain} ({entry.domain})"
     return out
@@ -381,31 +440,74 @@ async def _has_solar_platform(hass: HomeAssistant, domain: str) -> bool:
     return hasattr(platform, "async_get_solar_forecast")
 
 
-async def build_solar(hass: HomeAssistant, conf: dict[str, Any]) -> SolarForecast:
-    sources, names = [], []
+async def _platform_solar(hass: HomeAssistant, entry) -> tuple[str, list]:
+    """(name, blocks) from one config entry's energy platform; parsing happens here, inside the time limit."""
+    integration = await async_get_integration(hass, entry.domain)
+    platform = await integration.async_get_platform("energy")
+    data = await platform.async_get_solar_forecast(hass, entry.entry_id)
+    if data is not None and not isinstance(data, dict):
+        raise TypeError(f"forecast is a {type(data).__name__}, not a dict")
+    blocks = blocks_from_energy_platform(data)
+    return f"{integration.name}{f' ({entry.title})' if entry.title else ''}", blocks
+
+
+async def build_solar(
+    hass: HomeAssistant, conf: dict[str, Any], timeout: float = SOLAR_SOURCE_TIMEOUT_S,
+) -> SolarForecast:
+    """The solar forecast from every configured source.
+
+    Each energy-platform source is read at the same time, each within its own ``timeout``; a source that
+    hangs, fails or answers with data that does not parse is left out and named in ``failed`` on the result
+    (with the reason in ``failed_reasons``), while the other sources are used as usual.
+    """
+    sources, names, failed, reasons = [], [], [], {}
+    entries = []
     for entry_id in conf.get(CONF_SOLAR_ENTRIES) or []:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.state is not ConfigEntryState.LOADED:
             continue
+        entries.append(entry)
+
+    async def one(entry):
         try:
-            integration = await async_get_integration(hass, entry.domain)
-            platform = await integration.async_get_platform("energy")
-            data = await platform.async_get_solar_forecast(hass, entry_id)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Solar forecast from %s failed: %s", entry.domain, err)
+            return await asyncio.wait_for(_platform_solar(hass, entry), timeout)
+        except TimeoutError:
+            return TimeoutError(f"no answer within {timeout:g} s")
+        except Exception as err:  # noqa: BLE001 - a failing provider must not stop the others
+            return err
+
+    results = await asyncio.gather(*(one(e) for e in entries))
+    for entry, result in zip(entries, results):
+        if isinstance(result, BaseException):
+            label = f"{entry.title or entry.domain} ({entry.domain})"
+            _LOGGER.warning("Solar forecast from %s left out: %s", label, result)
+            failed.append(label)
+            reasons[label] = str(result) or type(result).__name__
             continue
-        blocks = blocks_from_energy_platform(data)
+        name, blocks = result
         if blocks:
             sources.append(blocks)
-            names.append(f"{integration.name}{f' ({entry.title})' if entry.title else ''}")
+            names.append(name)
     for entity_id in conf.get(CONF_SOLAR_ENTITIES) or []:
         state = hass.states.get(entity_id)
-        if state is not None:
+        if state is None:
+            continue
+        try:
             blocks = blocks_from_attributes(state.attributes)
-            if blocks:
-                sources.append(blocks)
-                names.append(state.name or entity_id)
-    return SolarForecast(sources, conf.get(CONF_SOLAR_COMBINE) or "mean", float(conf.get(CONF_SOLAR_SCALE) or 1.0), names)
+        except Exception as err:  # noqa: BLE001 - malformed attributes: leave this source out
+            label = state.name or entity_id
+            _LOGGER.warning("Solar forecast from %s left out: %s", label, err)
+            failed.append(label)
+            reasons[label] = str(err) or type(err).__name__
+            continue
+        if blocks:
+            sources.append(blocks)
+            names.append(state.name or entity_id)
+    forecast = SolarForecast(sources, conf.get(CONF_SOLAR_COMBINE) or "mean", float(conf.get(CONF_SOLAR_SCALE) or 1.0),
+                             names)
+    forecast.failed = failed  # sources that hung, failed or gave data that does not parse (this run)
+    forecast.failed_reasons = reasons
+    return forecast
 
 
 # --------------------------------------------------------------------- history

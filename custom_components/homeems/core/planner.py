@@ -180,7 +180,9 @@ def make_plan(
         for s, r in zip(slots, held):
             s.solar_w += r
         result.ev[ev.key] = plan
-        for s, w in zip(every, plan.power_by_slot):
+        for k, s in enumerate(every[:len(plan.power_by_slot)]):
+            # the slot's mean: in the slot with the departure the car charges only until it leaves
+            w = plan.mean_power(k, s)
             if w <= 0:
                 continue
             if ev.protected:

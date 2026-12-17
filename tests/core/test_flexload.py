@@ -100,3 +100,30 @@ def test_planner_adds_flex_load_before_battery():
     assert sum(s.end - s.start for s in on) == H and on[0].start == 2 * H
     i = plan.flex["boiler"].levels.index(LEVEL_ON)
     assert plan.slots[i].loads["boiler"] == 2000 and plan.slots[i].fixed_load_w == 2000
+
+
+def test_thermal_switch_stays_off_without_its_temperature_reading():
+    """Review point 26: the temperature sensor is unavailable while a thermal load is off: the plan's boost level does
+    not switch it on (its limits are unknown), unless the device is declared to protect itself."""
+    from core.flexload import temperature_required
+    st = ThermalSettings(KIND_HEATING, comfort=20.0, min_temp=15.0, max_temp=24.0)
+    off = SwitchState(on=False, changed_t=0.0)
+    target = target_temperature(LEVEL_BOOST, st)
+    want, reason = switch_decision(KIND_HEATING, off, SwitchInputs(1000, LEVEL_BOOST, None, target), 0, 0, st)
+    assert (want, reason) == (False, "no_temperature")
+    # one that is on goes off once its minimum on time is over
+    on = SwitchState(on=True, changed_t=900.0)
+    assert switch_decision(KIND_HEATING, on, SwitchInputs(1000, LEVEL_BOOST, None, target), 300, 0, st) == \
+        (True, "min_on_time")
+    assert switch_decision(KIND_HEATING, on, SwitchInputs(1300, LEVEL_BOOST, None, target), 300, 0, st) == \
+        (False, "no_temperature")
+    # explicitly protected by the device itself: the plan's level may switch it
+    own = ThermalSettings(KIND_HOT_WATER, comfort=55.0, needs_temperature=False)
+    assert switch_decision(KIND_HOT_WATER, off, SwitchInputs(1000, LEVEL_BOOST, None, 56.0), 0, 0, own)[0]
+    # the requirement, explicit: a daily load on running hours (no target) needs none, a non-thermal load never
+    assert temperature_required(KIND_HEATING, st, target)
+    assert not temperature_required(KIND_HOT_WATER, ThermalSettings(KIND_HOT_WATER, 55.0), None)
+    assert not temperature_required(KIND_SWITCHED, None, None)
+    assert temperature_required(KIND_HOT_WATER, ThermalSettings(KIND_HOT_WATER, 55.0, needs_temperature=True), None)
+    # with a reading the normal hysteresis applies
+    assert switch_decision(KIND_HEATING, off, SwitchInputs(1000, LEVEL_BOOST, 19.0, target), 0, 0, st)[0]

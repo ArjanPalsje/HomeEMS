@@ -5,6 +5,12 @@ what it cost and earned, the solar production, the battery in and out and
 what it saved, the energy per device, what net metering gave compared with
 the export price without it, and the energy at prices below zero. A month or
 a year is the sum of its days; days that were not measured simply miss.
+
+Coverage: every step also says how long it was not measured before it (``gap_s``), so a day knows how much of the
+time it tracked was really measured (``el_s`` elapsed, ``gap_s`` not measured), and how much of the measured time and
+energy had no price (``nop_s``, ``nop_imp``, ``nop_exp``). The money of such a day is a lower bound: it is flagged
+incomplete instead of silently missing a part. Days kept before the coverage was tracked have ``el_s`` 0: their
+coverage is unknown (``None``), not complete.
 """
 
 from __future__ import annotations
@@ -13,9 +19,13 @@ from datetime import date, timedelta
 
 MAX_DAYS = 800  # a little over two years: this year and the whole of last year
 KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "ssav", "net", "nimp", "nearn", "nexp", "ncost",
-        "neg_s", "cut_s")
+        "neg_s", "cut_s", "el_s", "gap_s", "nop_s", "nop_imp", "nop_exp")
 H = 3_600_000.0  # W·s per kWh
 HOUR_KEYS = ("imp", "exp", "sol", "bin", "bout", "use")  # kWh per hour of the day, for the history of a day
+HOUR_COV_KEYS = ("t", "gap")  # seconds measured and not measured per hour (only in profiles kept since coverage)
+CNT_KEYS = ("cbin", "cbout", "c_s")  # the battery's own counters: kWh in, kWh out and the seconds they cover
+COUNTER_COVER = 0.9  # the battery's own counters must cover this share of the measured time to be the source
+EPS_KWH = 0.0005  # energy without a price below this does not make the money incomplete
 
 
 class EnergyLedger:
@@ -33,13 +43,19 @@ class EnergyLedger:
 
     def add(self, day: str, dt: float, grid_w: float, battery_w: float, solar_w: float | None,
             import_price: float | None, export_price: float | None, export_nonet: float | None,
-            devices: dict[str, float] | None = None, curtailed: bool = False, hour: int | None = None) -> None:
+            devices: dict[str, float] | None = None, curtailed: bool = False, hour: int | None = None,
+            gap_s: float = 0.0) -> None:
         """One step of ``dt`` seconds. Powers in W: grid + import, battery + charging, solar produced. ``hour``: the
-        local hour of the day, for the profile of the day."""
-        if dt <= 0:
+        local hour of the day, for the profile of the day. ``gap_s``: the time before this step that was not measured
+        (no fresh grid meter, a stalled loop, a restart); it counts as elapsed but not measured, on ``day`` and
+        ``hour``. A gap over midnight or an hour boundary is split by the caller: ``add(day, 0, ..., gap_s=part)``
+        books only a gap."""
+        dt = max(0.0, dt or 0.0)
+        gap_s = max(0.0, gap_s or 0.0)
+        if dt <= 0 and gap_s <= 0:
             return
         if hour is not None:
-            self._add_hour(day, min(23, max(0, hour)), dt, grid_w, battery_w, solar_w, devices)
+            self._add_hour(day, min(23, max(0, hour)), dt, grid_w, battery_w, solar_w, devices, gap_s)
         d = self.days.get(day)
         if d is None:
             d = self.days[day] = {k: 0.0 for k in KEYS}
@@ -47,6 +63,10 @@ class EnergyLedger:
             if len(self.days) > MAX_DAYS:
                 for k in sorted(self.days)[:len(self.days) - MAX_DAYS]:
                     del self.days[k]
+        d["el_s"] += dt + gap_s
+        d["gap_s"] += gap_s
+        if dt <= 0:
+            return
         if solar_w is not None:
             self.has_solar = True
         sol = max(0.0, solar_w or 0.0)
@@ -61,6 +81,14 @@ class EnergyLedger:
         d["bout"] += max(0.0, -battery_w) * dt / H
         if curtailed:
             d["cut_s"] += dt
+        # energy whose price is not known: no import price at all, or energy exported without an export price
+        if import_price is None:
+            d["nop_imp"] += imp_kwh
+            d["nop_exp"] += exp_kwh
+        elif export_price is None:
+            d["nop_exp"] += exp_kwh
+        if import_price is None or (export_price is None and exp_kwh > 0):
+            d["nop_s"] += dt
         if import_price is not None:
             ep = export_price if export_price is not None else 0.0
             d["cost"] += imp_kwh * import_price
@@ -90,14 +118,23 @@ class EnergyLedger:
                 d["dev"][sid] = d["dev"].get(sid, 0.0) + w * dt / H
 
     def _add_hour(self, day: str, hour: int, dt: float, grid_w: float, battery_w: float, solar_w: float | None,
-                  devices: dict[str, float] | None) -> None:
+                  devices: dict[str, float] | None, gap_s: float = 0.0, coverage: bool = True) -> None:
         h = self.hours.get(day)
         if h is None:
             h = self.hours[day] = {k: [0.0] * 24 for k in HOUR_KEYS}
             h["dev"] = {}
+            if coverage:  # a profile seeded from the quarter hours afterwards does not know its gaps
+                for k in HOUR_COV_KEYS:
+                    h[k] = [0.0] * 24
             if len(self.hours) > MAX_DAYS:
                 for k in sorted(self.hours)[:len(self.hours) - MAX_DAYS]:
                     del self.hours[k]
+        if coverage and "t" in h:
+            h["t"][hour] += dt
+            h["gap"][hour] += gap_s
+        self.hours_changed = True
+        if dt <= 0:
+            return
         sol = max(0.0, solar_w or 0.0)
         for k, w in (("imp", max(0.0, grid_w)), ("exp", max(0.0, -grid_w)), ("sol", sol), ("bin", max(0.0, battery_w)),
                      ("bout", max(0.0, -battery_w)), ("use", max(0.0, grid_w + sol - battery_w))):
@@ -105,18 +142,40 @@ class EnergyLedger:
         for sid, w in (devices or {}).items():
             if w and w > 0:
                 h["dev"].setdefault(sid, [0.0] * 24)[hour] += w * dt / H
-        self.hours_changed = True
+
+    def add_battery_counters(self, day: str, hour: int | None, dt: float, kin: float, kout: float) -> None:
+        """What the battery's own energy counters say went in and out in a step of ``dt`` seconds (kWh): the
+        battery's energy of the day comes from these (its own measurement) once they cover the day, not from its
+        power summed up (a slow or offset power reading, a sample missed: off by several percent a day)."""
+        d = self.days.get(day)
+        if d is None or dt <= 0:
+            return
+        d["cbin"] = d.get("cbin", 0.0) + max(0.0, kin)
+        d["cbout"] = d.get("cbout", 0.0) + max(0.0, kout)
+        d["c_s"] = d.get("c_s", 0.0) + dt
+        h = self.hours.get(day)
+        if h is not None and hour is not None:
+            for k, v in (("cbin", kin), ("cbout", kout)):
+                h.setdefault(k, [0.0] * 24)[min(23, max(0, hour))] += max(0.0, v)
 
     def day(self, day: str) -> dict | None:
         """One day: its totals and, when kept, its energy per hour."""
         d = self.days.get(day)
         if d is None:
             return None
-        out = _derived({k: v for k, v in d.items() if k != "dev"})
+        counted = _counters_cover(d)
+        out = _derived(_battery_energy({k: v for k, v in d.items() if k != "dev"}))
         out["dev"] = dict(d.get("dev") or {})
         h = self.hours.get(day)
         out["hours"] = {k: list(v) for k, v in h.items() if k != "dev"} | {"dev": {s: list(v) for s, v in h["dev"].items()}} if h else None
+        if out["hours"] is not None and counted and "cbin" in out["hours"]:
+            out["hours"]["bin"], out["hours"]["bout"] = out["hours"]["cbin"], out["hours"]["cbout"]
         return out
+
+    def coverage(self, day: str) -> dict | None:
+        """How complete one day is: see :func:`coverage`."""
+        d = self.days.get(day)
+        return coverage(d) if d is not None else None
 
     def seed_hours(self, history: list[dict], tz_day, tz_hour) -> None:
         """The hours of the days still in the quarter hours that have no profile yet (after an update)."""
@@ -124,12 +183,13 @@ class EnergyLedger:
         for q in history:
             if q.get("grid") is not None and tz_day(q["s"]) in missing:
                 self._add_hour(tz_day(q["s"]), tz_hour(q["s"]), 900.0, q["grid"], q.get("bat") or 0.0, q.get("solar"),
-                               q.get("loads") or {})
+                               q.get("loads") or {}, coverage=False)
 
     def hours_dict(self) -> dict:
         def rnd(v: list[float]) -> list[float]:
             return [round(x, 4) for x in v]
-        return {day: {**{k: rnd(h[k]) for k in HOUR_KEYS}, "dev": {s: rnd(v) for s, v in h["dev"].items()}}
+        return {day: {**{k: rnd(h[k]) for k in HOUR_KEYS + HOUR_COV_KEYS + ("cbin", "cbout") if k in h},
+                      "dev": {s: rnd(v) for s, v in h["dev"].items()}}
                 for day, h in self.hours.items()}
 
     def restore_hours(self, data: dict) -> None:
@@ -137,6 +197,9 @@ class EnergyLedger:
             if isinstance(h, dict):
                 row = {k: [float(x) for x in (h.get(k) or [0.0] * 24)][:24] for k in HOUR_KEYS}
                 row["dev"] = {s: [float(x) for x in v][:24] for s, v in (h.get("dev") or {}).items()}
+                for k in HOUR_COV_KEYS + ("cbin", "cbout"):  # kept before the coverage: unknown, so left out
+                    if isinstance(h.get(k), list) and len(h[k]) == 24:
+                        row[k] = [float(x) for x in h[k]]
                 self.hours[day] = row
 
     # ------------------------------------------------------------- totals
@@ -145,6 +208,7 @@ class EnergyLedger:
         tot = {k: 0.0 for k in KEYS}
         dev: dict[str, float] = {}
         for d in days:
+            d = _battery_energy(d)
             for k in KEYS:
                 tot[k] += d.get(k, 0.0)
             for sid, v in (d.get("dev") or {}).items():
@@ -160,7 +224,7 @@ class EnergyLedger:
         out = self._sum(days)
         out["first"] = keys[0] if keys else None
         out["last"] = keys[-1] if keys else None
-        out["rows"] = [{"day": k, **_derived({**self.days[k]})} for k in keys]
+        out["rows"] = [{"day": k, **_derived(_battery_energy({**self.days[k]}))} for k in keys]
         return out
 
     def month(self, year: int, month: int) -> dict:
@@ -200,6 +264,7 @@ class EnergyLedger:
         for k, v in (data.get("days") or {}).items():
             if isinstance(v, dict):
                 d = {key: float(v.get(key, 0.0)) for key in KEYS}
+                d.update({key: float(v[key]) for key in CNT_KEYS if key in v})
                 d["dev"] = {s: float(x) for s, x in (v.get("dev") or {}).items()}
                 self.days[k] = d
 
@@ -214,8 +279,42 @@ class EnergyLedger:
                      q.get("ip"), q.get("ep"), None, q.get("loads") or {}, hour=tz_hour(q["s"]) if tz_hour else None)
 
 
+def coverage(t: dict) -> dict:
+    """The measured and the priced share of a day or a period, as far as it was tracked.
+
+    ``measured``: share of the elapsed time that was measured; ``priced``: share of the measured time with a known
+    price; ``priced_energy``: share of the grid energy with a known price; ``money_complete``: whether the money
+    totals hold all the energy. All ``None`` when nothing of it was tracked (days from before the coverage)."""
+    el, gap, nop = t.get("el_s", 0.0), t.get("gap_s", 0.0), t.get("nop_s", 0.0)
+    nop_kwh = t.get("nop_imp", 0.0) + t.get("nop_exp", 0.0)
+    if el <= 0:
+        return {"tracked_s": 0.0, "measured_s": None, "gap_s": None, "unpriced_s": None, "measured": None,
+                "priced": None, "priced_energy": None, "unpriced_kwh": None, "money_complete": None}
+    meas = max(0.0, el - gap)
+    grid = t.get("imp", 0.0) + t.get("exp", 0.0)
+    return {
+        "tracked_s": el, "measured_s": meas, "gap_s": gap, "unpriced_s": nop,
+        "measured": max(0.0, min(1.0, meas / el)),
+        "priced": max(0.0, min(1.0, 1 - nop / meas)) if meas > 0 else None,
+        "priced_energy": max(0.0, min(1.0, 1 - nop_kwh / grid)) if grid > EPS_KWH else None,
+        "unpriced_kwh": nop_kwh,
+        "money_complete": nop_kwh <= EPS_KWH,
+    }
+
+
+def _counters_cover(d: dict) -> bool:
+    return d.get("c_s", 0.0) > 0 and d.get("c_s", 0.0) >= COUNTER_COVER * max(1.0, d.get("t", 0.0))
+
+
+def _battery_energy(d: dict) -> dict:
+    """The day with its battery energy from the battery's own counters when they cover it (``bat_src``)."""
+    if not _counters_cover(d):
+        return {**d, "bat_src": "power" if d.get("bin", 0.0) or d.get("bout", 0.0) else None}
+    return {**d, "bin": d.get("cbin", 0.0), "bout": d.get("cbout", 0.0), "bat_src": "counter"}
+
+
 def _derived(t: dict) -> dict:
-    """Net cost, self-sufficiency and the share of the solar energy used at home."""
+    """Net cost, self-sufficiency and the share of the solar energy used at home, and the coverage."""
     t["net_cost"] = t.get("cost", 0.0) - t.get("rev", 0.0)
     t["tsav"] = t.get("sav", 0.0) + t.get("ssav", 0.0)  # saved in all: battery and solar panels
     use, sol, imp, exp = t.get("use", 0.0), t.get("sol", 0.0), t.get("imp", 0.0), t.get("exp", 0.0)
@@ -224,6 +323,8 @@ def _derived(t: dict) -> dict:
     t["avg_imp"] = t.get("cost", 0.0) / imp if imp > 0.05 else None
     t["avg_exp"] = t.get("rev", 0.0) / exp if exp > 0.05 else None
     t["bat_rt"] = t.get("bout", 0.0) / t.get("bin", 0.0) if t.get("bin", 0.0) > 1 else None
+    t["coverage"] = coverage(t)
+    t["money_complete"] = t["coverage"]["money_complete"]  # None: not known (kept before the coverage)
     return t
 
 

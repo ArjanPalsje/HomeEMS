@@ -19,12 +19,22 @@ keep standing still until that mode is selected again. When a configured
 "kick" option is set and the battery stays near 0 W for a while although a
 real power is asked, the adapter selects the kick option, then the control
 option again, and repeats the setpoint.
+
+Every write returns a :class:`BatteryWriteResult` (``ok`` / ``skipped`` / ``partial`` / ``failed`` with a reason and
+the commands in the order they went out). It is truthy only when the whole transition succeeded, so ``if await
+adapter.async_set(...)`` keeps meaning "the battery got what was asked".
+
+* A direction change needs a known direction entity: without one (or when selecting it fails) the change is not
+  reported as done, and the power is not written into an unknown direction.
+* A stop needs a reachable 0 W: a number whose minimum is above 0 cannot stop the battery. Then the configured stop
+  option of the mode entity is used; without one the lowest setting is written and the stop is reported as not
+  executable (``partial``). With two numbers, a failure on the first does not keep the 0 W from the second.
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import logging
 import time
 from typing import Any
@@ -39,9 +49,54 @@ from ..const import (
     CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_STALL_S, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
 )
 from ..core.measurement import FusedChannel
-from . import call_service, as_float, read, reported_at
+from . import call_service, as_float, read, reported_at, state_value
 
 _LOGGER = logging.getLogger(__name__)
+
+from ..const import CONF_STOP_OPTION  # noqa: E402 - the mode entity's option that physically stops the battery
+
+
+@dataclass(slots=True)
+class SocReading:
+    """The state of charge with its validity: ``value`` is None unless the sensor gives a plausible number."""
+    value: float | None
+    raw: float | None  # the number the sensor shows, also when implausible
+    received_at: float | None  # epoch s the value was really reported (last_reported, else last_updated); None if invalid
+    status: str  # ok / not_configured / missing / unavailable / implausible
+
+    def age(self, now: float) -> float | None:
+        return None if self.received_at is None else max(0.0, now - self.received_at)
+
+
+@dataclass(slots=True)
+class WriteStep:
+    service: str  # e.g. "number.set_value"
+    entity: str
+    value: Any
+    ok: bool
+    error: str | None = None
+
+
+@dataclass(slots=True)
+class BatteryWriteResult:
+    """What a write did. Truthy only when the whole transition succeeded."""
+    status: str  # ok / skipped / partial / failed
+    requested_w: float
+    reason: str | None = None
+    steps: list[WriteStep] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return self.status == "ok"
+
+    @property
+    def written(self) -> bool:
+        """At least one command went out."""
+        return any(s.ok for s in self.steps)
+
+    def fail(self, reason: str) -> None:
+        """Partial when something already went out, else failed."""
+        self.status = "partial" if self.written else "failed"
+        self.reason = reason if not self.reason else f"{self.reason}; {reason}"
 
 
 @dataclass(slots=True)
@@ -50,10 +105,14 @@ class BatteryReading:
     capacity_kwh: float | None
     min_soc: float
     max_soc: float
-    power_w: float | None  # measured, + = charge
-    setpoint_w: float | None  # what the battery was told, signed
+    power_w: float | None  # measured, + = charge; None without a (working) power sensor: never the setpoint
+    setpoint_w: float | None  # what the setpoint entity shows, signed: a request, not a measurement
     max_charge_w: float
     max_discharge_w: float
+    soc_received_at: float | None = None  # epoch s the SOC was really reported (None: no valid SOC)
+    power_measured: bool = False  # power_w comes from a power sensor
+    power_received_at: float | None = None  # epoch s the power sensor last reported
+    requested_w: float | None = None  # what HomeEMS last asked (written or not), signed
 
 
 class BatteryAdapter:
@@ -75,6 +134,9 @@ class BatteryAdapter:
         self._last_kick_t: float | None = None
         self._kick_backoff = 300.0
         self._stall_warned = False
+        self._stopped_via_mode = False  # the battery was stopped with the stop option of the mode entity
+        self.requested_w: float | None = None  # the last power asked, also when it was not (fully) written
+        self.last_result: BatteryWriteResult | None = None
 
     def _c(self, key: str) -> Any:
         return self.conf.get(key)
@@ -100,10 +162,17 @@ class BatteryAdapter:
         signed = read(self.hass, self._c(CONF_BATTERY_POWER), "power")
         if signed is not None:
             return -signed if self._c(CONF_BATTERY_POWER_INVERT) else signed
-        ch = read(self.hass, self._c(CONF_CHARGE_POWER), "power")
-        dis = read(self.hass, self._c(CONF_DISCHARGE_POWER), "power")
+        ch_entity, dis_entity = self._c(CONF_CHARGE_POWER), self._c(CONF_DISCHARGE_POWER)
+        ch = read(self.hass, ch_entity, "power")
+        dis = read(self.hass, dis_entity, "power")
         if ch is None and dis is None:
             return None
+        if ch_entity and dis_entity and (ch is None or dis is None):
+            # one of two meters is out: the other one alone only proves the power when it shows a flow (a battery
+            # does not charge and discharge at once); showing 0 W it says nothing about the missing direction
+            present = ch if ch is not None else dis
+            if abs(present) < 1.0:
+                return None
         return (ch or 0.0) - (dis or 0.0)
 
     def power_reported_at(self) -> float | None:
@@ -145,6 +214,22 @@ class BatteryAdapter:
             return None
         return -value if self._c(CONF_SETPOINT_INVERT) else value
 
+    def soc_reading(self) -> SocReading:
+        """The SOC checked on availability and plausibility (0-100 %), with the time it was really reported: a sensor
+        that keeps its last number without reporting again keeps its old ``received_at``."""
+        entity = self._c(CONF_SOC_ENTITY)
+        if not entity:
+            return SocReading(None, None, None, "not_configured")
+        state = self.hass.states.get(entity)
+        if state is None:
+            return SocReading(None, None, None, "missing")
+        raw = state_value(state)
+        if raw is None:
+            return SocReading(None, None, None, "unavailable")
+        if not 0.0 <= raw <= 100.0:
+            return SocReading(None, raw, None, "implausible")
+        return SocReading(raw, raw, reported_at(state), "ok")
+
     def reading(self) -> BatteryReading:
         cap = read(self.hass, self._c(CONF_CAPACITY_ENTITY), "energy") or as_float(self._c(CONF_CAPACITY_KWH))
         min_soc = read(self.hass, self._c(CONF_MIN_SOC_ENTITY))
@@ -174,15 +259,21 @@ class BatteryAdapter:
                 max_dis = min(max_dis, top)
             elif top is not None:
                 max_ch = min(max_ch, top)
+        soc = self.soc_reading()
+        power = self.measured_power()
         return BatteryReading(
-            soc=read(self.hass, self._c(CONF_SOC_ENTITY)),
+            soc=soc.value,
             capacity_kwh=cap,
             min_soc=min_soc,
             max_soc=max_soc,
-            power_w=self.measured_power(),
+            power_w=power,
             setpoint_w=self.current_setpoint(),
             max_charge_w=max_ch,
             max_discharge_w=max_dis,
+            soc_received_at=soc.received_at,
+            power_measured=power is not None,
+            power_received_at=self.power_reported_at() if power is not None else None,
+            requested_w=self.requested_w,
         )
 
     # ----------------------------------------------------------------- write
@@ -195,12 +286,11 @@ class BatteryAdapter:
         unit = str(state.attributes.get("unit_of_measurement") or "") if state is not None else ""
         return 1000.0 if unit.strip().lower() == "kw" else 1.0
 
-    async def _write_number(self, value: float, entity: str | None = None) -> None:
-        """Write ``value`` W, in the unit of the number (W, or kW)."""
-        entity = entity or self._c(CONF_SETPOINT_ENTITY)
-        domain = entity.split(".", 1)[0]
+    def _number_out(self, value: float, entity: str) -> tuple[float, bool]:
+        """``value`` W in the unit of the number (W or kW), within its range; and whether it was reachable as is."""
         scale = self._kw_scale(entity)
         out = round(value / scale, 3) if scale != 1.0 else round(value)
+        wanted = out
         # within the number's own range: out of range is refused (number), or raises (input_number)
         state = self.hass.states.get(entity)
         if state is not None:
@@ -209,17 +299,64 @@ class BatteryAdapter:
                 out = min(out, hi)
             if lo is not None:
                 out = max(out, lo)
-        await self._call(domain, "set_value", {"entity_id": entity, "value": out})
+        return out, out == wanted
 
-    async def async_set(self, watts: float, force: bool = False) -> bool:
-        """Write a signed setpoint (+ charge). Returns True when something was written."""
-        if not self._c(CONF_SETPOINT_ENTITY):
+    async def _write_number(self, value: float, entity: str | None = None) -> None:
+        """Write ``value`` W, in the unit of the number (W, or kW). Raises when the device refuses."""
+        entity = entity or self._c(CONF_SETPOINT_ENTITY)
+        out, _exact = self._number_out(value, entity)
+        await self._call(entity.split(".", 1)[0], "set_value", {"entity_id": entity, "value": out})
+
+    async def _do(self, res: BatteryWriteResult, domain: str, service: str, data: dict, value: Any) -> bool:
+        """One command, recorded in ``res``; an error is recorded, not raised."""
+        entity = data.get("entity_id", "")
+        try:
+            await self._call(domain, service, data)
+        except Exception as err:  # noqa: BLE001 - any refusal (input_number raises vol.Invalid), or a timeout
+            res.steps.append(WriteStep(f"{domain}.{service}", entity, value, False, str(err) or type(err).__name__))
             return False
-        now = time.monotonic()
+        res.steps.append(WriteStep(f"{domain}.{service}", entity, value, True))
+        return True
+
+    async def _number_step(self, res: BatteryWriteResult, watts: float, entity: str) -> bool:
+        out, _exact = self._number_out(watts, entity)
+        return await self._do(res, entity.split(".", 1)[0], "set_value", {"entity_id": entity, "value": out}, out)
+
+    async def _mode_step(self, res: BatteryWriteResult, entity: str, option: str) -> bool:
+        """Put the mode entity on ``option`` (a select, or a switch with on / off), recorded in ``res``."""
+        domain = entity.split(".", 1)[0]
+        if domain in ("switch", "input_boolean"):
+            return await self._do(res, domain, "turn_on" if option == "on" else "turn_off", {"entity_id": entity}, option)
+        return await self._do(res, domain, "select_option", {"entity_id": entity, "option": option}, option)
+
+    def _numbers(self) -> list[str]:
+        """Every power number the device has (one, or one per direction)."""
+        return [e for e in dict.fromkeys([self._setpoint_entity(False), self._setpoint_entity(True)]) if e]
+
+    def _stop_route(self) -> tuple[str, str] | None:
+        """The mode entity and its option that physically stop the battery, when configured."""
+        entity, option = self._c(CONF_MODE_ENTITY), self._c(CONF_STOP_OPTION)
+        return (entity, option) if entity and option else None
+
+    def _in_stop_mode(self) -> bool:
+        route = self._stop_route()
+        if route is None:
+            return False
+        state = self.hass.states.get(route[0])
+        return state is not None and state.state == route[1]
+
+    async def async_set(self, watts: float, force: bool = False) -> BatteryWriteResult:
+        """Write a signed setpoint (+ charge). The result is truthy only when the whole transition went out."""
         watts = float(round(watts))
+        self.requested_w = watts
+        if not self._c(CONF_SETPOINT_ENTITY):
+            return BatteryWriteResult("failed", watts, "no_setpoint_entity")
+        now = time.monotonic()
         async with self._lock:
             current = self.current_setpoint()
             reference = current if current is not None else self._last_written
+            if watts == 0 and self._stopped_via_mode and self._in_stop_mode():
+                reference = 0.0  # stopped by its stop option: the number may still show its minimum
             delta = float(self._c(CONF_WRITE_MIN_DELTA_W) or 0)
             interval = float(self._c(CONF_WRITE_MIN_INTERVAL_S) or 0)
             # the first write after a start always goes out: the entity may show a value the device no longer
@@ -227,40 +364,97 @@ class BatteryAdapter:
             if not force:
                 if (self._last_written is not None and reference is not None and abs(watts - reference) < delta
                         and not (watts == 0 and reference != 0)):
-                    return False
+                    return BatteryWriteResult("skipped", watts, "unchanged")
                 if now - self._last_write_t < interval:
-                    return False
-            try:
-                if self._c(CONF_CONTROL_TYPE) == CONTROL_DIRECTION:
-                    await self._set_with_direction(watts, current)
-                else:
-                    value = -watts if self._c(CONF_SETPOINT_INVERT) else watts
-                    await self._write_number(value)
-            except Exception as err:  # noqa: BLE001 - any refusal (input_number raises vol.Invalid): try again later
-                self.last_error = str(err)
-                self._last_write_t = now  # the next try waits the normal interval, not every control step
-                _LOGGER.warning("Writing battery setpoint failed: %s", err)
-                return False
-            self.last_error = None
-            self._last_write_t = now
-            self._last_written = watts
-            return True
+                    return BatteryWriteResult("skipped", watts, "min_interval")
+            res = BatteryWriteResult("ok", watts)
+            if watts == 0:
+                await self._stop(res)
+            elif self._c(CONF_CONTROL_TYPE) == CONTROL_DIRECTION:
+                await self._set_with_direction(res, watts, current)
+            elif await self._resume(res):
+                value = -watts if self._c(CONF_SETPOINT_INVERT) else watts
+                if not await self._number_step(res, value, self._c(CONF_SETPOINT_ENTITY)):
+                    res.fail(f"power_write_failed: {res.steps[-1].error}")
+            self._last_write_t = now  # also after a failure: the next try waits the normal interval
+            self.last_result = res
+            if res:
+                self.last_error = None
+                self._last_written = watts
+            else:
+                self.last_error = res.reason
+                _LOGGER.warning("Writing battery setpoint %.0f W %s: %s", watts, res.status, res.reason)
+            return res
 
-    async def _set_with_direction(self, watts: float, current: float | None) -> None:
+    async def _resume(self, res: BatteryWriteResult) -> bool:
+        """Before a power: out of the stop option, back to the control option (a precondition)."""
+        if not (self._stopped_via_mode or self._in_stop_mode()):
+            return True
+        entity, option = self._c(CONF_MODE_ENTITY), self._c(CONF_MODE_OPTION)
+        if not option:
+            res.fail("stopped_by_stop_option_without_control_option")
+            return False
+        if not await self._mode_step(res, entity, option):
+            res.fail(f"resume_control_failed: {res.steps[-1].error}")
+            return False
+        self._stopped_via_mode = False
+        self._custom_since = None
+        return True
+
+    async def _stop(self, res: BatteryWriteResult) -> None:
+        """0 W on every number, each on its own (a failure on one does not keep the other from 0 W). Where 0 W is
+        out of a number's range, or a write failed, the stop option of the mode entity stops the battery; without
+        one, the lowest setting is written and the stop is reported as not executable."""
+        unreachable: list[str] = []
+        failed: list[str] = []
+        for entity in self._numbers():
+            _out, exact = self._number_out(0, entity)
+            if not exact:
+                unreachable.append(entity)
+            elif not await self._number_step(res, 0, entity):
+                failed.append(f"{entity}: {res.steps[-1].error}")
+        if not unreachable and not failed:
+            return
+        route = self._stop_route()
+        if route is not None:
+            if await self._mode_step(res, *route):
+                self._stopped_via_mode = True
+                return  # physically stopped: the number writes that failed or could not reach 0 W do not matter
+            failed.append(f"stop_option {route[1]}: {res.steps[-1].error}")
+        for entity in unreachable:  # best effort: as little as the number allows
+            await self._number_step(res, 0, entity)
+        if unreachable:
+            lows = ", ".join(f"{e} min {self._number_out(0, e)[0]:g}" for e in unreachable)
+            res.fail(f"stop_not_executable: 0 W is below the range of {lows} and no stop option is set")
+        if failed:
+            res.fail("stop_write_failed: " + "; ".join(failed))
+
+    async def _set_with_direction(self, res: BatteryWriteResult, watts: float, current: float | None) -> None:
+        """Direction first, then the power. A direction change goes 0 W -> direction -> power; each step is a
+        precondition of the next, so a failed step leaves the battery at the last safe one and is reported."""
         dir_entity = self._c(CONF_DIRECTION_ENTITY)
         want = self._c(CONF_DIRECTION_CHARGE) if watts >= 0 else self._c(CONF_DIRECTION_DISCHARGE)
-        state = self.hass.states.get(dir_entity) if dir_entity else None
-        if watts == 0:
-            # stop: 0 W on every number the device has, also the discharge one when the direction stays on discharge
-            for entity in dict.fromkeys([self._setpoint_entity(False), self._setpoint_entity(True)]):
-                await self._write_number(0, entity)
+        if not dir_entity or not want:
+            res.fail("direction_entity_missing: the direction cannot be set")
             return
-        if state is not None and state.state != want:
-            if current is not None and current != 0:
-                await self._write_number(0, self._setpoint_entity(current < 0))  # direction change: first 0 W
+        if not await self._resume(res):
+            return
+        state = self.hass.states.get(dir_entity)
+        if state is None or state.state != want:
+            if current is None or current != 0:
+                # direction change: first 0 W (on every number when the old direction is not known)
+                zero = self._numbers() if current is None else [self._setpoint_entity(current < 0)]
+                for entity in zero:
+                    if not await self._number_step(res, 0, entity):
+                        res.fail(f"zero_before_direction_failed: {res.steps[-1].error}")
+                        return
             # a select or an input_select
-            await self._call(dir_entity.split(".", 1)[0], "select_option", {"entity_id": dir_entity, "option": want})
-        await self._write_number(abs(watts), self._setpoint_entity(watts < 0))
+            if not await self._do(res, dir_entity.split(".", 1)[0], "select_option",
+                                  {"entity_id": dir_entity, "option": want}, want):
+                res.fail(f"direction_failed: {res.steps[-1].error}")
+                return
+        if not await self._number_step(res, abs(watts), self._setpoint_entity(watts < 0)):
+            res.fail(f"power_write_failed: {res.steps[-1].error}")
 
     async def _select_mode(self, entity: str, option: str) -> None:
         """Put the mode entity on ``option``: a select, or a switch with on / off."""
@@ -270,8 +464,9 @@ class BatteryAdapter:
         else:
             await self._call(domain, "select_option", {"entity_id": entity, "option": option})
 
-    async def async_stop(self) -> None:
-        await self.async_set(0.0, force=True)
+    async def async_stop(self) -> BatteryWriteResult:
+        """Stop the battery now (no write filter). The result says whether it really went to 0 W."""
+        return await self.async_set(0.0, force=True)
 
     # ----------------------------------------------------------------- watchdog
     async def async_watchdog(self, now: float) -> str | None:
@@ -284,6 +479,9 @@ class BatteryAdapter:
             return None
         if state.state == option:
             self._custom_since = None
+            return None
+        if self._stopped_via_mode and state.state == self._c(CONF_STOP_OPTION):
+            self._custom_since = None  # HomeEMS stopped it there itself: the next power command selects control again
             return None
         if self._custom_since is None:
             self._custom_since = now

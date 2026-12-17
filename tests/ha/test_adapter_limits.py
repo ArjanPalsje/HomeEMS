@@ -69,7 +69,8 @@ async def test_a_refused_write_does_not_stop_the_battery(hass: HomeAssistant) ->
     hass.services.async_register("number", "set_value", refuse)
     hass.states.async_set("number.bat", "0")
     ad = BatteryAdapter(hass, {"control_type": "signed_number", "setpoint_entity": "number.bat"})
-    assert await ad.async_set(500, force=True) is False
+    res = await ad.async_set(500, force=True)
+    assert not res and res.status == "failed"
     assert ad.last_error and "out of range" in ad.last_error
 
 

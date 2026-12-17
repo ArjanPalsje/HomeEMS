@@ -16,6 +16,7 @@ but nothing is written to devices.
 from __future__ import annotations
 
 import asyncio
+import copy
 from functools import partial
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -44,7 +45,7 @@ from .adapters.sources import (
 )
 from .const import (
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
-    CONF_GRID_FAST_INVERT,
+    CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR,
@@ -53,7 +54,7 @@ from .const import (
     CONF_BATTERY_CHARGES_CAR, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_DELAY_S, CONF_BATTERY_FAST_POWER,
     CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_FAST_POWER,
     CONF_GRID_GUARD_A, GRID_GUARD_OVER_A, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
-    CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
+    CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
     CONF_EV_SOLAR_PRIORITY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
@@ -74,7 +75,7 @@ from .const import (
 )
 from .core.appliance import (
     ACTIVE_STATES, JOB_CANCELLED, JOB_DONE, JOB_IDLE, JOB_RUNNING, JOB_STARTING, JOB_WAITING, Job, JobTracker,
-    LearnedProfile, RunProfile, TrackerConfig, TrackerInputs,
+    LearnedProfile, RunProfile, TrackerConfig, TrackerInputs, replaceable,
 )
 from .core.battery_control import (
     MODE_AUTO, MODE_OFF, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
@@ -97,10 +98,12 @@ from .core.flexload import (
 from .ev_notify import EvNotifier
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
-    CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, SocEstimator, vehicle_tags,
+    CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, ReactionLearners, SessionEnergy,
+    SocEstimator, reaction_key, vehicle_tags,
 )
 from .core.grid import GridConnection
-from .core.autoconf import HouseMeterJudge, LagLearner
+from .core.autoconf import HouseMeterJudge, LagLearner, config_signature
+from . import ownership
 from .core.price_forecast import PriceForecaster
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
@@ -167,11 +170,24 @@ def _parse_time(text: Any, fallback: str) -> dtime:
         return dtime.fromisoformat(fallback)
 
 
-def next_occurrence(t: dtime, now: datetime) -> datetime:
-    """Next local datetime with clock time ``t`` (today or tomorrow)."""
-    candidate = now.replace(hour=t.hour, minute=t.minute, second=t.second, microsecond=0)
+def local_at(day, t: dtime, tz) -> datetime:
+    """Clock time ``t`` on local date ``day`` in the calendar: a time that does not exist (the clock jumps ahead) is
+    the moment just after the jump; a time that occurs twice (the clock goes back) is the first of the two."""
+    naive = datetime.combine(day, dtime(t.hour, t.minute, t.second))
+    aware = naive.replace(tzinfo=tz, fold=0)
+    # normalised through UTC: a non-existent wall time comes out as the real moment after the jump
+    return aware.astimezone(dt_util.UTC).astimezone(tz)
+
+
+def next_occurrence(t: dtime, now: datetime, days_later: int = 0) -> datetime:
+    """Next local datetime with clock time ``t`` (today or tomorrow), ``days_later`` local dates after that: whole
+    calendar days, not 24 h (a day with a clock change has 23 or 25)."""
+    tz = now.tzinfo
+    candidate = local_at(now.date(), t, tz)
     if candidate <= now:
-        candidate += timedelta(days=1)
+        candidate = local_at(now.date() + timedelta(days=1), t, tz)
+    if days_later:
+        candidate = local_at(candidate.date() + timedelta(days=days_later), t, tz)
     return candidate
 
 
@@ -194,6 +210,7 @@ class BatteryRuntime:
     want_w: float = 0.0  # the grid charging it wants now, before the connection's room (for the battery first)
     last_watchdog: float = 0.0
     last_message: str | None = None
+    last_write: object = None  # the adapter's result of this step's write (None: nothing written)
     tuner: LoopTuner | None = None
     fast_step_w: float = 0.0  # the fast step as set up (the oscillation guard may pause it)
     trading: bool = False  # may sell stored energy to the grid when that pays
@@ -259,7 +276,7 @@ class ChargerRuntime:
     next_start: float | None = None
     plan_power: list[tuple[float, float, float]] = field(default_factory=list)  # (start, end, W)
     # the planned quarter it is charging in: a new plan does not stop it halfway (start, end, W)
-    slot_hold: tuple[float, float, float] | None = None
+    slot_hold: tuple[float, float, float, float | None] | None = None
     # measured power / power the commanded current should give (0.33: the car charges on 1 of 3 phases)
     power_ratio: PowerLearner = field(default_factory=lambda: PowerLearner(0.2, 1.15, min_s=900))
     check: ChargerCheck = field(default_factory=ChargerCheck)  # its power sensor's sign and unit
@@ -269,9 +286,13 @@ class ChargerRuntime:
     own_ref_load: float = 0.0  # the load on its phase that is not the charger (A), as far as its readings explain
     own_ref_a: float = 0.0  # the charger's own current in that reading (A)
     rise_since: float | None = None  # since when the phase is higher than then
+    raise_t: float | None = None  # when HomeEMS last sent a higher current (the car may still be starting on it)
+    device_max_a: float | None = None  # the highest current the charger's setting takes now
+    limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
     base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
-    reaction: ReactionLearner = field(default_factory=ReactionLearner)  # the reaction time seen in normal control
+    reactions: ReactionLearners = field(default_factory=ReactionLearners)  # per car: the reaction seen in control
+    session_energy: SessionEnergy = field(default_factory=SessionEnergy)  # this session's kWh (meter, else power)
     power_jump_t: float = -1e9  # when its power last jumped (a car starting or stopping)
     last_power_w: float | None = None
     unplugged_t: float | None = None  # when the car was unplugged (None: plugged in, or not seen leaving)
@@ -301,6 +322,23 @@ class ChargerRuntime:
             # without a state of charge: the charge target in kWh, less what this session already charged
             return max(0.0, self.energy_target_kwh - self.session_kwh)
         return max(0.0, (self.target_soc - soc) / 100 * cap / eff)
+
+    @property
+    def energy_proof(self) -> str | None:
+        """What proves the energy that went into the car: its state of charge, the charger's kWh meter or its
+        power; None: nothing (a kWh target cannot be reached by proof, only the departure ends the charging)."""
+        if self.soc.soc is not None:
+            return "soc"
+        if self.conf.get(CONF_CHARGER_ENERGY):
+            return "meter"
+        if self.conf.get(CONF_CHARGER_POWER):
+            return "power"
+        return None
+
+    @property
+    def reaction(self) -> ReactionLearner:
+        """The reaction learned for the car at the charger now (each car responds in its own way)."""
+        return self.reactions.get(reaction_key(self.car.subentry_id if self.car is not None else None, self.phases))
 
 
 @dataclass
@@ -425,6 +463,7 @@ class FlexRuntime:
     shortfall_s: float = 0.0
     restored: bool = True  # thermostat is back at comfort (after control was switched off)
     bridge: BatteryBridge = field(default_factory=BatteryBridge)  # running on surplus with the battery's help
+    on_t: float | None = None  # when HomeEMS switched it on (pending in the budget until its power shows)
 
     @property
     def thermal(self) -> bool:
@@ -462,12 +501,18 @@ class FlexRuntime:
 CHARGER_JUMP_W = 1000.0  # a change of a charger's power this large is a car starting or stopping
 CHARGER_SETTLE_S = 12.0  # after a charger was switched or jumped: the battery holds this long (see _charger_settling)
 GRID_GRACE_S = 20.0  # grid meter gone: the devices hold their last setting this long before the safe state
+BAT_SOC_STALE_S = 1800.0  # a state of charge not reported again (not even unchanged) for this long is unknown
 BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this long before it goes to 0 W
 BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long
 UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
+CHARGER_RAISE_WINDOW_S = 60.0  # a rise counts as the car's only this long after HomeEMS sent it a higher current
 CHARGE_ON_DONE_S = 180.0  # charging on by hand ends when the car has taken nothing this long while offered current
+LOAD_PENDING_S = 30.0  # a load switched on counts as pending this long before its power must show
+WRITE_WAIT_S = 2.0  # a control step waits this long for a device call, then goes on without it
+BAT_SUN_CONFIRM_S = 90.0  # a battery offered the sun that takes nothing for this long gives its room to the car
+BAT_RAISE_WINDOW_S = 20.0  # a higher battery charge counts as pending this long before the meter must show it
 CHARGER_RATIO_MIN_S = 120.0  # steady charging before the plan uses what the car really takes
 
 
@@ -510,17 +555,30 @@ class HomeEMSRuntime:
             FusedChannel(self.solar_accurate, SignalBuffer(_f(self.conf, CONF_SOLAR_FAST_DELAY_S), max_age=10))
             if self.conf.get(CONF_SOLAR_FAST_POWER) and self.conf.get(CONF_SOLAR_POWER) else None
         )
-        self.phase_channels = [
-            FusedChannel(acc, self.phase_fast[i] if i < len(self.phase_fast) else None)
-            for i, acc in enumerate(self.phase_accurate)
-        ]
+        # one channel per phase, from the meters really set for it: the calibrated meter with its fast one, or a fast
+        # meter alone (as its own source: only fast sensors set must still guard the phases, not be ignored)
+        if self.phase_accurate:
+            self.phase_channels = [
+                FusedChannel(acc, self.phase_fast[i] if i < len(self.phase_fast) else None)
+                for i, acc in enumerate(self.phase_accurate)
+            ]
+        else:
+            self.phase_channels = [FusedChannel(fast) for fast in self.phase_fast]
         # what HomeEMS works out itself: each slow meter's delay behind its fast meter, and the meters for the house
         self.lag_learners: dict[str, LagLearner] = {}
+        # each learner's data belongs to the meters it was learned with: another meter, sign or delay starts over
+        c = self.conf
         if self.grid_fast is not None:
-            self.lag_learners["grid"] = LagLearner(_f(self.conf, CONF_GRID_DELAY_S))
+            self.lag_learners["grid"] = LagLearner(_f(c, CONF_GRID_DELAY_S), signature=config_signature(
+                c.get(CONF_GRID_POWER), c.get(CONF_GRID_FAST_POWER), bool(c.get(CONF_GRID_POWER_INVERT)),
+                bool(c.get(CONF_GRID_FAST_INVERT, c.get(CONF_GRID_POWER_INVERT))), _f(c, CONF_GRID_DELAY_S),
+                _f(c, CONF_GRID_FAST_DELAY_S)))
         if self.solar_channel is not None:
-            self.lag_learners["solar"] = LagLearner(_f(self.conf, CONF_SOLAR_DELAY_S))
-        self.house_judge = HouseMeterJudge()
+            self.lag_learners["solar"] = LagLearner(_f(c, CONF_SOLAR_DELAY_S), signature=config_signature(
+                c.get(CONF_SOLAR_POWER), c.get(CONF_SOLAR_FAST_POWER), _f(c, CONF_SOLAR_DELAY_S),
+                _f(c, CONF_SOLAR_FAST_DELAY_S)))
+        self.house_judge = HouseMeterJudge(signature=config_signature(
+            c.get(CONF_GRID_POWER), c.get(CONF_GRID_FAST_POWER), c.get(CONF_SOLAR_POWER), c.get(CONF_SOLAR_FAST_POWER)))
         # the price beyond the known prices: per series (import, market, export), learned from the prices seen
         self.price_fc: dict[str, PriceForecaster] = {k: PriceForecaster() for k in ("imp", "mkt", "exp")}
         self._lag_t = 0.0
@@ -563,6 +621,9 @@ class HomeEMSRuntime:
         self.limiter = SolarLimiter()  # the solar inverter at prices below zero
         self.pv_limited = False  # HomeEMS limited or switched off the inverter (and must give it back)
         self.pv_restore: float | None = None  # the limit's value before HomeEMS limited it
+        # which actuator that value belongs to (entity and unit): it is never written to another one
+        self.pv_restore_for: dict | None = None
+        self._pv_release_t = 0.0  # when the give-back was last sent (resent until the inverter confirms it)
         self.response_tests: dict[str, ResponseTest] = {}  # reaction tests per device ("battery", "solar", charger id)
         self.response_results: dict[str, dict] = {}  # what the last reaction test of each device measured
         self._battery_w = 0.0  # the battery's power in this control step (+ charging)
@@ -570,11 +631,25 @@ class HomeEMSRuntime:
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
         self.ledger = EnergyLedger()  # energy and money per day, for the month and year reports
         self.last_tick = 0.0
+        self._sun_idle_t: float | None = None
+        self.sun_room_released = False  # the battery did not take the sun reserved for it: the car may have it
+        self._writes: dict[str, asyncio.Task] = {}  # per actuator: the call on its way
+        self._write_next: dict[str, Any] = {}  # per actuator: the newest command asked meanwhile
+        self.plan_runs = 0  # plans made: a dashboard sees a short run that fell between two of its polls
+        self.solar_failed: list[str] = []
+        self._ledger_gap = 0.0  # seconds not measured since the last booked step
+        self._bat_counters_prev: tuple[float, float] | None = None  # the battery's own kWh counters at the last step
         self.phases_measured = False  # the phase currents come from phase meters (else estimated from the grid power)
+        self.phase_quality: list[str] = []  # per phase: measured / unknown (meter out) / estimated (no meters)
         self._failure_log: dict[str, float] = {}  # when a failing device was last logged
         self._plan_done = asyncio.Event()  # set when no plan is being made
         self._plan_done.set()
         self._grid_lost_t: float | None = None  # since when the grid meter gives nothing usable
+        self._bat_raise_t: float | None = None  # when the battery was last sent a higher charging power
+        self._bat_soc_t = 0.0
+        self._phase_i: list[float] = []  # this control step's phase currents
+        self._safe_bat_done = False  # the battery's stop for a lost grid meter went out
+        self._fast_seen_t: float | None = None  # the fast grid reading the PI last saw  # receive time of the last state of charge reported
         self._bat_good: tuple[float, object] | None = None  # (time, reading) of the last battery reading with a SoC
         self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
         self.last_plan_t = 0.0
@@ -609,7 +684,26 @@ class HomeEMSRuntime:
 
     # ------------------------------------------------------------- construction
     def _build_devices(self) -> None:
+        from homeassistant.helpers import issue_registry as ir
+
+        # one writer per actuator: devices that write the same entity are not controlled at all (either could be
+        # the right one), the others go on; a repair issue names them
+        clash = ownership.conflicts((s.subentry_id, s.subentry_type, s.data) for s in self.entry.subentries.values())
+        self.conflicts = {sid: sorted(ents) for sid, ents in clash.items()}
+        iid = f"{self.entry.entry_id}_actuator_conflict"
+        if clash:
+            names = sorted({self.entry.subentries[sid].title for sid in clash})
+            ents = sorted({e for v in clash.values() for e in v})
+            _LOGGER.error("These devices write the same entities (%s) and are not controlled: %s",
+                          ", ".join(ents), ", ".join(names))
+            ir.async_create_issue(self.hass, DOMAIN, iid, is_fixable=False, severity=ir.IssueSeverity.ERROR,
+                                  translation_key="actuator_conflict",
+                                  translation_placeholders={"names": ", ".join(names), "entities": ", ".join(ents)})
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, iid)
         for sub in self.entry.subentries.values():
+            if sub.subentry_id in clash and sub.subentry_type in ownership.WRITE_KEYS:
+                continue
             if sub.subentry_type == SUBENTRY_BATTERY and self.battery is None:
                 self.battery = self._battery_runtime(sub)
             elif sub.subentry_type == SUBENTRY_CHARGER:
@@ -627,8 +721,10 @@ class HomeEMSRuntime:
                     self.appliances[sub.subentry_id] = self._appliance_runtime(sub)
                 else:
                     self.loads[sub.subentry_id] = self._flex_runtime(sub)
-        for v in self.vehicles.values():  # one charger: a car need not name it
-            if v.charger_id not in self.chargers and len(self.chargers) == 1:
+        for v in self.vehicles.values():  # one charger: a car that names none need not name it
+            # a car linked to a charger that is gone keeps that link (shown as missing): it does not move to another
+            # charger with its tag, state of charge and what was learned
+            if not v.charger_id and len(self.chargers) == 1:
                 v.charger_id = next(iter(self.chargers))
 
     def _battery_runtime(self, sub: ConfigSubentry) -> BatteryRuntime:
@@ -659,9 +755,21 @@ class HomeEMSRuntime:
         if conf.get(CONF_GRID_GUARD):
             limit = conf.get(CONF_GRID_GUARD_A) or self.grid.fuse_a + GRID_GUARD_OVER_A
             rt.guard = GridGuard(float(limit), self.grid.voltage)
-        rt.tuner = LoopTuner(Gains(pi.config.kp, pi.config.ki, pi.config.settle_s),
-                             sample_s=max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S)))
+        sample_s = max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S))
+        # the gains belong to this plant and this measurement: grid meter, sign, delays, setpoint and power entities,
+        # the write filter and the sample time; another one of these starts from the configured gains
+        rt.tuner = LoopTuner(Gains(pi.config.kp, pi.config.ki, pi.config.settle_s), sample_s=sample_s,
+                             signature=self._tuner_signature(conf, sample_s))
         return rt
+
+    def _tuner_signature(self, bc: dict, sample_s: float) -> str:
+        c = self.conf
+        return config_signature(
+            c.get(CONF_GRID_POWER), c.get(CONF_GRID_FAST_POWER), bool(c.get(CONF_GRID_POWER_INVERT)),
+            _f(c, CONF_GRID_DELAY_S), _f(c, CONF_GRID_FAST_DELAY_S), bc.get(CONF_SETPOINT_ENTITY),
+            bc.get(CONF_BATTERY_POWER), bc.get(CONF_CHARGE_POWER), bc.get(CONF_DISCHARGE_POWER),
+            bool(bc.get(CONF_BATTERY_POWER_INVERT)), bool(bc.get(CONF_SETPOINT_INVERT)), _f(bc, CONF_BATTERY_DELAY_S),
+            bc.get(CONF_CONTROL_TYPE), bc.get(CONF_WRITE_MIN_INTERVAL_S), bc.get(CONF_WRITE_MIN_DELTA_W), sample_s)
 
     def _charger_runtime(self, sub: ConfigSubentry) -> ChargerRuntime:
         conf = {**DEFAULTS, **sub.data}
@@ -689,6 +797,7 @@ class HomeEMSRuntime:
         conf = {**DEFAULTS, **sub.data}
         tracker = JobTracker(TrackerConfig(
             confirm_timeout_s=_f(conf, CONF_CONFIRM_TIMEOUT_S), end_debounce_s=_f(conf, CONF_END_DEBOUNCE_S),
+            await_send=True,  # starting / running only after the start command really went out
         ))
         rt = ApplianceRuntime(sub.subentry_id, sub.title, conf, ApplianceAdapter(self.hass, conf), tracker)
         rt.auto_schedule = bool(conf.get(CONF_AUTO_SCHEDULE))
@@ -757,16 +866,18 @@ class HomeEMSRuntime:
                     if self.battery is not None:
                         await self.battery.adapter.async_stop()
                     await self._restore_thermostats()
-                    await self._release_solar()
+                    await self._release_solar(force=True)
                 except Exception as err:  # noqa: BLE001 - unloading must go on
                     _LOGGER.warning("Leaving the devices in a neutral state failed: %s", err)
                 for ch in self.chargers.values():
-                    # a car paused for a cheaper hour would never charge: the charger as without HomeEMS, at the
-                    # maximum set for it (its own protection, if any, stays in charge)
+                    # nothing guards the connection any more: no more current than HomeEMS last gave (never its
+                    # maximum); a car paused for a cheaper hour charges on at the minimum, so it is not left empty
+                    lim = ch.controller.limits
+                    amps = max(lim.min_current_a, min(lim.max_current_a, ch.current_a or 0.0))
                     try:
-                        await ch.adapter.async_apply(ch.controller.limits.max_current_a, force=True)
+                        await ch.adapter.async_apply(amps, force=True)
                     except Exception as err:  # noqa: BLE001
-                        _LOGGER.warning("Giving charger %s its maximum current back failed: %s", ch.name, err)
+                        _LOGGER.warning("Leaving charger %s at %s A failed: %s", ch.name, amps, err)
         await self._save()
 
     def _watched_entities(self) -> list[str]:
@@ -882,19 +993,31 @@ class HomeEMSRuntime:
         return v if v is not None and 150 <= v <= 270 else self.grid.voltage
 
     def _phase_currents(self, now: float, grid_w: float) -> list[float]:
-        if self.phase_channels and all(c.fresh(now) for c in self.phase_channels):
-            values = [c.value(now) for c in self.phase_channels]
-            if all(v is not None for v in values):
-                self.phases_measured = True
-                if len(values) == 1 and grid_w < 0:
-                    return [-abs(values[0])]  # type: ignore[arg-type]  # one phase, exporting: not load (meters give it unsigned)
-                return [abs(v) for v in values]  # type: ignore[arg-type]
-        self.phases_measured = False
-        if self.phase_channels:
-            # phase meters set up but not usable now: assume the worst, all of the load on every phase (spread
-            # evenly could hide a full phase from the fuse guard)
-            return [abs(grid_w) / self._voltage()] * len(self.phase_channels)
-        return self.grid.phase_currents_from_power(grid_w, self._voltage())  # no phase meters: spread evenly
+        """The current on each phase (A, + import). ``phase_quality`` says per phase how it is known: "measured"
+        (its meter, fresh), "unknown" (its meter is set but out: the worst case, all of the load on it) or
+        "estimated" (no phase meters at all: the grid power spread evenly)."""
+        if not self.phase_channels:
+            self.phases_measured = False
+            values = self.grid.phase_currents_from_power(grid_w, self._voltage())
+            self.phase_quality = ["estimated"] * len(values)
+            return values
+        n = max(len(self.phase_channels), self.grid.phases)
+        worst = abs(grid_w) / self._voltage()
+        values, quality = [], []
+        for i in range(n):
+            c = self.phase_channels[i] if i < len(self.phase_channels) else None
+            v = c.value(now) if c is not None and c.fresh(now) else None
+            if v is None:
+                values.append(worst)  # keep the other phases' real values, assume the worst only for this one
+                quality.append("unknown")
+            else:
+                values.append(abs(v))  # meters give it unsigned
+                quality.append("measured")
+        self.phase_quality = quality
+        self.phases_measured = all(q == "measured" for q in quality)
+        if n == 1 and grid_w < 0 and self.phases_measured:
+            return [-values[0]]  # one phase, exporting: not load
+        return values
 
     # ------------------------------------------------------------- control loop
     async def _async_tick(self, _now: datetime | None = None) -> None:
@@ -918,7 +1041,10 @@ class HomeEMSRuntime:
             self._notify()
 
     async def _tick(self, now: float) -> None:
-        dt = min(5.0, now - self.last_tick) if self.last_tick else 0.0
+        raw = max(0.0, now - self.last_tick) if self.last_tick else 0.0
+        dt = min(5.0, raw)
+        # time beyond a step's 5 s (a stalled loop, a restart) is booked as not measured: the report shows its coverage
+        self._ledger_gap += raw - dt
         self.last_tick = now
         self._sample(now)
         try:
@@ -944,11 +1070,14 @@ class HomeEMSRuntime:
             # value; only a longer one goes to the safe state
             if self._grid_lost_t is None:
                 self._grid_lost_t = now
+            self._ledger_gap += dt  # no grid meter: this step is not measured
             if now - self._grid_lost_t >= GRID_GRACE_S:
                 await self._safe_state()
             return
         self._grid_lost_t = None
+        self._safe_bat_done = False
         phase_i = self._phase_currents(now, grid_w)
+        self._phase_i = phase_i
         self.free_current_a = min(self.grid.headroom_a(phase_i)) if phase_i else None
         self.status = "active" if self.active else "shadow"
 
@@ -1003,18 +1132,75 @@ class HomeEMSRuntime:
         if not self.active:
             return
         if self.battery is not None:
-            self.battery.setpoint_w = 0.0
-            self.battery.pi.state = None
-            await self.battery.adapter.async_set(0.0)
+            bat = self.battery
+            bat.setpoint_w = 0.0
+            bat.pi.state = None
+            # the guard's help (and the base it worked from) is gone with the meter: after it comes back the
+            # control starts over from what it measures, not from help given before
+            if bat.guard is not None:
+                bat.guard.reset()
+            bat.guard_base = None
+            if not self._safe_bat_done:  # once (a failed stop is tried again on the next step)
+                res = await bat.adapter.async_stop()
+                self._safe_bat_done = bool(res)
+                if not res:
+                    bat.last_message = f"stop not confirmed: {getattr(res, 'reason', None) or 'failed'}"
         for ch in self.chargers.values():
-            if ch.controller.current_a > 0:
-                ch.controller.current_a = ch.controller.limits.min_current_a
-                ch.current_a = ch.controller.current_a
-                await ch.adapter.async_apply(ch.current_a)
+            # what this charger can really do without a meter: pause (no room is known), else its minimum; also a
+            # charger HomeEMS thinks idle but that charges (a restart, its own app): what it does, not what we think
+            charging = (ch.adapter.power_w() or 0.0) > CHARGING_W
+            if ch.controller.current_a <= 0 and not charging and not ch.adapter.connected():
+                continue
+            can_pause = ch.adapter.can_pause()
+            amps = 0.0 if can_pause else ch.controller.limits.min_current_a
+            if ch.controller.current_a == amps and ch.limitation is None and not charging:
+                continue  # done before, nothing changed
+            ch.controller.current_a = ch.current_a = amps
+            sent = await ch.adapter.async_apply(amps, force=True)
+            ch.limitation = None if sent and can_pause else ("cannot_pause" if sent else "safe_state_failed")
         # without the meter the limit cannot follow the house: the panels get their full power back
-        await self._release_solar()
+        await self._release_solar(force=True)
+
+    # ------------------------------------------------------------- writes
+    async def _write_latest(self, key: str, factory, wait: float | None = None):
+        """Write to one actuator without letting a slow call hold the control loop. Per actuator one call at a
+        time, in order; a command asked while one is on its way replaces any older one still waiting (latest wins),
+        so a reduction asked now is the next thing sent, never an older raise. Returns the call's result when it
+        finished within ``wait`` seconds, else None (it goes on in the background)."""
+        task = self._writes.get(key)
+        if task is not None and not task.done():
+            self._write_next[key] = factory
+            return None
+        task = self.entry.async_create_background_task(self.hass, self._run_writes(key, factory), f"{DOMAIN}_write_{key}")
+        self._writes[key] = task
+        done, _ = await asyncio.wait({task}, timeout=WRITE_WAIT_S if wait is None else wait)
+        if task not in done:
+            _LOGGER.debug("Write to %s still on its way: the control goes on", key)
+            return None
+        return task.result()
+
+    async def _run_writes(self, key: str, factory):
+        result = await factory()
+        while (nxt := self._write_next.pop(key, None)) is not None:
+            try:
+                result = await nxt()  # the newest command asked meanwhile
+            except Exception as err:  # noqa: BLE001 - a later one may still go through
+                _LOGGER.warning("Write to %s failed: %s", key, err)
+        return result
 
     # ------------------------------------------------------------- battery
+    def _fresh_fast_grid(self, now: float) -> bool:
+        """The grid's fast meter is fresh and has a new reading since the last control step (no fast meter: the
+        calibrated one decides, as always)."""
+        fast = self.grid_fast
+        if fast is None:
+            return True
+        last = fast.last()
+        if last is None or not fast.fresh(now) or last.t == self._fast_seen_t:
+            return False
+        self._fast_seen_t = last.t
+        return True
+
     def _charger_settling(self, now: float) -> bool:
         """A charger was switched on or off or given a much other current, or its car started or stopped, a moment
         ago (small steps, as when following the sun, do not count)."""
@@ -1038,7 +1224,9 @@ class HomeEMSRuntime:
         if bat is None:
             return 0.0
         r = bat.adapter.reading()
-        measured = r.power_w if r.power_w is not None else (r.setpoint_w or 0.0)
+        # only a real measurement: a setpoint (asked, maybe never done) is no proof of power for the accounting,
+        # the current budget or the self-tuning
+        measured = r.power_w if r.power_w is not None and getattr(r, "power_measured", True) else 0.0
         if now - bat.last_watchdog > 30:
             bat.last_watchdog = now
             if self.active and bat.mode != "off":
@@ -1046,9 +1234,21 @@ class HomeEMSRuntime:
                 if msg:
                     bat.last_message = msg
                     self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_mode_restored", "message": msg})
-        if r.soc is not None:
+        if bat.mode == "off":
+            # switched off: stop now, whatever the state of charge says (no grace period, no test, no plan)
+            was = bat.setpoint_w
+            bat.decision = BatteryDecision("off", 0.0, reason="mode_off")
+            bat.setpoint_w = 0.0
+            bat.pi.state = None
+            if self.active:
+                # at once when it still had a power (past the write interval); after that only when it drifts
+                await bat.adapter.async_set(0.0, force=bool(was))
+            return measured
+        if r.soc is not None and self._soc_is_new(bat, r):
             self._bat_good = (now, r)
-        elif self._bat_good is not None and now - self._bat_good[0] < BAT_SOC_GRACE_S:
+        elif r.soc is not None and self._bat_good is not None and now - self._bat_good[0] > BAT_SOC_STALE_S:
+            r = replace(r, soc=None)  # a number nobody has reported for long: unknown, not the truth
+        if r.soc is None and self._bat_good is not None and now - self._bat_good[0] < BAT_SOC_GRACE_S:
             return measured  # a moment without a state of charge (a missed poll): hold what it does
         if r.soc is None:
             bat.decision = BatteryDecision("off", 0.0, reason="soc_unknown")
@@ -1102,8 +1302,7 @@ class HomeEMSRuntime:
                 # a fixed discharge (a planned sale, manual): no more than the house uses plus what may go to the grid,
                 # whatever the plan expected of the house and the sun
                 # (net: with sun the house may give power itself, then the battery may give that much less)
-                house_w = grid_w - (r.power_w if r.power_w is not None else (r.setpoint_w or 0.0))
-                setpoint = min(0.0, max(setpoint, -(house_w + self.grid.max_export_w)))
+                setpoint = min(0.0, max(setpoint, self._discharge_floor(grid_w, measured)))
             bat.pi.state = None  # restart bumpless from 0 when leaving forced charging
         elif guarding:
             setpoint = bat.guard_base  # the guard helps the grid connection: the PI waits, it would work against it
@@ -1114,21 +1313,24 @@ class HomeEMSRuntime:
             setpoint = max(-decision.max_discharge_w, min(decision.max_charge_w, bat.setpoint_w))
             st = bat.pi.state
             st.output = st.integral = setpoint  # the PI goes on from here, as if it had held itself
-            st.t, st.hold_until, st.hold_error = now, 0.0, 0.0
+            st.t, st.hold_until, st.hold_error, st.pending_until = time.monotonic(), 0.0, 0.0, 0.0
             bat.pi.fast = False
         else:
             feedback = r.setpoint_w if r.setpoint_w is not None else measured
             if bat.pi.state is None and bat.setpoint_w != 0:
                 # leaving a fixed power (grid charging, a planned sale): start the PI from 0 W, not from that power
-                bat.pi.reset(now, 0.0)
+                bat.pi.reset(time.monotonic(), 0.0)
             # while a car charges, a jump of the grid meter may be the car (its own meter tells a few seconds later):
             # no fast step then, only the normal, ramped control
             fast_step = bat.pi.config.fast_step_w
             if any((ch.last_power_w or 0.0) > CHARGING_W for ch in self.chargers.values()):
                 bat.pi.config.fast_step_w = 0.0
             try:
+                # the PI on the monotonic clock (real elapsed time, a wall clock jump does not count); a fast step
+                # only on a fresh, new fast reading
                 setpoint = bat.pi.step(
-                    now, grid_w, feedback, decision.max_charge_w, decision.max_discharge_w, decision.target_w,
+                    time.monotonic(), grid_w, feedback, decision.max_charge_w, decision.max_discharge_w,
+                    decision.target_w, fresh=self._fresh_fast_grid(now),
                 )
             finally:
                 bat.pi.config.fast_step_w = fast_step
@@ -1138,6 +1340,8 @@ class HomeEMSRuntime:
         bat.grid_capped = bat.want_w > 50 and bat.want_w > max(0.0, setpoint) + 50 and decision.reason != "grid_guard"
         bat.decision = decision
         self._track_sale(bat, r, decision)
+        if self.active and setpoint > max(0.0, bat.setpoint_w) + 50:
+            self._bat_raise_t = now  # more charging asked: the chargers leave room until the meter shows it
         bat.setpoint_w = setpoint
         # a fixed power (plan, test, manual charging) does not react to the grid: then the meter's answer shows
         fixed = self.active and decision.kind == "fixed"
@@ -1153,7 +1357,11 @@ class HomeEMSRuntime:
             test = self.response_tests.get("battery") if decision.reason == "response_test" else None
             first = test is not None and test.unsent
             sent_t = time.time()
-            wrote = await bat.adapter.async_set(setpoint, force=(decision.kind == "pi" and bat.pi.fast) or first)
+            force = (decision.kind == "pi" and bat.pi.fast) or first
+            # a slow or hanging battery call does not hold up the control step (a charger may have to go down now):
+            # it runs on, and the newest setpoint follows it (older ones it would have sent are dropped)
+            wrote = await self._write_latest("battery", partial(bat.adapter.async_set, setpoint, force=force))
+            bat.last_write = wrote
             if first and wrote:
                 test.sent(sent_t)
             if bat.mode != "off":
@@ -1165,6 +1373,17 @@ class HomeEMSRuntime:
                     self.hass.bus.async_fire(f"{DOMAIN}_event", {"type": "battery_stall_kick", "message": msg})
         self._learn_battery(now, bat, r, setpoint, grid_w, decision)
         return measured
+
+    def _soc_is_new(self, bat: BatteryRuntime, r) -> bool:
+        """The state of charge was really received again (not the last value of a sensor that went quiet): the
+        grace period after it is lost counts from the last real report, not from the last tick that saw a number."""
+        received = getattr(r, "soc_received_at", None)
+        if received is None:
+            return True  # an adapter without the timestamps: as before
+        if self._bat_good is not None and received <= self._bat_soc_t:
+            return False  # nothing new: keep the time of the last report
+        self._bat_soc_t = received
+        return True
 
     def _care_inputs(self, bat: BatteryRuntime, slot) -> dict:
         """Battery Care Mode for now: the plan's band for this slot (it knows the sun), else the set band."""
@@ -1193,7 +1412,8 @@ class HomeEMSRuntime:
         battery, evenly spread: as much as the fullest phase allows)."""
         if not phase_i:
             return 0.0
-        room = self.grid.headroom_a(phase_i)
+        pending = self._pending_a(time.time(), len(phase_i), exclude=self.battery)
+        room = [r - p for r, p in zip(self.grid.headroom_a(phase_i), pending)]
         if len(room) <= 1:
             return room[0] * self._voltage() * self.grid.phases
         if self._battery_three_phase(len(room)):
@@ -1224,31 +1444,54 @@ class HomeEMSRuntime:
             return setpoint, decision
         if bat.mode == "off" or not phase_i:
             if g.active and decision.kind == "pi":
-                bat.pi.reset(now, setpoint)
+                bat.pi.reset(time.monotonic(), setpoint)
             g.reset()
             bat.guard_base = None
             return setpoint, decision
         g.voltage = self._voltage()
         p = self._battery_phase(len(phase_i), phase_i)
-        phase_a = phase_i[p] if grid_w > 0 else 0.0  # exporting: no help needed (and none possible)
+        phase_a = self._phase_import_a(p, phase_i, grid_w)
         can_dis = r.soc is not None and r.soc > r.min_soc
         max_dis = float(r.max_discharge_w or 0.0) if can_dis else 0.0
         # a three-phase battery spreads what it gives over all phases: a third of it relieves the busiest one
         share = len(phase_i) if self._battery_three_phase(len(phase_i)) else 1
         was = g.active
-        help_w = share * g.step(now, phase_a, self._charger_can_reduce(now, p, len(phase_i)),
+        help_w = share * g.step(time.monotonic(), phase_a, self._charger_can_reduce(now, p, len(phase_i)),
                                 (max(0.0, setpoint) + max_dis) / share)
         if not g.active:
             if was:
                 bat.guard_base = None
                 if decision.kind == "pi":
-                    bat.pi.reset(now, setpoint)  # carry on smoothly from where the guard leaves it
+                    bat.pi.reset(time.monotonic(), setpoint)  # carry on smoothly from where the guard leaves it
             return setpoint, decision
         if not was or bat.guard_base is None:
             bat.guard_base = setpoint
         new = max(-max_dis, setpoint - help_w)
         details = {**decision.details, "guard_w": round(help_w), "phase": p + 1, "limit_a": g.limit_a}
         return new, replace(decision, reason="grid_guard", details=details)
+
+    @staticmethod
+    def _bat_measured(r) -> float:
+        return r.power_w if r.power_w is not None and getattr(r, "power_measured", True) else 0.0
+
+    def _discharge_floor(self, grid_w: float, battery_w: float) -> float:
+        """The most the battery may discharge (as a negative setpoint) without the grid exporting more than allowed:
+        the house's own net use (grid − battery; negative when the sun already exports) plus the export limit. With
+        800 W exported already and a 1000 W limit that is 200 W; with a limit of 0 W, nothing beyond the house."""
+        return -max(0.0, (grid_w - battery_w) + self.grid.max_export_w)
+
+    def _phase_import_a(self, p: int, phase_i: list[float], grid_w: float) -> float:
+        """The import current on phase ``p`` the guard must bring down. Net export does not mean every phase
+        exports: a measured phase still counts, unless it cannot be importing (its current is more than the other
+        phases could export beside the net export: it is exporting itself). An estimated phase on net export: 0."""
+        q = self.phase_quality[p] if p < len(self.phase_quality) else "estimated"
+        if grid_w > 0:
+            return phase_i[p]
+        if q != "measured" or phase_i[p] <= 0:
+            return 0.0
+        v = self._voltage()
+        others = sum(abs(x) for i, x in enumerate(phase_i) if i != p) * v
+        return phase_i[p] if others >= phase_i[p] * v + abs(grid_w) else 0.0
 
     def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, headroom_w: float,
                                   grid_w: float | None) -> BatteryDecision | None:
@@ -1297,8 +1540,7 @@ class HomeEMSRuntime:
         if sp > 0:
             sp = min(sp, headroom_w)
         elif sp < 0 and grid_w is not None:
-            house_w = max(0.0, grid_w - (r.power_w or 0.0))  # what the house draws without the battery
-            sp = max(sp, -(house_w + self.grid.max_export_w))
+            sp = max(sp, self._discharge_floor(grid_w, self._bat_measured(r)))
         return BatteryDecision("fixed", sp, reason="efficiency_test")
 
     # ------------------------------------------------------------- reaction test
@@ -1430,8 +1672,7 @@ class HomeEMSRuntime:
         if sp > 0:
             sp = min(sp, headroom_w)
         elif sp < 0 and grid_w is not None:
-            house_w = max(0.0, grid_w - (r.power_w or 0.0))
-            sp = max(sp, -(house_w + self.grid.max_export_w))
+            sp = max(sp, self._discharge_floor(grid_w, self._bat_measured(r)))
         return BatteryDecision("fixed", sp, reason="response_test")
 
     async def _response_test_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> bool:
@@ -1447,8 +1688,18 @@ class HomeEMSRuntime:
             test.stop(now, "overload", failed=True)  # the connection comes first: normal control takes over
             self._keep_response(test)
             return False
+        if not phase_i or self.grid_w is None or (self.phase_channels and not self.phases_measured):
+            test.stop(now, "no_measurement", failed=True)  # no reliable meters: no test steps
+            self._keep_response(test)
+            return False
         cmd = self._response_step(now, ch.subentry_id)
         if cmd is None:
+            return False
+        # the same budget as normal control: a step the connection has no room for ends the test
+        free = self._free_for_charger(now, ch, phase_i)
+        if cmd > ch.current_a and cmd > free:
+            test.stop(now, "no_room", failed=True)
+            self._keep_response(test)
             return False
         ch.wanted_a, ch.reason = cmd, "response_test"
         if cmd != ch.controller.current_a:
@@ -1459,6 +1710,15 @@ class HomeEMSRuntime:
         if await self._apply_charger(ch, cmd, force=first) and first:
             test.sent(sent_t)  # the step's clock starts when the current is really sent
         return True
+
+    def _stop_response_test(self, now: float, ch: ChargerRuntime) -> None:
+        """A running reaction test of a charger that is off, paused or unplugged ends (failed)."""
+        test = self.response_tests.get(ch.subentry_id)
+        if test is None or not test.running:
+            return
+        if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
+            test.stop(now, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off", failed=True)
+            self._keep_response(test)
 
     async def async_apply_response(self, device: str) -> float:
         """Put the reaction time the last test advises in the device's settings (battery or charger)."""
@@ -1731,7 +1991,11 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is not None and bat.adapter.channel is not None and bat.adapter.channel.fast is not None:
             if "battery" not in self.lag_learners:
-                self.lag_learners["battery"] = LagLearner(_f(bat.conf, CONF_BATTERY_DELAY_S))
+                bc = bat.conf
+                self.lag_learners["battery"] = LagLearner(_f(bc, CONF_BATTERY_DELAY_S), signature=config_signature(
+                    bc.get(CONF_BATTERY_POWER), bc.get(CONF_CHARGE_POWER), bc.get(CONF_DISCHARGE_POWER),
+                    bc.get(CONF_BATTERY_FAST_POWER), bool(bc.get(CONF_BATTERY_POWER_INVERT)),
+                    _f(bc, CONF_BATTERY_DELAY_S), _f(bc, CONF_BATTERY_FAST_DELAY_S)))
                 self.lag_learners["battery"].restore((self._lag_saved or {}).get("battery"))
             pairs["battery"] = (bat.adapter.channel.accurate, bat.adapter.channel.fast)
         for key, learner in self.lag_learners.items():
@@ -1742,7 +2006,9 @@ class HomeEMSRuntime:
             learner.steady(slow, fast, now)
             # used once learned (and while learning is on); else the delay from the settings
             lag = learner.learned
-            slow.delay = (lag + fast.delay) if (lag is not None and self.conf.get(CONF_AUTO_DELAYS, True)) else learner.configured
+            target = (lag + fast.delay) if (lag is not None and self.conf.get(CONF_AUTO_DELAYS, True)) else learner.configured
+            # a new delay is taken in gradually: the combined value must not jump while the power stays the same
+            slow.delay = learner.ramp(now, target, current=slow.delay)
 
     def autoconf_info(self) -> dict:
         names = {"grid": "grid", "solar": "solar", "battery": "battery"}
@@ -1850,12 +2116,29 @@ class HomeEMSRuntime:
             tuner.reset_signal()  # the setpoint is not ours: nothing to learn from
             return
         was = tuner.last_action
+        # where each sample comes from: what was really written (None: nothing this step), whether a write failed,
+        # whether the grid meter is fresh, and the moments the grid and battery readings describe (house = grid −
+        # battery only when they describe the same moment)
+        wrote = bat.last_write
+        status = getattr(wrote, "status", None)
+        grid_buf = self.grid_fast if self.grid_fast is not None and self.grid_fast.fresh(now) else self.grid_accurate
+        g_last = grid_buf.last()
+        chan = bat.adapter.channel
+        b_buf = (chan.fast if chan is not None and chan.fast is not None and chan.fast.fresh(now)
+                 else chan.accurate if chan is not None else None)
+        b_last = b_buf.last() if b_buf is not None else None
         changed = tuner.observe(now, setpoint, grid_w, in_control=decision.kind == "pi", saturated=bat.pi.saturated,
                                 # the house = grid − battery only holds with a battery meter as fast as the grid's
-                                battery_w=r.power_w if bat.adapter.channel is not None else None,
-                                fast_step=bat.fast_step_w > 0)
-        if changed and self.self_tuning:
-            self._apply_gains()
+                                battery_w=r.power_w if chan is not None else None,
+                                fast_step=bat.fast_step_w > 0,
+                                sent_w=getattr(wrote, "written", setpoint) if wrote else None,
+                                write_failed=status in ("failed", "partial"),
+                                measurement_ok=self.grid_channel.fresh(now),
+                                grid_t=None if g_last is None else g_last.t - grid_buf.delay,
+                                battery_t=None if b_last is None else b_last.t - b_buf.delay)
+        bat.last_write = None
+        if changed:
+            self._apply_gains()  # the guard's damping applies whether gains are learned or not
             if tuner.last_action != was or tuner.last_action in ("fast_step_off", "gains_lowered"):
                 _LOGGER.warning("Battery control was swinging: %s (kp %.3f, ki %.3f, fast step %s)", tuner.last_action,
                                 bat.pi.config.kp, bat.pi.config.ki, "on" if bat.pi.config.fast_step_w else "off")
@@ -1866,10 +2149,15 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is None or bat.tuner is None:
             return
-        g = bat.tuner.current if self.self_tuning else bat.tuner.base
-        bat.pi.config.kp, bat.pi.config.ki, bat.pi.config.settle_s = g.kp, g.ki, g.settle_s
-        # the oscillation guard may have turned the fast step off
-        bat.pi.config.fast_step_w = bat.fast_step_w if (bat.tuner.fast_ok or not self.self_tuning) else 0.0
+        bat.tuner.learning = self.self_tuning
+        g = bat.tuner.applied()  # learned or configured, always within the damping the guard set
+        # re-anchored on what the battery does: a new gain must not make a jump of its own
+        if (bat.pi.config.kp, bat.pi.config.ki, bat.pi.config.settle_s) != (g.kp, g.ki, g.settle_s):
+            r = bat.adapter.reading()
+            done = r.power_w if r.power_w is not None and getattr(r, "power_measured", True) else None
+            bat.pi.set_gains(g.kp, g.ki, g.settle_s, output_w=done)
+        # the oscillation guard may have turned the fast step off (or on trial): also without learning
+        bat.pi.config.fast_step_w = bat.tuner.fast_threshold(bat.fast_step_w)
 
     def battery_model(self) -> dict | None:
         """The battery's entry in the list of published round trips, by its device's manufacturer and model."""
@@ -2076,6 +2364,7 @@ class HomeEMSRuntime:
         ch.connected = ch.adapter.connected()
         if ch.connected and not ch.was_connected:
             ch.session_kwh = ch.session_cost = ch.session_solar_kwh = 0.0  # a new charging session
+            ch.session_energy.start()
             ch.slot_hold = None  # a quarter held is of the session it was given to
             ch.session_start = now
             self._set_car(ch, None)  # which car: its tag tells (often a moment after plugging in)
@@ -2094,6 +2383,7 @@ class HomeEMSRuntime:
         ch.was_connected = ch.connected
         if ch.connected:
             self._pick_car(ch)
+        self._sync_charger_range(ch)
         self._apply_charger_max(ch)
         soc, reported = ch.adapter.soc()
         ch.own_soc.reading(now, soc, reported)
@@ -2114,12 +2404,24 @@ class HomeEMSRuntime:
                 est.power(now, power)
             else:
                 est.idle_meter(kwh)  # the energy goes to the car charging now, not to this one
+        # this session's energy: from the charger's kWh meter when it has one (a reset or a gap counts once), else
+        # from its power; counted also while paused (a car that charges anyway)
+        kwh_now = ch.session_energy.update(now, kwh, power) if ch.connected else 0.0
+        if kwh_now > 0:
+            ch.session_kwh += kwh_now
+            if power:
+                from_grid = min(1.0, max(0.0, grid_w) / max(1.0, power))  # the rest came from the sun (or the battery)
+                ch.session_solar_kwh += kwh_now * (1 - from_grid)
+                ch.session_cost += kwh_now * (from_grid * (self.import_price or 0.0)
+                                              + (1 - from_grid) * max(0.0, self.export_price or 0.0))
         self._learn_reaction(now, ch, power)
         if not ch.adopted:
             ch.adopted = True
             self._adopt_charging(now, ch, power)
-        if await self._response_test_charger(now, ch, phase_i):
+        # a reaction test only under the normal stop conditions: off, paused or unplugged stop it (below)
+        if ch.connected and ch.mode != EV_MODE_OFF and not ch.paused and await self._response_test_charger(now, ch, phase_i):
             return
+        self._stop_response_test(now, ch)
         if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
             ch.slot_hold = None
             ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
@@ -2129,14 +2431,6 @@ class HomeEMSRuntime:
         v = self._voltage()
         dt = now - ch.last_t if ch.last_t else 0.0
         ch.last_t = now
-        if dt < 10 and power:
-            kwh_now = max(0.0, power) * dt / 3_600_000
-            ch.session_kwh += kwh_now
-            if kwh_now > 0:
-                from_grid = min(1.0, max(0.0, grid_w) / max(1.0, power))  # the rest came from the sun (or the battery)
-                ch.session_solar_kwh += kwh_now * (1 - from_grid)
-                ch.session_cost += kwh_now * (from_grid * (self.import_price or 0.0)
-                                              + (1 - from_grid) * max(0.0, self.export_price or 0.0))
         if self.active and ch.current_a > 0 and dt < 10:
             ch.power_ratio.observe(power, ch.current_a * v * ch.phases, dt, settle_s=60)
             ch.check.observe(power, ch.current_a * v * ch.phases, dt)
@@ -2148,7 +2442,9 @@ class HomeEMSRuntime:
         if ch.conf.get(CONF_EV_SOLAR_PRIORITY):
             surplus += max(0.0, battery_w)
         else:
-            surplus -= self._battery_sun_room(battery_w)  # the home battery takes the sun first
+            surplus -= self._battery_sun_room(now, battery_w)  # the home battery takes the sun first
+        if battery_w < 0 and not self.battery_may_charge_car(ch):
+            surplus -= -battery_w  # export from a discharging battery is not sun for the car
         solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
         cur_soc = ch.soc.soc
@@ -2182,12 +2478,12 @@ class HomeEMSRuntime:
             # charging in a planned quarter: a new plan halfway (a price, a forecast, a reading changed) does not stop
             # it until the quarter ends; stopping and starting again costs more than the rest of the quarter saves
             hold = ch.slot_hold
-            if hold is not None and not hold[0] <= now < hold[1]:
-                hold = ch.slot_hold = None
+            if hold is not None and (not hold[0] <= now < hold[1] or hold[3] != ch.session_start):
+                hold = ch.slot_hold = None  # its quarter is over, or it was given to another session
             if planned_w > 0 and (power or 0.0) > CHARGING_W:
                 slot = next(((s, e, w) for s, e, w in ch.plan_power if s <= now < e), None)
                 if slot is not None:
-                    ch.slot_hold = slot
+                    ch.slot_hold = (*slot, ch.session_start)
             elif planned_w <= 0 and hold is not None:
                 planned_w = hold[2]
             # up to whole amps, but not for a rounding difference: the plan's maximum (16 A in W) back to amps can come
@@ -2197,9 +2493,10 @@ class HomeEMSRuntime:
                 planned_a = lim.min_current_a
             wanted = max(planned_a, solar_a if solar_a >= lim.min_current_a else 0.0)
             reason = "planned" if planned_a else ("solar" if wanted else "waiting_for_cheap_slot")
-        if (ch.price_cap > 0 and self.import_price is not None and self.import_price > ch.price_cap
+        if (ch.price_cap > 0 and (self.import_price is None or self.import_price > ch.price_cap)
                 and reason in (EV_MODE_NORMAL, EV_MODE_FAST, "planned")):
-            # above the price limit: only what the sun gives
+            # above the price limit, or the price unknown (missing, expired): only what the sun gives; the limit
+            # lets grid charging through only on a price known to be under it
             wanted = solar_a if solar_a >= lim.min_current_a else 0.0
             reason = "solar" if wanted else "price_above_cap"
         wanted = min(wanted, lim.max_current_a)  # never more than set for the charger (the sun can give more)
@@ -2271,9 +2568,21 @@ class HomeEMSRuntime:
         ch.controller.current_a = ch.current_a = amps
         ch.controller.last_change_t = now
 
+    def _sync_charger_range(self, ch: ChargerRuntime) -> None:
+        """The controller decides within what the charger's setting takes now: its lowest positive current (a
+        budget below it means pause, not a write the setting clamps up) and its step."""
+        lo, hi, step = ch.adapter.device_range()
+        lim = ch.controller.limits
+        lim.min_current_a = max(_f(ch.conf, CONF_MIN_A), lo if lo and lo > 0 else 0.0)
+        ch.device_max_a = hi if hi and hi > 0 else None
+        if step and step > 0:
+            lim.current_step_a = max(1.0, step)
+
     def _apply_charger_max(self, ch: ChargerRuntime) -> None:
         """The user's maximum charging current, within what the charger allows (from its settings)."""
         top = _f(ch.conf, CONF_MAX_A)
+        if ch.device_max_a is not None:
+            top = min(top, ch.device_max_a)
         lim = ch.controller.limits
         lim.max_current_a = max(lim.min_current_a, min(top, ch.max_current_a)) if ch.max_current_a > 0 else top
 
@@ -2294,7 +2603,16 @@ class HomeEMSRuntime:
 
     def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """Free current for the charger, less the room the battery still wants when it charges first."""
-        return self._free_room(now, ch, phase_i) - self._battery_reserve_a(ch, phase_i)
+        # the battery: the room it wants (charging first), or at least the charging it was sent and does not show
+        # yet; one of the two, not both (they are the same current)
+        n = len(phase_i)
+        bat_pending = 0.0
+        if n:
+            per = self._pending_a(now, n, exclude=ch)
+            others = self._pending_a(now, n, exclude=ch, battery=False)
+            bat_pending = max((a - b for a, b, p in zip(per, others, range(n)) if self._charger_on_phase(ch, p, n)),
+                              default=0.0)
+        return self._free_room(now, ch, phase_i) - max(self._battery_reserve_a(ch, phase_i), bat_pending)
 
     def _battery_reserve_a(self, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """The battery charges first (the default): the grid charging it wants and does not do yet, as a current on
@@ -2324,11 +2642,17 @@ class HomeEMSRuntime:
         if not phase_i:
             return 0.0
         moment = now - self.grid_accurate.delay
-        own_w = ch.power_buffer.at(moment)
-        if own_w is None:
-            own_w = ch.adapter.power_w() or 0.0
-        own_a = max(0.0, own_w) / (self._voltage() * ch.phases)
-        estimated = not self.phases_measured and len(phase_i) > 1 and self.grid_w is not None
+        # the charger's own power only from a fresh reading of it: a meter that went quiet (or is out) explains
+        # nothing, so nothing is subtracted (its last value could free room for a car that is no longer the load)
+        own_w = ch.power_buffer.at(moment) if ch.power_buffer.fresh(now) else None
+        own_w = max(0.0, own_w or 0.0)
+        own_a = own_w / (self._voltage() * ch.phases)
+        one = self._car_phase(ch, phase_i, own_w)
+        if one is not None:
+            own_a = own_w / self._voltage()  # a one-phase car on a multi-phase charger: all of it on that phase
+        # spread evenly only without any phase meter; a phase meter that is out counts as fully loaded (above), the
+        # others keep their real values: an even spread of the net power would free room nobody measured
+        estimated = (not self.phase_channels and len(phase_i) > 1 and self.grid_w is not None)
         if estimated:
             load = self.grid_w / (self._voltage() * len(phase_i))  # per phase, evenly
         else:
@@ -2337,14 +2661,66 @@ class HomeEMSRuntime:
             else:
                 first = max(0, min(len(phase_i) - 1, int(ch.conf.get(CONF_CHARGER_PHASE) or 1) - 1))
                 phases = range(first, first + 1)
+            if one is not None:
+                phases = range(one, one + 1)
             load = max(phase_i[p] for p in phases)
         own_a += self._charger_rise_a(now, moment, ch, own_a, load * (len(phase_i) / ch.phases if estimated else 1.0))
+        # what the other chargers were sent and do not show yet (the battery's part: in _free_for_charger)
+        pending = self._pending_a(now, len(phase_i), exclude=ch, battery=False)
         if estimated:
             # no phase meters: the rest of the house spread evenly over the phases, the charger on its own
             # (subtracting a one-phase charger's whole current from an even share would free far too much)
             rest_a = max(0.0, self.grid_w / self._voltage() - own_a * ch.phases) / len(phase_i)
-            return self.grid.limit_a - rest_a
-        return min(self.grid.limit_a - (phase_i[p] - own_a) for p in phases)
+            return self.grid.limit_a - rest_a - max(pending)
+        return min(self.grid.limit_a - (phase_i[p] - own_a) - pending[p] for p in phases)
+
+    def _car_phase(self, ch: ChargerRuntime, phase_i: list[float], own_w: float) -> int | None:
+        """The one phase a car on a multi-phase charger proves to use: it takes about a third of the nominal power
+        and exactly one measured phase carries its whole current. Else None (spread over its phases: subtracting
+        less of its own current per phase is the safe side)."""
+        n = len(phase_i)
+        if ch.phases < 2 or n < 2 or own_w <= CHARGING_W or not self.phases_measured:
+            return None
+        ratio = ch.power_ratio.value
+        if ratio is None or ratio > 0.5:
+            return None
+        own_one = own_w / self._voltage()
+        carrying = [p for p in range(n) if self._charger_on_phase(ch, p, n) and phase_i[p] >= own_one - 1.0]
+        return carrying[0] if len(carrying) == 1 else None
+
+    def _pending_a(self, now: float, phases: int, exclude: object = None, battery: bool = True) -> list[float]:
+        """Per phase: current HomeEMS sent devices (more charging current, battery charging) that the meters do
+        not show yet. Room taken by one device is not offered again to another before it shows; what has shown is
+        in the measurement and counts once. A reduction frees nothing here: only when the meter shows it."""
+        out = [0.0] * max(1, phases)
+        v = self._voltage()
+        for c in self.chargers.values():
+            if c is exclude or c.raise_t is None:
+                continue
+            window = max(CHARGER_RAISE_WINDOW_S, 4 * c.controller.config.response_s)
+            if now - c.raise_t > window:
+                continue
+            own = c.power_buffer.last()
+            seen_a = max(0.0, own.value) / (v * c.phases) if own is not None and c.power_buffer.fresh(now) else 0.0
+            missing = max(0.0, c.current_a * self.charger_ratio(c) - seen_a)
+            for p in range(len(out)):
+                if self._charger_on_phase(c, p, len(out)):
+                    out[p] += missing
+        for fl in self.loads.values():
+            if fl is exclude or fl.on_t is None or now - fl.on_t > LOAD_PENDING_S or not fl.adapter.is_switch:
+                continue
+            seen = fl.adapter.power_w() or 0.0
+            missing = max(0.0, self.load_power(fl) - seen) / v
+            out = [x + missing for x in out]  # its phase is not known: on each one
+        bat = self.battery
+        if battery and bat is not None and bat is not exclude and bat.setpoint_w > 0 and self._bat_raise_t is not None \
+                and now - self._bat_raise_t <= BAT_RAISE_WINDOW_S:
+            missing_w = max(0.0, bat.setpoint_w - max(0.0, bat.adapter.reading().power_w or 0.0))
+            if self._battery_three_phase(len(out)):
+                out = [x + missing_w / (v * len(out)) for x in out]
+            else:
+                out[self._battery_phase(len(out))] += missing_w / v
+        return out
 
     def _charger_rise_a(self, now: float, moment: float, ch: ChargerRuntime, own_a: float, load_a: float) -> float:
         """The part of a rise on the charger's phase that is the car starting (or going up) before the charger's own
@@ -2368,7 +2744,10 @@ class HomeEMSRuntime:
                 ch.rise_since = None
                 return 0.0
         rise = load_a - ch.own_ref_load
-        if rise < 0.5 or room <= 0.5:
+        window = max(CHARGER_RAISE_WINDOW_S, 4 * ch.controller.config.response_s)
+        if rise < 0.5 or room <= 0.5 or ch.raise_t is None or now - ch.raise_t > window:
+            # a rise without a recent higher current sent to it is not the car: another load (a car taking less
+            # than offered for long does not explain a new load on the phase)
             ch.rise_since = None
             return 0.0
         if ch.rise_since is None:
@@ -2382,7 +2761,17 @@ class HomeEMSRuntime:
         if not self.active:
             return False
         sent_t = time.time()
-        sent = await ch.adapter.async_apply(amps, force=force)
+        before_w = ch.adapter.power_w()  # the baseline before the command (a fast charger answers before the write returns)
+        sent = await self._write_latest(f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=force))
+        if sent is None:  # still on its way (a slow charger): the newest command follows when it is done
+            if amps > before:
+                ch.raise_t = sent_t  # reserved as pending meanwhile: the room is not given to another device
+            return False
+        # a pause the charger cannot do (no on/off, its lowest current above 0): it charges at its minimum
+        ch.limitation = "cannot_pause" if amps <= 0 and ch.connected and not ch.adapter.can_pause() else (
+            None if sent else (ch.adapter.last_error and "write_failed"))
+        if sent and amps > before:
+            ch.raise_t = sent_t
         lo = ch.controller.limits.min_current_a
         if sent and abs(amps - before) * self._voltage() * ch.phases >= CHARGER_JUMP_W:
             ch.power_jump_t = sent_t  # switched on or off, or a big step: the battery holds while it settles
@@ -2390,12 +2779,13 @@ class HomeEMSRuntime:
             power = ch.adapter.power_w()
             if power is not None and power > CHARGING_W:
                 ratio = ch.power_ratio.value or 1.0
-                ch.reaction.sent(sent_t, power, (amps - before) * self._voltage() * ch.phases * ratio)
+                ch.reaction.sent(sent_t, power, (amps - before) * self._voltage() * ch.phases * ratio, before_w=before_w)
         return sent
 
     def _learn_reaction(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
         """The reaction time seen in normal control: the control waits at least that long after a step (self-tuning)."""
-        ch.reaction.seen(now, power)
+        st = self.hass.states.get(ch.conf.get(CONF_CHARGER_POWER) or "")
+        ch.reaction.seen(now, power, measured_t=reported_at(st) if st is not None else None)
         learned = ch.reaction.value if self.self_tuning else None
         ch.controller.config.response_s = min(60.0, max(ch.base_response_s, (learned or 0.0) + 1.0))
 
@@ -2411,15 +2801,18 @@ class HomeEMSRuntime:
         before = job.status
         command = app.tracker.step(job, TrackerInputs(now, ready, app.adapter.running(), app.adapter.power_w()))
         if command == "start":
-            if self.active:
-                # re-check right before writing: still ready and still this job
-                if app.adapter.ready() and app.job is job:
-                    try:
-                        await app.adapter.async_start()
-                    except Exception as err:  # noqa: BLE001
-                        job.status, job.message = "failed", str(err)
+            # the job is starting only once the command went out: in shadow mode, not ready or refused it is not
+            if not self.active:
+                app.tracker.mark_not_sent(job, "shadow_mode_not_started")
+            elif not (app.adapter.ready() and app.job is job):  # re-check right before writing
+                app.tracker.mark_not_sent(job, "not_ready")
             else:
-                job.message = "shadow_mode_not_started"
+                try:
+                    await app.adapter.async_start()
+                except Exception as err:  # noqa: BLE001
+                    app.tracker.mark_failed(job, str(err))
+                else:
+                    app.tracker.mark_sent(job, time.time())
         elif command == "stop" and self.active:
             await app.adapter.async_finish()
         if job.status == JOB_DONE and before != JOB_DONE and job.started_t and job.ended_t:
@@ -2457,7 +2850,10 @@ class HomeEMSRuntime:
         bat = self.battery
         room = False
         slot = self.plan.slot_at(now) if self.plan is not None else None
-        expected = max(0.0, slot.solar_w - slot.load_w - slot.fixed_load_w) if slot is not None else 0.0
+        # the plan's surplus only with a solar forecast behind it: without one the surplus is unknown (None), not 0
+        forecast = self._solar_raw is not None and self._solar_raw.available
+        expected = (max(0.0, slot.solar_w - slot.load_w - slot.fixed_load_w)
+                    if slot is not None and forecast else None)
         if bat is not None and self.active and bat.mode != "off":
             r = bat.adapter.reading()
             d = bat.decision
@@ -2465,7 +2861,7 @@ class HomeEMSRuntime:
             room = r.soc is not None and r.soc < r.max_soc - 1
             # a number limit follows the battery: room while it can take more. A switch is all or nothing: judged
             # on the expected surplus, else switching off empties the room and the next check switches on again
-            room = room and (battery_w < 0.85 * max_ch if domain != "switch" else expected <= 0.85 * max_ch)
+            room = room and (battery_w < 0.85 * max_ch if domain != "switch" else (expected or 0.0) <= 0.85 * max_ch)
         peak = _f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w
         attrs = state.attributes
         unit = str(attrs.get("unit_of_measurement") or "W")
@@ -2482,6 +2878,7 @@ class HomeEMSRuntime:
             if not want and state.state == "on":
                 await self.hass.services.async_call("switch", "turn_off", {"entity_id": ent})
                 self.pv_limited = True
+                self.pv_restore, self.pv_restore_for = None, {"entity": ent, "unit": None}
                 self._schedule_save()
             elif want and self.pv_limited:
                 await self._release_solar()
@@ -2506,6 +2903,10 @@ class HomeEMSRuntime:
             now_v = float(state.state)
         except ValueError:
             now_v = None
+        # a limit someone else set (the user, the grid operator) stays the upper bound: ours only ever goes lower
+        outer = self.pv_restore if self.pv_limited else now_v
+        if outer is not None and test_cmd is None:
+            value = min(value, outer)
         step = float(attrs.get("step") or 0) or None
         if step:
             value = round(value / step) * step
@@ -2517,6 +2918,7 @@ class HomeEMSRuntime:
         if not self.pv_limited:
             # the value before our first limit (one the user or the grid operator set): given back on release
             self.pv_restore = now_v
+            self.pv_restore_for = {"entity": ent, "unit": unit}
         sent_t = time.time()
         await call_service(self.hass, domain, "set_value", {"entity_id": ent, "value": value}, blocking=False)
         if test is not None:
@@ -2525,7 +2927,7 @@ class HomeEMSRuntime:
             self.pv_limited = True
             self._schedule_save()
 
-    async def _release_solar(self, entity: str | None = None) -> None:
+    async def _release_solar(self, entity: str | None = None, force: bool = False) -> None:
         """Give the inverter its full power back after a limit of our own (also when control stops)."""
         ent = entity or self.conf.get(CONF_PV_LIMIT_ENTITY)
         if not self.pv_limited or not ent:
@@ -2534,27 +2936,40 @@ class HomeEMSRuntime:
         if state is None or state.state in ("unavailable", "unknown"):
             return  # try again when it is back
         domain = ent.split(".", 1)[0]
+        attrs = state.attributes
+        unit = str(attrs.get("unit_of_measurement") or "W")
+        if domain == "switch":
+            target: float | None = None
+            done = state.state == "on"
+        else:
+            top = float(attrs.get("max") or 0) or None
+            peak = _f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w
+            target = top if top is not None else 100.0 if unit == "%" else (peak / 1000 if unit == "kW" else peak)
+            if self.pv_restore is not None:
+                target = self.pv_restore  # back to what it was before our limit (also 0 %), not to the maximum
+            if target is None:
+                return
+            try:
+                done = abs(float(state.state) - target) < max(float(attrs.get("step") or 0), 1e-6)
+            except ValueError:
+                done = False
+        if done:  # the inverter shows it: only now is the limit given back
+            self.pv_limited = False
+            self.pv_restore = self.pv_restore_for = None
+            self.limiter = SolarLimiter()
+            self._schedule_save()
+            return
+        if time.monotonic() - self._pv_release_t < 30 and not force:
+            return  # sent a moment ago: wait for the inverter to show it before sending again
         try:
             if domain == "switch":
                 await self.hass.services.async_call("switch", "turn_on", {"entity_id": ent})
             else:
-                attrs = state.attributes
-                unit = str(attrs.get("unit_of_measurement") or "W")
-                top = float(attrs.get("max") or 0) or None
-                peak = _f(self.conf, CONF_PV_PEAK_W) or self.pv_peak_w
-                value = top if top is not None else 100.0 if unit == "%" else (peak / 1000 if unit == "kW" else peak)
-                if self.pv_restore is not None:
-                    value = self.pv_restore  # back to what it was before our limit, not to the maximum
-                if not value:
-                    return
-                await call_service(self.hass, domain, "set_value", {"entity_id": ent, "value": value}, blocking=False)
+                await call_service(self.hass, domain, "set_value", {"entity_id": ent, "value": target}, blocking=False)
         except Exception as err:  # noqa: BLE001 - try again next time
             _LOGGER.warning("Giving the solar inverter its power back failed: %s", err)
             return
-        self.pv_limited = False
-        self.pv_restore = None
-        self.limiter = SolarLimiter()
-        self._schedule_save()
+        self._pv_release_t = time.monotonic()
 
     def solar_limit_info(self) -> dict | None:
         """For the dashboard: is the inverter limited now, why, and to how much."""
@@ -2664,8 +3079,13 @@ class HomeEMSRuntime:
         load.reason = reason
         if not (self.active and load.enabled) or on is None or want == on:
             return
+        if want and not self._load_fits(now, load):
+            load.reason = "no_room"  # the connection has no room for it now (others started, a load came)
+            return
         await load.adapter.async_switch(want)
         load.sw.on, load.sw.changed_t = want, now
+        if want:
+            load.on_t = now  # it counts as pending in the budget until its power shows
 
     async def _control_thermostat(self, now: float, load: FlexRuntime, settings: ThermalSettings | None) -> None:
         if settings is None:
@@ -2712,6 +3132,8 @@ class HomeEMSRuntime:
         duration_min: float | None = None, energy_kwh: float | None = None,
     ) -> Job:
         app = self.appliances[subentry_id]
+        if not replaceable(app.job, app.tracker):
+            return app.job  # a cycle that runs (or was just started) keeps its job and tracker: no new plan for it
         now = dt_util.now()
         if finish_by is None:
             finish_by = app.finish_by if app.finish_by and app.finish_by > now else None
@@ -2819,9 +3241,13 @@ class HomeEMSRuntime:
                 h["loads"][sid] = h["loads"].get(sid, 0.0) + max(0.0, w) * dt
         dev_w = sum(max(0.0, w) for _sid, w in devices if w)
         local = dt_util.as_local(dt_util.utc_from_timestamp(now))
-        self.ledger.add(local.date().isoformat(), dt, ctl_grid, ctl_bat,
+        day = local.date().isoformat()
+        gap, self._ledger_gap = min(self._ledger_gap, 7 * 86400.0), 0.0
+        self.ledger.add(day, dt, ctl_grid, ctl_bat,
                         solar_raw, self.import_price, self.export_price,
-                        self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited, hour=local.hour)
+                        self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited, hour=local.hour,
+                        gap_s=gap)
+        self._book_battery_counters(day, local.hour, dt)
         if self.active and self.pv_limited:
             h["cut"] = True  # the panels were limited: this quarter says nothing about the forecast
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
@@ -3161,6 +3587,24 @@ class HomeEMSRuntime:
         self._schedule_save()
         self._notify()
 
+    def _book_battery_counters(self, day: str, hour: int, dt: float) -> None:
+        """The battery's energy in and out of the report from its own kWh counters (its own measurement), where
+        both are readable: the power summed per step misses samples and reads the AC side with its own offset."""
+        bat = self.battery
+        if bat is None or self._has_plug(bat):
+            self._bat_counters_prev = None
+            return
+        kin, kout = self._battery_counters(bat)
+        prev, self._bat_counters_prev = self._bat_counters_prev, (
+            (kin, kout) if kin is not None and kout is not None else None)
+        if prev is None or self._bat_counters_prev is None:
+            return
+        din, dout = kin - prev[0], kout - prev[1]
+        # a counter that went back (a reset) or jumped implausibly says nothing about this step
+        if not (0 <= din < 5 and 0 <= dout < 5):
+            return
+        self.ledger.add_battery_counters(day, hour, dt, din, dout)
+
     def _battery_counters(self, bat: BatteryRuntime) -> tuple[float | None, float | None]:
         """The battery's own counters of energy charged and discharged (kWh), when it has them."""
         c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
@@ -3300,10 +3744,11 @@ class HomeEMSRuntime:
         """When the car must be charged: the next departure time, the day after it, or None (no departure)."""
         if ch.departure_day == DEPARTURE_NONE:
             return None
-        nxt = next_occurrence(ch.departure, local_now or dt_util.now()).timestamp()
+        local_now = local_now or dt_util.now()
+        nxt = next_occurrence(ch.departure, local_now).timestamp()
         if ch.departure_day == DEPARTURE_DAY_LATER:
             if ch.departure_at is None:
-                ch.departure_at = nxt + 86400
+                ch.departure_at = next_occurrence(ch.departure, local_now, days_later=1).timestamp()
             if ch.departure_at > now:
                 return ch.departure_at
             ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None  # that departure has passed
@@ -3313,8 +3758,8 @@ class HomeEMSRuntime:
         out = []
         local_now = dt_util.now()
         for ch in self.chargers.values():
-            if not ch.connected or ch.mode == EV_MODE_OFF:
-                continue
+            if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
+                continue  # paused by hand: nothing to plan until it is resumed
             lim = ch.controller.limits
             v = self._voltage() * self.charger_ratio(ch)
             min_w, max_w = lim.min_current_a * v * ch.phases, lim.max_current_a * v * ch.phases
@@ -3339,8 +3784,12 @@ class HomeEMSRuntime:
             if ch.mode == EV_MODE_SOLAR:
                 needed = max(needed, (100 - (ch.soc.soc or 0)) / 100 * _f(ch.car_conf, CONF_EV_CAPACITY_KWH))
             out.append(EVInput(
-                ch.subentry_id, EVPlanRequest(needed, deadline, min_w, max_w, solar_only,
-                                              price_cap=ch.price_cap if ch.price_cap > 0 else None),
+                ch.subentry_id, EVPlanRequest(
+                    needed, deadline, min_w, max_w, solar_only, price_cap=ch.price_cap if ch.price_cap > 0 else None,
+                    # what the charger can really be given: whole current steps, and a pause costs its start delay
+                    volts=v, phases=ch.phases, current_step_a=lim.current_step_a,
+                    start_delay_s=ch.controller.config.start_delay_s + ch.controller.config.response_s,
+                    charging=ch.current_a > 0),
                 protected=not self.battery_may_charge_car(ch),
                 solar_priority=bool(ch.conf.get(CONF_EV_SOLAR_PRIORITY)),
             ))
@@ -3361,6 +3810,17 @@ class HomeEMSRuntime:
                 job.planned_start = job.started_t
             out.append(ApplianceInput(app.subentry_id, job, prof, bool(app.conf.get(CONF_PROTECTED)), locked))
         return out
+
+    def _load_fits(self, now: float, load: FlexRuntime) -> bool:
+        """Switching this load on stays within the connection: its power on the fullest phase (its phase is not
+        known), with what others were sent and do not show yet. Unknown phases leave no room to prove."""
+        phase_i = self._phase_i
+        if not phase_i or self.grid_w is None:
+            return False
+        need_a = max(0.0, self.load_power(load)) / self._voltage()
+        pending = self._pending_a(now, len(phase_i), exclude=load)
+        room = min(h - p for h, p in zip(self.grid.headroom_a(phase_i), pending))
+        return need_a <= room
 
     def load_power(self, load: FlexRuntime) -> float:
         """Power while running: learned from the measurement, else the rated power."""
@@ -3448,7 +3908,7 @@ class HomeEMSRuntime:
                 "export_after": self.export_price_nonet, "export_cost": _f(self.conf, CONF_EXPORT_COST),
                 "by_law": not self.conf.get(CONF_NET_METERING_END) and end is not None}
 
-    def _battery_sun_room(self, battery_w: float) -> float:
+    def _battery_sun_room(self, now: float, battery_w: float) -> float:
         """What the home battery could still take from the sun on top of what it takes now (W).
 
         A car without solar priority only gets the surplus beyond this: otherwise the battery, which follows the
@@ -3461,7 +3921,19 @@ class HomeEMSRuntime:
         if r.soc is None or r.soc >= r.max_soc - 1 or d is None or d.kind == "off":
             return 0.0
         max_ch = d.max_charge_w if d.max_charge_w is not None else (r.max_charge_w or 0.0)
-        return max(0.0, max_ch - max(0.0, battery_w))
+        room = max(0.0, max_ch - max(0.0, battery_w))
+        # kept only while the battery shows it takes the sun: one that stays at (nearly) 0 W while offered room (it
+        # refuses, lags far behind or is full in its own way) gives the room back after a confirmation window
+        if room > 100 and battery_w < 50:
+            if self._sun_idle_t is None:
+                self._sun_idle_t = now
+            if now - self._sun_idle_t >= BAT_SUN_CONFIRM_S:
+                self.sun_room_released = True
+                return 0.0
+        else:
+            self._sun_idle_t = None
+        self.sun_room_released = False
+        return room
 
     def _prepare_solar(self, solar: SolarForecast, now: float) -> SolarForecast:
         """Leave out a source that forecasts nothing, and correct the forecast by what the panels did."""
@@ -3754,14 +4226,14 @@ class HomeEMSRuntime:
     async def async_reset_tuning(self) -> None:
         """Forget everything learned and go back to the configured values."""
         if self.battery is not None and self.battery.tuner is not None:
-            self.battery.tuner = LoopTuner(self.battery.tuner.base, sample_s=self.battery.tuner.sample_s)
+            self.battery.tuner.clear()  # what was learned goes; the guard's damping (a safety state) stays
             # learn the efficiency from the history again, but not from before a "forget" (that stays forgotten)
             self.battery.energy = BatteryEnergyLearner(reset_at=self.battery.energy.reset_at)
             self._fits_seeded = False
             self._apply_gains()
         for ch in self.chargers.values():
             ch.power_ratio = PowerLearner(0.2, 1.15, min_s=900)
-            ch.reaction = ReactionLearner()
+            ch.reactions = ReactionLearners()
         for fl in self.loads.values():
             fl.power = PowerLearner(30.0, 100_000.0, min_s=1800)
         self.request_replan()
@@ -3805,7 +4277,10 @@ class HomeEMSRuntime:
                 self.entry.async_create_background_task(self.hass, self._async_daily_history(), f"{DOMAIN}_history")
             self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             self._price_sig = price_signature(self.hass, self.conf)
-            solar = self._prepare_solar(self._usable_solar(await build_solar(self.hass, self.conf)), now)
+            fetched = await build_solar(self.hass, self.conf)
+            # a forecast source that hung, failed or answered nonsense: the plan goes on without it, and says so
+            self.solar_failed = list(getattr(fetched, "failed", None) or [])
+            solar = self._prepare_solar(self._usable_solar(fetched), now)
             try:
                 self._predict_prices(now, solar)
             except Exception:  # noqa: BLE001 - the plan goes on with the known prices
@@ -3822,7 +4297,8 @@ class HomeEMSRuntime:
             self.consumption.reserve_q = self._reserve_quantile(now) if spec is not None else None
             # the battery has not reported yet (e.g. right after a restart): plan again as soon as it does
             self._plan_without_battery = self.battery is not None and spec is None
-            args = (now, self.tariff, self.consumption, solar, self.grid, spec,
+            # a fixed snapshot for the executor: the history and settings may change while it computes
+            args = (now, self.tariff, copy.deepcopy(self.consumption), solar, self.grid, spec,
                     self._ev_inputs(now), self._appliance_inputs(now), cfg)
             result: PlanResult = await self.hass.async_add_executor_job(
                 partial(make_plan, *args, flex=self._flex_inputs(now)))
@@ -3834,7 +4310,10 @@ class HomeEMSRuntime:
             self._planning = False
             self._plan_done.set()
             self.last_plan_t = time.time()
+            self.plan_runs += 1
             self._end("plan")
+        if self._stopping:
+            return  # unloaded meanwhile: this result belongs to nothing any more
         self.plan = result
         self.plan_error = None if result.valid else result.reason
         self._remember_plan(result, time.time())
@@ -3914,6 +4393,24 @@ class HomeEMSRuntime:
                 job.message = None
 
     # ------------------------------------------------------------- state & storage
+    def _restore_pv(self, data: dict) -> None:
+        """The solar limit kept from before a restart, for the actuator it was taken from only."""
+        self.pv_limited = bool(data.get("pv_limited", False))
+        self.pv_restore = data.get("pv_restore") if self.pv_limited else None
+        self.pv_restore_for = data.get("pv_restore_for") if self.pv_limited else None
+        if self.pv_limited:
+            # a give-back belongs to the actuator it was taken from: another entity or unit (a replaced inverter)
+            # or a record without that identity gets no write; the user sees the inverter as it is
+            ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
+            st = self.hass.states.get(ent or "")
+            unit = str(st.attributes.get("unit_of_measurement") or "W") if st is not None else None
+            mine = self.pv_restore_for or {}
+            if (not ent or mine.get("entity") != ent
+                    or (mine.get("unit") is not None and unit is not None and mine.get("unit") != unit)):
+                _LOGGER.warning("A solar limit kept for %s is not given back to %s: another actuator",
+                                mine.get("entity") or "an unknown inverter", ent or "none")
+                self.pv_limited, self.pv_restore, self.pv_restore_for = False, None, None
+
     async def _restore(self) -> None:
         data = await self.store.async_load() or {}
         self.active = bool(data.get("active", False))
@@ -3931,8 +4428,7 @@ class HomeEMSRuntime:
         self.ledger.seed(self.history, tz_day, tz_hour)
         self.ledger.seed_hours(self.history, tz_day, tz_hour)
         self.pv_peak_w = float(data.get("pv_peak_w", 0.0))
-        self.pv_limited = bool(data.get("pv_limited", False))
-        self.pv_restore = data.get("pv_restore") if self.pv_limited else None
+        self._restore_pv(data)
         self.response_results = dict(data.get("response_results") or {})
         plans = data.get("plans") or {}
         self._plan_first = {int(k): v for k, v in (plans.get("first") or {}).items()}
@@ -4011,7 +4507,7 @@ class HomeEMSRuntime:
             ch.max_current_a = float(c.get("max_current_a") or 0.0)
             ch.paused = bool(c.get("paused", False))
             ch.charge_on = bool(c.get("charge_on", False))
-            ch.reaction.restore(c.get("reaction") or {})
+            ch.reactions.restore(c.get("reaction") or {}, legacy_key=reaction_key(None, ch.phases))
             ch.price_cap = float(c.get("price_cap") or 0.0)
             ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
             ch.session_kwh = float(c.get("session_kwh") or 0.0)
@@ -4059,6 +4555,7 @@ class HomeEMSRuntime:
             "pv_peak_w": self.pv_peak_w,
             "pv_limited": self.pv_limited,
             "pv_restore": self.pv_restore,
+            "pv_restore_for": self.pv_restore_for,
             "response_results": self.response_results,
             "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
                       "last": {str(k): v for k, v in self._plan_last.items()}},
@@ -4095,7 +4592,7 @@ class HomeEMSRuntime:
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
-                      "reaction": ch.reaction.to_dict()}
+                      "reaction": ch.reactions.to_dict()}
                 for sid, ch in self.chargers.items()
             },
             "vehicles": {sid: {"soc": v.soc.to_dict()} for sid, v in self.vehicles.items()},
@@ -4142,7 +4639,7 @@ class HomeEMSRuntime:
                 if self.battery is not None:
                     await self.battery.adapter.async_stop()
                 await self._restore_thermostats()
-                await self._release_solar()
+                await self._release_solar(force=True)
         self._schedule_save()
         self._notify()
 
@@ -4215,7 +4712,18 @@ class HomeEMSRuntime:
 
     def update_appliance(self, subentry_id: str, **values: Any) -> None:
         app = self.appliances[subentry_id]
+        changed = False
         for key, value in values.items():
+            if getattr(app, key, None) != value:
+                changed = True
             setattr(app, key, value)
+        if not changed:
+            return  # the same value again: nothing to plan anew
+        # a waiting job takes the new end time at once (a running cycle keeps its own), and the plan follows
+        job = app.job
+        fb = values.get("finish_by")
+        if fb is not None and job is not None and job.status == JOB_WAITING and replaceable(job, app.tracker):
+            job.finish_by = fb.timestamp()
+        self.request_replan()
         self._schedule_save()
         self._notify()

@@ -8,6 +8,8 @@ flash memory.
 
 from __future__ import annotations
 
+import math
+
 import logging
 import time
 from typing import Any
@@ -155,6 +157,25 @@ class ChargerAdapter:
         unit = str(state.attributes.get("unit_of_measurement") or "") if state is not None else ""
         return 1000.0 if unit.strip() == "mA" else 1.0
 
+    def device_range(self) -> tuple[float | None, float | None, float | None]:
+        """The current setting's own range now (A): lowest positive value, highest and step (None: not known).
+        The decision must fit inside it before it is written: a write the setting clamps up would charge above
+        the budget HomeEMS computed."""
+        state = self.hass.states.get(self.conf.get(CONF_CURRENT_ENTITY) or "")
+        if state is None:
+            return None, None, None
+        scale = self._ma_scale()
+        lo, hi, step = (as_float(state.attributes.get(k)) for k in ("min", "max", "step"))
+        return (lo / scale if lo is not None else None, hi / scale if hi is not None else None,
+                step / scale if step else None)
+
+    def can_pause(self) -> bool:
+        """Charging can really be paused: an on/off entity, or a current setting that takes 0 A."""
+        if self.conf.get(CONF_ENABLE_ENTITY):
+            return True
+        lo, _hi, _step = self.device_range()
+        return not lo or lo <= 0
+
     def _lowest_current(self) -> float:
         """The lowest current the setting takes: 0 A, or its minimum (then charging cannot be paused)."""
         state = self.hass.states.get(self.conf.get(CONF_CURRENT_ENTITY) or "")
@@ -177,6 +198,13 @@ class ChargerAdapter:
         state = self.hass.states.get(entity)
         if state is not None:  # within the setting's own range (input_number raises outside it)
             lo, hi = as_float(state.attributes.get("min")), as_float(state.attributes.get("max"))
+            step = as_float(state.attributes.get("step"))
             value = min(value, hi) if hi is not None else value
-            value = max(value, lo) if lo is not None else value
+            if step and step > 0:
+                base = lo if lo is not None else 0.0
+                value = base + math.floor((value - base) / step + 1e-9) * step  # down to a step: never above the ask
+            if lo is not None and value < lo:
+                if amps > 0 and lo / scale > amps + 1e-6:
+                    raise ValueError(f"{amps} A is below the lowest setting {lo / scale} A")  # not executable
+                value = lo
         await self._call(domain_of(entity), "set_value", {"entity_id": entity, "value": value})

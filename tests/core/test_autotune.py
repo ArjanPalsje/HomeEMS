@@ -509,14 +509,37 @@ def test_a_power_the_battery_does_not_follow_is_given_up_quickly():
 
 
 
-def _feed(tuner, t0: float, seconds: float, house, battery, fast_step: bool = True, hz: float = 5.0) -> float:
-    """Control steps at irregular moments (the regular second plus fast-meter steps in between)."""
+
+
+
+def _feed(tuner, t0: float, seconds: float, house, battery, fast_step: bool = True, hz: float = 5.0,
+          meter_lag_s: float = 0.0, saturated=None, in_control: bool = True) -> float:
+    """Control steps at irregular moments (the regular second plus fast-meter steps in between). The battery
+    meter may lag the grid meter by ``meter_lag_s``: its value then describes an earlier moment, and says so."""
     t, changed = t0, False
+    k = 0
     while t < t0 + seconds:
         bat = battery(t)
-        changed |= tuner.observe(t, bat, house(t) + bat, in_control=True, battery_w=bat, fast_step=fast_step)
+        measured = battery(t - meter_lag_s)
+        changed |= tuner.observe(t, bat, house(t) + bat, in_control=in_control,
+                                 saturated=bool(saturated and saturated(k)), battery_w=measured,
+                                 fast_step=fast_step, grid_t=t, battery_t=t - meter_lag_s)
         t = round(t + (1 / hz if int(t * hz) % 3 else 0.35), 3)
     return t
+
+
+def _calm(tuner, t0: float, seconds: float, fast_step: bool = True) -> float:
+    """Calm, active PI control at 1 Hz: the house changes by 600 W every minute and the battery takes it over."""
+    t = t0
+    while t < t0 + seconds:
+        house = 1200.0 + (600.0 if int(t // 60) % 2 else 0.0)
+        tuner.observe(t, -house, 0.0, in_control=True, battery_w=-house, fast_step=fast_step, grid_t=t, battery_t=t)
+        t += 1.0
+    return t
+
+
+def _swing(t: float) -> float:
+    return -3000.0 if int(t) % 2 else 0.0
 
 
 def test_guard_pauses_the_fast_step_when_the_loop_swings():
@@ -525,19 +548,19 @@ def test_guard_pauses_the_fast_step_when_the_loop_swings():
     from custom_components.homeems.core.autotune import Gains, LoopTuner
 
     tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
-    swing = lambda t: -3000.0 if int(t) % 2 else 0.0  # noqa: E731
-    t = _feed(tuner, 1000.0, 40, lambda t: 1700.0, swing)
+    t = _feed(tuner, 1000.0, 40, lambda t: 1700.0, _swing)
     assert not tuner.fast_ok and tuner.last_action == "fast_step_off" and tuner.oscillations == 1
+    assert tuner.last_cause == "loop"
     assert tuner.current.kp == 0.7  # the gains are not touched for this
-    t = _feed(tuner, t, 90, lambda t: 1700.0, swing)
+    t = _feed(tuner, t, 90, lambda t: 1700.0, _swing)
     assert tuner.last_action == "gains_lowered" and tuner.current.kp < 0.7
-    # calm for 6 hours: the fast step is tried again
+    # six hours later, without any proof of calm control: the fast step stays off (point 20)
     _feed(tuner, t + 6 * 3600, 2, lambda t: 1700.0, lambda t: -1700.0)
-    assert tuner.fast_ok and tuner.last_action == "fast_step_retry"
+    assert not tuner.fast_ok and tuner.fast_threshold(300.0) == 0.0
     # it survives a restart
     again = LoopTuner(Gains(0.7, 0.09, 3.0))
     again.restore(tuner.to_dict())
-    assert again.fast_ok and again.fast_trips == 1 and again.last_action == "fast_step_retry"
+    assert not again.fast_ok and again.fast_trips == 1 and again.ceiling == tuner.ceiling
 
 
 def test_guard_leaves_a_pulsing_load_alone():
@@ -552,14 +575,317 @@ def test_guard_leaves_a_pulsing_load_alone():
     assert tuner.fast_ok and tuner.oscillations == 0
 
 
-def test_guard_gives_up_on_the_fast_step_after_three_times():
+# -- point 19: limited steps, slow swings, meters out of step ---------------------------------------------------------
+
+def _square(period: float, amp: float):
+    return lambda t: amp if (t % period) < period / 2 else -amp
+
+
+def test_guard_still_sees_a_swing_with_every_fifth_step_at_a_limit():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    for battery_known in (False, True):
+        tuner = LoopTuner(Gains(0.8, 0.3, 3.0))
+        for k in range(200):  # a 6 s swing; every fifth step the PI is at its limit
+            grid = 600.0 if (k // 3) % 2 else -600.0
+            # the house holds 1700 W: the battery is what moves the grid
+            tuner.observe(1000.0 + k, -grid - 1700.0, grid, in_control=True, saturated=k % 5 == 0,
+                          battery_w=grid - 1700.0 if battery_known else None, grid_t=1000.0 + k, battery_t=1000.0 + k)
+        assert tuner.oscillations >= 2, battery_known
+        assert tuner.current.kp < 0.8
+
+
+def test_guard_sees_a_slow_swing():
+    """A swing with a period of 20 s: only one and a half swings in half a minute, three in a minute and a half."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.8, 0.3, 3.0))
+    sq = _square(20.0, 600.0)
+    for k in range(200):
+        t = 1000.0 + k
+        # the house holds 1700 W; the setpoint leads the battery by half a period (a dead-time limit cycle)
+        tuner.observe(t, -sq(t) - 1700.0, sq(t), in_control=True, battery_w=sq(t) - 1700.0, grid_t=t, battery_t=t)
+    assert tuner.oscillations >= 1 and tuner.last_cause == "loop"
+    # a 6 s swing is still caught within half a minute
+    fast = LoopTuner(Gains(0.8, 0.3, 3.0))
+    sq6 = _square(6.0, 600.0)
+    for k in range(35):
+        t = 1000.0 + k
+        fast.observe(t, -sq6(t), sq6(t), in_control=True, fast_step=True)
+    assert not fast.fast_ok
+
+
+def test_meters_out_of_step_make_the_cause_unknown_and_the_guard_still_acts():
+    """The battery meter runs 1 or 2 s behind the grid meter: grid − battery would show a swinging house that is
+    not there. That is not taken as the house: the cause is unknown and control is limited."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    for lag in (1.0, 2.0):
+        tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+        _feed(tuner, 1000.0, 40, lambda t: 1700.0, _swing, meter_lag_s=lag)
+        assert not tuner.fast_ok and tuner.last_cause == "unknown", lag
+
+
+def test_a_real_periodic_house_load_with_aligned_meters_is_followed_not_damped():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    for period in (6.0, 10.0, 20.0):
+        tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+        house = lambda t, p=period: 1300.0 + _square(p, 1000.0)(t)  # noqa: E731
+        follow = lambda t, h=house: -h(t - 1.0)  # noqa: E731  the battery takes the load over a second later
+        _feed(tuner, 1000.0, 300, house, follow, hz=2.0)
+        assert tuner.fast_ok and tuner.oscillations == 0, period
+
+
+def test_a_swinging_loop_on_top_of_a_pulsing_load_is_caught():
+    """Mixed: the hob pulses (10 s) and the battery follows it, but the loop also swings by itself (6 s)."""
     from custom_components.homeems.core.autotune import Gains, LoopTuner
 
     tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
-    swing = lambda t: -3000.0 if int(t) % 2 else 0.0  # noqa: E731
-    t = 1000.0
-    for _ in range(3):
-        t = _feed(tuner, t, 40, lambda t: 1700.0, swing)
+    house = lambda t: 1000.0 + _square(10.0, 300.0)(t)  # noqa: E731
+    battery = lambda t: -house(t - 1.0) + _square(6.0, 1500.0)(t)  # noqa: E731
+    _feed(tuner, 1000.0, 120, house, battery, hz=2.0)
+    assert not tuner.fast_ok and tuner.last_cause == "loop"
+
+
+# -- point 20: the fast step back only on proof ----------------------------------------------------------------------
+
+def _tripped():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+    t = _feed(tuner, 1000.0, 40, lambda t: 1700.0, _swing)
+    assert not tuner.fast_ok
+    return tuner, t
+
+
+def test_fast_step_is_not_retried_after_a_night_in_manual_mode_or_an_outage():
+    tuner, t = _tripped()
+    # a night in manual mode: steps come, but the PI is not in charge
+    t += 60
+    for k in range(8 * 360):
+        tuner.observe(t + 10 * k, -1500.0, 0.0, in_control=False, battery_w=-1500.0, fast_step=True)
+    assert not tuner.fast_ok
+    # then a long outage: one step 10 hours later
+    tuner.observe(t + 18 * 3600, -1500.0, 0.0, in_control=True, battery_w=-1500.0, fast_step=True,
+                  grid_t=t + 18 * 3600, battery_t=t + 18 * 3600)
+    assert not tuner.fast_ok
+    # and steps with the grid meter out (in control, but no valid measurement) do not count either
+    t2 = t + 18 * 3600
+    for k in range(3600):
+        tuner.observe(t2 + k, -1500.0 - (k % 120) * 10, 0.0, in_control=True, fast_step=True, measurement_ok=False)
+    assert not tuner.fast_ok and tuner.stable_s == 0.0
+
+
+def test_fast_step_comes_back_after_proven_calm_control_as_a_trial():
+    from custom_components.homeems.core.autotune import FAST_TRIAL_S, STABLE_REQUIRED_S
+
+    tuner, t = _tripped()
+    t = _calm(tuner, t + 6 * 3600, STABLE_REQUIRED_S - 30)
+    assert not tuner.fast_ok  # just before the minimum
+    t = _calm(tuner, t, 60)
+    assert tuner.fast_ok and tuner.fast_trial and tuner.last_action == "fast_step_retry"  # just after it
+    assert tuner.fast_threshold(300.0) == 600.0  # the trial: only larger jumps
+    t = _calm(tuner, t, FAST_TRIAL_S + 5)
+    assert tuner.fast_ok and not tuner.fast_trial and tuner.fast_threshold(300.0) == 300.0
+    assert tuner.last_action == "fast_step_restored"
+
+
+def test_fast_step_needs_the_elapsed_time_too():
+    from custom_components.homeems.core.autotune import STABLE_REQUIRED_S
+
+    tuner, t = _tripped()
+    _calm(tuner, t + 60, STABLE_REQUIRED_S + 60)  # proven calm, but only half an hour after the trip
+    assert not tuner.fast_ok
+
+
+def test_swinging_again_on_trial_turns_it_off_and_asks_for_longer_proof():
+    from custom_components.homeems.core.autotune import STABLE_REQUIRED_S
+
+    tuner, t = _tripped()
+    t = _calm(tuner, t + 6 * 3600, STABLE_REQUIRED_S + 30)
+    assert tuner.fast_trial
+    t = _feed(tuner, t, 40, lambda t: 1700.0, _swing)
+    assert not tuner.fast_ok and not tuner.fast_trial and tuner.fast_trips == 2
+    t = _calm(tuner, t + 6 * 3600, STABLE_REQUIRED_S + 30)
+    assert not tuner.fast_ok  # the second time it takes twice as long
+    t = _calm(tuner, t, STABLE_REQUIRED_S)
+    assert tuner.fast_ok and tuner.fast_trial
+
+
+def test_guard_gives_up_on_the_fast_step_after_three_times():
+    from custom_components.homeems.core.autotune import FAST_MAX_TRIPS, STABLE_REQUIRED_S
+
+    tuner, t = _tripped()
+    for trip in range(1, FAST_MAX_TRIPS):
+        t = _calm(tuner, t + 6 * 3600, STABLE_REQUIRED_S * 2 ** (trip - 1) + 30)
+        assert tuner.fast_ok, trip
+        t = _feed(tuner, t, 40, lambda t: 1700.0, _swing)
         assert not tuner.fast_ok
-        t = _feed(tuner, t + 6 * 3600, 2, lambda t: 1700.0, lambda t: -1700.0)
-    assert not tuner.fast_ok and tuner.fast_trips == 3  # no fourth try
+    assert tuner.fast_trips == FAST_MAX_TRIPS
+    _calm(tuner, t + 6 * 3600, STABLE_REQUIRED_S * 8)
+    assert not tuner.fast_ok  # no fourth try
+
+
+def test_the_guard_holds_whether_or_not_gains_are_learned():
+    """Self-tuning off (no learned gains) during a block: the fast step stays off and the lowered gains stay."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0), learning=False)
+    t = _feed(tuner, 1000.0, 40, lambda t: 1700.0, _swing)
+    t = _feed(tuner, t, 90, lambda t: 1700.0, _swing)
+    assert not tuner.fast_ok and tuner.last_action == "gains_lowered"
+    assert tuner.applied().kp < 0.7 and tuner.fast_threshold(300.0) == 0.0
+    # switching self-tuning on and off again changes nothing about the block
+    tuner.learning = True
+    assert tuner.fast_threshold(300.0) == 0.0 and tuner.applied().kp < 0.7
+    tuner.learning = False
+    assert tuner.fast_threshold(300.0) == 0.0 and tuner.applied().kp < 0.7
+    assert tuner.applied().kp <= tuner.ceiling.kp
+
+
+def test_proof_of_calm_is_not_kept_over_a_restart():
+    from custom_components.homeems.core.autotune import STABLE_REQUIRED_S, Gains, LoopTuner
+
+    tuner, t = _tripped()
+    t = _calm(tuner, t + 6 * 3600, STABLE_REQUIRED_S - 60)
+    again = LoopTuner(Gains(0.7, 0.09, 3.0))
+    again.restore(tuner.to_dict())
+    assert not again.fast_ok and again.stable_s == 0.0
+    _calm(again, t, 120)
+    assert not again.fast_ok  # the half hour starts again
+
+
+# -- point 27 and 28: learn only from what can be traced; a fit does not undo damping ---------------------------------
+
+def _loop(tuner, seconds: int, dead_s: float = 3.0, tau_s: float = 1.5, gain: float = 0.95, kp: float = 0.4,
+          ki: float = 0.08, seed: int = 1, write_every: int = 1, in_control: bool = True, saturated: bool = False,
+          write_failed: bool = False, gain_of=None, jitter: bool = False):
+    """A closed loop that applies only what was really sent (dead time + first order), with a noisy house; the
+    tuner gets the asked and the sent setpoint. ``jitter``: steps at irregular moments (fast-meter steps)."""
+    rnd = random.Random(seed)
+    pi = ZeroGridController(PIConfig(kp=kp, ki=ki, settle_s=0.0, max_step_w_per_s=5000))
+    sent_hist = [(0.0, 0.0)]  # (time, value sent)
+    bat, house, grid, sent = 0.0, 500.0, 500.0, 0.0
+    t, last_write = 1000.0, -1e9
+    dt_sim = 0.05
+    sim_t = t
+    while t < 1000.0 + seconds:
+        if rnd.random() < 0.03:
+            house = min(2500.0, max(150.0, house + rnd.choice([-1, 1]) * rnd.uniform(200, 1500)))
+        sp = pi.step(t, grid, sent, 3000, 3000)
+        sent_w = None
+        if t - last_write >= write_every - 1e-9:
+            sent, last_write, sent_w = sp, t, sp
+            sent_hist.append((t, sp))
+        tuner.observe(t, sp, grid, in_control=in_control, saturated=saturated or pi.saturated,
+                      sent_w=None if write_failed else sent_w, write_failed=write_failed and sent_w is not None)
+        nxt = t + (rnd.choice((0.2, 0.35, 0.45)) if jitter and rnd.random() < 0.5 else 1.0)
+        while sim_t < nxt:  # the plant, in fine steps: the battery does what was sent dead_s ago
+            target = next(v for ts, v in reversed(sent_hist) if ts <= sim_t - dead_s) if sent_hist[0][0] <= sim_t - dead_s else 0.0
+            g = gain_of(sim_t) if gain_of else gain
+            bat += (g * target - bat) * (1 - pow(2.718281828, -dt_sim / tau_s))
+            sim_t += dt_sim
+        grid = house + bat + rnd.gauss(0, 15)
+        t = nxt
+    return tuner
+
+
+def test_no_fit_from_steps_that_were_not_traceable():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    cases = {
+        "manual": dict(in_control=False),
+        "at a limit": dict(saturated=True),
+        "writes failed": dict(write_failed=True),
+    }
+    for name, kw in cases.items():
+        tuner = _loop(LoopTuner(Gains(0.4, 0.08, 3.0)), 3600, **kw)
+        assert tuner.fits == 0 and tuner.model is None, name
+    # a grid meter that is not valid
+    tuner = LoopTuner(Gains(0.4, 0.08, 3.0))
+    rnd = random.Random(3)
+    for k in range(3600):
+        sp = rnd.uniform(-2000, 2000)
+        tuner.observe(1000.0 + k, sp, sp + 500, in_control=True, sent_w=sp, measurement_ok=False)
+    assert tuner.fits == 0
+    # nothing ever sent (every write skipped): nothing to learn from
+    tuner = LoopTuner(Gains(0.4, 0.08, 3.0))
+    for k in range(3600):
+        sp = rnd.uniform(-2000, 2000)
+        tuner.observe(1000.0 + k, sp, sp + 500, in_control=True, sent_w=None)
+    assert tuner.fits == 0
+
+
+def test_a_valid_loop_still_learns_from_what_was_sent():
+    """Writes go out only every 3 s (write interval); the tuner learns from what was sent, at irregular steps."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = _loop(LoopTuner(Gains(0.4, 0.08, 3.0)), 3 * 3600, write_every=3, jitter=True)
+    m = tuner.model
+    assert m is not None and tuner.fits > 0
+    assert 0.7 <= m.gain <= 1.3
+    assert 2.5 <= m.dead_time_s + m.time_constant_s <= 6.5
+
+
+def test_a_candidate_the_other_window_does_not_confirm_is_rejected():
+    """The battery's response differs from minute to minute (gain 1.2, then 0.4): the halves disagree."""
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = _loop(LoopTuner(Gains(0.4, 0.08, 3.0)), 3 * 3600, gain_of=lambda t: 1.2 if int(t // 60) % 2 else 0.4)
+    assert tuner.fits == 0 and tuner.fits_rejected > 0 and tuner.gains is None
+
+
+def test_a_fit_does_not_undo_the_guards_damping():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.4, 0.08, 3.0))
+    tuner.gains = tuner.ceiling = Gains(0.1, 0.02, 6.0)  # as the guard left it
+    seen = []
+    observe = tuner.observe
+
+    def watched(*a, **kw):
+        changed = observe(*a, **kw)
+        if tuner.fits and tuner.ceiling is not None and tuner.ceiling.ki == 0.02:
+            seen.append((tuner.current, tuner.gains))
+        return changed
+
+    tuner.observe = watched
+    _loop(tuner, 3 * 3600)
+    assert tuner.fits > 0 and tuner.model is not None and seen
+    # while the cap stood, no fit lifted the gains past it (the model alone would ask for more: ki ~0.15)
+    assert all(c.kp <= 0.1 and c.ki <= 0.02 and g.ki <= 0.02 for c, g in seen)
+
+
+def test_calm_control_lifts_the_cap_a_step_at_a_time():
+    from custom_components.homeems.core.autotune import STABLE_REQUIRED_S, Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.4, 0.08, 3.0))
+    tuner.gains = tuner.ceiling = Gains(0.1, 0.02, 6.0)
+    _calm(tuner, 1000.0, STABLE_REQUIRED_S + 30, fast_step=False)
+    assert tuner.last_action == "gains_released" and abs(tuner.ceiling.ki - 0.024) < 1e-9
+
+
+# -- point 32: saved tuning belongs to one measuring chain -----------------------------------------------------------
+
+def test_tuning_returns_only_for_the_same_chain_and_can_be_cleared():
+    from custom_components.homeems.core.autoconf import config_signature
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    sig = config_signature("sensor.grid", "number.bat_sp", False, 2.0, sample_s=1.0)
+    flipped = config_signature("sensor.grid", "number.bat_sp", True, 2.0, sample_s=1.0)
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0), signature=sig)
+    tuner.gains = Gains(0.3, 0.12, 4.0)
+    tuner.model = LoopModel(1.0, 2.0, 1.0, 0.4)
+    tuner.fast_ok, tuner.fast_trips, tuner.ceiling = False, 1, Gains(0.3, 0.12, 4.0)
+    same = LoopTuner(Gains(0.7, 0.09, 3.0), signature=sig)
+    assert same.restore(tuner.to_dict()) and same.current == Gains(0.3, 0.12, 4.0)
+    other = LoopTuner(Gains(0.7, 0.09, 3.0), signature=flipped)
+    assert not other.restore(tuner.to_dict())
+    assert other.current == Gains(0.7, 0.09, 3.0) and other.model is None and other.fast_ok
+    # clearing during active tuning: what was learned goes, the guard's block stays (unless asked)
+    same.clear()
+    assert same.gains is None and same.model is None and same.fits == 0
+    assert not same.fast_ok and same.ceiling is not None
+    same.clear(keep_safety=False)
+    assert same.fast_ok and same.ceiling is None and same.current == Gains(0.7, 0.09, 3.0)

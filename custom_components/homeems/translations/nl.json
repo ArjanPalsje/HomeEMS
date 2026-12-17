@@ -581,6 +581,7 @@
                 "discharge_setpoint_entity": "Aparte instelling voor ontladen",
                 "mode_entity": "Bedrijfsmodus (keuzelijst of schakelaar)",
                 "mode_option": "Modus voor sturing door HomeEMS",
+                "stop_option": "Modus die de batterij stopt (als 0 W niet kan)",
                 "mode_restore_s": "Modus controleren elke",
                 "stall_kick_option": "Wisselmodus als de accu stilstaat",
                 "stall_s": "Stilstand voordat er gewisseld wordt"
@@ -629,7 +630,8 @@
         "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
-        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen.",
@@ -740,7 +742,8 @@
         "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
-        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1116,7 +1119,8 @@
         "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
-        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
+        "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1195,7 +1199,8 @@
         "solar_exists": "Er zijn al zonnepanelen ingesteld."
       },
       "error": {
-        "solar_power_required": "Kies de sensor voor het zonnevermogen: de voorspelling en de omvormerbegrenzing werken met wat de panelen nu leveren."
+        "solar_power_required": "Kies de sensor voor het zonnevermogen: de voorspelling en de omvormerbegrenzing werken met wat de panelen nu leveren.",
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
       }
     },
     "vehicle": {
@@ -1226,7 +1231,8 @@
       },
       "error": {
         "tag_required": "Vul de tag van deze auto in.",
-        "tag_in_use": "Deze tag hoort al bij een andere auto aan deze laadpaal. Een tag kan maar bij één auto horen; een auto kan wel meerdere tags hebben."
+        "tag_in_use": "Deze tag hoort al bij een andere auto aan deze laadpaal. Een tag kan maar bij één auto horen; een auto kan wel meerdere tags hebben.",
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1890,6 +1896,10 @@
     "solar_source_empty": {
       "title": "Zonvoorspellingsbron weggelaten: {names}",
       "description": "{names} voorspelt (bijna) geen zon terwijl je andere zonvoorspelling dat wel doet. Een voorspellingsdienst die niet meer werkt zou de voorspelling omlaag trekken, dus laat HomeEMS hem voorlopig weg. Controleer die integratie (de instellingen, een API-sleutel of een limiet op het aantal aanvragen) of haal hem weg onder HomeEMS → Zonnepanelen."
+    },
+    "actuator_conflict": {
+      "title": "Apparaten sturen dezelfde entiteit",
+      "description": "{names} schrijven allemaal naar {entities}. Twee apparaten die één entiteit tegengestelde opdrachten geven is niet veilig, daarom stuurt HomeEMS geen van deze apparaten aan tot elke entiteit één apparaat heeft. Pas de instellingen van de apparaten aan."
     }
   }
 }

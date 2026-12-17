@@ -138,6 +138,11 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "max_current_conf": _r(float(ch.conf.get(CONF_MAX_A) or 0), 1), "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
             "energy_target_kwh": ch.energy_target_kwh,
             "session_kwh": _r(ch.session_kwh, 2), "battery_helps": rt.battery_may_charge_car(ch),
+            # why HomeEMS cannot do all it wants with this charger (None: nothing), and what proves the energy
+            # without any proof of energy a kWh target never shows as reached: only the departure ends charging
+            "limitation": getattr(ch, "limitation", None) or ("no_energy_proof" if ch.energy_proof is None else None),
+            "energy_proof": ch.energy_proof,
+            "energy_source": ch.session_energy.source,
         })
 
     appliances = []
@@ -206,7 +211,11 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "valid": bool(plan and plan.valid), "reason": (plan.reason if plan else None) or rt.plan_error,
         # a step before the (first) plan is there: for a progress bar
         "busy": ({"step": rt.busy["step"], "since": _ms(rt.busy["since"]), "expected_s": rt.busy.get("expected_s")}
-                 if rt.busy else None),
+                 if rt.busy else
+                 # a plan asked for (newer input) that has not started yet: the bar goes on
+                 {"step": "plan", "since": _ms(time.time()), "expected_s": None} if rt._replan_requested else None),
+        "plan_runs": rt.plan_runs, "phase_quality": list(rt.phase_quality), "conflicts": dict(rt.conflicts),
+        "sun_room_released": rt.sun_room_released, "solar_failed": list(getattr(rt, "solar_failed", []) or []),
         "created": _ms(plan.created) if plan else None, "horizon_end": _ms(plan.horizon_end) if plan else None,
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
         "grid_w": _r(rt.grid_w), "free_current_a": _r(rt.free_current_a, 1),

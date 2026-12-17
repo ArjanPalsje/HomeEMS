@@ -8,6 +8,15 @@ const ReportOut = (() => {
   const C = { navy: '#0F3D57', teal: '#0E7C86', ink: '#1F2937', mute: '#6B7280', line: '#E5E7EB', zebra: '#F6F8FA',
     soft: '#EEF5F7', amber: '#B45309', amberBg: '#FEF3C7', green: '#047857', greenBg: '#ECFDF5', red: '#B91C1C', bar: '#0E7C86', bar2: '#2F6FB0', price: '#D97706' };
 
+  // One line on what share of the energy was priced and measured, when not all of it.
+  function coverageText(report) {
+    const t = report.totals, parts = [];
+    if (t.price_coverage != null && t.price_coverage < 0.9995 && report.tariff.model !== 'fixed')
+      parts.push(`a price was known for ${Engine.round(t.price_coverage * 100, 1)}% of the energy (${Engine.round(t.kwh - t.kwh_priced, 3)} kWh without a price; the total cost is a lower bound)`);
+    if (t.measured_coverage != null && t.measured_coverage < 0.9995)
+      parts.push(`${Engine.round(t.measured_coverage * 100, 1)}% of the energy was measured directly (${Engine.round(t.kwh_interpolated, 3)} kWh interpolated over meter gaps)`);
+    return parts.length ? 'Coverage: ' + parts.join('; ') + '.' : '';
+  }
   function fmt(ctx) {
     const loc = ctx.locale || 'en', tz = ctx.tz;
     const nf = (d) => new Intl.NumberFormat(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -295,6 +304,8 @@ const ReportOut = (() => {
     for (const i of reportIssues(report, sessions)) if (i.level !== 'info') notes.push(i.msg);
     sessions.forEach((s, i) => [...new Set(sessionNotes(report, s, ['warning', 'error']))].forEach(m => notes.push(`Session ${i + 1} (${F.date(s.start)}): ${m}`)));
     if (ctx.historyNote) notes.unshift(ctx.historyNote);
+    const cov = coverageText(report);
+    if (cov) notes.unshift(cov);
     sectionTitle('Data quality');
     if (!notes.length) { doc.text(variable ? 'No data quality issues detected. All charged quarter-hours have a recorded price and meter readings are continuous.' : 'No data quality issues detected. Meter readings are continuous.', M, y + 8, { size: 8.5, color: C.green }); y += 18; }
     for (const n of notes.slice(0, 60)) {
@@ -389,6 +400,9 @@ const ReportOut = (() => {
         kv('Total charging sessions', report.totals.sessions, 'int'),
         kv('Total energy (kWh)', Engine.round(report.totals.kwh, 3), 'kwh'),
         kv('Total costs', report.totals.cost ?? report.totals.cost_partial, 'eur'),
+        kv('Costs complete', report.totals.cost === null ? 'No: price missing for part of the energy (total is a lower bound)' : 'Yes'),
+        kv('Energy with a known price', report.totals.price_coverage == null ? '—' : Engine.round(report.totals.price_coverage * 100, 1) + '%'),
+        kv('Energy measured (not interpolated)', report.totals.measured_coverage == null ? '—' : Engine.round(report.totals.measured_coverage * 100, 1) + '%'),
         kv(priceLabel(report) + ' (€/kWh)', r5(reportPrice(report)), 'eur5'),
         kv('Status', ctx.estimate ? 'ESTIMATE — see Report Information for data quality notes' : 'Complete'),
         kv('Energy measurement', ctx.meter_certified ? 'Energy measured using a MID Certified Meter' : 'MID certification not confirmed'),
@@ -436,6 +450,7 @@ const ReportOut = (() => {
     }
     const notes = [];
     if (ctx.historyNote) notes.push(['History', ctx.historyNote]);
+    { const cov = coverageText(report); if (cov) notes.push(['Coverage', cov]); }
     reportIssues(report, sessions).forEach(i => notes.push([i.level, i.msg]));
     sessions.forEach(s => s.flags.forEach(f => { const m = noteMsg(report, f); if (m) notes.push([f.level, s.id + ': ' + m]); }));
     const infoRows = [
@@ -457,5 +472,5 @@ const ReportOut = (() => {
     return XlsxDoc.build(sheets, ctx.tz, { title: 'EV Charging Report ' + (info.period_label || ''), author: info.employee || '' });
   }
 
-  return { pdf, xlsx, fmt, tariffText };
+  return { pdf, xlsx, fmt, tariffText, coverageText };
 })();

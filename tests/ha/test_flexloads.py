@@ -110,3 +110,37 @@ async def test_flexible_loads(hass: HomeAssistant, freezer: FrozenDateTimeFactor
     await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "reset_tuning")}, blocking=True)
     assert pump.power.value is None
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_two_loads_start_only_within_the_connection(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Point 26: two switched loads want to start at once (cheap hour); 24 A, 4 kW in use already: room for one
+    1200 W load only. The second waits (its reason says why); a load just switched on counts until it shows."""
+    from homeassistant.util import dt as dt_util
+
+    pumps = [{**PUMP, "name": n, "control_entity": f"switch.{n}", "rated_power_w": 1200} for n in ("p1", "p2")]
+    entry = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[
+        ConfigSubentryData(subentry_type="appliance", title=p["name"], data=p, unique_id=None) for p in pumps])
+    entry.add_to_hass(hass)
+    freezer.move_to("2026-12-07 09:30:00+00:00")
+
+    def states() -> None:
+        hass.states.async_set("sensor.grid_power", "4000", {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.prices", "0.35", {"prices": _prices(dt_util.now())})
+        for p in pumps:
+            if hass.states.get(p["control_entity"]) is None:
+                hass.states.async_set(p["control_entity"], "off")
+
+    states()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ons = async_mock_service(hass, "homeassistant", "turn_on")
+    rt = entry.runtime_data
+    await rt.async_set_active(True)
+    for _ in range(3):
+        freezer.tick(timedelta(seconds=1))
+        states()
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    started = {c.data["entity_id"] if isinstance(c.data["entity_id"], str) else c.data["entity_id"][0] for c in ons}
+    assert len(started) == 1
+    assert sorted(fl.reason for fl in rt.loads.values() if fl.reason == "no_room") == ["no_room"]

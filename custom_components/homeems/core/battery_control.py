@@ -11,15 +11,27 @@ meter"). It keeps the safety features of the proven Node-RED version:
 * **settling**: after a large setpoint step the integral is frozen for
   ``settle_s`` seconds (battery response + meter delay), so a lagging meter
   does not wind the controller up and cause oscillation;
-* **fast step** (with a fast grid meter): a jump of at least ``fast_step_w``
-  is answered at once with the whole correction, past the rate limit. The
-  output is then held until the meter shows the answer (most of the error
-  gone), at most a few times ``fast_hold_s``: batteries answer sooner or later
-  than their set reaction time, and the answer arriving must never be taken
-  for a new jump. While waiting, a reading between "not answered yet" and
+* **fast step** (with a fast grid meter): a *fresh* jump of at least
+  ``fast_step_w`` (the error changed that much since the previous sample) is
+  answered at once with the whole correction. That is the one path that is
+  not bound by ``max_step_w_per_s`` (only by ``fast_max_w`` when set); every
+  other correction is. The command is then outstanding: the output is held
+  for the wait time (a few times ``fast_hold_s``) and, while the answer has
+  not shown on the meter, the part of the error the command will remove is
+  not corrected again. Past the wait time that expectation is let go
+  gradually (``fast_fallback_s``), so a lost command is still corrected, but
+  bounded by the ramp, and an answer that arrives late is recognised as the
+  answer, not as a new jump. A reading between "not answered yet" and
   "answered" is the battery reacting; only a change beyond that band (a load
   rising over several readings of a 10 Hz meter, or another load) is
   answered too, and only that part.
+
+Time: ``now`` must be a monotonic clock in seconds (``time.monotonic()``).
+Integration, ramps and wait times use the real time since the previous
+sample: a sample at the same moment (or slightly earlier) is a duplicate and
+changes nothing, a gap is integrated for at most :data:`MAX_DT_S`, and a gap
+longer than ``restart_gap_s`` (or a clock that jumps back) restarts the
+controller bumplessly.
 
 :func:`decide` turns the user mode, the plan and the economics into one
 instruction for this second.
@@ -36,6 +48,10 @@ MODE_HOLD = "hold"
 MODE_OFF = "off"
 BATTERY_MODES = [MODE_AUTO, MODE_ZERO_GRID, MODE_CHARGE, MODE_HOLD, MODE_OFF]
 
+FIRST_DT_S = 1.0  # the first step after a (re)start at the same moment may move one nominal sample's worth
+MAX_DT_S = 3.0  # at most this much time is integrated / ramped in one step (a longer gap is not trusted)
+BACKWARD_S = 1.0  # a clock this far back restarts the controller; less is a duplicate/out-of-order sample
+
 
 @dataclass(slots=True)
 class PIConfig:
@@ -45,10 +61,14 @@ class PIConfig:
     target_w: float = 0.0
     deadband_w: float = 0.0
     settle_s: float = 3.0
-    settle_step_w: float = 300.0
+    settle_step_w: float = 300.0  # moving this much within a second starts settling
     restart_gap_s: float = 5.0
     fast_step_w: float = 0.0  # 0: off (no fast meter: the measurement lags, a jump would overshoot)
     fast_hold_s: float = 1.0  # the battery's reaction time; a fast step waits for its answer at most a few times this
+    fast_max_w: float = 0.0  # the most one fast step may change the output (0: the whole fresh jump)
+    # past the wait time an unanswered fast step is let go over this long (0: max(10 s, 4 x fast_hold_s)); until
+    # then a late answer is still recognised as the answer
+    fast_fallback_s: float = 0.0
 
 
 @dataclass(slots=True)
@@ -57,8 +77,15 @@ class PIState:
     output: float = 0.0
     t: float = 0.0
     settle_until: float = 0.0
-    hold_until: float = 0.0
-    hold_error: float = 0.0  # the error the fast steps answered (the meter shows it until the battery has reacted)
+    hold_until: float = 0.0  # the wait for a fast step's answer (output held) ends here
+    hold_error: float = 0.0  # the error the outstanding fast steps answer (the meter shows it until the battery has reacted)
+    prev_error: float = 0.0  # the error of the previous sample: a fast step needs a fresh change from it
+    pending_until: float = 0.0  # the outstanding fast step is let go gradually until here
+    sent_w: float = 0.0  # the outstanding fast step: the output sent and when
+    sent_t: float = 0.0
+    move_ref: float = 0.0  # the output at move_t: a move of settle_step_w within a second starts settling
+    move_t: float = 0.0
+    restarted: bool = True  # just (re)started: the first sample may come at the same moment
 
 
 class ZeroGridController:
@@ -71,7 +98,35 @@ class ZeroGridController:
 
     def reset(self, now: float, start_w: float, error_w: float = 0.0) -> None:
         c = self.config
-        self.state = PIState(start_w + c.kp * error_w, start_w, now, now + c.settle_s)
+        # prev_error 0: an error present at the restart is new to the controller (a fast step may answer it)
+        self.state = PIState(start_w + c.kp * error_w, start_w, now, now + c.settle_s, move_ref=start_w, move_t=now)
+
+    @property
+    def pending(self) -> bool:
+        """A fast step is outstanding: its answer has not shown on the meter yet."""
+        return self.state is not None and self.state.hold_error != 0.0
+
+    def set_gains(self, kp: float | None = None, ki: float | None = None, settle_s: float | None = None,
+                  output_w: float | None = None, error_w: float | None = None) -> None:
+        """Change the gains without a jump in the output.
+
+        The integral is re-anchored so that, at the current error, the new gains give the same output as now:
+        ``output_w`` (default: the last output; pass the confirmed battery power when known) and ``error_w``
+        (default: the error of the last step). Only later changes of the error act through the new ``kp``."""
+        c = self.config
+        if kp is not None:
+            c.kp = kp
+        if ki is not None:
+            c.ki = ki
+        if settle_s is not None:
+            c.settle_s = settle_s
+        s = self.state
+        if s is None:
+            return
+        if output_w is not None:
+            s.output = output_w
+        e = self.last_error if error_w is None else error_w
+        s.integral = s.output + c.kp * e
 
     def step(
         self,
@@ -81,11 +136,14 @@ class ZeroGridController:
         max_charge_w: float,
         max_discharge_w: float,
         target_w: float | None = None,
+        fresh: bool = True,
     ) -> float:
         """New battery setpoint (W, + = charge).
 
+        ``now``: monotonic time (s).
         ``grid_w``: grid power (+ import) as best known now.
         ``feedback_w``: what the battery is doing / was last told (signed).
+        ``fresh``: ``grid_w`` is a new reading of a fresh (fast) meter; only then may a fast step answer it.
         """
         c = self.config
         target = c.target_w if target_w is None else target_w
@@ -95,52 +153,92 @@ class ZeroGridController:
         self.last_error = error
         self.fast = False
         s = self.state
-        if s is None or now - s.t > c.restart_gap_s or now <= s.t - 1:
+        if s is None or now - s.t > c.restart_gap_s or now < s.t - BACKWARD_S:
             self.reset(now, max(-max_discharge_w, min(max_charge_w, feedback_w)), error)
             s = self.state
         assert s is not None
-        holding = now < s.hold_until and s.hold_error != 0.0
-        if not holding:
-            s.hold_error = 0.0
-        # waiting for a fast step's answer: anything between "not answered" (the whole hold_error) and "answered"
-        # (0) is the battery reacting; only what lies beyond that band is new
-        lo, hi = sorted((0.0, s.hold_error))
+        dt = now - s.t
+        lo_w, hi_w = -max_discharge_w, max_charge_w
+        restarted, s.restarted = s.restarted, False
+        if dt <= 0 and not restarted:
+            # the same moment again (or slightly back): a duplicate sample, nothing new to integrate or ramp
+            s.prev_error = error
+            s.output = min(hi_w, max(lo_w, s.output))
+            return s.output
+        dt = min(MAX_DT_S, max(0.0, dt))
+        # started this very moment: nothing to integrate yet, but the ramp lets one sample's worth through
+        ramp_dt = FIRST_DT_S if restarted and dt <= 0 else dt
+        fresh_jump = fresh and abs(error - s.prev_error) >= c.fast_step_w / 2
+        s.prev_error = error
+
+        # an outstanding fast step: within the wait its whole error is expected to go; past it, that expectation
+        # is let go gradually, so a lost command is still corrected (ramped), but a late answer is not a new jump
+        waiting = s.hold_error != 0.0 and now < s.hold_until
+        expect = s.hold_error
+        if s.hold_error != 0.0 and not waiting:
+            span = max(1e-6, s.pending_until - s.hold_until)
+            expect = s.hold_error * min(1.0, max(0.0, (s.pending_until - now) / span))
+            if expect == 0.0:
+                s.hold_error = 0.0
+        lo, hi = sorted((0.0, expect))
         new_error = error - min(hi, max(lo, error))
-        if c.fast_step_w > 0 and abs(new_error) >= c.fast_step_w:
-            out = min(max_charge_w, max(-max_discharge_w, s.output - new_error))
+
+        if c.fast_step_w > 0 and fresh_jump and abs(new_error) >= c.fast_step_w:
+            move = -new_error
+            if c.fast_max_w > 0:
+                move = max(-c.fast_max_w, min(c.fast_max_w, move))
+            out = min(hi_w, max(lo_w, s.output + move))
             if abs(out - s.output) >= c.fast_step_w / 2:  # not when the battery is at its limit already
                 self.fast = True
                 self.saturated = False
-                if not holding:
-                    s.hold_until = now + max(2 * c.fast_hold_s, c.fast_hold_s + 3.0)
+                hold = max(2 * c.fast_hold_s, c.fast_hold_s + 3.0)
+                fallback = c.fast_fallback_s or max(10.0, 4 * c.fast_hold_s)
+                if s.hold_error != 0.0 and not waiting:
+                    s.hold_error = expect  # what is still expected of the earlier step
+                s.hold_until = max(s.hold_until, now + hold) if waiting else now + hold
+                s.pending_until = s.hold_until + fallback
                 s.hold_error += s.output - out
                 s.integral = s.output = out
+                s.sent_w, s.sent_t = out, now
                 s.t = now
+                s.move_ref, s.move_t = out, now
                 s.settle_until = s.hold_until + c.settle_s
                 return out
-        if holding:
-            if abs(error) > max(c.fast_step_w / 2, 0.2 * abs(s.hold_error)):
+        if s.hold_error != 0.0:
+            if abs(error) <= max(c.fast_step_w / 2, 0.2 * abs(s.hold_error)):
+                # answered: normal control again, the integral frozen while the battery settles
+                s.hold_until, s.hold_error, s.pending_until = 0.0, 0.0, 0.0
+                s.settle_until = now + c.settle_s
+            elif waiting:
                 # the meter does not show the answer yet: hold, no second correction on top
-                s.output = min(max_charge_w, max(-max_discharge_w, s.output))
+                s.output = min(hi_w, max(lo_w, s.output))
                 s.integral, s.t = s.output, now
+                s.move_ref, s.move_t = s.output, now
                 return s.output
-            # answered: normal control again, the integral frozen while the battery settles
-            s.hold_until, s.hold_error = 0.0, 0.0
-            s.settle_until = now + c.settle_s
-        dt = min(3.0, max(0.2, now - s.t))
+            else:
+                # past the wait: only what lies beyond the (shrinking) expectation is corrected, ramped
+                error = new_error
         settling = now < s.settle_until
         integral = s.integral if settling else s.integral - c.ki * error * dt
         raw = integral - c.kp * error
-        bounded = min(max_charge_w, max(-max_discharge_w, raw))
-        step = c.max_step_w_per_s * dt
-        out = min(max_charge_w, max(-max_discharge_w, min(s.output + step, max(s.output - step, bounded))))
+        bounded = min(hi_w, max(lo_w, raw))
+        step = c.max_step_w_per_s * ramp_dt
+        out = min(hi_w, max(lo_w, min(s.output + step, max(s.output - step, bounded))))
         self.saturated = abs(out - raw) > 0.5
-        if self.saturated:
-            integral = out + c.kp * error
+        if abs(bounded - raw) > 0.5:
+            # at a power limit: back-calculate, so the integral does not wind up beyond it
+            integral = bounded + c.kp * error
             if bounded == 0 and ((max_discharge_w == 0 and error > 0) or (max_charge_w == 0 and error < 0)):
                 integral = 0.0
-        if abs(out - s.output) >= c.settle_step_w:
+        elif self.saturated:
+            # only the ramp holds it back: keep the demand (the next steps ramp on at the same rate, whatever the
+            # step rate), but integrate nothing meanwhile
+            integral = s.integral
+        if now - s.move_t >= 1.0:
+            s.move_ref, s.move_t = s.output, now
+        if abs(out - s.move_ref) >= c.settle_step_w:
             s.settle_until = now + c.settle_s
+            s.move_ref, s.move_t = out, now
         s.integral = integral
         s.output = out
         s.t = now

@@ -209,6 +209,10 @@ class ThermalSettings:
     min_temp: float | None = None  # hard limits (never below / above)
     max_temp: float | None = None
     hysteresis: float = 0.5  # switch control: on/off band around the target
+    # switch control: may it switch on without a temperature reading? None (auto): not when it is switched on a
+    # temperature (a target is given), since its limits are then unknown. False: the device has its own protection
+    # (a thermostat or cut-out of its own), so the plan's level may switch it. True: never without a reading
+    needs_temperature: bool | None = None
 
 
 def target_temperature(level: str, st: ThermalSettings) -> float:
@@ -240,12 +244,28 @@ class SwitchInputs:
     target: float | None = None  # thermal switch: target temperature for this level
 
 
+def temperature_required(kind: str, settings: ThermalSettings | None, target: float | None) -> bool:
+    """Whether a thermal load on a switch needs a temperature reading to be switched on (see ``needs_temperature``)."""
+    if kind not in THERMAL_KINDS:
+        return False
+    explicit = settings.needs_temperature if settings is not None else None
+    if explicit is not None:
+        return explicit
+    return target is not None
+
+
 def switch_decision(kind: str, st: SwitchState, i: SwitchInputs, min_on_s: float, min_off_s: float,
                     settings: ThermalSettings | None = None) -> tuple[bool, str]:
     """Desired on/off and the reason. Hard temperature limits override the minimum times."""
     hyst = settings.hysteresis if settings else 0.5
     temp = i.temperature
     cooling = kind == KIND_COOLING
+    if temp is None and temperature_required(kind, settings, i.target):
+        # the reading it needs is unknown: never switched on (the plan's level does not stand in for it); one that
+        # is on goes off once its minimum on time has passed
+        if st.on and st.changed_t and i.now - st.changed_t < min_on_s:
+            return True, "min_on_time"
+        return False, "no_temperature"
     # hard limits
     if settings and temp is not None:
         if settings.min_temp is not None and not cooling and temp < settings.min_temp:

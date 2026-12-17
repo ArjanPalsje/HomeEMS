@@ -105,24 +105,45 @@ const HistoryLoader = (() => {
 })();
 
 class MidEvChargingReportCard extends HTMLElement {
-  static getStubConfig(hass) {
-    const ids = Object.keys((hass && hass.states) || {});
-    const reg = (hass && hass.entities) || {};
+  // The HomeEMS chargers: each one's setpoint sensor names its source meters (energy, power, connected).
+  static chargers(hass) {
+    const reg = (hass && hass.entities) || {}, st = (hass && hass.states) || {};
+    return Object.keys(reg).filter(i => reg[i].platform === 'homeems' && reg[i].translation_key === 'ev_current_setpoint' && st[i]).sort()
+      .map(i => { const a = st[i].attributes || {};
+        return { id: i, name: a.friendly_name || i, energy: a.energy_entity || '', power: a.power_entity || '', status: a.connected_entity || '' }; });
+  }
+  // The sources of one report, explicitly: configured entities first, then the chosen charger's meters. With more
+  // than one HomeEMS charger nothing is picked silently: the charger must be chosen (config `charger` or the card).
+  static resolveSources(hass, config, uiCharger) {
+    const ids = Object.keys((hass && hass.states) || {}), reg = (hass && hass.entities) || {};
     const find = re => ids.find(i => re.test(i)) || '';
     const own = key => Object.keys(reg).find(i => reg[i].platform === 'homeems' && reg[i].translation_key === key && hass.states[i]) || '';
-    // 1. HomeEMS: the charger's setpoint sensor names its source meters; the import price sensor gives the price.
-    const setpoint = own('ev_current_setpoint');
-    const attrs = setpoint ? hass.states[setpoint].attributes : {};
-    // 2. Otherwise: well-known charger sensors (go-e).
+    const conf = Object.assign({}, (config && config.entities) || {});
+    const chargers = MidEvChargingReportCard.chargers(hass);
+    const fixed = !!(config && config.charger);
+    const wanted = (config && config.charger) || uiCharger || (chargers.length === 1 ? chargers[0].id : '');
+    const charger = chargers.find(c => c.id === wanted) || null;
+    const out = { entities: {}, chargers, charger, chargerFixed: fixed, error: null };
+    let base = {};
+    if (charger) base = charger;
+    else if (!chargers.length) base = { energy: find(/^sensor\.goe_(wan_)?\w+_eto$/), power: find(/^sensor\.goe_(wan_)?\w+_nrg_11$/),
+      status: find(/^sensor\.goe_(wan_)?\w+_car(_value)?$/) };   // no HomeEMS charger: well-known charger sensors (go-e)
+    for (const k of ['energy', 'power', 'status']) out.entities[k] = conf[k] !== undefined ? conf[k] : (base[k] || '');
+    out.entities.price = conf.price !== undefined ? conf.price : own('import_price');
+    if (!conf.energy) {
+      if (wanted && !charger) out.error = `Charger ${wanted} (configured for this report) does not exist.`;
+      else if (!charger && chargers.length > 1) out.error = `There are ${chargers.length} chargers: choose the charger for this report.`;
+      else if (charger && !charger.energy) out.error = `Charger "${charger.name}" has no energy meter in HomeEMS: set an energy meter (entities.energy) for this report.`;
+    }
+    return out;
+  }
+  static getStubConfig(hass) {
+    const src = MidEvChargingReportCard.resolveSources(hass, {}, '');
     return {
       type: 'custom:homeems-ev-report-card',
       title: 'EV Charging Reports',
-      entities: {
-        energy: attrs.energy_entity || find(/^sensor\.goe_(wan_)?\w+_eto$/),
-        power: attrs.power_entity || find(/^sensor\.goe_(wan_)?\w+_nrg_11$/),
-        status: attrs.connected_entity || find(/^sensor\.goe_(wan_)?\w+_car(_value)?$/),
-        price: own('import_price'),
-      },
+      ...(src.charger && src.chargers.length > 1 ? { charger: src.charger.id } : {}),
+      entities: src.entities,
       settings: { default_tariff: 'variable', fixed_price: 0.30, meter_certified: false },
     };
   }
@@ -164,14 +185,14 @@ class MidEvChargingReportCard extends HTMLElement {
 
   /* ------------------------------------------------------- config/state */
   _cfg() {
-    const c = this._config, st = c.settings, stub = MidEvChargingReportCard.getStubConfig(this._hass).entities;
-    const ent = Object.assign({}, c.entities);
-    for (const k of ['energy', 'power', 'status', 'price']) if (ent[k] === undefined) ent[k] = stub[k];
+    const c = this._config, st = c.settings;
+    const src = MidEvChargingReportCard.resolveSources(this._hass, c, this._s && this._s.charger);
+    const ent = src.entities;
     // a report for one charging tag: that tag's own energy meter counts only its sessions
     const tag = this._s && this._s.tag;
     if (tag && this._hass && this._hass.states[tag]) ent.energy = tag;
     return {
-      entities: ent,
+      entities: ent, charger: src.charger, chargers: src.chargers, chargerFixed: src.chargerFixed, sourceError: src.error,
       tz: st.timezone || (this._hass && this._hass.config && this._hass.config.time_zone) || Intl.DateTimeFormat().resolvedOptions().timeZone,
       locale: st.locale || (this._hass && this._hass.locale && this._hass.locale.language) || navigator.language || 'en',
       currency: st.currency || (this._hass && this._hass.config && this._hass.config.currency) || 'EUR',
@@ -191,15 +212,16 @@ class MidEvChargingReportCard extends HTMLElement {
         name: names[t.entity] || t.name || (n !== null ? `Tag ${n + 1}` : (st[t.entity].attributes.friendly_name || t.entity)) };
     });
   }
-  _tagLabel() {
-    const t = this._s && this._s.tag && this._tags().find(x => x.entity === this._s.tag);
-    return t ? t.name : '';
+  _tagLabel(sel) {
+    const tag = sel ? sel.tag : this._s && this._s.tag;
+    const t = tag && this._tags().find(x => x.entity === tag);
+    return t ? t.name : (tag || '');
   }
   _defaults() {
     const st = this._config.settings, rp = this._config.report, now = Engine.localParts(Date.now(), this._cfg().tz);
     const inc = st.price_includes || {};
     return {
-      mode: 'month', year: now.y, month: now.mo, tag: '', tagNames: {},
+      mode: 'month', year: now.y, month: now.mo, tag: '', tagNames: {}, charger: '',
       fromDate: '', fromTime: '00:00', toDate: '', toTime: '00:00',
       tariff: {
         model: st.default_tariff || 'variable',
@@ -259,67 +281,88 @@ class MidEvChargingReportCard extends HTMLElement {
     }, 600);
   }
 
-  _period() {
-    const tz = this._cfg().tz, s = this._s;
+  // The period in the local calendar: a whole custom day runs to midnight of the next local date (23 or 25 hours on
+  // the clock changes), never +86 400 s. See Engine.zonedToUtc for wall times that occur twice or not at all.
+  _period(sel) {
+    const s = sel || this._s, tz = sel ? sel.tz : this._cfg().tz;
     if (s.mode === 'month') return Engine.monthRange(s.year, s.month, tz);
-    const pd = (d, t) => { const [y, mo, da] = d.split('-').map(Number); const [h, mi] = (t || '00:00').split(':').map(Number); return Engine.zonedToUtc(y, mo, da, h, mi, tz); };
-    if (!s.fromDate || !s.toDate) return null;
-    const from = pd(s.fromDate, s.fromTime), to = pd(s.toDate, s.toTime || '00:00') + (s.toTime && s.toTime !== '00:00' ? 0 : 86400000);
-    return to > from ? { from, to } : null;
+    return Engine.customRange(s.fromDate, s.fromTime, s.toDate, s.toTime, tz);
   }
-  _periodLabel() {
+  // The selection a report is made for, fixed when its load starts: period, tag, charger and sources. Everything an
+  // export says about the report (label, file name, number) comes from this, never from the live controls.
+  _selection() {
     const s = this._s, cfg = this._cfg();
+    const sel = { mode: s.mode, year: s.year, month: s.month, fromDate: s.fromDate, fromTime: s.fromTime, toDate: s.toDate,
+      toTime: s.toTime, tag: s.tag || '', tz: cfg.tz, locale: cfg.locale, charger: cfg.charger ? cfg.charger.id : '',
+      entities: Object.assign({}, cfg.entities), model: s.tariff.model };
+    sel.period = this._period(sel);
+    sel.key = JSON.stringify([sel.mode, sel.year, sel.month, sel.fromDate, sel.fromTime, sel.toDate, sel.toTime, sel.tag, sel.tz,
+      sel.entities.energy, sel.entities.price, sel.entities.power, sel.entities.status]);
+    return sel;
+  }
+  _periodLabel(sel) {
+    const s = sel || this._s, cfg = sel || this._cfg();
     if (s.mode === 'month') {
       const name = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, s.month - 1, 1)));
       return `${name} ${s.year}`;
     }
-    const p = this._period(); if (!p) return '';
+    const p = sel ? sel.period : this._period(); if (!p) return '';
     const F = ReportOut.fmt({ tz: cfg.tz, locale: cfg.locale });
     return `${F.dt(p.from)} – ${F.dt(p.to - 60000)}`;
   }
-  _fileStem() {
-    const tag = this._tagLabel().replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    return this._fileStemPeriod() + (tag ? `_${tag}` : '');
+  _fileStem(sel) {
+    const tag = this._tagLabel(sel).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return this._fileStemPeriod(sel) + (tag ? `_${tag}` : '');
   }
-  _fileStemPeriod() {
-    const s = this._s, p = this._period();
+  _fileStemPeriod(sel) {
+    const s = sel || this._s, p = sel ? sel.period : this._period(), tz = sel ? sel.tz : this._cfg().tz;
     if (s.mode === 'month') return `EV_Charging_Report_${s.year}-${String(s.month).padStart(2, '0')}`;
-    const lp = Engine.localParts(p.from, this._cfg().tz), lq = Engine.localParts(p.to - 1, this._cfg().tz);
+    const lp = Engine.localParts(p.from, tz), lq = Engine.localParts(p.to - 1, tz);
     const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
     return `EV_Charging_Report_${d(lp)}_${d(lq)}`;
   }
 
   /* --------------------------------------------------------- data load */
   async _load(force) {
-    const period = this._period();
-    if (!period) { this._error = 'Select a valid period.'; this._render(); return; }
+    // every load supersedes the one before, whatever way it ends; the report and its export belong to `sel`
+    const seq = this._seq = (this._seq || 0) + 1;
+    const live = () => this._seq === seq;
     if (this._s.archive) { this._compute(); return; }
-    const cfg = this._cfg(), ent = cfg.entities, hass = this._hass;
+    const sel = this._selection(), period = sel.period;
+    if (!this._bound || this._bound.sel.key !== sel.key) { this._report = null; this._bound = null; }
+    this._loading = null;
+    if (!period) { this._error = 'Select a valid period.'; this._data = null; this._render(); return; }
+    const cfg = this._cfg(), ent = sel.entities, hass = this._hass;
     this._error = null;
-    const check = this._checkEntities(ent);
-    if (check.fatal) { this._error = check.fatal; this._data = null; this._report = null; this._render(); return; }
+    if (cfg.sourceError) { this._error = cfg.sourceError; this._data = null; this._report = null; this._bound = null; this._render(); return; }
+    const need = Engine.requiredSeries(this._s.tariff.model);
+    const check = this._checkEntities(ent, need);
+    if (check.fatal) { this._error = check.fatal; this._data = null; this._report = null; this._bound = null; this._render(); return; }
     const margin = 36 * 3600000;                         // reconstruct sessions crossing the period edges
     const from = period.from - margin, to = Math.min(period.to + margin, Date.now() + 60000);
-    if (to <= from) { this._data = { energy: [], price: [], window: { from, to } }; this._compute(); return; }
-    const plan = [['energy', 7, false], ['price', 14, true]];
+    if (to <= from) { this._data = { raw: {}, energy: [], price: [], window: { from, to }, units: check.units, sel, withPrice: need.price }; this._normalize(); this._compute(); return; }
+    const plan = [['energy', 7, false]];
+    if (need.price) plan.push(['price', 14, true]);   // a fixed compensation needs no price history
     if (ent.status) plan.push(['status', 14, false]);
     if (ent.power) plan.push(['power', 2, false]);
     const token = {}; this._loading = { token, done: 0, total: plan.reduce((a, p) => a + HistoryLoader.chunkCount(from, to, p[1]), 0) };
     if (force) await HistoryLoader.clear();
+    if (!live()) return;
     this._render();
     try {
       const raw = {};
       let statsUntil = 0, hourlyUntil = 0;
       for (const [k, days, attrs] of plan) {
         raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs, stopWhenEmpty: true }, n => {
-          if (this._loading && this._loading.token === token) { this._loading.done += n; this._progress(); }
+          if (live() && this._loading && this._loading.token === token) { this._loading.done += n; this._progress(); }
         });
-        if (!this._loading || this._loading.token !== token) return;     // superseded
+        if (!live()) return;     // superseded: a newer selection or load owns the card now
         // older than the recorder keeps: hourly statistics (no status there; sessions then come from the meter)
         const first = raw[k].reduce((m, r) => Math.min(m, r.lu * 1000), Infinity);
         if (k !== 'status' && first > from + 3600000) {
           const end = Math.min(first, to);
           const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => []);
+          if (!live()) return;
           // only whole periods before the first state: the period the history starts in is no older data
           const older = st.filter(r => (r.lu * 1000) + (k === 'energy' ? 0 : r.h) <= end);
           if (older.length) {
@@ -329,46 +372,65 @@ class MidEvChargingReportCard extends HTMLElement {
           }
         }
       }
-      this._data = { raw, window: { from, to }, units: check.units, loaded: Date.now(), statsUntil, hourlyUntil };
+      this._data = { raw, window: { from, to }, units: check.units, priceFactor: check.priceFactor, loaded: Date.now(), statsUntil, hourlyUntil,
+        sel, withPrice: need.price };
       this._normalize();
       this._loading = null;
       this._compute();
     } catch (e) {
+      if (!live()) return;
       this._loading = null;
       this._error = 'Could not load history: ' + (e && (e.message || e.code) || e);
       this._render();
     }
   }
-  // validates (and clears unusable optional entities in) the given entity map
-  _checkEntities(ent) {
-    const st = this._hass.states;
+  // validates (and clears unusable optional entities in) the given entity map; `need` (Engine.requiredSeries) says
+  // which series the chosen tariff form needs. Units are checked before any money is computed.
+  _checkEntities(ent, need) {
+    const st = this._hass.states, cfg = this._cfg(), settings = this._config.settings || {};
+    need = need || Engine.requiredSeries(this._s.tariff.model);
     const msgs = [], units = {};
-    if (!ent.energy) return { fatal: 'No energy entity configured and none found (HomeEMS charger energy sensor or go-e sensor.goe_*_eto). Set entities.energy in the card configuration.' };
-    if (!ent.price) return { fatal: 'No price entity configured. Set entities.price in the card configuration.' };
+    if (!ent.energy) return { fatal: 'No energy meter for this report. Choose the charger, or set entities.energy in the card configuration.' };
+    if (need.price && !ent.price) return { fatal: 'The Variable and Fixed+ tariffs need a price entity. Set entities.price in the card configuration, or use the Fixed tariff.' };
     for (const k of ['energy', 'price', 'power', 'status']) {
-      if (!ent[k]) continue;
+      if (!ent[k] || (k === 'price' && !need.price)) continue;
       if (!st[ent[k]]) { if (k === 'energy' || k === 'price') return { fatal: `Entity ${ent[k]} (${k}) does not exist.` }; msgs.push(`Entity ${ent[k]} (${k}) does not exist and is ignored.`); ent[k] = ''; continue; }
       units[k] = st[ent[k]].attributes.unit_of_measurement || '';
     }
     if (Engine.energyFactor(units.energy) === null) return { fatal: `Energy entity ${ent.energy} has unit "${units.energy}"; expected kWh, Wh or MWh.` };
     if (ent.power && Engine.powerFactor(units.power) === null) { msgs.push(`Power entity unit "${units.power}" not supported (W or kW); power is ignored.`); ent.power = ''; }
-    if (!/kwh|mwh/i.test(units.price || '')) msgs.push(`Price entity unit "${units.price}" is not per kWh; values are used as €/kWh.`);
+    let priceFactor = null;
+    if (need.price) {
+      const unit = settings.price_unit || units.price;
+      priceFactor = Engine.priceUnitFactor(unit, cfg.currency);
+      if (priceFactor === null) return { fatal: `Price entity ${ent.price} has unit "${unit}"; expected ${cfg.currency}/kWh, ct/kWh or ${cfg.currency}/MWh. Set settings.price_unit if the sensor has no or another unit.` };
+      units.price = unit;
+    }
     const sc = st[ent.energy].attributes.state_class;
     if (sc && !/total/.test(sc)) msgs.push(`Energy entity has state_class "${sc}"; a cumulative (total_increasing) meter is expected.`);
     this._entityMsgs = msgs;
-    return { units };
+    return { units, priceFactor };
   }
   _normalize() {
-    const d = this._data, s = this._s, u = d.units;
-    const priceFactor = /mwh/i.test(u.price || '') ? 0.001 : 1;
-    d.energy = Engine.normalizeEnergy(d.raw.energy || [], Engine.energyFactor(u.energy) ?? 1);
-    d.power = d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
-    d.status = d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
-    d.plug = d.raw.status ? Engine.normalizePlug(d.raw.status, s.engine.unplugged_states) : null;
-    d.price = Engine.normalizePrice(d.raw.price || []).map(p => ({ t: p.t, v: p.v === null ? null : p.v * priceFactor }));
+    const d = this._data, s = this._s, u = d.units || {}, cfg = this._cfg();
+    if (!d.raw) return;   // an imported archive: its series are normalised already
+    d.energy = Engine.normalizeEnergy((d.raw && d.raw.energy) || [], Engine.energyFactor(u.energy) ?? 1);
+    d.power = d.raw && d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
+    d.status = d.raw && d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
+    d.plug = d.raw && d.raw.status ? Engine.normalizePlug(d.raw.status, s.engine.unplugged_states) : null;
+    // prices in <currency>/kWh: the unit of each recorded state where known (a sensor can change unit), else the
+    // entity's unit; a configured settings.price_unit overrides both
+    const override = !!(this._config.settings || {}).price_unit;
+    const prices = Engine.normalizePrice((d.raw && d.raw.price) || [], { factor: d.priceFactor ?? 1, currency: cfg.currency, rowUnits: !override });
+    const bad = prices.some(p => p.unit_error);
+    d.price = prices.map(p => ({ t: p.t, v: p.v }));
+    const known = d.price.filter(p => p.v !== null).map(p => Math.abs(p.v)).sort((a, b) => a - b);
+    const median = known.length ? known[Math.floor(known.length / 2)] : null;
+    d.priceNote = bad ? 'Some recorded prices have an unknown unit and are treated as missing.'
+      : median !== null && median > 5 ? `The prices are around ${median.toFixed(2)} ${cfg.currency}/kWh after conversion: check the price unit (ct/kWh?).` : null;
     // history coverage
     const firstE = d.energy.find(p => p.v !== null), firstP = d.price.find(p => p.v !== null);
-    const period = this._period();
+    const period = d.sel ? d.sel.period : this._period();
     d.coverage = { energy: firstE ? firstE.t : null, price: firstP ? firstP.t : null };
     d.historyNote = null;
     const lim = 10 * 60000;
@@ -383,12 +445,15 @@ class MidEvChargingReportCard extends HTMLElement {
       });
     });
     if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
-    else if (!firstP || firstP.t > period.from + lim) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
+    else if (d.withPrice !== false && (!firstP || firstP.t > period.from + lim)) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
   }
   _compute() {
     if (!this._data) { this._render(); return; }
-    const period = this._period(); if (!period) { this._render(); return; }
-    const s = this._s, d = this._data;
+    const d = this._data, s = this._s;
+    if (!d.sel) d.sel = this._selection();
+    const period = d.sel.period; if (!period) { this._render(); return; }
+    // a tariff form that needs prices, on data loaded without them: load again (the report waits for it)
+    if (Engine.requiredSeries(s.tariff.model).price && d.withPrice === false && !s.archive) { this._report = null; this._bound = null; this._load(); return; }
     const pc = Object.assign({}, s.pc);
     if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
     this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc,
@@ -404,8 +469,25 @@ class MidEvChargingReportCard extends HTMLElement {
     if (s.archive && (period.from < d.window.from + 36 * 3600000 - 60000 || period.to > d.window.to)) {
       this._report.issues.unshift({ level: 'warning', code: 'archive_window', msg: 'Selected period extends beyond the data contained in the imported archive.' });
     }
+    if (d.priceNote) this._report.issues.unshift({ level: 'warning', code: 'price_unit', t: period.from, msg: d.priceNote });
     this._hash = Engine.sha256(JSON.stringify({ e: d.energy, p: d.price, s: d.status, w: d.power ? d.power.length : 0 }));
+    // the export is bound to this: the report, its data and its selection, with the metadata taken now
+    const sel = d.sel;
+    this._bound = Object.freeze({
+      sel, report: this._report, data: d, hash: this._hash,
+      periodLabel: this._periodLabel(sel), fileStem: this._fileStem(sel), tagLabel: this._tagLabel(sel),
+      reportNumber: this._reportNumber(false, sel), priceText: this._priceText(),
+      entities: s.archive ? s.archive.entities : sel.entities,
+      settings: JSON.parse(JSON.stringify({ tariff: s.tariff, pc: s.pc, engine: s.engine, info: s.info, options: s.options, excluded: s.excluded })),
+    });
     this._render();
+  }
+  // The bound report may be exported only while it still is the report of the current selection.
+  _exportable() {
+    const b = this._bound;
+    if (!b || this._loading || b.report !== this._report) return null;
+    if (!this._s.archive && b.sel.key !== this._selection().key) return null;
+    return b;
   }
 
   /* -------------------------------------------------------- rendering */
@@ -426,7 +508,8 @@ class MidEvChargingReportCard extends HTMLElement {
     const tm = s.tariff.model;
     const errors = r ? r.issues.filter(i => i.level !== 'info').concat(r.sessions.filter(x => !x.excluded).flatMap(x => x.flags.filter(f => f.level !== 'info').map(f => Object.assign({ sid: x.id, date: F.date(x.start) }, f)))) : [];
     const hasError = r && r.quality === 'error' || !!(this._data && this._data.historyNote);
-    const canExport = r && T.sessions > 0 && (!hasError || this._ack);
+    const canExport = !!this._exportable() && r && T.sessions > 0 && (!hasError || this._ack);
+    const covText = r ? ReportOut.coverageText(r) : '';
     const chk = (k, label) => `<label class="chk"><input type="checkbox" data-opt="${k}" ${s.options[k] ? 'checked' : ''}><span>${label}</span></label>`;
     const num = (path, v, step, label, suffix) => `<label class="fld"><span>${label}</span><div class="inp"><input type="number" step="${step}" data-path="${path}" value="${esc(v)}">${suffix ? `<em>${suffix}</em>` : ''}</div></label>`;
     const txt = (path, v, label, ph) => `<label class="fld"><span>${label}</span><div class="inp"><input type="text" data-path="${path}" value="${esc(v)}" placeholder="${esc(ph || '')}"></div></label>`;
@@ -452,7 +535,7 @@ class MidEvChargingReportCard extends HTMLElement {
     <div>
       <div class="title">${esc(this._config.title || 'EV Charging Reports')}</div>
       <div class="sub">${s.archive ? `<span class="chip arch">Archive · ${esc(s.archive.name)}</span>` : `<span class="chip live">Live</span>`}
-        ${esc(cfg.entities.energy || '—')} · ${esc(cfg.entities.price || '—')}</div>
+        ${cfg.charger ? esc(cfg.charger.name) + ' · ' : ''}${esc(cfg.entities.energy || '—')}${Engine.requiredSeries(s.tariff.model).price ? ' · ' + esc(cfg.entities.price || '—') : ''}</div>
     </div>
     <div class="headbtns">
       <button class="icon" data-act="refresh" title="Reload history"><svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
@@ -467,13 +550,15 @@ class MidEvChargingReportCard extends HTMLElement {
 
   <div class="tiles">
     <div class="tile"><span>Total Energy</span><b>${T ? F.kwh(T.kwh) : '—'}</b></div>
-    <div class="tile"><span>Total Costs</span><b>${T ? (T.cost === null ? F.eur(T.cost_partial) + '*' : F.eur(T.cost)) : '—'}</b></div>
+    <div class="tile"><span>Total Costs</span><b>${T ? (T.cost === null ? F.eur(T.cost_partial) + '*' : F.eur(T.cost)) : '—'}</b>${T && T.cost === null && T.price_coverage != null ? `<small>price known for ${(T.price_coverage * 100).toFixed(1)}% of the kWh</small>` : ''}</div>
     <div class="tile"><span>Average Price</span><b>${T && T.avg_price !== null ? F.price(T.avg_price) + '<small>/kWh</small>' : '—'}</b></div>
     <div class="tile"><span>Charging Sessions</span><b>${T ? T.sessions : '—'}</b></div>
   </div>
 
+  ${covText ? `<div class="banner warn">${esc(covText)}</div>` : ''}
   <div class="panel">
     <div class="group">
+      ${cfg.chargers.length > 1 && !cfg.chargerFixed ? `<label class="fld"><span>Charger</span><div class="inp"><select data-path="charger"><option value="" ${cfg.charger ? '' : 'selected'}>Choose a charger…</option>${cfg.chargers.map(c => `<option value="${esc(c.id)}" ${cfg.charger && cfg.charger.id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></label>` : ''}
       <div class="gtitle">Report period</div>
       <div class="seg" role="tablist">
         <button class="${s.mode === 'month' ? 'on' : ''}" data-set="mode" data-val="month">Month</button>
@@ -667,10 +752,10 @@ class MidEvChargingReportCard extends HTMLElement {
     if (!p.vat_included) parts.push(`then × (1 + ${p.vat_percent}% VAT)`);
     return 'Consumer price = entity price ' + (parts.length ? parts.join(' ') : '(all components included)') + '.';
   }
-  _reportNumber(placeholderOnly) {
+  _reportNumber(placeholderOnly, sel) {
     if (this._s.info.report_number && !placeholderOnly) return this._s.info.report_number;
-    const p = this._period(); if (!p) return '';
-    const lp = Engine.localParts(p.from, this._cfg().tz);
+    const p = sel ? sel.period : this._period(); if (!p) return '';
+    const lp = Engine.localParts(p.from, sel ? sel.tz : this._cfg().tz);
     const h = Engine.sha256(this._s.info.employee + '|' + p.from + '|' + p.to).slice(0, 4).toUpperCase();
     return `EV-${lp.y}${String(lp.mo).padStart(2, '0')}-${h}`;
   }
@@ -723,7 +808,7 @@ class MidEvChargingReportCard extends HTMLElement {
   }
   _seedCustom() {
     const tz = this._cfg().tz, p = Engine.monthRange(this._s.year, this._s.month, tz);
-    const a = Engine.localParts(p.from, tz), b = Engine.localParts(p.to - 86400000, tz);
+    const a = Engine.localParts(p.from, tz), b = Engine.localParts(p.to - 1, tz);
     const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
     this._s.fromDate = d(a); this._s.toDate = d(b); this._s.fromTime = '00:00'; this._s.toTime = '00:00';
   }
@@ -734,7 +819,7 @@ class MidEvChargingReportCard extends HTMLElement {
   }
   _afterChange(path) {
     this._persist(); this._ack = false;
-    if (/^(mode|year|month|fromDate|fromTime|toDate|toTime|tag)$/.test(path)) { this._open.clear(); this._load(); return; }
+    if (/^(mode|year|month|fromDate|fromTime|toDate|toTime|tag|charger)$/.test(path)) { this._open.clear(); this._load(); return; }
     if (/^engine\.charging_states/.test(path)) { this._normalize(); }
     this._compute();
   }
@@ -757,19 +842,18 @@ class MidEvChargingReportCard extends HTMLElement {
   }
 
   /* ---------------------------------------------------------- exports */
-  async _ctx() {
-    const cfg = this._cfg(), s = this._s, F = ReportOut.fmt(cfg);
-    const r = this._report;
-    const estimate = this._estimate();
+  // Everything here comes from the bound report `b` (and `estimate`, taken when the export was asked for).
+  async _ctx(b, estimate) {
+    const cfg = this._cfg(), st = b.settings, F = ReportOut.fmt({ tz: b.sel.tz, locale: b.sel.locale });
     return {
-      tz: cfg.tz, locale: cfg.locale, currency: cfg.currency, version: CARD_VERSION,
-      meter_certified: !!s.info.meter_certified,
-      info: Object.assign({}, s.info, { period_label: this._periodLabel(), report_number: this._reportNumber(), generated: F.dt(Date.now()), tag: this._tagLabel() }),
-      options: s.options, estimate,
+      tz: b.sel.tz, locale: b.sel.locale, currency: cfg.currency, version: CARD_VERSION,
+      meter_certified: !!st.info.meter_certified,
+      info: Object.assign({}, st.info, { period_label: b.periodLabel, report_number: b.reportNumber, generated: F.dt(Date.now()), tag: b.tagLabel }),
+      options: st.options, estimate,
       logo: await this._logo(),
-      entities: s.archive ? s.archive.entities : cfg.entities,
-      hash: this._hash, priceText: this._priceText(),
-      historyNote: this._data && this._data.historyNote,
+      entities: b.entities,
+      hash: b.hash, priceText: b.priceText,
+      historyNote: b.data && b.data.historyNote,
     };
   }
   async _logo() {
@@ -787,47 +871,50 @@ class MidEvChargingReportCard extends HTMLElement {
   }
   // marked as an estimate (banner, status, file name): data issues the user did not accept, or an archive that
   // was changed after its export (that one always)
-  _estimate() {
-    const r = this._report;
-    const issues = (r && r.quality === 'error') || !!(this._data && this._data.historyNote);
+  _estimate(b) {
+    const r = b ? b.report : this._report, d = b ? b.data : this._data;
+    const issues = (r && r.quality === 'error') || !!(d && d.historyNote);
     const tampered = !!(this._s.archive && this._s.archive.integrity === false);
     return tampered || (issues && !this._ack);
   }
-  async _build(kind) {
-    const ctx = await this._ctx();
-    return kind === 'pdf' ? ReportOut.pdf(this._report, ctx) : ReportOut.xlsx(this._report, ctx);
+  async _build(kind, b, estimate) {
+    const ctx = await this._ctx(b, estimate);
+    return kind === 'pdf' ? ReportOut.pdf(b.report, ctx) : ReportOut.xlsx(b.report, ctx);
   }
   async _download(kind) {
+    // taken now: a selection changed while the file is built does not change what is in it or its name
+    const b = this._exportable(); if (!b) return;
+    const estimate = this._estimate(b);
     try {
-      const bytes = await this._build(kind);
+      const bytes = await this._build(kind, b, estimate);
       const type = kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      const est = this._estimate() ? '_ESTIMATE' : '';
-      saveBlob(new Blob([bytes], { type }), `${this._fileStem()}${est}.${kind}`);
+      saveBlob(new Blob([bytes], { type }), `${b.fileStem}${estimate ? '_ESTIMATE' : ''}.${kind}`);
     } catch (e) { this._error = 'Export failed: ' + (e.message || e); this._render(); }
   }
   async _showPreview() {
-    const bytes = await this._build('pdf');
+    const b = this._exportable(); if (!b) return;
+    const bytes = await this._build('pdf', b, this._estimate(b));
     if (this._preview) URL.revokeObjectURL(this._preview);
     this._preview = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     this._render();
   }
   _exportArchive() {
-    if (!this._data) return;
-    const s = this._s, d = this._data, cfg = this._cfg();
+    const b = this._exportable(); if (!b) return;
+    const d = b.data;
     const series = { energy: d.energy, power: d.power, status: d.status, price: d.price };
     if (d.plug) series.plug = d.plug;  // only when known, so older archives still check out
     const body = {
       format: 'mid-ev-charging-report-archive', format_version: 1, card_version: CARD_VERSION,
-      created: new Date().toISOString(), tz: cfg.tz,
-      entities: s.archive ? s.archive.entities : cfg.entities, units: d.units,
-      window: d.window, period: this._period(), period_label: this._periodLabel(),
+      created: new Date().toISOString(), tz: b.sel.tz,
+      entities: b.entities, units: d.units,
+      window: d.window, period: b.sel.period, period_label: b.periodLabel,
       history_note: d.historyNote,
-      settings: { tariff: s.tariff, pc: s.pc, engine: s.engine, info: s.info, options: s.options, excluded: s.excluded },
-      totals: this._report && this._report.totals,
+      settings: b.settings,
+      totals: b.report && b.report.totals,
       series,
     };
     body.sha256 = Engine.sha256(JSON.stringify(series));
-    saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json' }), `${this._fileStem()}_data.json`);
+    saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json' }), `${b.fileStem}_data.json`);
   }
   async _importArchive(file) {
     if (!file) return;
@@ -845,7 +932,8 @@ class MidEvChargingReportCard extends HTMLElement {
       else { const b = Engine.localParts(j.period.to, tz); const d = x => `${x.y}-${String(x.mo).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`; const t = x => `${String(x.h).padStart(2, '0')}:${String(x.mi).padStart(2, '0')}`;
         Object.assign(this._s, { mode: 'custom', fromDate: d(a), fromTime: t(a), toDate: d(b), toTime: t(b) }); }
       this._s.archive = { name: file.name, entities: j.entities, integrity: ok };
-      this._data = { energy: j.series.energy, power: j.series.power, status: j.series.status, plug: j.series.plug || null, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
+      this._seq = (this._seq || 0) + 1; this._loading = null;   // a load still running for the live data is void now
+      this._data = { sel: Object.assign(this._selection(), { entities: j.entities || {} }), energy: j.series.energy, power: j.series.power, status: j.series.status, plug: j.series.plug || null, price: j.series.price, window: j.window, units: j.units, historyNote: j.history_note };
       this._entityMsgs = ok ? [] : ['Archive integrity check FAILED: the data was modified after export. Reports from this archive are marked as estimate.'];
       if (!ok) this._data.historyNote = (this._data.historyNote ? this._data.historyNote + ' ' : '') + 'Archive integrity check failed.';
       this._error = null;
@@ -1022,10 +1110,14 @@ details.group:not([open]) .gtitle{margin-bottom:0}
  * Uses Home Assistant's own <ha-form> with entity selectors. The form is flat;
  * values are mapped to/from config.entities.* and config.settings.*.        */
 const EDITOR_SOURCES = [
-  { name: 'energy', label: 'Energy meter (kWh, cumulative)', required: true, selector: { entity: { domain: 'sensor', device_class: 'energy' } },
-    helper: 'Total energy meter of the charger (cumulative kWh).' },
-  { name: 'price', label: 'Electricity price (€/kWh)', required: true, selector: { entity: { domain: 'sensor' } },
-    helper: 'Price sensor (e.g. the HomeEMS import price), used for the Variable and Fixed+ tariffs.' },
+  { name: 'charger', label: 'Charger', selector: { entity: { integration: 'homeems', domain: 'sensor' } },
+    helper: 'The HomeEMS charger this report is for (its charging current setpoint sensor): its energy, power and status meters are used. Needed with more than one charger.' },
+  { name: 'energy', label: 'Energy meter (kWh, cumulative)', selector: { entity: { domain: 'sensor', device_class: 'energy' } },
+    helper: 'Total energy meter of the charger (cumulative kWh). Overrides the charger\'s own meter.' },
+  { name: 'price', label: 'Electricity price', selector: { entity: { domain: 'sensor' } },
+    helper: 'Price sensor (e.g. the HomeEMS import price), only used for the Variable and Fixed+ tariffs. Units: EUR/kWh, ct/kWh or EUR/MWh.' },
+  { name: 'price_unit', label: 'Price unit (when the sensor has none or a wrong one)', selector: { select: { mode: 'dropdown', options: [
+    { value: '', label: 'From the sensor' }, { value: 'EUR/kWh', label: 'EUR/kWh' }, { value: 'ct/kWh', label: 'ct/kWh' }, { value: 'EUR/MWh', label: 'EUR/MWh' }] } } },
   { name: 'power', label: 'Charging power (W) — optional', selector: { entity: { domain: 'sensor', device_class: 'power' } },
     helper: 'Improves session detection and gap interpolation.' },
   { name: 'status', label: 'Charging status — optional', selector: { entity: { domain: ['sensor', 'binary_sensor'] } },
@@ -1042,7 +1134,7 @@ const EDITOR_SCHEMA = [
   ] },
 ];
 const ENTITY_KEYS = ['energy', 'price', 'power', 'status'];
-const SETTING_KEYS = ['default_tariff', 'fixed_price', 'meter_certified'];
+const SETTING_KEYS = ['default_tariff', 'fixed_price', 'meter_certified', 'price_unit'];
 
 async function ensureHaForm() {
   if (customElements.get('ha-form') && customElements.get('ha-selector')) return;
@@ -1064,6 +1156,7 @@ class MidEvChargingReportCardEditor extends HTMLElement {
 
   _data() {
     const c = this._config, e = c.entities || {}, s = c.settings || {}, d = { title: c.title || '' };
+    if (c.charger) d.charger = c.charger;
     for (const k of ENTITY_KEYS) if (e[k]) d[k] = e[k];
     for (const k of SETTING_KEYS) if (s[k] !== undefined) d[k] = s[k];
     return d;
@@ -1078,7 +1171,7 @@ class MidEvChargingReportCardEditor extends HTMLElement {
       f.computeLabel = s => s.label || s.name;
       f.computeHelper = s => {
         if (!ENTITY_KEYS.includes(s.name)) return s.helper || '';
-        const auto = MidEvChargingReportCard.getStubConfig(this._hass).entities[s.name];
+        const auto = MidEvChargingReportCard.resolveSources(this._hass, { charger: this._config.charger }, '').entities[s.name];
         const e = this._config.entities || {};
         return (s.helper || '') + (!e[s.name] && auto ? ` Empty = automatic (${auto}).` : '');
       };
@@ -1094,6 +1187,7 @@ class MidEvChargingReportCardEditor extends HTMLElement {
   _changed(v) {
     const c = JSON.parse(JSON.stringify(this._config));
     if (v.title) c.title = v.title; else delete c.title;
+    if (v.charger) c.charger = v.charger; else delete c.charger;
     c.entities = Object.assign({}, c.entities);
     for (const k of ENTITY_KEYS) { if (v[k]) c.entities[k] = v[k]; else delete c.entities[k]; }
     c.settings = Object.assign({}, c.settings);

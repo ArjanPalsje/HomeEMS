@@ -60,8 +60,9 @@ def test_limiter_switch_weighs_delivering_against_importing():
     lim = SolarLimiter()
     # delivering 2 kW at -0.05 costs 0.10/h; importing 0.5 kW at 0.25 costs 0.125/h: stay on
     assert lim.switch(_ci(1000, 0.25, -0.05, -2000, use=500, surplus=2000))
-    # at -0.10 delivering costs 0.20/h: off
-    assert not lim.switch(_ci(1000, 0.25, -0.10, -2000, use=500, surplus=2000)) and lim.state == OFF
+    # at -0.10 delivering costs 0.20/h: off, once the measured export has shown that for START_S
+    assert lim.switch(_ci(1000, 0.25, -0.10, -2000, use=500, surplus=2000))
+    assert not lim.switch(_ci(1020, 0.25, -0.10, -2000, use=500, surplus=2000)) and lim.state == OFF
     assert not lim.switch(_ci(1100, 0.25, 0.05, 500, use=500))  # not back on within 5 minutes
     assert lim.switch(_ci(1400, 0.25, 0.05, 500, use=500))
     assert not lim.switch(_ci(2000, -0.01, -0.01, 500, use=500))  # import price below zero: off

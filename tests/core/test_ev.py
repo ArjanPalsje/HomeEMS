@@ -494,3 +494,60 @@ def test_reaction_uses_the_power_before_the_command_and_real_report_times():
     old = ReactionLearners()
     old.restore({"samples": [8.0, 9.0, 9.0]}, legacy_key=reaction_key(None, 0))  # an old single record
     assert old.get(reaction_key(None, 0)).value == 9.0
+
+
+def test_charger_does_not_flap_between_pause_and_start_at_the_limit():
+    """The night of 17 Dec: 1x25 A, the battery charging from the grid takes the room the car leaves. The car
+    started at the limit, was cut to a pause within seconds, the battery took the room, the car started again 40 s
+    later: 7 starts in 7 minutes until the charger (simulating unplugging on each start) and car gave an error.
+    Now a start leaves the safety band free, and each stop by the connection makes the next start wait longer."""
+    from core.ev import RESTART_FIRST_S, RESTART_MAX_S
+
+    c = make_ctrl(solar_start_margin_w=0)
+    c.config.upscale_delay_s = 30
+    t = 0.0
+    # room 10 A: a start leaves the 2 A band: 8 A, not 9 or 10
+    for _ in range(40):
+        t += 1
+        c.step(t, free_a=10, wanted_a=16, charger_a_measured=0.0)
+    assert c.current_a == 8
+    # the car does not draw yet: no step up before it does
+    for _ in range(30):
+        t += 1
+        c.step(t, free_a=10, wanted_a=16, charger_a_measured=0.0)
+    assert c.current_a == 8
+    # the battery takes its share back: the room drops below the minimum, a stop by the connection
+    t += 1
+    assert c.step(t, free_a=4, wanted_a=16, charger_a_measured=8.0) == 0.0
+    starts, stops, last = [], 1, t
+    for _ in range(3600):  # an hour of the same tug of war: room whenever the car is off, none when it charges
+        t += 1
+        free = 10.0 if c.current_a == 0 else 4.0
+        before = c.current_a
+        c.step(t, free_a=free, wanted_a=16, charger_a_measured=c.current_a)
+        if before == 0 and c.current_a > 0:
+            starts.append(t - last)
+        if before > 0 and c.current_a == 0:
+            stops += 1
+            last = t
+    assert starts and starts[0] >= RESTART_FIRST_S
+    # each wait about twice the one before, up to the longest wait
+    # (the first wait also holds the low room seen for the calm time)
+    assert all(b >= min(a * 1.9, RESTART_MAX_S) for a, b in zip(starts[1:], starts[2:]))
+    assert len(starts) <= 6  # not 7 in 7 minutes: a handful in an hour
+    assert c.grid_limited and c.up_at is not None and c.up_at > t - 1
+
+
+def test_charger_backoff_clears_after_calm_charging():
+    c = make_ctrl()
+    t = 0.0
+    for _ in range(40):
+        t += 1
+        c.step(t, free_a=12, wanted_a=8, charger_a_measured=c.current_a)
+    t += 1
+    c.step(t, free_a=3, wanted_a=8)
+    assert c.current_a == 0 and c.restart_at is not None
+    for _ in range(2000):  # room again, charging calmly for longer than the stable time
+        t += 1
+        c.step(t, free_a=12, wanted_a=8, charger_a_measured=c.current_a)
+    assert c.current_a == 8 and not c.grid_stops and c.restart_at is None

@@ -38,7 +38,8 @@ from .adapters.battery import BatteryAdapter
 from .adapters.charger import CHARGING_W, ChargerAdapter
 from .adapters.flexload import FlexLoadAdapter
 from .adapters.sources import (
-    build_solar, build_tariff, hourly_energy, hourly_means, price_entity_ids, price_profile, price_signature, state_series,
+    build_solar, build_tariff, hourly_energy, hourly_means, price_entity_ids, price_hours, price_profile, price_signature,
+    state_series,
     tariff_type,
 )
 from .const import (
@@ -60,7 +61,7 @@ from .const import (
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
     CONF_MIN_A, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND, CONF_PI_KI,
-    CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_HISTORY_DAYS, TARIFF_CURRENT,
+    CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_HISTORY_DAYS, CONF_PRICE_PREDICT_H, TARIFF_CURRENT,
     CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES,
@@ -100,13 +101,14 @@ from .core.ev import (
 )
 from .core.grid import GridConnection
 from .core.autoconf import HouseMeterJudge, LagLearner
+from .core.price_forecast import PriceForecaster
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
 from .core.timeline import interp_curve
 from .core.battery_models import find_model
 from .core.response_test import ResponseRefused, ResponseTest
 from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP, TEST_PCT, TEST_RUN_DELTA, EfficiencyTest, TestRefused
-from .core.tariff import Tariff
+from .core.tariff import DynamicTariff, Tariff
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -256,13 +258,16 @@ class ChargerRuntime:
     shortfall_kwh: float = 0.0
     next_start: float | None = None
     plan_power: list[tuple[float, float, float]] = field(default_factory=list)  # (start, end, W)
+    # the planned quarter it is charging in: a new plan does not stop it halfway (start, end, W)
+    slot_hold: tuple[float, float, float] | None = None
     # measured power / power the commanded current should give (0.33: the car charges on 1 of 3 phases)
     power_ratio: PowerLearner = field(default_factory=lambda: PowerLearner(0.2, 1.15, min_s=900))
     check: ChargerCheck = field(default_factory=ChargerCheck)  # its power sensor's sign and unit
     last_t: float = 0.0
     # a rise on the charger's phase that its own (slower) meter has not shown yet: taken as the car starting
     own_ref_t: float | None = None  # receive time of the charger's last power reading
-    own_ref_load: float = 0.0  # the load on its phase then (A)
+    own_ref_load: float = 0.0  # the load on its phase that is not the charger (A), as far as its readings explain
+    own_ref_a: float = 0.0  # the charger's own current in that reading (A)
     rise_since: float | None = None  # since when the phase is higher than then
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
     base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
@@ -516,6 +521,8 @@ class HomeEMSRuntime:
         if self.solar_channel is not None:
             self.lag_learners["solar"] = LagLearner(_f(self.conf, CONF_SOLAR_DELAY_S))
         self.house_judge = HouseMeterJudge()
+        # the price beyond the known prices: per series (import, market, export), learned from the prices seen
+        self.price_fc: dict[str, PriceForecaster] = {k: PriceForecaster() for k in ("imp", "mkt", "exp")}
         self._lag_t = 0.0
         self._lag_saved: dict | None = None
         self.consumption = ConsumptionForecast(
@@ -2069,6 +2076,7 @@ class HomeEMSRuntime:
         ch.connected = ch.adapter.connected()
         if ch.connected and not ch.was_connected:
             ch.session_kwh = ch.session_cost = ch.session_solar_kwh = 0.0  # a new charging session
+            ch.slot_hold = None  # a quarter held is of the session it was given to
             ch.session_start = now
             self._set_car(ch, None)  # which car: its tag tells (often a moment after plugging in)
         if ch.connected != ch.was_connected:
@@ -2113,6 +2121,7 @@ class HomeEMSRuntime:
         if await self._response_test_charger(now, ch, phase_i):
             return
         if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
+            ch.slot_hold = None
             ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
             await self._apply_charger(ch, new)
@@ -2170,6 +2179,17 @@ class HomeEMSRuntime:
             wanted, reason = lim.max_current_a, ch.mode
         else:  # smart
             planned_w = next((w for s, e, w in ch.plan_power if s <= now < e), 0.0)
+            # charging in a planned quarter: a new plan halfway (a price, a forecast, a reading changed) does not stop
+            # it until the quarter ends; stopping and starting again costs more than the rest of the quarter saves
+            hold = ch.slot_hold
+            if hold is not None and not hold[0] <= now < hold[1]:
+                hold = ch.slot_hold = None
+            if planned_w > 0 and (power or 0.0) > CHARGING_W:
+                slot = next(((s, e, w) for s, e, w in ch.plan_power if s <= now < e), None)
+                if slot is not None:
+                    ch.slot_hold = slot
+            elif planned_w <= 0 and hold is not None:
+                planned_w = hold[2]
             # up to whole amps, but not for a rounding difference: the plan's maximum (16 A in W) back to amps can come
             # out a hair above 16 (the learned charger ratio moves a little between plan and now), which is not 17 A
             planned_a = min(lim.max_current_a, math.ceil(planned_w / per_amp_w - 0.05)) if planned_w > 0 else 0.0
@@ -2334,11 +2354,20 @@ class HomeEMSRuntime:
         grace time is another load after all, and the cut follows (well within what a fuse takes)."""
         # the charger's reading that describes ``moment`` (the one ``own_a`` comes from)
         t = ch.power_buffer.received_time(moment + ch.power_buffer.delay)
-        if t != ch.own_ref_t:  # a new reading of the charger: it explains what came before
-            ch.own_ref_t, ch.own_ref_load, ch.rise_since = t, load_a, None
-            return 0.0
-        rise = load_a - ch.own_ref_load
         room = ch.controller.current_a - own_a  # what the car may still start to draw
+        if t != ch.own_ref_t:  # a new reading of the charger: it explains what came before
+            if ch.own_ref_t is None or room <= 0.5 or ch.controller.current_a <= 0:
+                ch.own_ref_load = load_a  # steady (or off): all of the load is explained
+            else:
+                # still going up (a reading taken halfway the car's start): it explains only the part it shows,
+                # the rest of the rise stays the car's for the grace time. Taking the whole load as explained
+                # here made the rest of the start look like another load, and the safety cut stopped the charge.
+                ch.own_ref_load = min(load_a, ch.own_ref_load + max(0.0, own_a - ch.own_ref_a))
+            ch.own_ref_t, ch.own_ref_a = t, own_a
+            if load_a - ch.own_ref_load < 0.5:
+                ch.rise_since = None
+                return 0.0
+        rise = load_a - ch.own_ref_load
         if rise < 0.5 or room <= 0.5:
             ch.rise_since = None
             return 0.0
@@ -2908,6 +2937,92 @@ class HomeEMSRuntime:
         # the next hours follow what the house uses right now (when learning found that this helps)
         self.consumption.observe(h["s"], h["s"] + 900, fc_meas)
 
+    # ------------------------------------------------------------- price forecast
+    def _local_hour(self):
+        tz = dt_util.get_time_zone(self.hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
+
+        def local(ts: float) -> tuple[int, int]:
+            d = datetime.fromtimestamp(ts, tz)
+            return d.weekday(), d.hour
+
+        return local
+
+    def _predict_prices(self, now: float, solar: SolarForecast | None) -> None:
+        """Learn from the known prices; then extend the tariff with the predicted price up to the set hours ahead
+        (only a price list tariff: the current-price type has its own profile, fixed prices need none)."""
+        t = self.tariff
+        if not isinstance(t, DynamicTariff) or tariff_type(self.conf) == TARIFF_CURRENT:
+            return
+        series = {"imp": t.import_blocks, "mkt": t.market_blocks, "exp": t.export_blocks}
+        for key, blocks in series.items():
+            if blocks:
+                self.price_fc[key].learn(blocks, now)
+        hours = _f(self.conf, CONF_PRICE_PREDICT_H)
+        known = t.horizon_end(now)
+        end = now + hours * 3600
+        if hours <= 0 or end <= known + 3600:
+            return
+        # the panels' own production per hour (kept in the day ledger): what the sun did to the price
+        tz = dt_util.get_time_zone(self.hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
+        imp = self.price_fc["imp"]
+        for day, h in list(self.ledger.hours.items())[-45:]:
+            try:
+                d0 = datetime.fromisoformat(day).replace(tzinfo=tz)
+            except ValueError:
+                continue
+            for hr, kwh in enumerate(h.get("sol") or []):
+                imp.observe_sun(int((d0 + timedelta(hours=hr)).timestamp()), kwh)
+
+        def sun_kwh(a: float, b: float) -> float | None:
+            if solar is None or not solar.available or all(v is None for v in solar.per_source(a, b)):
+                return None
+            return solar.energy_kwh(a, b)
+
+        local = self._local_hour()
+        fc = imp.predict(known, end, now, local, sun_kwh if self.ledger.hours else None)
+        if not fc:
+            return
+        t.import_blocks = sorted(t.import_blocks + fc)
+        for key, attr in (("mkt", "market_blocks"), ("exp", "export_blocks")):
+            blocks = getattr(t, attr)
+            if blocks:  # a series of its own: its own forecast (or none, then the export rule)
+                more = self.price_fc[key].predict(known, end, now, local)
+                setattr(t, attr, sorted(blocks + more))
+        t.forecast_from = known
+        t.forecast_margin = imp.margin()
+
+    async def _seed_price_history(self) -> None:
+        """The weeks before HomeEMS kept the prices itself: the price sensor's own history in the recorder, put on
+        the scale of the price list by the hours both know (a sensor may show the price in cents, or with taxes)."""
+        fc = self.price_fc["imp"]
+        if fc.days() >= 28:
+            return
+        pts = await price_hours(self.hass, self.conf.get(CONF_PRICE_ENTITY), 35)
+        both = [(pts[h], fc.hours[h]) for h in pts if h in fc.hours]
+        if len(both) < 8:
+            return
+        n = len(both)
+        mx, my = sum(x for x, _ in both) / n, sum(y for _, y in both) / n
+        sxx = sum((x - mx) ** 2 for x, _ in both)
+        syy = sum((y - my) ** 2 for _, y in both)
+        if sxx <= 0 or syy <= 0:
+            return
+        sxy = sum((x - mx) * (y - my) for x, y in both)
+        if sxy / math.sqrt(sxx * syy) < 0.9:
+            return  # the sensor is not the same price as the list: better nothing than a wrong history
+        a = sxy / sxx
+        b = my - a * mx
+        fc.seed({h: a * v + b for h, v in pts.items()}, time.time())
+
+    def price_forecast_info(self) -> dict | None:
+        t = self.tariff
+        if not isinstance(t, DynamicTariff) or tariff_type(self.conf) == TARIFF_CURRENT or _f(self.conf, CONF_PRICE_PREDICT_H) <= 0:
+            return None
+        info = self.price_fc["imp"].info()
+        info["from"] = t.forecast_from
+        info["hours"] = _f(self.conf, CONF_PRICE_PREDICT_H)
+        return info
+
     # ------------------------------------------------------------- history
     async def async_refresh_history(self, quick: bool = False) -> None:
         """Daily: learned price pattern (current-price tariff) and the consumption profile. ``quick``: only the
@@ -2915,6 +3030,8 @@ class HomeEMSRuntime:
         if tariff_type(self.conf) == TARIFF_CURRENT:
             self.price_profile = await price_profile(
                 self.hass, self.conf.get(CONF_PRICE_ENTITY), int(_f(self.conf, CONF_PRICE_HISTORY_DAYS)))
+        elif not quick and _f(self.conf, CONF_PRICE_PREDICT_H) > 0:
+            await self._seed_price_history()
         tz_now = dt_util.now()
         self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
         if not quick:
@@ -3129,7 +3246,7 @@ class HomeEMSRuntime:
         """Share of blocks the planning reserve should cover, from the coming day's prices."""
         if self.battery is None or self.tariff is None:
             return None
-        prices = [imp for _b0, _b1, imp, _exp in self.tariff.blocks(now, now + 24 * 3600)]
+        prices = [imp for _b0, _b1, imp, _exp in self.tariff.blocks(now, min(now + 24 * 3600, self.tariff.known_end(now)))]
         return reserve_quantile(prices, self.battery_roundtrip(), self.battery_wear()[0])
 
     def consumption_check(self, hours: float = 24.0) -> dict | None:
@@ -3422,7 +3539,7 @@ class HomeEMSRuntime:
         now = time.time()
         start = end = None
         low_imp = low_exp = None
-        for b0, b1, imp, exp in self.tariff.blocks(now, self.tariff.horizon_end(now)):
+        for b0, b1, imp, exp in self.tariff.blocks(now, self.tariff.known_end(now)):
             neg = imp < 0 or exp < 0
             if neg and (end is None or abs(b0 - end) < 1):
                 start = b0 if start is None else start
@@ -3689,11 +3806,16 @@ class HomeEMSRuntime:
             self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             self._price_sig = price_signature(self.hass, self.conf)
             solar = self._prepare_solar(self._usable_solar(await build_solar(self.hass, self.conf)), now)
+            try:
+                self._predict_prices(now, solar)
+            except Exception:  # noqa: BLE001 - the plan goes on with the known prices
+                _LOGGER.exception("Predicting the prices failed")
             for ch in self.chargers.values():
                 ch.connected = ch.adapter.connected()
             cfg = PlannerConfig(
                 slot_s=_f(self.conf, CONF_SLOT_MINUTES) * 60, max_horizon_s=_f(self.conf, CONF_HORIZON_H) * 3600,
                 battery_first=bool(self.conf.get(CONF_BATTERY_FIRST, True)),
+                ahead_s=_f(self.conf, CONF_PRICE_PREDICT_H) * 3600 if getattr(self.tariff, "forecast_from", None) else 0.0,
             )
             spec = self._battery_spec()
             # how much reserve to plan with: from the prices ahead (only matters with a battery)
@@ -3773,7 +3895,7 @@ class HomeEMSRuntime:
             if evp is None:
                 ch.plan_power, ch.planned_kwh, ch.shortfall_kwh, ch.next_start = [], 0.0, 0.0, None
                 continue
-            ch.plan_power = [(s.start, s.end, w) for s, w in zip(plan.slots, evp.power_by_slot) if w > 0]
+            ch.plan_power = [(s.start, s.end, w) for s, w in zip(plan.slots + plan.ahead, evp.power_by_slot) if w > 0]
             ch.planned_kwh, ch.shortfall_kwh = evp.energy_kwh, evp.shortfall_kwh
             ch.next_start = ch.plan_power[0][0] if ch.plan_power else None
         for app in self.appliances.values():
@@ -3821,6 +3943,8 @@ class HomeEMSRuntime:
         for key, learner in self.lag_learners.items():
             learner.restore(self._lag_saved.get(key))
         self.house_judge.restore(auto.get("house"))
+        for key, fc in self.price_fc.items():
+            fc.restore((data.get("price_fc") or {}).get(key))
         tune = data.get("tuning") or {}
         self.self_tuning = bool(tune.get("enabled", True))
         self._step_s = {k: float(v) for k, v in (data.get("step_s") or {}).items() if isinstance(v, (int, float))}
@@ -3939,6 +4063,7 @@ class HomeEMSRuntime:
             "plans": {"first": {str(k): v for k, v in self._plan_first.items()},
                       "last": {str(k): v for k, v in self._plan_last.items()}},
             "autoconf": {"lags": {k: v.to_dict() for k, v in self.lag_learners.items()}, "house": self.house_judge.to_dict()},
+            "price_fc": {k: v.to_dict() for k, v in self.price_fc.items() if v.hours},
             "tuning": {
                 "enabled": self.self_tuning,
                 "battery_id": self.battery.subentry_id if self.battery else None,  # what was learned is of this battery

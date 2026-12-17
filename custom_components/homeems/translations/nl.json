@@ -65,7 +65,8 @@
           "markup_pct": "Opslag (procent)",
           "markup_fixed": "Opslag per kWh",
           "energy_tax": "Energiebelasting per kWh",
-          "vat_pct": "Btw"
+          "vat_pct": "Btw",
+          "price_predict_h": "Prijs voorspellen tot"
         },
         "data_description": {
           "price_attribute": "Een lijst met 24 of 96 prijzen (uur / kwartier), of een lijst met tijden. Leeg laten om lijsten met tijden automatisch te vinden.",
@@ -73,7 +74,8 @@
           "price_tomorrow_attribute": "Bijv. 'tomorrow'. Leeg laten als er geen aparte lijst voor morgen is.",
           "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
           "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
-          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag."
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag.",
+          "price_predict_h": "Na de bekende prijzen voorspelt HomeEMS de prijs tot zo ver vooruit, geleerd uit de prijzen van de afgelopen weken (en de zon). Alleen het laden van de auto plant ermee, als het vertrek verder weg ligt dan de bekende prijzen; een voorspelde prijs telt met een marge voor de fout die hij maakt. 0: uit."
         },
         "description": "Prijzen per uur of kwartier voor vandaag en, zodra bekend, morgen. Een lijst met alleen getallen wordt op volgorde vanaf middernacht gelezen (24 = uren, 96 = kwartieren)."
       },
@@ -278,7 +280,8 @@
           "markup_pct": "Opslag (procent)",
           "markup_fixed": "Opslag per kWh",
           "energy_tax": "Energiebelasting per kWh",
-          "vat_pct": "Btw"
+          "vat_pct": "Btw",
+          "price_predict_h": "Prijs voorspellen tot"
         },
         "data_description": {
           "price_attribute": "Een lijst met 24 of 96 prijzen (uur / kwartier), of een lijst met tijden. Leeg laten om lijsten met tijden automatisch te vinden.",
@@ -286,7 +289,8 @@
           "price_tomorrow_attribute": "Bijv. 'tomorrow'. Leeg laten als er geen aparte lijst voor morgen is.",
           "price_value_key": "Veld binnen elk item van de verwachting. Leeg laten voor automatische herkenning.",
           "price_scale": "Bijv. 0,001 voor prijzen per MWh, 0,01 voor centen.",
-          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag."
+          "price_all_in": "Aan: de sensor bevat al belasting, btw en opslag.",
+          "price_predict_h": "Na de bekende prijzen voorspelt HomeEMS de prijs tot zo ver vooruit, geleerd uit de prijzen van de afgelopen weken (en de zon). Alleen het laden van de auto plant ermee, als het vertrek verder weg ligt dan de bekende prijzen; een voorspelde prijs telt met een marge voor de fout die hij maakt. 0: uit."
         },
         "description": "Prijzen per uur of kwartier voor vandaag en, zodra bekend, morgen. Een lijst met alleen getallen wordt op volgorde vanaf middernacht gelezen (24 = uren, 96 = kwartieren)."
       },

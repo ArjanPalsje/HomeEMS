@@ -1453,6 +1453,88 @@ async def test_car_starting_is_not_taken_for_another_load(hass: HomeAssistant, e
         ch.power_buffer = buf
 
 
+async def test_car_start_read_halfway_is_not_another_load(hass: HomeAssistant, entry: MockConfigEntry,
+                                                           freezer: FrozenDateTimeFactory) -> None:
+    """The charger's meter reads the car halfway its start (384 W of 3.4 kW): the rest of the rise is still the car,
+    no safety cut (it stopped the charge one second after the start)."""
+    from custom_components.homeems.core.measurement import SignalBuffer
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    buf, ch.power_buffer = ch.power_buffer, SignalBuffer()
+    try:
+        ch.controller.current_a = 16.0
+        rt.phases_measured = True
+        t0 = 1000.0
+        ch.power_buffer.add(t0, 0.0)
+        assert rt._free_for_charger(t0 + 1, ch, [2.0]) == pytest.approx(22.0)
+        assert rt._free_for_charger(t0 + 2, ch, [8.0]) == pytest.approx(22.0)  # starting
+        ch.power_buffer.add(t0 + 2.5, 384.0)  # a reading halfway: 1.7 A
+        assert rt._free_for_charger(t0 + 3, ch, [17.0]) == pytest.approx(22.0)
+        assert rt._free_for_charger(t0 + 4, ch, [17.0]) == pytest.approx(22.0)
+        ch.power_buffer.add(t0 + 7.5, 15 * 230.0)  # the next reading shows all of it: steady again
+        assert rt._free_for_charger(t0 + 8, ch, [17.0]) == pytest.approx(22.0)
+    finally:
+        ch.power_buffer = buf
+
+
+async def test_planned_quarter_is_not_stopped_by_a_new_plan(hass: HomeAssistant, entry: MockConfigEntry,
+                                                             freezer: FrozenDateTimeFactory) -> None:
+    """Charging in a planned quarter: a new plan halfway that no longer has this quarter lets it finish the quarter."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    ch.mode, ch.priority_kwh, ch.charge_on, ch.paused = "smart", 0.0, False, False
+    ch.adapter.connected = lambda: True
+    ch.adapter.power_w = lambda: 3600.0
+    ch.was_connected = True
+    t0 = dt_util.now().timestamp()
+    ch.plan_power = [(t0 - 100, t0 + 800, 3600.0)]
+    await rt._control_charger(t0, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
+    if ch.reason == "target_reached":
+        pytest.skip("the test car is full")
+    assert ch.reason == "planned" and ch.wanted_a > 0
+    ch.plan_power = []  # replanned: this quarter dropped
+    await rt._control_charger(t0 + 60, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
+    assert ch.reason == "planned" and ch.wanted_a > 0
+    await rt._control_charger(t0 + 801, ch, 0.0, [0.0, 0.0, 0.0], 0.0)  # the quarter is over
+    assert ch.reason != "planned" and ch.slot_hold is None
+
+
+async def test_price_forecast_through_plan_and_payload(hass: HomeAssistant, entry: MockConfigEntry,
+                                                       freezer: FrozenDateTimeFactory) -> None:
+    """Too few days of prices: no forecast, the plan stays on the known prices. With enough: the predicted price
+    follows the known ones without a gap, only the cars plan there, and the dashboard gets it marked as predicted."""
+    from custom_components.homeems.websocket import plan_payload
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    assert not rt.plan.ahead and plan_payload(rt)["ahead"] == []
+    assert plan_payload(rt)["price_forecast"]["ready"] is False
+    # ten days of prices seen before: cheap at night
+    now = dt_util.now().timestamp()
+    start = (now // 3600 - 240) * 3600
+    rt.price_fc["imp"].learn([(start + i * 3600, start + (i + 1) * 3600,
+                               0.10 if 1 <= dt_util.as_local(dt_util.utc_from_timestamp(start + i * 3600)).hour < 5 else 0.35)
+                              for i in range(240)], now)
+    await rt.async_plan()
+    t = rt.tariff
+    assert t.forecast_from is not None and abs(t.forecast_from - rt.plan.slots[-1].end) < 1
+    assert rt.plan.ahead and rt.plan.ahead[0].start == rt.plan.slots[-1].end  # no gap at the border
+    assert all(s.predicted is not None and s.import_price >= s.predicted for s in rt.plan.ahead)
+    assert rt.plan.battery is None or len(rt.plan.battery.dispatch) == len(rt.plan.slots)
+    pay = plan_payload(rt)
+    assert pay["ahead"] and all(a["ip"] in (0.10, 0.35) for a in pay["ahead"])
+    assert pay["price_forecast"]["ready"] is True and pay["price_forecast"]["from"] == int(t.forecast_from * 1000)
+    for ev in rt.plan.ev.values():
+        assert len(ev.power_by_slot) == len(rt.plan.slots) + len(rt.plan.ahead)
+    # switched off: only the known prices again
+    rt.conf["price_predict_h"] = 0
+    await rt.async_plan()
+    assert not rt.plan.ahead and rt.tariff.forecast_from is None
+
+
 async def test_charging_carries_on_after_a_restart(hass: HomeAssistant, entry: MockConfigEntry,
                                                    freezer: FrozenDateTimeFactory) -> None:
     """A car charging at 16 A when HomeEMS is reloaded: no pause for the start delay, it carries on at 16 A."""

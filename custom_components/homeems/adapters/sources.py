@@ -287,6 +287,45 @@ def price_signature(hass: HomeAssistant, conf: dict[str, Any]) -> tuple:
     return tuple(sig)
 
 
+async def price_hours(hass: HomeAssistant, entity_id: str | None, days: int) -> dict[int, float]:
+    """The price sensor's state per whole hour (epoch hour start -> time-weighted mean) over the last ``days``."""
+    if not entity_id or "recorder" not in hass.config.components:
+        return {}
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.history import state_changes_during_period
+
+    end = dt_util.utcnow()
+    start = end - timedelta(days=days)
+
+    def _query() -> dict:
+        return state_changes_during_period(hass, start, end, entity_id, include_start_time_state=True)
+
+    try:
+        raw = await get_instance(hass).async_add_executor_job(_query)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Reading price history failed: %s", err)
+        return {}
+    pts = []
+    for st in raw.get(entity_id, []):
+        value = as_float(st.state)
+        if value is not None:
+            pts.append((max(st.last_changed.timestamp(), start.timestamp()), value))
+    pts.sort()
+    sums: dict[int, list[float]] = {}
+    stop = end.timestamp() // 3600 * 3600  # the running hour is not whole yet
+    for i, (t0, v) in enumerate(pts):
+        t1 = min(pts[i + 1][0] if i + 1 < len(pts) else stop, stop)
+        t = t0
+        while t < t1:
+            h = int(t // 3600 * 3600)
+            e = min(t1, h + 3600)
+            acc = sums.setdefault(h, [0.0, 0.0])
+            acc[0] += v * (e - t)
+            acc[1] += e - t
+            t = e
+    return {h: s / w for h, (s, w) in sums.items() if w >= 3599}
+
+
 async def price_profile(hass: HomeAssistant, entity_id: str | None, days: int) -> dict[int, float]:
     """Mean price per quarter of the day over the last ``days`` (from the recorder)."""
     if not entity_id or "recorder" not in hass.config.components:

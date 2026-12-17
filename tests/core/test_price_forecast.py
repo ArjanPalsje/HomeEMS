@@ -108,3 +108,34 @@ def test_car_waits_for_a_predicted_cheap_day_only_when_clearly_cheaper() -> None
     plan = _plan(0.28, 0.03)
     power = plan.ev["ev"].power_by_slot
     assert sum(power[len(plan.slots):]) == 0 and sum(power[:len(plan.slots)]) > 0
+
+
+def test_one_odd_saturday_hour_is_no_pattern_but_a_cheaper_weekend_is() -> None:
+    """With a week and a bit of prices: the one Saturday seen had a dear first hour (a jump at midnight). The next
+    Saturday's first hour leans on all days' midnight, while the weekend stays cheaper over the whole day."""
+    fc = PriceForecaster()
+    now = T0 + 9 * 86400  # Wednesday of the second week: one weekend seen
+    pts = blocks(T0, 9 * 24)
+    sat0 = T0 + 5 * 86400  # the Saturday's midnight
+    pts = [(b0, b1, v + 0.12 if b0 == sat0 else v) for b0, b1, v in pts]
+    fc.learn(pts, now)
+    out = {int(b0): v for b0, _b1, v in fc.predict(now, now + 5 * 86400, now, local)}
+    nxt_sat0 = int(sat0 + 7 * 86400)
+    assert out[nxt_sat0] < price(sat0) + 0.12 - 0.06  # not the odd hour again
+    sat_noon, wed_noon = int(nxt_sat0 + 12 * H), int(now + 12 * H)
+    assert out[sat_noon] < out[wed_noon] - 0.02  # the weekend is cheaper
+
+
+def test_forecast_carries_on_from_the_last_known_price() -> None:
+    """Where the known prices end, the forecast starts from them and goes to its pattern over a few hours: no jump
+    of several cents in one hour."""
+    fc = PriceForecaster()
+    now = T0 + 14 * 86400
+    fc.learn(blocks(T0, 14 * 24 - 2), now)
+    end = T0 + (14 * 24 - 2) * H
+    fc.learn([(end, end + H, price(end) - 0.07), (end + H, end + 2 * H, price(end + H) - 0.07)], now)
+    out = fc.predict(end + 2 * H, end + 24 * H, now, local)
+    first = out[0][2]
+    # close to where the known prices left off: well under half of the 7 ct the pattern alone would jump
+    assert abs(first - (price(end + 2 * H) - 0.07)) < 0.035
+    assert abs(out[-1][2] - price(out[-1][0])) < abs(first - price(out[0][0]))  # and back to the pattern

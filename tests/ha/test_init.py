@@ -926,9 +926,12 @@ async def test_reports_download_websocket_and_service(hass: HomeAssistant, entry
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     rt = entry.runtime_data
-    for _ in range(30):
+    for i in range(30):
         freezer.tick(timedelta(seconds=1))
         _set_states(hass, grid_w=800)
+        # the washer is counted with its own kWh counter (it has one): that counter goes up
+        hass.states.async_set("sensor.washer_energy", str(round(10.0 + 0.001 * i, 4)),
+                              {"unit_of_measurement": "kWh", "device_class": "energy"})
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
     month = dt_util.now().strftime("%Y-%m")

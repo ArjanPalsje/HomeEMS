@@ -124,7 +124,7 @@ const plan = {
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
     bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve', battery_efficiency_test: 'switch.home_battery_efficiency_test', battery_curve_test: 'switch.home_battery_curve_test', battery_efficiency_mode: 'select.home_battery_efficiency', battery_efficiency_learning: 'switch.home_battery_efficiency_learning', battery_test_step: 'number.home_battery_test_step', battery_curve_test_step: 'number.home_battery_curve_test_step', battery_test_pause: 'button.home_battery_test_pause', battery_test_resume: 'button.home_battery_test_resume', battery_forget_efficiency: 'button.home_battery_forget_efficiency' },
-    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure', ev_max_current: 'number.car_max_current', ev_price_cap: 'number.car_price_cap', ev_priority_kwh: 'number.car_priority_kwh' },
+    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure', ev_departure_day: 'select.car_departure_day', ev_departure_at: 'datetime.car_departure_at', ev_max_current: 'number.car_max_current', ev_price_cap: 'number.car_price_cap', ev_priority_kwh: 'number.car_priority_kwh' },
     app1: { appliance_finish_by: 'datetime.dw_ready', appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
     app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },
     hp1: { load_comfort_temperature: 'number.hp_comfort', load_control: 'switch.hp_control' },
@@ -218,6 +218,15 @@ s.onload = () => {
   }
   if (q.includes('nosolar')) { plan.live.has_solar = false; plan.live.solar_w = null; }
   if (q.includes('nobat')) plan.battery = null;
+  if (q.includes('ahead')) { // predicted prices beyond the published ones, up to 72 h, with the car charging there
+    plan.ahead = [];
+    for (let t = slots[slots.length - 1].e; t < now + 72 * 3600000; t += Q) {
+      const h = hourOf(t), ip = 0.22 + 0.08 * Math.exp(-((h - 18) ** 2) / 4) - 0.06 * Math.exp(-((h - 3) ** 2) / 3);
+      plan.ahead.push({ s: t, e: t + Q, ip: +ip.toFixed(4), ep: +(ip - 0.03).toFixed(4), house: 400, solar: 0, loads: h >= 1 && h < 5 && t > now + 40 * 3600000 ? { ev1: 7200 } : {} }); plan.ahead[plan.ahead.length - 1].grid = 400 + (plan.ahead[plan.ahead.length - 1].loads.ev1 || 0);
+    }
+    plan.price_forecast = { days: 21, ready: true, from: slots[slots.length - 1].e, hours: 72, margin: 0.03 };
+  }
+  if (q.includes('depdate')) { plan.chargers[0].departure_day = 'date'; plan.chargers[0].departure = now + 66 * 3600000; plan.chargers[0].departure_max_days = 14; }
   if (q.includes('nocharger')) plan.chargers = [];
   if (q.includes('unplugged')) plan.chargers[0].connected = false;
   if (q.includes('charging')) { plan.chargers[0].power_w = 7200; plan.live.ev_w = 7200; plan.live.grid_w = 7612; }

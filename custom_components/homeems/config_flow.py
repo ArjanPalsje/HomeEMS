@@ -47,7 +47,7 @@ from .const import (
     CONF_HOUSE_EXCLUDE_PLANNED, CONF_HOUSE_SOURCE, CONF_LEARN, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY, CONF_PRICE_PREDICT_H,
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
-    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST,
+    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST,
     CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
@@ -102,6 +102,22 @@ def _choice(options: list[str], key: str, multiple: bool = False, custom: bool =
     return sel.SelectSelector(sel.SelectSelectorConfig(
         options=options, translation_key=key, multiple=multiple, custom_value=custom,
         mode=sel.SelectSelectorMode.DROPDOWN))
+
+
+def _energy_source(c: dict[str, Any], fast: bool = False) -> dict:
+    """How the device's energy is counted: its power (slow meter), its fast meter, or its own kWh counter."""
+    options = [ENERGY_AUTO, ENERGY_POWER, *([ENERGY_FAST] if fast else []), ENERGY_COUNTER]
+    return {_req(CONF_ENERGY_SOURCE, c): _choice(options, "energy_source")}
+
+
+def _energy_source_error(data: dict[str, Any], power: tuple[str, ...], fast: tuple[str, ...] = (),
+                         counter: tuple[str, ...] = ()) -> dict[str, str]:
+    """The chosen way of counting energy needs its meter: all of ``counter`` (in and out), one of ``power``."""
+    src = data.get(CONF_ENERGY_SOURCE) or ENERGY_AUTO
+    missing = ((src == ENERGY_POWER and not any(data.get(k) for k in power))
+               or (src == ENERGY_FAST and not any(data.get(k) for k in fast))
+               or (src == ENERGY_COUNTER and not (counter and all(data.get(k) for k in counter))))
+    return {CONF_ENERGY_SOURCE: "energy_source_missing"} if missing else {}
 
 
 def _text_list() -> sel.SelectSelector:
@@ -811,6 +827,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_AC_ENERGY, c): _ent(["sensor"], device_class="energy"),
                 _opt(CONF_BAT_CHARGE_ENERGY, c): _ent(["sensor"], device_class="energy"),
                 _opt(CONF_BAT_DISCHARGE_ENERGY, c): _ent(["sensor"], device_class="energy"),
+                **_energy_source(c, fast=True),
             }, True),
             ("control", {
                 _req(CONF_SETPOINT_INVERT, c): BOOL,
@@ -849,6 +866,8 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             errors[CONF_MIN_SOC] = "min_above_max"
         if data.get(CONF_CARE_MODE) and float(data.get(CONF_CARE_MIN_SOC, 20)) >= float(data.get(CONF_CARE_MAX_SOC, 80)):
             errors[CONF_CARE_MIN_SOC] = "min_above_max"
+        errors.update(_energy_source_error(data, (CONF_BATTERY_POWER, CONF_CHARGE_POWER, CONF_AC_POWER),
+                                           (CONF_BATTERY_FAST_POWER,), (CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY)))
         return errors
 
 
@@ -868,6 +887,7 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_MAX_A, c): _num(1, 80, 1, "A"),
                 _opt(CONF_CHARGER_POWER, c): POWER,
                 _opt(CONF_CHARGER_ENERGY, c): _ent(["sensor"], device_class="energy"),
+                **_energy_source(c),
                 _req(CONF_CHARGER_HOUSE_EXCLUDE, c): BOOL,
                 _opt(CONF_CONNECTED_ENTITY, c): _ent(["sensor", "binary_sensor"]),
             },
@@ -924,6 +944,7 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
         enable = data.get(CONF_ENABLE_ENTITY) or ""
         if enable.split(".")[0] in ("select", "input_select") and not (data.get(CONF_ENABLE_ON) and data.get(CONF_ENABLE_OFF)):
             errors[CONF_ENABLE_ENTITY] = "enable_options_required"
+        errors.update(_energy_source_error(data, (CONF_CHARGER_POWER,), counter=(CONF_CHARGER_ENERGY,)))
         return errors
 
 
@@ -1070,6 +1091,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 vol.Required(CONF_NAME, default=name): TEXT,
                 vol.Required(CONF_POWER_ENTITY): POWER,
                 _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
+                **_energy_source(c),
                 _req(CONF_LEARN_SEPARATE, c): BOOL,
             })
         return self._thermal_schema(c, name)
@@ -1081,6 +1103,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_ACTUATOR, c): _choice([ACTUATOR_BUTTON, ACTUATOR_SWITCH, ACTUATOR_SCRIPT, ACTUATOR_NONE], "actuator"),
                 _opt(CONF_START_ENTITY, c): _ent(["button", "switch", "input_boolean", "script"]),
                 _opt(CONF_POWER_ENTITY, c): POWER,
+                _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
+                **_energy_source(c),
                 _req(CONF_DURATION_MIN, c): _num(1, 1440, 1, "min"),
                 _req(CONF_ENERGY_KWH, c): _num(0.01, 100, 0.01, "kWh"),
                 _req(CONF_DEFAULT_FINISH, c): TIME,
@@ -1138,6 +1162,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_COMFORT_TEMP, c): _num(0, top, 0.5, u),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 50, "W"),
                 _opt(CONF_POWER_ENTITY, c): POWER,
+                _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
+                **_energy_source(c),
             },
             ("comfort", {
                 _req(CONF_MIN_TEMP, c): _num(0, top, 0.5, u),
@@ -1163,6 +1189,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_CONTROL_ENTITY, c): _ent(["switch", "input_boolean", "light", "fan"]),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 10, "W"),
                 _opt(CONF_POWER_ENTITY, c): POWER,
+                _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
+                **_energy_source(c),
                 _req(CONF_DAILY_HOURS, c): _num(0, 24, 0.25, "h"),
                 _req(CONF_READY_BY, c): TIME,
             },
@@ -1181,6 +1209,10 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         )
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
+        found = _energy_source_error(data, (CONF_POWER_ENTITY,), counter=(CONF_ENERGY_ENTITY,))
+        return found or self._validate_kind(data)
+
+    def _validate_kind(self, data: dict[str, Any]) -> dict[str, str]:
         kind = data.get(CONF_KIND, KIND_PROGRAM)
         if kind == KIND_PROGRAM:
             if data.get(CONF_ACTUATOR) != ACTUATOR_NONE and not data.get(CONF_START_ENTITY):

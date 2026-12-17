@@ -44,6 +44,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
@@ -581,6 +582,7 @@ class HomeEMSRuntime:
             c.get(CONF_GRID_POWER), c.get(CONF_GRID_FAST_POWER), c.get(CONF_SOLAR_POWER), c.get(CONF_SOLAR_FAST_POWER)))
         # the price beyond the known prices: per series (import, market, export), learned from the prices seen
         self.price_fc: dict[str, PriceForecaster] = {k: PriceForecaster() for k in ("imp", "mkt", "exp")}
+        self._counter_hour: int | None = None  # the local hour the battery's counter statistics were last read
         self._lag_t = 0.0
         self._lag_saved: dict | None = None
         self.consumption = ConsumptionForecast(
@@ -639,6 +641,7 @@ class HomeEMSRuntime:
         self.solar_failed: list[str] = []
         self._ledger_gap = 0.0  # seconds not measured since the last booked step
         self._bat_counters_prev: tuple[float, float] | None = None  # the battery's own kWh counters at the last step
+        self._dev_counters: dict[str, float] = {}  # per device counted with its own kWh counter: its last reading
         self.phases_measured = False  # the phase currents come from phase meters (else estimated from the grid power)
         self.phase_quality: list[str] = []  # per phase: measured / unknown (meter out) / estimated (no meters)
         self._failure_log: dict[str, float] = {}  # when a failing device was last logged
@@ -1171,13 +1174,16 @@ class HomeEMSRuntime:
         if task is not None and not task.done():
             self._write_next[key] = factory
             return None
-        task = self.entry.async_create_background_task(self.hass, self._run_writes(key, factory), f"{DOMAIN}_write_{key}")
+        task = self.entry.async_create_task(self.hass, self._run_writes(key, factory), f"{DOMAIN}_write_{key}")
         self._writes[key] = task
-        done, _ = await asyncio.wait({task}, timeout=WRITE_WAIT_S if wait is None else wait)
-        if task not in done:
+        if task.done():  # done at once (eagerly started, nothing to wait for)
+            return task.result()
+        try:
+            async with asyncio.timeout(WRITE_WAIT_S if wait is None else wait):
+                return await asyncio.shield(task)
+        except TimeoutError:
             _LOGGER.debug("Write to %s still on its way: the control goes on", key)
             return None
-        return task.result()
 
     async def _run_writes(self, key: str, factory):
         result = await factory()
@@ -2406,7 +2412,9 @@ class HomeEMSRuntime:
                 est.idle_meter(kwh)  # the energy goes to the car charging now, not to this one
         # this session's energy: from the charger's kWh meter when it has one (a reset or a gap counts once), else
         # from its power; counted also while paused (a car that charges anyway)
-        kwh_now = ch.session_energy.update(now, kwh, power) if ch.connected else 0.0
+        by_counter = self._energy_choice(ch.conf, bool(ch.conf.get(CONF_CHARGER_ENERGY))) == ENERGY_COUNTER
+        kwh_now = ch.session_energy.update(now, kwh if by_counter else None,
+                                           power if not by_counter or kwh is None else None) if ch.connected else 0.0
         if kwh_now > 0:
             ch.session_kwh += kwh_now
             if power:
@@ -2502,7 +2510,10 @@ class HomeEMSRuntime:
         wanted = min(wanted, lim.max_current_a)  # never more than set for the charger (the sun can give more)
         ch.wanted_a, ch.reason = wanted, reason
         free = self._free_for_charger(now, ch, phase_i)
-        new = ch.controller.step(now, free_a=free, wanted_a=wanted)
+        own = ch.power_buffer.last()
+        own_a = (max(0.0, own.value) / (self._voltage() * ch.phases * self.charger_ratio(ch))
+                 if own is not None and ch.power_buffer.fresh(now) else None)
+        new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a)
         await self._apply_charger(ch, new)
 
     def _notify_charger(self, now: float, ch: ChargerRuntime) -> None:
@@ -3243,11 +3254,21 @@ class HomeEMSRuntime:
         local = dt_util.as_local(dt_util.utc_from_timestamp(now))
         day = local.date().isoformat()
         gap, self._ledger_gap = min(self._ledger_gap, 7 * 86400.0), 0.0
-        self.ledger.add(day, dt, ctl_grid, ctl_bat,
+        # the energy of the day as each device is set to count it: its power (slow or fast meter) or its own counter
+        src = self.battery_energy_source()
+        self.ledger.use_counters = src == ENERGY_COUNTER
+        led_bat = ctl_bat
+        if src in (ENERGY_POWER, ENERGY_FAST):
+            b = self.meter_value("battery", METER_ACCURATE if src == ENERGY_POWER else METER_FAST, now)
+            led_bat = ctl_bat if b is None else b
+        self.ledger.add(day, dt, ctl_grid, led_bat,
                         solar_raw, self.import_price, self.export_price,
-                        self.export_price_nonet, dict(devices), curtailed=self.active and self.pv_limited, hour=local.hour,
-                        gap_s=gap)
-        self._book_battery_counters(day, local.hour, dt)
+                        self.export_price_nonet, self._ledger_devices(dict(devices), dt),
+                        curtailed=self.active and self.pv_limited, hour=local.hour, gap_s=gap)
+        if src == ENERGY_COUNTER:
+            self._book_battery_counters(day, local.hour, dt)
+        else:
+            self._bat_counters_prev = None
         if self.active and self.pv_limited:
             h["cut"] = True  # the panels were limited: this quarter says nothing about the forecast
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
@@ -3423,6 +3444,9 @@ class HomeEMSRuntime:
         fc = self.price_fc["imp"]
         if fc.days() >= 28:
             return
+        await self._seed_own_price_stats(fc)
+        if fc.days() >= 28:
+            return
         pts = await price_hours(self.hass, self.conf.get(CONF_PRICE_ENTITY), 35)
         both = [(pts[h], fc.hours[h]) for h in pts if h in fc.hours]
         if len(both) < 8:
@@ -3439,6 +3463,20 @@ class HomeEMSRuntime:
         a = sxy / sxx
         b = my - a * mx
         fc.seed({h: a * v + b for h, v in pts.items()}, time.time())
+
+    async def _seed_own_price_stats(self, fc: PriceForecaster) -> None:
+        """HomeEMS's own import price sensor keeps hourly mean statistics in the recorder: the price as HomeEMS used
+        it, on the same scale as the price list. Those hours fill the forecaster right away (after an update or a
+        restore without stored prices) instead of waiting days for it to learn them live."""
+        from homeassistant.helpers import entity_registry as er
+        entity = er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, f"{self.entry.entry_id}_import_price")
+        if not entity:
+            return
+        end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        stats = await hourly_means(self.hass, [entity], end - timedelta(days=35), end)
+        pts = {int(h): v for h, v in (stats.get(entity) or {}).items() if v is not None and -5 < v < 5}
+        if pts:
+            fc.seed(pts, time.time())
 
     def price_forecast_info(self) -> dict | None:
         t = self.tariff
@@ -3463,6 +3501,7 @@ class HomeEMSRuntime:
         if not quick:
             await self._seed_battery_fits(tz_now)
             await self._battery_counter_stats(tz_now)
+            await self._fill_battery_counter_hours(30)
         days = int(_f(self.conf, CONF_HISTORY_DAYS)) + 7 if quick else max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
         end = dt_util.start_of_local_day(tz_now)
         start = end - timedelta(days=days)
@@ -3587,6 +3626,62 @@ class HomeEMSRuntime:
         self._schedule_save()
         self._notify()
 
+    @staticmethod
+    def _energy_choice(conf: dict, has_counter: bool, has_fast: bool = False) -> str:
+        """How a device's energy is counted: as set, the automatic choice being its own counter when it has one; a
+        choice whose meter is not there (any more) falls back to its power."""
+        src = conf.get(CONF_ENERGY_SOURCE) or ENERGY_AUTO
+        if src == ENERGY_AUTO:
+            return ENERGY_COUNTER if has_counter else ENERGY_POWER
+        if (src == ENERGY_COUNTER and not has_counter) or (src == ENERGY_FAST and not has_fast):
+            return ENERGY_POWER
+        return src
+
+    def battery_energy_source(self) -> str | None:
+        bat = self.battery
+        if bat is None:
+            return None
+        counters = bool(bat.conf.get(CONF_BAT_CHARGE_ENERGY) and bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)) \
+            and not self._has_plug(bat)
+        return self._energy_choice(bat.conf, counters, bool(bat.conf.get(CONF_BATTERY_FAST_POWER)))
+
+    def _device_counter(self, sid: str) -> tuple[str, float | None] | None:
+        """A device counted with its own kWh counter: (its source, its reading now); None when counted by power."""
+        if sid in self.chargers:
+            ch = self.chargers[sid]
+            if self._energy_choice(ch.conf, bool(ch.conf.get(CONF_CHARGER_ENERGY))) == ENERGY_COUNTER:
+                return ENERGY_COUNTER, ch.adapter.energy_kwh()
+            return None
+        dev = self.appliances.get(sid) or self.loads.get(sid) or self.monitors.get(sid)
+        if dev is None:
+            return None
+        entity = dev.conf.get(CONF_ENERGY_ENTITY)
+        if self._energy_choice(dev.conf, bool(entity)) != ENERGY_COUNTER:
+            return None
+        return ENERGY_COUNTER, read(self.hass, entity, "energy")
+
+    def _ledger_devices(self, devices: dict[str, float | None], dt: float) -> dict[str, float | None]:
+        """The devices' power for the day ledger: a device counted with its own kWh counter gets what the counter
+        went up in this step (as a mean power over it); its power only while the counter cannot be read."""
+        out = dict(devices)
+        for sid in list(out):
+            found = self._device_counter(sid)
+            if found is None:
+                self._dev_counters.pop(sid, None)
+                continue
+            kwh = found[1]
+            prev = self._dev_counters.get(sid)
+            if kwh is None:
+                self._dev_counters.pop(sid, None)
+                continue  # unreadable now: its power meanwhile
+            self._dev_counters[sid] = kwh
+            if prev is None or dt <= 0:
+                out[sid] = 0.0  # the first reading: the baseline
+                continue
+            delta = kwh - prev
+            out[sid] = delta * 3_600_000 / dt if 0 <= delta < 5 else 0.0  # a reset or a jump: nothing this step
+        return out
+
     def _book_battery_counters(self, day: str, hour: int, dt: float) -> None:
         """The battery's energy in and out of the report from its own kWh counters (its own measurement), where
         both are readable: the power summed per step misses samples and reads the AC side with its own offset."""
@@ -3609,6 +3704,33 @@ class HomeEMSRuntime:
         """The battery's own counters of energy charged and discharged (kWh), when it has them."""
         c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
         return (read(self.hass, c, "energy") if c else None), (read(self.hass, d, "energy") if d else None)
+
+    async def _fill_battery_counter_hours(self, days: int = 1) -> None:
+        """The battery's own energy counters per hour from the recorder's statistics, into the day ledger: a day
+        then counts what the battery measured itself (also the hours before HomeEMS read them live), not its power
+        summed up on the AC side. ``days``: the days before today too."""
+        bat = self.battery
+        if bat is None or self._has_plug(bat) or self.battery_energy_source() != ENERGY_COUNTER:
+            return
+        c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
+        if not c or not d:
+            return
+        now = dt_util.now()
+        start = dt_util.start_of_local_day(now) - timedelta(days=days)
+        stats = await hourly_energy(self.hass, [c, d], start, now)
+        if not stats.get(c) and not stats.get(d):
+            return
+        tz = now.tzinfo
+        per: dict[str, tuple[dict[int, float], dict[int, float]]] = {}
+        for ent, i in ((c, 0), (d, 1)):
+            for ts, kwh in (stats.get(ent) or {}).items():
+                t = datetime.fromtimestamp(ts, tz)
+                per.setdefault(t.date().isoformat(), ({}, {}))[i][t.hour] = kwh
+        for day, (kin, kout) in per.items():
+            # an hour one counter has and the other not (the statistics of the other came late): not known yet
+            both = set(kin) & set(kout)
+            self.ledger.set_counter_hours(day, {h: kin[h] for h in both}, {h: kout[h] for h in both})
+        self._counter_hour = now.hour
 
     async def _battery_counter_stats(self, tz_now: datetime, days: int = 30) -> None:
         """Daily: energy charged and discharged by the battery's own counters over the last days, and the round
@@ -3744,8 +3866,15 @@ class HomeEMSRuntime:
         """When the car must be charged: the next departure time, the day after it, or None (no departure)."""
         if ch.departure_day == DEPARTURE_NONE:
             return None
-        local_now = local_now or dt_util.now()
+        local_now = local_now or dt_util.as_local(dt_util.utc_from_timestamp(now))  # the moment asked about
         nxt = next_occurrence(ch.departure, local_now).timestamp()
+        if ch.departure_day == DEPARTURE_DATE:
+            if ch.departure_at is None:  # chosen without a date: two days after the next departure time
+                ch.departure_at = next_occurrence(ch.departure, local_now, days_later=2).timestamp()
+            if ch.departure_at > now:
+                return ch.departure_at
+            ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None  # that departure has passed
+            return nxt
         if ch.departure_day == DEPARTURE_DAY_LATER:
             if ch.departure_at is None:
                 ch.departure_at = next_occurrence(ch.departure, local_now, days_later=1).timestamp()
@@ -4116,6 +4245,7 @@ class HomeEMSRuntime:
             return None
         hours: dict = {k: [0.0] * 24 for k in ("imp", "exp", "sol", "bin", "bout", "use")}
         hours["dev"] = {}
+        counted = await self._counter_hours_of(day)  # the battery's own counters, where it has them
         for ts, r in rows:
             h = dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour
             for k, w in (("imp", max(0.0, r["grid"])), ("exp", max(0.0, -r["grid"])), ("sol", r["sol"]), ("bin", max(0.0, r["bat"])),
@@ -4123,7 +4253,35 @@ class HomeEMSRuntime:
                 hours[k][h] += w / 1000
             for sid, w in r["dev"].items():
                 hours["dev"].setdefault(sid, [0.0] * 24)[h] += w / 1000
+        if counted and self.battery_energy_source() == ENERGY_COUNTER:
+            kin, kout = counted
+            for h in set(kin) & set(kout):
+                hours["bin"][h], hours["bout"][h] = kin[h], kout[h]
         return hours
+
+    async def _counter_hours_of(self, day: str) -> tuple[dict[int, float], dict[int, float]] | None:
+        """The battery's own counters per local hour of ``day`` (kWh in, kWh out), from the recorder's statistics."""
+        from datetime import date as _date  # noqa: PLC0415
+
+        bat = self.battery
+        if bat is None or self._has_plug(bat):
+            return None
+        c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
+        if not c or not d:
+            return None
+        try:
+            d0 = _date.fromisoformat(day)
+        except ValueError:
+            return None
+        start = dt_util.start_of_local_day(d0)
+        stats = await hourly_energy(self.hass, [c, d], start, dt_util.start_of_local_day(d0 + timedelta(days=1)))
+        out: tuple[dict[int, float], dict[int, float]] = ({}, {})
+        for ent, i in ((c, 0), (d, 1)):
+            for ts, kwh in (stats.get(ent) or {}).items():
+                t = dt_util.as_local(dt_util.utc_from_timestamp(ts))
+                if t.date() == d0:
+                    out[i][t.hour] = kwh
+        return out if out[0] or out[1] else None
 
     async def day_power(self, day: str) -> dict:
         """The power over a day for the history tab: per 5 minutes while the recorder still has those (about 10
@@ -4627,6 +4785,13 @@ class HomeEMSRuntime:
         await self.day_store.async_save(self.ledger.hours_dict())
 
     async def _async_save_periodic(self, _now: datetime | None = None) -> None:
+        local = dt_util.now()
+        if local.hour != self._counter_hour and local.minute >= 10:  # the hour's statistics are in by then
+            self._counter_hour = local.hour
+            try:
+                await self._fill_battery_counter_hours()
+            except Exception:  # noqa: BLE001 - the next hour tries again
+                _LOGGER.exception("Reading the battery counters failed")
         self._schedule_save()
         await self._save_days()
 
@@ -4673,6 +4838,7 @@ class HomeEMSRuntime:
 
     def update_charger(self, subentry_id: str, **values: Any) -> None:
         ch = self.chargers[subentry_id]
+        at = values.pop("departure_at", None)
         for key, value in values.items():
             if key == "manual_soc":
                 ch.soc.manual(time.time(), float(value))
@@ -4680,7 +4846,15 @@ class HomeEMSRuntime:
                 setattr(ch, key, value)
         if ch.departure_day not in DEPARTURE_DAYS:
             ch.departure_day = DEPARTURE_NEXT
-        if "departure_day" in values or "departure" in values:
+        if at is not None:
+            # a chosen moment (any day, up to DEPARTURE_MAX_DAYS ahead): charged by then
+            ts = at.timestamp() if isinstance(at, datetime) else float(at)
+            now = time.time()
+            if ts <= now:
+                raise ValueError("departure_in_the_past")
+            ch.departure_day, ch.departure_at = DEPARTURE_DATE, min(ts, now + DEPARTURE_MAX_DAYS * 86400)
+            ch.last_deadline, ch.overdue = None, False
+        elif "departure_day" in values or "departure" in values:
             ch.departure_at = None  # 'a day later' counts from the next departure time, as now set
             self.charger_deadline(ch, time.time())
         self._apply_charger_max(ch)

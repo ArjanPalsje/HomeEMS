@@ -482,3 +482,182 @@ async def test_session_energy_from_a_kwh_meter_only(hass: HomeAssistant, freezer
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
     assert abs(ch.session_kwh - start - 0.5) < 0.11
+
+
+async def test_departure_on_a_chosen_date(hass: HomeAssistant, entry: MockConfigEntry,
+                                          freezer: FrozenDateTimeFactory) -> None:
+    """A departure further away than tomorrow: any moment up to DEPARTURE_MAX_DAYS ahead, set through its date-time
+    entity. It holds for this charge, a moment past is refused, beyond the maximum it is capped, and once it has
+    passed it is the next departure again."""
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.homeems.const import DEPARTURE_MAX_DAYS
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    ent = _entity(hass, "ev_departure_at")
+    now = time.time()
+    when = dt_util.as_local(dt_util.utc_from_timestamp(now + 5 * 86400)).replace(hour=18, minute=30, second=0, microsecond=0)
+    plans = rt.plan_runs
+    await hass.services.async_call("datetime", "set_value", {"entity_id": ent, "datetime": when}, blocking=True)
+    await hass.async_block_till_done()
+    assert ch.departure_day == "date" and rt.charger_deadline(ch, now) == when.timestamp()
+    assert hass.states.get(_entity(hass, "ev_departure_day")).state == "date"
+    assert dt_util.parse_datetime(hass.states.get(ent).state).timestamp() == when.timestamp()
+    assert rt.plan_runs > plans or rt._replan_requested  # a new departure asks for a new plan
+
+    # a moment past is refused, the chosen date stays
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("datetime", "set_value", {"entity_id": ent,
+                                       "datetime": dt_util.as_local(dt_util.utc_from_timestamp(now - 3600))}, blocking=True)
+    assert rt.charger_deadline(ch, now) == when.timestamp()
+
+    # further than the planner looks: capped
+    far = dt_util.as_local(dt_util.utc_from_timestamp(now + (DEPARTURE_MAX_DAYS + 10) * 86400))
+    await hass.services.async_call("datetime", "set_value", {"entity_id": ent, "datetime": far}, blocking=True)
+    assert rt.charger_deadline(ch, now) <= now + DEPARTURE_MAX_DAYS * 86400 + 1
+
+    # once passed: the usual next departure again
+    await hass.services.async_call("datetime", "set_value", {"entity_id": ent, "datetime": when}, blocking=True)
+    later = when.timestamp() + 60
+    nxt = rt.charger_deadline(ch, later)
+    assert ch.departure_day == "next" and nxt is not None and later < nxt <= later + 86400
+
+
+async def test_price_forecaster_starts_from_its_own_price_statistics(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                      freezer: FrozenDateTimeFactory,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    """HomeEMS's own import price sensor has hourly statistics in the recorder: they fill the price forecaster at
+    once (the list sensor's attribute with all prices is not recorded), so a forecast is there without waiting days."""
+    from custom_components.homeems import runtime as rt_mod
+    from custom_components.homeems.core.price_forecast import MIN_DAYS
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    own = _entity(hass, "import_price")
+    end = int(time.time() // 3600 * 3600)
+    asked = {}
+
+    async def means(_hass, ids, start, stop, period="hour"):
+        asked["ids"] = ids
+        return {own: {float(end - i * 3600): 0.20 + 0.05 * ((end - i * 3600) // 3600 % 24 > 16) for i in range(1, 10 * 24)}}
+
+    monkeypatch.setattr(rt_mod, "hourly_means", means)
+    fc = rt.price_fc["imp"]
+    fc.hours.clear()
+    await rt._seed_own_price_stats(fc)
+    assert asked["ids"] == [own]
+    assert fc.days() >= MIN_DAYS and fc.info()["ready"]
+
+
+async def test_battery_energy_of_a_day_from_the_counters_hourly_statistics(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                           freezer: FrozenDateTimeFactory,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    """The day counted 8.7 kWh charged from the battery's power (AC side) while the battery's own counters say
+    8.0 kWh: the counters' hourly statistics replace the power for every hour they know, also the hours before
+    HomeEMS read the counters live; the running hour keeps its power."""
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.homeems import runtime as rt_mod
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    now = dt_util.now()
+    day = now.date().isoformat()
+    d0 = dt_util.start_of_local_day(now)
+    led = rt.ledger
+    led.add(day, 1.0, 0.0, 0.0, None, 0.25, 0.1, None, hour=0)  # the day exists
+    h = led.hours[day]
+    h["bin"][0], h["bin"][1] = 5.35, 3.34
+    led.days[day]["bin"] = 8.69
+    counters = {"sensor.bat_in": {(d0 + timedelta(hours=0)).timestamp(): 4.9, (d0 + timedelta(hours=1)).timestamp(): 3.1,
+                                  (d0 + timedelta(hours=6)).timestamp(): 0.0},
+                "sensor.bat_out": {(d0 + timedelta(hours=0)).timestamp(): 0.0, (d0 + timedelta(hours=1)).timestamp(): 0.0,
+                                   (d0 + timedelta(hours=6)).timestamp(): 0.0}}
+
+    async def energy(_hass, ids, start, end):
+        return counters
+
+    monkeypatch.setattr(rt_mod, "hourly_energy", energy)
+    await rt._fill_battery_counter_hours()
+    out = led.day(day)
+    assert out["bat_src"] == "counter" and abs(out["bin"] - 8.0) < 1e-9
+    assert out["hours"]["bin"][:2] == [4.9, 3.1]
+    # saved and restored: the same
+    from custom_components.homeems.core.report import EnergyLedger
+    again = EnergyLedger()
+    again.restore(led.to_dict())
+    again.restore_hours(led.hours_dict())
+    assert again.day(day)["bat_src"] == "counter" and abs(again.day(day)["bin"] - 8.0) < 1e-6
+    # an hour the statistics miss (a recorder gap) keeps its power for that hour only; still the counters' day
+    h["bin"][5] = 1.0
+    out = led.day(day)
+    assert out["bat_src"] == "counter" and abs(out["bin"] - 9.0) < 1e-9 and led.days[day]["r_u"] == 1
+    # the running hour, after the last hour in the statistics: the counters as read live, not the power
+    led.add_battery_counters(day, 7, 60.0, 0.4, 0.0)
+    h["bin"][7] = 0.47
+    assert abs(led.day(day)["bin"] - 9.4) < 1e-9
+
+
+async def test_day_from_the_recorder_takes_the_battery_counters(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                freezer: FrozenDateTimeFactory,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    """A day from before HomeEMS counted, built from the recorder: the battery's energy per hour comes from its own
+    counters where they have the hour, not from its mean power."""
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.homeems import runtime as rt_mod
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    d0 = dt_util.start_of_local_day(dt_util.now()) - timedelta(days=3)
+    day = d0.date().isoformat()
+    t0, t1 = d0.timestamp(), (d0 + timedelta(hours=1)).timestamp()
+
+    async def means(_hass, ids, start, end, period="hour"):
+        return {"sensor.grid_power": {t0: 2500.0, t1: 300.0}, "sensor.bat_power": {t0: 2000.0, t1: -500.0}}
+
+    async def energy(_hass, ids, start, end):
+        return {"sensor.bat_in": {t0: 1.8, t1: 0.0}, "sensor.bat_out": {t0: 0.0, t1: 0.6}}
+
+    monkeypatch.setattr(rt_mod, "hourly_means", means)
+    monkeypatch.setattr(rt_mod, "hourly_energy", energy)
+    hours = await rt._day_from_recorder(day)
+    assert hours["bin"][:2] == [1.8, 0.0] and hours["bout"][:2] == [0.0, 0.6]  # the power said 2.0 and 0.5
+
+
+async def test_energy_counted_as_chosen_per_device(hass: HomeAssistant, entry: MockConfigEntry,
+                                                   freezer: FrozenDateTimeFactory) -> None:
+    """Per device the user picks how its energy is counted: the automatic choice is its own kWh counter when it has
+    one; "power" counts its power whatever counters it has; a choice whose meter is gone falls back to power."""
+    from custom_components.homeems.const import (CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_COUNTER, ENERGY_FAST,
+                                                 ENERGY_POWER)
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    choose = rt._energy_choice
+    assert choose({CONF_ENERGY_SOURCE: ENERGY_AUTO}, True) == ENERGY_COUNTER
+    assert choose({}, False) == ENERGY_POWER
+    assert choose({CONF_ENERGY_SOURCE: ENERGY_POWER}, True) == ENERGY_POWER
+    assert choose({CONF_ENERGY_SOURCE: ENERGY_COUNTER}, False) == ENERGY_POWER
+    assert choose({CONF_ENERGY_SOURCE: ENERGY_FAST}, True, has_fast=False) == ENERGY_POWER
+    assert choose({CONF_ENERGY_SOURCE: ENERGY_FAST}, True, has_fast=True) == ENERGY_FAST
+    assert rt.battery_energy_source() == ENERGY_COUNTER  # it has both counters
+
+    # the washer counted with its own counter: what the counter went up, not its power
+    sid = next(s for s, m in rt.monitors.items())
+    hass.states.async_set("sensor.washer_energy", "10.00", {"unit_of_measurement": "kWh"})
+    assert rt._ledger_devices({sid: 2000.0}, 1.0)[sid] == 0.0  # the baseline
+    hass.states.async_set("sensor.washer_energy", "10.01", {"unit_of_measurement": "kWh"})
+    assert abs(rt._ledger_devices({sid: 2000.0}, 10.0)[sid] - 3600.0) < 1e-6  # 0.01 kWh in 10 s
+    # counted by power when chosen so
+    rt.monitors[sid].conf = {**rt.monitors[sid].conf, CONF_ENERGY_SOURCE: ENERGY_POWER}
+    assert rt._ledger_devices({sid: 2000.0}, 10.0)[sid] == 2000.0
+
+    # the battery by its power: the day ledger leaves its counters
+    rt.battery.conf = {**rt.battery.conf, CONF_ENERGY_SOURCE: ENERGY_POWER}
+    assert rt.battery_energy_source() == ENERGY_POWER
+    await _tick(hass, freezer, 2)
+    assert rt.ledger.use_counters is False

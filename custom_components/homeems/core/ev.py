@@ -520,6 +520,12 @@ class CurrentControlConfig:
     solar_start_margin_w: float = 0.0
 
 
+RESTART_FIRST_S = 60.0  # after a stop by the connection: the first new start waits this long
+RESTART_MAX_S = 1800.0  # ... doubling with each further stop, up to this
+RESTART_MEMORY_S = 3600.0  # stops this long ago no longer count
+RESTART_STABLE_S = 900.0  # charging this long without a stop: the backoff starts afresh
+
+
 @dataclass
 class CurrentController:
     """Decide the charge current from the free current per phase.
@@ -540,6 +546,11 @@ class CurrentController:
     grid_limited: bool = False  # below what the mode wants because of the grid connection (or waiting after it)
     up_at: float | None = None  # when it may go up again (None: not limited, or no room yet at all)
     want_a: float = 0.0  # what the mode wants, within the charger's minimum and maximum (what it would charge at)
+    # stops by the connection (the safety cut to a pause): each one shortly after another makes the next start wait
+    # longer (a charger that simulates unplugging on every start, a car that gives up after a few: no flapping)
+    grid_stops: list[float] = field(default_factory=list)
+    started_t: float | None = None  # when it last went from a pause to charging
+    restart_at: float | None = None  # no new start before this (after a stop by the connection)
     _load_peak: PeakHold = field(init=False)
 
     def __post_init__(self) -> None:
@@ -566,6 +577,10 @@ class CurrentController:
         """
         c, lim = self.config, self.limits
         cur = self.current_a
+        if self.grid_stops and cur >= lim.min_current_a and self.started_t is not None \
+                and now - self.started_t >= RESTART_STABLE_S:
+            self.grid_stops.clear()  # charging calmly for a good while: the backoff starts afresh
+            self.restart_at = None
         # lowest free current in the window = highest load of the others
         self._load_peak.add(now, -free_a)
         peak = self._load_peak.value(now)
@@ -582,7 +597,10 @@ class CurrentController:
             new = self._round(max(0.0, free_a))  # protection: down immediately
         elif target < cur:
             new = self._round(target)  # the mode wants less
-        elif calm and settled:
+        elif calm and settled and not (cur > 0 and charger_a_measured is not None
+                                       and charger_a_measured < 0.5 * lim.min_current_a):
+            # up only once the car draws what it was given: going up before it started (a charger that simulates
+            # unplugging, a car waking up) adds a step the grid shows only all at once
             new = max(cur, self._round(min(target, worst_free, cur + c.max_up_step_a if cur > 0 else target)))
         else:
             new = cur
@@ -595,6 +613,8 @@ class CurrentController:
                     self.below_min_since = now
                 new = 0.0 if now - self.below_min_since >= c.stop_delay_s else lim.min_current_a
             else:
+                if cur >= lim.min_current_a and safety_cut:
+                    self._grid_stop(now)
                 new = 0.0
                 self.below_min_since = None
         else:
@@ -603,12 +623,18 @@ class CurrentController:
                 # starting: needs room for the minimum for ``start_delay_s`` and a calm grid
                 if self.above_min_since is None:
                     self.above_min_since = now
-                if now - self.above_min_since < c.start_delay_s or not calm:
+                if now - self.above_min_since < c.start_delay_s or not calm or \
+                        (self.restart_at is not None and now < self.restart_at):
                     new = 0.0
                 else:
-                    new = max(lim.min_current_a, min(new, lim.min_current_a + c.max_up_step_a))
-                    if new > free_a:
+                    # a start leaves the safety band free: started right at the limit, the next load (or the battery
+                    # taking its share back) stops it again at once
+                    room = self._round(free_a - c.safety_band_a)
+                    new = max(lim.min_current_a, min(new, lim.min_current_a + c.max_up_step_a, room))
+                    if new > free_a - c.safety_band_a + 1e-9:
                         new = 0.0
+                    else:
+                        self.started_t = now
         if new != cur:
             self.last_change_t = now
         self.current_a = new
@@ -623,8 +649,21 @@ class CurrentController:
             t = max(now, self.last_tight_t + c.upscale_delay_s, self.last_change_t + c.response_s)
             if new < lim.min_current_a and self.above_min_since is not None:
                 t = max(t, self.above_min_since + c.start_delay_s)
+            if new < lim.min_current_a and self.restart_at is not None:
+                t = max(t, self.restart_at)
             self.up_at = t
+        if new < lim.min_current_a and self.restart_at is not None and now < self.restart_at and target > 0:
+            self.grid_limited = True  # waiting after stops by the connection
+            self.up_at = max(self.up_at or now, self.restart_at)
         return new
+
+    def _grid_stop(self, now: float) -> None:
+        """A stop by the connection: the next start waits 1, 2, 4 ... minutes (at most RESTART_MAX_S) for each such
+        stop in the last hour."""
+        self.grid_stops = [t for t in self.grid_stops if now - t < RESTART_MEMORY_S] + [now]
+        n = len(self.grid_stops)
+        self.restart_at = now + min(RESTART_MAX_S, RESTART_FIRST_S * 2 ** (n - 1))
+        self.started_t = None
 
     def amps_for_power(self, watts: float) -> float:
         return max(0.0, watts) / (self.limits.voltage * self.limits.phases)

@@ -24,6 +24,11 @@ H = 3_600_000.0  # W·s per kWh
 HOUR_KEYS = ("imp", "exp", "sol", "bin", "bout", "use")  # kWh per hour of the day, for the history of a day
 HOUR_COV_KEYS = ("t", "gap")  # seconds measured and not measured per hour (only in profiles kept since coverage)
 CNT_KEYS = ("cbin", "cbout", "c_s")  # the battery's own counters: kWh in, kWh out and the seconds they cover
+# the same counters per hour from the recorder's statistics (the whole day, also before HomeEMS ran or was updated):
+# kWh in and out with the power for the hours they miss, the hours they know and the hours with energy they miss
+REC_KEYS = ("rbin", "rbout", "r_n", "r_u")
+REC_HOUR_KEYS = ("rcin", "rcout")  # per hour: kWh, or -1 for an hour the statistics do not know
+UNKNOWN_HOUR_KWH = 0.05  # an hour without statistics that had less battery energy than this does not matter
 COUNTER_COVER = 0.9  # the battery's own counters must cover this share of the measured time to be the source
 EPS_KWH = 0.0005  # energy without a price below this does not make the money incomplete
 
@@ -37,6 +42,9 @@ class EnergyLedger:
         # per day the energy per local hour (0-23): {"imp": [24 kWh], ..., "dev": {id: [24 kWh]}}; kept apart (saved
         # less often) and as long as the days
         self.hours: dict[str, dict] = {}
+        # the battery's energy from its own counters where they are known (else from its power, as measured): False
+        # when the energy is to be counted from its power (a choice of the user)
+        self.use_counters = True
         self.hours_changed = False
         # every device ever counted: id -> {"name", "kind"}, so a device removed later keeps its name in the history
         self.names: dict[str, dict] = {}
@@ -158,17 +166,53 @@ class EnergyLedger:
             for k, v in (("cbin", kin), ("cbout", kout)):
                 h.setdefault(k, [0.0] * 24)[min(23, max(0, hour))] += max(0.0, v)
 
+    def set_counter_hours(self, day: str, kin: dict[int, float], kout: dict[int, float]) -> None:
+        """The battery's own counters per local hour of ``day`` (kWh, from the recorder's hourly statistics). An hour
+        they do not know keeps the battery energy from its power."""
+        d, h = self.days.get(day), self.hours.get(day)
+        if d is None or h is None or not (kin or kout):
+            return
+        h["rcin"] = [max(0.0, kin[i]) if i in kin else -1.0 for i in range(24)]
+        h["rcout"] = [max(0.0, kout[i]) if i in kout else -1.0 for i in range(24)]
+        self._merge_counter_hours(d, h)
+        self.hours_changed = True
+
+    @staticmethod
+    def _merge_counter_hours(d: dict, h: dict) -> tuple[list[float], list[float]] | None:
+        """Per hour the counter where known, else the power; the day's totals of that in ``d`` (REC_KEYS)."""
+        if "rcin" not in h:
+            return None
+        known = [h["rcin"][i] >= 0 and h["rcout"][i] >= 0 for i in range(24)]
+        last = max((i for i in range(24) if known[i]), default=-1)
+        # after the last hour in the statistics (the running hour): the counters as HomeEMS reads them live
+        live = d.get("c_s", 0.0) > 0 and "cbin" in h
+        def pick(i: int, rec: str, cnt: str, pw: str) -> float:
+            if known[i]:
+                return h[rec][i]
+            return h[cnt][i] if live and i > last else h[pw][i]
+        bi = [pick(i, "rcin", "cbin", "bin") for i in range(24)]
+        bo = [pick(i, "rcout", "cbout", "bout") for i in range(24)]
+        d["rbin"], d["rbout"] = sum(bi), sum(bo)
+        d["r_n"] = float(sum(known))
+        d["r_u"] = float(sum(1 for i in range(24) if not known[i] and not (live and i > last)
+                             and h["bin"][i] + h["bout"][i] >= UNKNOWN_HOUR_KWH))  # hours from the power after all
+        return bi, bo
+
     def day(self, day: str) -> dict | None:
         """One day: its totals and, when kept, its energy per hour."""
         d = self.days.get(day)
         if d is None:
             return None
-        counted = _counters_cover(d)
-        out = _derived(_battery_energy({k: v for k, v in d.items() if k != "dev"}))
-        out["dev"] = dict(d.get("dev") or {})
         h = self.hours.get(day)
+        merged = self._merge_counter_hours(d, h) if h else None  # today: the power of the running hour is newer
+        counted = _counters_cover(d) and self.use_counters
+        out = _derived(_battery_energy({k: v for k, v in d.items() if k != "dev"}, self.use_counters))
+        out["dev"] = dict(d.get("dev") or {})
         out["hours"] = {k: list(v) for k, v in h.items() if k != "dev"} | {"dev": {s: list(v) for s, v in h["dev"].items()}} if h else None
-        if out["hours"] is not None and counted and "cbin" in out["hours"]:
+        if out["hours"] is not None and merged is not None and out["bat_src"] == "counter" and _recorder_covers(d) \
+                and self.use_counters:
+            out["hours"]["bin"], out["hours"]["bout"] = list(merged[0]), list(merged[1])
+        elif out["hours"] is not None and counted and "cbin" in out["hours"]:
             out["hours"]["bin"], out["hours"]["bout"] = out["hours"]["cbin"], out["hours"]["cbout"]
         return out
 
@@ -188,7 +232,7 @@ class EnergyLedger:
     def hours_dict(self) -> dict:
         def rnd(v: list[float]) -> list[float]:
             return [round(x, 4) for x in v]
-        return {day: {**{k: rnd(h[k]) for k in HOUR_KEYS + HOUR_COV_KEYS + ("cbin", "cbout") if k in h},
+        return {day: {**{k: rnd(h[k]) for k in HOUR_KEYS + HOUR_COV_KEYS + ("cbin", "cbout") + REC_HOUR_KEYS if k in h},
                       "dev": {s: rnd(v) for s, v in h["dev"].items()}}
                 for day, h in self.hours.items()}
 
@@ -197,18 +241,17 @@ class EnergyLedger:
             if isinstance(h, dict):
                 row = {k: [float(x) for x in (h.get(k) or [0.0] * 24)][:24] for k in HOUR_KEYS}
                 row["dev"] = {s: [float(x) for x in v][:24] for s, v in (h.get("dev") or {}).items()}
-                for k in HOUR_COV_KEYS + ("cbin", "cbout"):  # kept before the coverage: unknown, so left out
+                for k in HOUR_COV_KEYS + ("cbin", "cbout") + REC_HOUR_KEYS:  # kept before the coverage: unknown, so left out
                     if isinstance(h.get(k), list) and len(h[k]) == 24:
                         row[k] = [float(x) for x in h[k]]
                 self.hours[day] = row
 
     # ------------------------------------------------------------- totals
-    @staticmethod
-    def _sum(days: list[dict]) -> dict:
+    def _sum(self, days: list[dict]) -> dict:
         tot = {k: 0.0 for k in KEYS}
         dev: dict[str, float] = {}
         for d in days:
-            d = _battery_energy(d)
+            d = _battery_energy(d, self.use_counters)
             for k in KEYS:
                 tot[k] += d.get(k, 0.0)
             for sid, v in (d.get("dev") or {}).items():
@@ -224,7 +267,7 @@ class EnergyLedger:
         out = self._sum(days)
         out["first"] = keys[0] if keys else None
         out["last"] = keys[-1] if keys else None
-        out["rows"] = [{"day": k, **_derived(_battery_energy({**self.days[k]}))} for k in keys]
+        out["rows"] = [{"day": k, **_derived(_battery_energy({**self.days[k]}, self.use_counters))} for k in keys]
         return out
 
     def month(self, year: int, month: int) -> dict:
@@ -264,7 +307,7 @@ class EnergyLedger:
         for k, v in (data.get("days") or {}).items():
             if isinstance(v, dict):
                 d = {key: float(v.get(key, 0.0)) for key in KEYS}
-                d.update({key: float(v[key]) for key in CNT_KEYS if key in v})
+                d.update({key: float(v[key]) for key in CNT_KEYS + REC_KEYS if key in v})
                 d["dev"] = {s: float(x) for s, x in (v.get("dev") or {}).items()}
                 self.days[k] = d
 
@@ -306,8 +349,20 @@ def _counters_cover(d: dict) -> bool:
     return d.get("c_s", 0.0) > 0 and d.get("c_s", 0.0) >= COUNTER_COVER * max(1.0, d.get("t", 0.0))
 
 
-def _battery_energy(d: dict) -> dict:
-    """The day with its battery energy from the battery's own counters when they cover it (``bat_src``)."""
+def _recorder_covers(d: dict) -> bool:
+    # the battery's own counters are the source as soon as their hourly statistics know the day; an hour they miss
+    # (a recorder gap) keeps the power for that hour only (``r_u`` counts those)
+    return d.get("r_n", 0.0) > 0
+
+
+def _battery_energy(d: dict, counters: bool = True) -> dict:
+    """The day with its battery energy from the battery's own counters when they cover it (``bat_src``): first the
+    recorder's hourly statistics of them (the whole day), else the counters as HomeEMS read them live. ``counters``
+    False: from its power (as booked), whatever the counters say."""
+    if not counters:
+        return {**d, "bat_src": "power" if d.get("bin", 0.0) or d.get("bout", 0.0) else None}
+    if _recorder_covers(d):
+        return {**d, "bin": d.get("rbin", 0.0), "bout": d.get("rbout", 0.0), "bat_src": "counter"}
     if not _counters_cover(d):
         return {**d, "bat_src": "power" if d.get("bin", 0.0) or d.get("bout", 0.0) else None}
     return {**d, "bin": d.get("cbin", 0.0), "bout": d.get("cbout", 0.0), "bat_src": "counter"}

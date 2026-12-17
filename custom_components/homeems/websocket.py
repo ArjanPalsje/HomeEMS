@@ -18,7 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
 from .ev_notify import EVENTS as EV_EVENTS
-from .const import CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
 
@@ -77,7 +77,10 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
     # beyond the known prices: the predicted price (and what the cars plan there)
     ahead = [{"s": _ms(s.start), "e": _ms(s.end), "ip": _r(s.predicted, 5), "ep": _r(s.export_price, 5),
               "house": _r(s.expected_w if s.expected_w is not None else s.loads.get("house", 0.0)), "solar": _r(s.solar_w),
-              "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5}}
+              "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5},
+              # no battery plan out there: the grid is what the house and the cars take less the sun
+              "grid": _r((s.expected_w if s.expected_w is not None else s.loads.get("house", 0.0))
+                        + sum(v for k, v in s.loads.items() if k != "house") - (s.solar_w or 0.0))}
              for s in (plan.ahead if plan else [])]
     fc = rt.price_forecast_info()
 
@@ -114,7 +117,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "soc": _r(ch.soc.soc, 1), "soc_estimated": bool(ch.soc.estimated),
             "soc_manual": bool(ch.soc.manual_anchor),  # entered by hand: holds while the car stays plugged in
             "target_soc": ch.target_soc, "min_soc": ch.min_soc, "departure": _ms(departure),
-            "departure_day": ch.departure_day, "departure_time": ch.departure.strftime("%H:%M"),
+            "departure_day": ch.departure_day, "departure_time": ch.departure.strftime("%H:%M"), "departure_max_days": DEPARTURE_MAX_DAYS,
             "efficiency": ch.car_conf.get(CONF_EV_EFFICIENCY),
             "session_cost": _r(ch.session_cost, 3), "session_solar_kwh": _r(ch.session_solar_kwh, 2),
             "session_start": _ms(ch.session_start) if ch.connected else None,

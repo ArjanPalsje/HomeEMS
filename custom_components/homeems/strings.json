@@ -555,7 +555,8 @@
                 "ac_power_entity": "Smart plug: power",
                 "ac_energy_entity": "Smart plug: energy meter",
                 "charge_energy_entity": "Battery: energy charged",
-                "discharge_energy_entity": "Battery: energy discharged"
+                "discharge_energy_entity": "Battery: energy discharged",
+                "energy_source": "Count energy with"
               },
               "data_description": {
                 "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging.",
@@ -568,7 +569,8 @@
                 "battery_delay_s": "How many seconds the battery power lags reality (a cloud sensor often 10–60 s). Only used with a fast meter.",
                 "battery_fast_power_entity": "Optional meter on the battery that updates quickly (e.g. a plug meter on the battery's socket). HomeEMS uses it to see changes right away; the battery power above stays the reference.",
                 "battery_fast_invert": "On when the fast meter is positive while the battery discharges (the battery counts charging as positive).",
-                "battery_fast_delay_s": "How many seconds the fast meter lags reality."
+                "battery_fast_delay_s": "How many seconds the fast meter lags reality.",
+                "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter."
               }
             },
             "control": {
@@ -631,7 +633,8 @@
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
-        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
+        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
       },
       "abort": {
         "reconfigure_successful": "Saved.",
@@ -668,14 +671,16 @@
             "charger_power_entity": "Charging power",
             "charger_energy_entity": "Energy meter",
             "charger_house_exclude": "Take off house consumption",
-            "connected_entity": "Car connected"
+            "connected_entity": "Car connected",
+            "energy_source": "Count energy with"
           },
           "data_description": {
             "current_entity": "Number entity for the charging current in A.",
             "charger_energy_entity": "Cumulative kWh; used for the SOC estimate and charging reports.",
             "charger_house_exclude": "On (default): the charging power is subtracted from the house consumption and its forecast. Off: it counts as part of the house.",
             "connected_entity": "Sensor that shows whether a car is plugged in.",
-            "charger_phase": "With three phases coming in and a one-phase charger: the phase it is on. For help from the battery against overload it must be the battery's phase."
+            "charger_phase": "With three phases coming in and a one-phase charger: the phase it is on. For help from the battery against overload it must be the battery's phase.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter."
           },
           "sections": {
             "car": {
@@ -743,7 +748,8 @@
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
-        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
+        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -784,11 +790,15 @@
             "duration_min": "Usual run time",
             "energy_kwh": "Energy per run",
             "default_finish_time": "Ready by (default)",
-            "auto_schedule_when_ready": "Plan automatically when ready"
+            "auto_schedule_when_ready": "Plan automatically when ready",
+            "energy_source": "Count energy with",
+            "energy_entity": "Energy meter"
           },
           "data_description": {
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
-            "auto_schedule_when_ready": "As soon as the device reports it is ready for a remote start."
+            "auto_schedule_when_ready": "As soon as the device reports it is ready for a remote start.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
+            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with."
           },
           "sections": {
             "detection": {
@@ -834,14 +844,18 @@
             "temperature_entity": "Temperature sensor",
             "comfort_temperature": "Comfort temperature",
             "rated_power_w": "Power when running",
-            "power_entity": "Power"
+            "power_entity": "Power",
+            "energy_source": "Count energy with",
+            "energy_entity": "Energy meter"
           },
           "data_description": {
             "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
             "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
             "comfort_temperature": "The normal setting. You can also change it later on the device page.",
             "rated_power_w": "Estimate used for the plan.",
-            "power_entity": "Measured power of this device. Optional, improves detection and learning."
+            "power_entity": "Measured power of this device. Optional, improves detection and learning.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
+            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with."
           },
           "sections": {
             "comfort": {
@@ -905,14 +919,18 @@
             "temperature_entity": "Temperature sensor",
             "comfort_temperature": "Comfort temperature",
             "rated_power_w": "Power when running",
-            "power_entity": "Power"
+            "power_entity": "Power",
+            "energy_source": "Count energy with",
+            "energy_entity": "Energy meter"
           },
           "data_description": {
             "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
             "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
             "comfort_temperature": "The normal setting. You can also change it later on the device page.",
             "rated_power_w": "Estimate used for the plan.",
-            "power_entity": "Measured power of this device. Optional, improves detection and learning."
+            "power_entity": "Measured power of this device. Optional, improves detection and learning.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
+            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with."
           },
           "sections": {
             "comfort": {
@@ -976,14 +994,18 @@
             "temperature_entity": "Temperature sensor",
             "comfort_temperature": "Comfort temperature",
             "rated_power_w": "Power when running",
-            "power_entity": "Power"
+            "power_entity": "Power",
+            "energy_source": "Count energy with",
+            "energy_entity": "Energy meter"
           },
           "data_description": {
             "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
             "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
             "comfort_temperature": "The normal setting. You can also change it later on the device page.",
             "rated_power_w": "Estimate used for the plan.",
-            "power_entity": "Measured power of this device. Optional, improves detection and learning."
+            "power_entity": "Measured power of this device. Optional, improves detection and learning.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
+            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with."
           },
           "sections": {
             "comfort": {
@@ -1049,13 +1071,17 @@
             "rated_power_w": "Power when running",
             "power_entity": "Power",
             "daily_hours": "Running time per day",
-            "ready_by_time": "Ready by"
+            "ready_by_time": "Ready by",
+            "energy_source": "Count energy with",
+            "energy_entity": "Energy meter"
           },
           "data_description": {
             "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
             "rated_power_w": "Estimate used for the plan.",
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
-            "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar."
+            "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
+            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with."
           },
           "sections": {
             "price": {
@@ -1097,12 +1123,14 @@
             "name": "Name",
             "power_entity": "Power",
             "energy_entity": "Energy meter",
-            "learn_separately": "Learn its pattern apart"
+            "learn_separately": "Learn its pattern apart",
+            "energy_source": "Count energy with"
           },
           "data_description": {
             "power_entity": "Measured power of this device (a smart plug or sub-meter). It is part of the house use.",
             "energy_entity": "Optional: the device's energy meter (kWh). Gives a more reliable total per day and per hour, and fills in when the power meter misses a moment.",
-            "learn_separately": "The forecast learns this device and the rest of the house each on their own, and uses that only when it would have forecast the recent days better."
+            "learn_separately": "The forecast learns this device and the rest of the house each on their own, and uses that only when it would have forecast the recent days better.",
+            "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter."
           }
         }
       },
@@ -1120,7 +1148,8 @@
         "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
-        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
+        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1416,7 +1445,16 @@
       "options": {
         "next": "Next departure",
         "day_later": "A day later",
+        "date": "Chosen date",
         "none": "No departure"
+      }
+    },
+    "energy_source": {
+      "options": {
+        "auto": "Automatic (own counter when there is one, else power)",
+        "power": "Power, slow meter",
+        "fast": "Power, fast meter",
+        "counter": "The device's own counter (kWh)"
       }
     }
   },
@@ -1567,6 +1605,7 @@
         "state": {
           "next": "Next departure",
           "day_later": "A day later",
+          "date": "Chosen date",
           "none": "No departure"
         }
       }
@@ -1621,6 +1660,9 @@
       }
     },
     "datetime": {
+      "ev_departure_at": {
+        "name": "Departure"
+      },
       "appliance_finish_by": {
         "name": "Ready by"
       }

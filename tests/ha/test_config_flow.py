@@ -458,3 +458,22 @@ async def test_subentry_car_tag_used_by_another_car(recorder_mock, hass: HomeAss
             "name": "Tesla", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": ["1", "3"], "ev_capacity_kwh": 75,
             "ev_charge_efficiency": 0.9})
     assert result["type"] == "abort" and result["reason"] == "reconfigure_successful"
+
+
+async def test_energy_source_needs_its_meter(recorder_mock, hass: HomeAssistant) -> None:
+    """Counting a device's energy with its own counter needs that counter: without it the form says so; with it
+    the choice is kept."""
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "appliance"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"kind": "monitor"})
+    flat = {"name": "Washing machine", "power_entity": "sensor.washer_power", "learn_separately": True,
+            "energy_source": "counter"}
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, flat))
+    assert result["type"] is FlowResultType.FORM and result["errors"] == {"energy_source": "energy_source_missing"}
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], _nested(result, {**flat, "energy_entity": "sensor.washer_energy"}))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    sub = next(s for s in entry.subentries.values() if s.subentry_type == "appliance")
+    assert sub.data["energy_source"] == "counter"

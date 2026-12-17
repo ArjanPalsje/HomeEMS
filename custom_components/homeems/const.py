@@ -359,6 +359,14 @@ KIND_MONITOR = "monitor"  # only measured, never controlled
 APPLIANCE_KINDS = [KIND_PROGRAM, KIND_HEATING, KIND_COOLING, KIND_HOT_WATER, KIND_SWITCHED, KIND_MONITOR]
 CONF_LEARN_SEPARATE = "learn_separately"
 CONF_ENERGY_ENTITY = "energy_entity"  # a measured device's energy meter (kWh)
+# how a device's energy is counted (the day review, the reports, a car's session): its power from the slow (calibrated)
+# meter, its power from the fast meter, or the device's own kWh counter; "auto": the counter when it has one, else power
+CONF_ENERGY_SOURCE = "energy_source"
+ENERGY_AUTO = "auto"
+ENERGY_POWER = "power"
+ENERGY_FAST = "fast"
+ENERGY_COUNTER = "counter"
+ENERGY_SOURCES = [ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER]
 CONF_FLEX_CONTROL = "flex_control"
 FLEX_THERMOSTAT = "thermostat"
 FLEX_SWITCH = "switch"
@@ -405,6 +413,7 @@ KIND_DEFAULTS: dict[str, dict[str, object]] = {
 
 # ---------------------------------------------------------------- defaults
 DEFAULTS: dict[str, object] = {
+    CONF_ENERGY_SOURCE: ENERGY_AUTO,
     CONF_PHASES: 1,
     CONF_FUSE_A: 25.0,
     CONF_VOLTAGE: 230.0,
@@ -559,7 +568,9 @@ ATTR_DEPARTURE_DAY = "departure_day"
 DEPARTURE_NEXT = "next"
 DEPARTURE_DAY_LATER = "day_later"
 DEPARTURE_NONE = "none"
-DEPARTURE_DAYS = [DEPARTURE_NEXT, DEPARTURE_DAY_LATER, DEPARTURE_NONE]
+DEPARTURE_DATE = "date"  # a chosen date and time, days ahead (e.g. a car that stays home a while)
+DEPARTURE_MAX_DAYS = 14  # how far ahead a departure may be chosen
+DEPARTURE_DAYS = [DEPARTURE_NEXT, DEPARTURE_DAY_LATER, DEPARTURE_DATE, DEPARTURE_NONE]
 ATTR_SOC = "soc"
 
 SERVICE_SCHEDULE = "schedule_appliance"

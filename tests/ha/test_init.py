@@ -1534,6 +1534,8 @@ async def test_price_forecast_through_plan_and_payload(hass: HomeAssistant, entr
     assert rt.plan.battery is None or len(rt.plan.battery.dispatch) == len(rt.plan.slots)
     pay = plan_payload(rt)
     assert pay["ahead"] and all(a["ip"] in (0.10, 0.35) for a in pay["ahead"])
+    # the grid out there: the house and what the cars plan, less the sun (no battery plan beyond the known prices)
+    assert all(abs(a["grid"] - (a["house"] + sum(a["loads"].values()) - (a["solar"] or 0))) < 2 for a in pay["ahead"])
     assert pay["price_forecast"]["ready"] is True and pay["price_forecast"]["from"] == int(t.forecast_from * 1000)
     for ev in rt.plan.ev.values():
         assert len(ev.power_by_slot) == len(rt.plan.slots) + len(rt.plan.ahead)
@@ -1747,7 +1749,7 @@ async def test_solar_learning_battery_sun_room_and_solar_savings(hass: HomeAssis
     fc = rt._prepare_solar(SolarForecast([[(now + 86400, now + 90000, 1000.0)]]), now)
     assert fc.mean_power(now + 86400, now + 87300) == 1000.0
     # the home battery's room for the sun: nothing while control is off
-    assert rt._battery_sun_room(0.0) == 0.0
+    assert rt._battery_sun_room(time.time(), 0.0) == 0.0
     # the savings: the panels too
     rt.import_price, rt.export_price = 0.30, 0.05
     before_s = rt.savings_solar

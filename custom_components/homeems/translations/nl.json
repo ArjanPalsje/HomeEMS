@@ -555,7 +555,8 @@
                 "ac_power_entity": "Slimme stekker: vermogen",
                 "ac_energy_entity": "Slimme stekker: energiemeter",
                 "charge_energy_entity": "Accu: geladen energie",
-                "discharge_energy_entity": "Accu: ontladen energie"
+                "discharge_energy_entity": "Accu: ontladen energie",
+                "energy_source": "Energie meten met"
               },
               "data_description": {
                 "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen.",
@@ -568,7 +569,8 @@
                 "battery_delay_s": "Hoeveel seconden het accuvermogen achterloopt (een cloudsensor vaak 10–60 s). Alleen gebruikt met een snelle meter.",
                 "battery_fast_power_entity": "Optionele meter op de accu die snel bijwerkt (bijv. een stekkermeter op het stopcontact van de accu). HomeEMS ziet veranderingen daarmee direct; het accuvermogen hierboven blijft de referentie.",
                 "battery_fast_invert": "Aan als de snelle meter positief is terwijl de accu ontlaadt (de accu telt laden als positief).",
-                "battery_fast_delay_s": "Hoeveel seconden de snelle meter achterloopt."
+                "battery_fast_delay_s": "Hoeveel seconden de snelle meter achterloopt.",
+                "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat."
               }
             },
             "control": {
@@ -631,7 +633,8 @@
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
-        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
+        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen.",
@@ -668,14 +671,16 @@
             "charger_power_entity": "Laadvermogen",
             "charger_energy_entity": "Energiemeter",
             "charger_house_exclude": "Van huisverbruik aftrekken",
-            "connected_entity": "Auto aangesloten"
+            "connected_entity": "Auto aangesloten",
+            "energy_source": "Energie meten met"
           },
           "data_description": {
             "current_entity": "Getal-entiteit voor de laadstroom in A.",
             "charger_energy_entity": "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten.",
             "charger_house_exclude": "Aan (standaard): het laadvermogen wordt van het huisverbruik en de verbruiksvoorspelling afgetrokken. Uit: de laadpaal telt mee als huisverbruik.",
             "connected_entity": "Sensor die laat zien of er een auto is aangesloten.",
-            "charger_phase": "Bij drie fasen en een eenfasige laadpaal: de fase waarop hij zit. Voor hulp van de accu bij overbelasting moet dit de fase van de accu zijn."
+            "charger_phase": "Bij drie fasen en een eenfasige laadpaal: de fase waarop hij zit. Voor hulp van de accu bij overbelasting moet dit de fase van de accu zijn.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat."
           },
           "sections": {
             "car": {
@@ -743,7 +748,8 @@
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
-        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
+        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -784,11 +790,15 @@
             "duration_min": "Gebruikelijke looptijd",
             "energy_kwh": "Energie per keer",
             "default_finish_time": "Standaard klaar om",
-            "auto_schedule_when_ready": "Automatisch plannen zodra klaar"
+            "auto_schedule_when_ready": "Automatisch plannen zodra klaar",
+            "energy_source": "Energie meten met",
+            "energy_entity": "Energiemeter"
           },
           "data_description": {
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
-            "auto_schedule_when_ready": "Zodra het apparaat meldt dat het klaar is om op afstand te starten."
+            "auto_schedule_when_ready": "Zodra het apparaat meldt dat het klaar is om op afstand te starten.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
+            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen."
           },
           "sections": {
             "detection": {
@@ -834,14 +844,18 @@
             "temperature_entity": "Temperatuursensor",
             "comfort_temperature": "Comforttemperatuur",
             "rated_power_w": "Vermogen tijdens draaien",
-            "power_entity": "Vermogen"
+            "power_entity": "Vermogen",
+            "energy_source": "Energie meten met",
+            "energy_entity": "Energiemeter"
           },
           "data_description": {
             "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
             "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
             "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
             "rated_power_w": "Schatting voor de planning.",
-            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
+            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen."
           },
           "sections": {
             "comfort": {
@@ -905,14 +919,18 @@
             "temperature_entity": "Temperatuursensor",
             "comfort_temperature": "Comforttemperatuur",
             "rated_power_w": "Vermogen tijdens draaien",
-            "power_entity": "Vermogen"
+            "power_entity": "Vermogen",
+            "energy_source": "Energie meten met",
+            "energy_entity": "Energiemeter"
           },
           "data_description": {
             "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
             "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
             "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
             "rated_power_w": "Schatting voor de planning.",
-            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
+            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen."
           },
           "sections": {
             "comfort": {
@@ -976,14 +994,18 @@
             "temperature_entity": "Temperatuursensor",
             "comfort_temperature": "Comforttemperatuur",
             "rated_power_w": "Vermogen tijdens draaien",
-            "power_entity": "Vermogen"
+            "power_entity": "Vermogen",
+            "energy_source": "Energie meten met",
+            "energy_entity": "Energiemeter"
           },
           "data_description": {
             "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
             "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
             "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
             "rated_power_w": "Schatting voor de planning.",
-            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren."
+            "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
+            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen."
           },
           "sections": {
             "comfort": {
@@ -1049,13 +1071,17 @@
             "rated_power_w": "Vermogen tijdens draaien",
             "power_entity": "Vermogen",
             "daily_hours": "Draaitijd per dag",
-            "ready_by_time": "Klaar om"
+            "ready_by_time": "Klaar om",
+            "energy_source": "Energie meten met",
+            "energy_entity": "Energiemeter"
           },
           "data_description": {
             "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
             "rated_power_w": "Schatting voor de planning.",
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
-            "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon."
+            "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
+            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen."
           },
           "sections": {
             "price": {
@@ -1097,12 +1123,14 @@
             "name": "Naam",
             "power_entity": "Vermogen",
             "energy_entity": "Energiemeter",
-            "learn_separately": "Patroon apart leren"
+            "learn_separately": "Patroon apart leren",
+            "energy_source": "Energie meten met"
           },
           "data_description": {
             "power_entity": "Gemeten vermogen van dit apparaat (slimme stekker of tussenmeter). Het hoort bij het huisverbruik.",
             "energy_entity": "Optioneel: de energiemeter van het apparaat (kWh). Geeft een betrouwbaarder totaal per dag en per uur, en vult aan als de vermogensmeter een moment mist.",
-            "learn_separately": "De verwachting leert dit apparaat en de rest van het huis elk apart, en gebruikt dat alleen als het de afgelopen dagen beter had voorspeld."
+            "learn_separately": "De verwachting leert dit apparaat en de rest van het huis elk apart, en gebruikt dat alleen als het de afgelopen dagen beter had voorspeld.",
+            "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat."
           }
         }
       },
@@ -1120,7 +1148,8 @@
         "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
-        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
+        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1416,7 +1445,16 @@
       "options": {
         "next": "Eerstvolgende vertrek",
         "day_later": "Een dag later",
+        "date": "Gekozen datum",
         "none": "Geen vertrektijd"
+      }
+    },
+    "energy_source": {
+      "options": {
+        "auto": "Automatisch (eigen teller als die er is, anders vermogen)",
+        "power": "Vermogen, trage meter",
+        "fast": "Vermogen, snelle meter",
+        "counter": "Teller van het apparaat zelf (kWh)"
       }
     }
   },
@@ -1567,6 +1605,7 @@
         "state": {
           "next": "Eerstvolgende vertrek",
           "day_later": "Een dag later",
+          "date": "Gekozen datum",
           "none": "Geen vertrektijd"
         }
       }
@@ -1621,6 +1660,9 @@
       }
     },
     "datetime": {
+      "ev_departure_at": {
+        "name": "Vertrek"
+      },
       "appliance_finish_by": {
         "name": "Klaar om"
       }

@@ -95,6 +95,12 @@ class Tariff:
         """Until when prices are known, starting at ``now``."""
         raise NotImplementedError
 
+    def known_end(self, now: float) -> float:
+        """Until when prices are known for sure (after that: predicted, see ``forecast_from``)."""
+        end = self.horizon_end(now)
+        fc = getattr(self, "forecast_from", None)
+        return min(end, fc) if fc is not None else end
+
     def blocks(self, start: float, end: float) -> list[tuple[float, float, float, float]]:
         """(start, end, import, export) blocks covering [start, end)."""
         raise NotImplementedError
@@ -112,6 +118,9 @@ class DynamicTariff(Tariff):
     export_rule: ExportRule = field(default_factory=ExportRule)
     net_metering: NetMetering = field(default_factory=NetMetering)
     export_cost: float = 0.0  # per kWh delivered
+    # from here on the prices are predicted (core.price_forecast), not known; None: all known
+    forecast_from: float | None = None
+    forecast_margin: float = 0.0  # the caution added to a predicted import price when planning
     kind = "dynamic"
 
     def _find(self, blocks: list[Block] | None, ts: float) -> float | None:

@@ -27,6 +27,7 @@ class Slot:
     solar_w: float = 0.0
     loads: dict[str, float] = field(default_factory=dict)
     expected_w: float | None = None  # the house use expected, without planning margin (for display)
+    predicted: float | None = None  # a predicted import price (no known price yet); ``import_price`` adds caution
 
     @property
     def hours(self) -> float:

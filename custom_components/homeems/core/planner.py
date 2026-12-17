@@ -65,6 +65,8 @@ class PlanResult:
     appliances: dict[str, tuple[StartOption | None, StartOption | None]] = field(default_factory=dict)
     flex: dict[str, FlexPlan] = field(default_factory=dict)
     horizon_end: float = 0.0
+    # beyond the known prices, with a predicted price: only the cars plan in these (a departure further away)
+    ahead: list[Slot] = field(default_factory=list)
 
     def slot_at(self, ts: float) -> Slot | None:
         for s in self.slots:
@@ -83,6 +85,7 @@ class PlannerConfig:
     max_horizon_s: float = 48 * 3600.0
     appliance_step_s: float = 300.0
     battery_first: bool = False  # the battery's grid charging gets the room of the connection before the cars
+    ahead_s: float = 0.0  # how far the cars may plan with predicted prices (0: only known prices)
 
 
 def _add_run(slots: Sequence[Slot], key: str, profile: RunProfile, start: float, protected: bool) -> None:
@@ -114,26 +117,35 @@ def make_plan(
     flex: Sequence[FlexInput] = (),
 ) -> PlanResult:
     cfg = config or PlannerConfig()
-    horizon = min(tariff.horizon_end(now), now + cfg.max_horizon_s)
-    if horizon - now < 60:
+    known = min(tariff.known_end(now), now + cfg.max_horizon_s)
+    horizon = min(tariff.horizon_end(now), now + max(cfg.max_horizon_s, cfg.ahead_s)) if cfg.ahead_s else known
+    if known - now < 60:
         return PlanResult(False, "no_prices", now)
-    slots: list[Slot] = []
+    fc_from = getattr(tariff, "forecast_from", None)
+    margin = getattr(tariff, "forecast_margin", 0.0) or 0.0
+    every: list[Slot] = []
     for b0, b1, imp, exp in tariff.blocks(now, horizon):
         for s0, s1 in build_grid(b0, b1, cfg.slot_s):
             house = consumption.mean_power(s0, s1)
             sun = solar.mean_power(s0, s1) if solar else 0.0
-            slots.append(Slot(s0, s1, imp, exp, load_w=house, solar_w=sun, loads={"house": house},
-                              expected_w=consumption.mean_power(s0, s1, margin=False)))
-    if not slots:
+            predicted = fc_from is not None and s0 >= fc_from - 1
+            every.append(Slot(s0, s1, imp + margin if predicted else imp, exp, load_w=house, solar_w=sun,
+                              loads={"house": house}, expected_w=consumption.mean_power(s0, s1, margin=False),
+                              predicted=imp if predicted else None))
+    if not every:
         return PlanResult(False, "no_prices", now)
     # continuity check: the battery optimiser needs contiguous slots
-    contiguous = [slots[0]]
-    for s in slots[1:]:
+    contiguous = [every[0]]
+    for s in every[1:]:
         if abs(s.start - contiguous[-1].end) > 1:
             break
         contiguous.append(s)
-    slots = contiguous
-    result = PlanResult(True, None, now, slots, horizon_end=slots[-1].end)
+    every = contiguous
+    # the known prices for everything; the predicted ones (further ahead) only for the cars
+    slots = [s for s in every if s.start < known - 1 and s.predicted is None]
+    if not slots:
+        return PlanResult(False, "no_prices", now)
+    result = PlanResult(True, None, now, slots, horizon_end=slots[-1].end, ahead=every[len(slots):])
 
     max_import = grid.max_import_w
     # 2. locked / running appliance jobs first
@@ -164,11 +176,11 @@ def make_plan(
         held = [0.0 if ev.solar_priority else r for r in sun_reserve]
         for s, r in zip(slots, held):
             s.solar_w -= r
-        plan = plan_ev(slots, ev.request, max_import)
+        plan = plan_ev(every, ev.request, max_import)
         for s, r in zip(slots, held):
             s.solar_w += r
         result.ev[ev.key] = plan
-        for s, w in zip(slots, plan.power_by_slot):
+        for s, w in zip(every, plan.power_by_slot):
             if w <= 0:
                 continue
             if ev.protected:

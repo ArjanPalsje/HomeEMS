@@ -72,6 +72,7 @@ CONF_PRICE_FORECAST = "price_forecast"
 PRICE_FORECAST_HISTORY = "history"
 PRICE_FORECAST_FLAT = "flat"
 CONF_PRICE_HISTORY_DAYS = "price_history_days"
+CONF_PRICE_PREDICT_H = "price_predict_h"  # predict the price this far ahead (0: off); the cars plan with it
 CONF_PRICE_ENTITIES = "price_entities"  # legacy: list of forecast sensors
 CONF_PRICE_ATTRIBUTE = "price_attribute"
 CONF_PRICE_VALUE_KEY = "price_value_key"
@@ -415,6 +416,7 @@ DEFAULTS: dict[str, object] = {
     CONF_TARIFF_TYPE: TARIFF_BLOCKS,
     CONF_PRICE_FORECAST: PRICE_FORECAST_HISTORY,
     CONF_PRICE_HISTORY_DAYS: 7,
+    CONF_PRICE_PREDICT_H: 72,
     CONF_EXPORT_BELOW: 0.0,
     CONF_PRICE_SCALE: 1.0,
     CONF_PRICE_ALL_IN: True,

@@ -74,6 +74,12 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             **({"lv": lv} if lv else {}),
         })
     history = [{**{k: v for k, v in h.items() if k not in ("mm", "mmd", "mmn")}, "s": _ms(h["s"]), "e": _ms(h["e"])} for h in rt.history]
+    # beyond the known prices: the predicted price (and what the cars plan there)
+    ahead = [{"s": _ms(s.start), "e": _ms(s.end), "ip": _r(s.predicted, 5), "ep": _r(s.export_price, 5),
+              "house": _r(s.expected_w if s.expected_w is not None else s.loads.get("house", 0.0)), "solar": _r(s.solar_w),
+              "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5}}
+             for s in (plan.ahead if plan else [])]
+    fc = rt.price_forecast_info()
 
     battery = None
     if rt.battery is not None:
@@ -207,7 +213,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2), "savings_battery": _r(rt.savings_battery, 2), "savings_solar": _r(rt.savings_solar, 2),
         "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info(),
         "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads, "monitors": monitors,
-        "slots": slots, "history": history, "tuning": rt.tuning_info(),
+        "slots": slots, "ahead": ahead, "history": history, "tuning": rt.tuning_info(),
+        "price_forecast": {**fc, "from": _ms(fc["from"])} if fc else None,
         "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},
         "debug": rt.debug is not None,
     }

@@ -65,7 +65,8 @@
           "markup_pct": "Markup (percent)",
           "markup_fixed": "Markup per kWh",
           "energy_tax": "Energy tax per kWh",
-          "vat_pct": "VAT"
+          "vat_pct": "VAT",
+          "price_predict_h": "Predict the price ahead"
         },
         "data_description": {
           "price_attribute": "A list of 24 or 96 prices (hour / quarter), or a list with times. Leave empty to detect lists with times automatically.",
@@ -73,7 +74,8 @@
           "price_tomorrow_attribute": "E.g. 'tomorrow'. Leave empty when there is no separate list for tomorrow.",
           "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
           "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
-          "price_all_in": "On: the sensor already includes tax, VAT and markup."
+          "price_all_in": "On: the sensor already includes tax, VAT and markup.",
+          "price_predict_h": "Beyond the known prices HomeEMS predicts the price this far ahead, learned from the prices of the last weeks (and the sun). Only the car charging plans with it, when the departure is further away than the known prices; a predicted price counts with a margin for its error. 0: off."
         },
         "description": "Prices per hour or quarter for today and, when published, tomorrow. A list of plain numbers is read in order from midnight (24 = hours, 96 = quarters)."
       },
@@ -278,7 +280,8 @@
           "markup_pct": "Markup (percent)",
           "markup_fixed": "Markup per kWh",
           "energy_tax": "Energy tax per kWh",
-          "vat_pct": "VAT"
+          "vat_pct": "VAT",
+          "price_predict_h": "Predict the price ahead"
         },
         "data_description": {
           "price_attribute": "A list of 24 or 96 prices (hour / quarter), or a list with times. Leave empty to detect lists with times automatically.",
@@ -286,7 +289,8 @@
           "price_tomorrow_attribute": "E.g. 'tomorrow'. Leave empty when there is no separate list for tomorrow.",
           "price_value_key": "Field within each forecast item. Leave empty for automatic detection.",
           "price_scale": "E.g. 0.001 for prices per MWh, 0.01 for cents.",
-          "price_all_in": "On: the sensor already includes tax, VAT and markup."
+          "price_all_in": "On: the sensor already includes tax, VAT and markup.",
+          "price_predict_h": "Beyond the known prices HomeEMS predicts the price this far ahead, learned from the prices of the last weeks (and the sun). Only the car charging plans with it, when the departure is further away than the known prices; a predicted price counts with a margin for its error. 0: off."
         },
         "description": "Prices per hour or quarter for today and, when published, tomorrow. A list of plain numbers is read in order from midnight (24 = hours, 96 = quarters)."
       },

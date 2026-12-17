@@ -24,6 +24,9 @@ HALF_LIFE_D = 10.0  # the shape of a day: older days weigh less
 LEVEL_HOURS = 48  # the level from the last known hours
 LEVEL_FADE_H = 48.0  # a level difference halves every this many hours ahead
 MIN_DAYS = 5  # a forecast only with at least this many days of prices
+DAYTYPE_PRIOR = 2.0  # a kind of day (Saturday, Sunday) seen on few days leans on all days: as if this many days of those
+ANCHOR_HOURS = 2  # the forecast starts from the last known hours ...
+ANCHOR_FADE_H = 4.0  # ... and their difference with the pattern halves every this many hours
 ERRORS_KEEP = 400
 
 Local = Callable[[float], tuple[int, int]]  # ts -> (weekday 0..6, local hour 0..23)
@@ -87,7 +90,7 @@ class PriceForecaster:
             del self.made[h]
 
     # ------------------------------------------------------------- the model
-    def _shape(self, now: float, local: Local) -> dict[tuple[int, int], float] | None:
+    def _shape(self, now: float, local: Local, prior: float = DAYTYPE_PRIOR) -> dict[tuple[int, int], float] | None:
         acc: dict[tuple[int, int], list[float]] = {}
         allday: dict[int, list[float]] = {}
         for h, v in self.hours.items():
@@ -99,15 +102,28 @@ class PriceForecaster:
                 a[1] += w
         if not allday:
             return None
+        means = {hr: b[0] / b[1] for hr, b in allday.items() if b[1] > 0}
+        # how much dearer or cheaper a kind of day is over the whole day (a weekend is usually cheaper): from all its
+        # hours, so one weekend already tells it well
+        off: dict[int, list[float]] = {}
+        for (dt, hr), a in acc.items():
+            if hr in means and a[1] > 0:
+                o = off.setdefault(dt, [0.0, 0.0])
+                o[0] += a[0] - means[hr] * a[1]
+                o[1] += a[1]
+        offset = {dt: o[0] / o[1] for dt, o in off.items() if o[1] > 0}
         out = {}
         for dt in range(3):
             for hr in range(24):
                 a = acc.get((dt, hr))
-                b = allday.get(hr)
-                if a and a[1] > 0.6:  # enough of this kind of day
-                    out[(dt, hr)] = a[0] / a[1]
-                elif b and b[1] > 0:
-                    out[(dt, hr)] = b[0] / b[1]
+                mean = means.get(hr)
+                base = None if mean is None else mean + offset.get(dt, 0.0)
+                if a and a[1] > (0.6 if not prior else 0.0):
+                    # the hour of this kind of day, drawn to all days' hour (with this kind of day's own level) by
+                    # how little of it there is: one Saturday night is no pattern, a cheaper weekend is
+                    out[(dt, hr)] = (a[0] + prior * base) / (a[1] + prior) if base is not None else a[0] / a[1]
+                elif base is not None:
+                    out[(dt, hr)] = base
         return out
 
     def _sun_effect(self, shape, local: Local) -> tuple[float, dict[int, float], float]:
@@ -150,14 +166,20 @@ class PriceForecaster:
         if end <= start or self.days() < MIN_DAYS:
             return []
         shape = self._shape(now, local)
-        if not shape:
+        own = self._shape(now, local, prior=0.0)  # each kind of day as it was seen: what the level is measured to
+        if not shape or not own:
             return []
         # the level: the last known hours against the shape
         last = sorted(self.hours)[-LEVEL_HOURS:]
-        diffs = [self.hours[h] - shape[(_daytype(local(h)[0]), local(h)[1])] for h in last
-                 if (_daytype(local(h)[0]), local(h)[1]) in shape]
+        diffs = [self.hours[h] - own[(_daytype(local(h)[0]), local(h)[1])] for h in last
+                 if (_daytype(local(h)[0]), local(h)[1]) in own]
         level = sum(diffs) / len(diffs) if diffs else 0.0
         level_at = last[-1] + HOUR if last else now
+        # where the known prices end: the pattern (with its level) against the last known hours, so the forecast
+        # carries on from them instead of jumping to the pattern; the difference fades within a few hours
+        tail = [h for h in last[-ANCHOR_HOURS:] if (_daytype(local(h)[0]), local(h)[1]) in shape]
+        anchor = sum(self.hours[h] - shape[(_daytype(local(h)[0]), local(h)[1])] - level for h in tail) / len(tail) \
+            if tail else 0.0
         beta, usual, peak = self._sun_effect(shape, local) if sun_kwh else (0.0, {}, 0.0)
         out: list[Block] = []
         t = float(int(start // HOUR * HOUR))
@@ -167,7 +189,7 @@ class PriceForecaster:
             if base is None:
                 break
             ahead = max(0.0, (t - level_at) / HOUR)
-            v = base + level * 0.5 ** (ahead / LEVEL_FADE_H)
+            v = base + level * 0.5 ** (ahead / LEVEL_FADE_H) + anchor * 0.5 ** (ahead / ANCHOR_FADE_H)
             if beta and peak > 0 and usual.get(hr, 0.0) >= 0.05:
                 s = sun_kwh(t, t + HOUR)
                 if s is not None:

@@ -307,6 +307,10 @@ Object.assign(I18N.en, {
   goal_src_cal: 'Follow calendar', goal_src_fixed: 'Fixed target', appt_l: 'Next event', appt_loc_l: 'Location',
   appt_ret_l: 'There and back', appt_ret_v: 'about {km} km', appt_dep_l: 'At departure', appt_leave_l: 'Departure',
   appt_leave_v: '{t} ({m} min before)', appt_note: 'Charges to {s} before {t}: {km} km there and back plus {r} km reserve.',
+  appt_dep_unknown: 'follows once the car is known',
+  appt_note_est: 'Before {t}: {km} km there and back plus {r} km reserve. How far to charge depends on the car: the percentage follows once it is known which car is plugged in{e}.',
+  appt_est_car: ' (until then the planning assumes {s} for {c})', appt_est_own: " (until then the planning assumes {s}, from the charger's settings)",
+  nb_trip_km_est: 'Departure {t} · about {km} km there and back · the percentage follows once the car is known.',
   appt_no_loc: 'The event has no location: charges to the fixed target ({s}) before departure.',
   appt_nf: 'Location “{l}” not found: charges to the fixed target ({s}) before departure.',
   appt_no_dist: 'Charging for the distance is off (Settings): charges to the fixed target ({s}) before departure.',
@@ -344,6 +348,10 @@ Object.assign(I18N.nl, {
   goal_src_cal: 'Volg agenda', goal_src_fixed: 'Vast laaddoel', appt_l: 'Eerstvolgende afspraak', appt_loc_l: 'Locatie',
   appt_ret_l: 'Retour', appt_ret_v: 'ca. {km} km', appt_dep_l: 'Bij vertrek', appt_leave_l: 'Vertrek',
   appt_leave_v: '{t} ({m} min ervoor)', appt_note: 'Laadt tot {s} vóór {t}: {km} km heen en terug plus {r} km reserve.',
+  appt_dep_unknown: 'volgt als de auto bekend is',
+  appt_note_est: 'Vóór {t}: {km} km heen en terug plus {r} km reserve. Hoe ver er geladen moet worden hangt af van de auto: het percentage volgt zodra bekend is welke auto er aan de laadpaal staat{e}.',
+  appt_est_car: ' (tot dan rekent de planning met {s} voor de {c})', appt_est_own: ' (tot dan rekent de planning met {s}, volgens de instellingen van de laadpaal)',
+  nb_trip_km_est: 'Vertrek {t} · ca. {km} km heen en terug · het percentage volgt als de auto bekend is.',
   appt_no_loc: 'De afspraak heeft geen locatie: laadt tot het vaste doel ({s}) vóór vertrek.',
   appt_nf: 'Locatie “{l}” niet gevonden: laadt tot het vaste doel ({s}) vóór vertrek.',
   appt_no_dist: 'Laden voor de afstand staat uit (Instellingen): laadt tot het vaste doel ({s}) vóór vertrek.',
@@ -2605,7 +2613,7 @@ function chargerDevice(c, d, f, sys, dark, st) {
       <span class="st">${state === 'charging' ? icon('bolt', green, 13) : ''}${esc(f.s(state === 'charging' ? 'st_charging' : state === 'idle' ? 'scr_ring_idle' : state === 'paused' ? 'ev_paused_l' : state === 'done' ? 'st_ready' : soc == null ? 'soc_unknown_s' : 'connected_t'))}</span></div></div>`;
   const kwh = c.session_kwh || 0;
   const under = c.connected ? `<div class="under"><span>${icon('battery', '#f5f5f7', 18)}${esc(soc != null ? f.pct(soc) + (c.soc_estimated ? '*' : '') : '—')}${c.range_km != null ? ' · ' + esc(f._n0.format(c.range_km)) + ' km' : ''} · ${esc(f.n1(kwh))} kWh</span>
-    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: f.pct(c.goal_soc ?? c.target_soc) + (c.range_target_km != null ? ` (${f._n0.format(c.range_target_km)} km)` : '') }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
+    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: (c.car_known === false && c.follows_calendar && c.trip && c.trip.applies && c.trip.soc != null ? '≈ ' : '') + f.pct(c.goal_soc ?? c.target_soc) + (c.range_target_km != null ? ` (${f._n0.format(c.range_target_km)} km)` : '') }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
   // the numbers beside the ring
   const mins = proj && proj.ready && c.needed_kwh > 0.05 ? Math.max(0, Math.round((proj.ready - d.now) / 60000)) : null;
   const left = mins == null ? (c.connected && c.needed_kwh <= 0.05 ? f.s('ses_ready_now') : '—')
@@ -2802,9 +2810,10 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       const fixedS = f.pct(c.target_unit === 'km' && kmOn && c.target_km && c.km_per_pct ? Math.min(100, c.target_km / c.km_per_pct) : c.target_soc);
       appt = row(f.s('appt_l'), esc(f.s('trip_v', { t: f.when(trip.start || trip.at, d.now), v: trip.title || '' })))
         + (trip.location ? row(f.s('appt_loc_l'), esc(trip.location)) : '')
-        + (tripKm ? row(f.s('appt_ret_l'), esc(f.s('appt_ret_v', { km: f._n0.format(trip.km) }))) + row(f.s('appt_dep_l'), `<b>${esc(f.pct(c.goal_soc))}</b>`) : '')
+        + (tripKm ? row(f.s('appt_ret_l'), esc(f.s('appt_ret_v', { km: f._n0.format(trip.km) }))) + row(f.s('appt_dep_l'), c.car_known === false ? esc(f.s('appt_dep_unknown')) : `<b>${esc(f.pct(c.goal_soc))}</b>`) : '')
         + row(f.s('appt_leave_l'), esc(f.s('appt_leave_v', { t: f.when(trip.at, d.now), m: f._n0.format(tc.ev_calendar_lead_min ?? 0) })))
-        + `<div class="note">${esc(tripKm ? f.s('appt_note', { s: f.pct(c.goal_soc), t: f.when(trip.at, d.now), km: f._n0.format(trip.km), r: f._n0.format(tc.ev_trip_reserve_km ?? 0) })
+        + `<div class="note">${esc(tripKm ? f.s(c.car_known === false ? 'appt_note_est' : 'appt_note', { s: f.pct(c.goal_soc), t: f.when(trip.at, d.now), km: f._n0.format(trip.km), r: f._n0.format(tc.ev_trip_reserve_km ?? 0),
+            e: c.estimate_car ? f.s('appt_est_car', { s: f.pct(c.goal_soc), c: c.estimate_car }) : f.s('appt_est_own', { s: f.pct(c.goal_soc) }) })
           : !tc.ev_calendar_distance ? f.s('appt_no_dist', { s: fixedS }) : !trip.location ? f.s('appt_no_loc', { s: fixedS }) : f.s('appt_nf', { l: trip.location, s: fixedS }))}</div>`;
     } else if (byCal) appt = `<div class="note">${esc(f.s('appt_none'))}</div>`;
     // the fixed target: shown with the fixed target, and following the calendar while it gives no distance
@@ -5121,7 +5130,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
       case 'ical': return [f.s('nb_ical', { c: x.charger || '' }), f.s('nb_ical_b', { e: x.error || '?' })];
       case 'trip': {
         const t = f.when(x.at * 1000, now), s = f.pct(x.soc);
-        return [f.s('nb_trip', { c: x.charger || '', v: x.title || '' }), x.km ? f.s('nb_trip_km', { t, km: f._n0.format(x.km), s })
+        return [f.s('nb_trip', { c: x.charger || '', v: x.title || '' }), x.km ? f.s(x.car_known === false ? 'nb_trip_km_est' : 'nb_trip_km', { t, km: f._n0.format(x.km), s })
           : x.location && x.found === false ? f.s('nb_trip_nf', { t, l: x.location, s }) : f.s('nb_trip_plain', { t, s })];
       }
       case 'month': {

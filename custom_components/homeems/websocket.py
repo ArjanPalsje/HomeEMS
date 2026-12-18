@@ -129,6 +129,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "goal_soc": _r(ch.goal_soc, 1), "target_km": ch.target_km, "target_unit": ch.target_unit,
             "goal_source": ch.goal_source, "has_calendar": ch.has_calendar, "follows_calendar": ch.follows_calendar,
             "km_ready": ch.km_ready,
+            # which car is plugged in is known; else a % for km (the calendar's trip) is an estimate for estimate_car
+            "car_known": ch.car_known, "estimate_car": None if ch.car_known else ch.estimate_car,
             # reminders and trips, as set: changed on the dashboard (homeems/charger_trips)
             "trips_conf": {**{k: ch.conf.get(k, DEFAULTS.get(k)) for k in TRIP_KEYS},
                            "ev_calendar_url": None, "ev_calendar_url_host": _feed_host(ch.conf.get("ev_calendar_url")),

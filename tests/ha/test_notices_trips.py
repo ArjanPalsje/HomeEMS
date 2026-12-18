@@ -326,3 +326,52 @@ async def test_a_trip_from_an_ical_link(hass: HomeAssistant, freezer: FrozenDate
     ch.trip_checked = 0.0
     await rt._refresh_trips(now + 3800)
     assert not [n for n in rt.notice_list() if n["kind"] == "ical"]
+
+
+async def test_a_trip_in_percent_only_for_a_known_car(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """What the calendar's trip needs in % depends on the car: known only once the car plugged in is recognised.
+    Until then it is an estimate, for the car last recognised (else the charger's own settings)."""
+    from custom_components.homeems.websocket import plan_payload
+
+    car = {"vehicle_tag_entity": "select.goe_trx", "ev_charge_efficiency": 1.0}
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[
+        ConfigSubentryData(subentry_type="battery", title="Battery", data=BATTERY, unique_id=None),
+        ConfigSubentryData(subentry_type="ev_charger", title="Driveway", unique_id=None,
+                           data={**CHARGER, "ev_calendar": "calendar.trips", "ev_trip_reserve_km": 50,
+                                 "ev_consumption": 20.0}),
+        ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None,
+                           data={**car, "name": "Tesla", "vehicle_tag": "1", "ev_capacity_kwh": 75}),
+    ])
+    e.add_to_hass(hass)
+    hass.states.async_set("select.goe_trx", "null")
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    tesla = next(iter(rt.vehicles.values()))
+    now = time.time()
+    ch.trip = {"at": now + 6 * 3600, "start": now + 7 * 3600, "title": "Visit", "location": "Office", "km": 313.0}
+    ch.trip_applies = True
+    # nothing plugged in, no car recognised ever: an estimate from the charger's settings
+    ch.connected = False
+    assert not rt.car_known(ch) and ch.estimate_car is None
+    assert ch.trip_soc() == pytest.approx(min(100.0, (313 + 50) / (ch.own_soc.capacity_kwh / 20)))
+    # the Tesla recognised by its tag: its own %, and known
+    ch.connected = True
+    rt._set_car(ch, tesla)
+    tesla.range.reading(300, 50)  # 6 km per percent
+    ch.car_known = rt.car_known(ch)
+    assert ch.car_known and ch.trip_soc() == pytest.approx(363 / 6)
+    c = plan_payload(rt)["chargers"][0]
+    assert c["car_known"] and c["estimate_car"] is None
+    # unplugged (or plugged in, the tag not seen yet): any car may come; the Tesla is the estimate
+    ch.connected = False
+    rt._set_car(ch, None)
+    ch.car_known = rt.car_known(ch)
+    assert not ch.car_known and ch.last_car is tesla and ch.trip_soc() == pytest.approx(363 / 6)
+    c = plan_payload(rt)["chargers"][0]
+    assert not c["car_known"] and c["estimate_car"] == "Tesla"
+    rt._plug_reminders(now)
+    trip = [n for n in rt.notice_list() if n["kind"] == "trip"]
+    assert trip and trip[0]["params"]["car_known"] is False
+    # the car last recognised survives a restart
+    assert rt._data()["chargers"][ch.subentry_id]["last_car"] == tesla.subentry_id

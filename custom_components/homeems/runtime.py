@@ -316,6 +316,8 @@ class ChargerRuntime:
     target_unit: str = TARGET_PERCENT  # the target as a state of charge or as a range
     target_km: float = 0.0  # the target as range (km)
     km_ready: bool = False  # the car plugged in is known, with its state of charge and range: km can be turned into %
+    car_known: bool = False  # which car is plugged in is known (its tag, or the only car there is): a % for km is its own
+    last_car: VehicleRuntime | None = None  # the car last recognised by its tag: the guess while none is known now
     # the next departure from the calendar: {"at", "start", "title", "location", "km" (there and back, or None)}
     trip: dict | None = None
     trip_applies: bool = False  # that trip is the departure planned for now: what it needs counts
@@ -343,11 +345,22 @@ class ChargerRuntime:
         return int(self.conf.get(CONF_CHARGER_PHASES) or 1)
 
     def km_per_pct(self) -> float | None:
-        """How far a percent of the battery goes: learned from the car's range, else from the consumption set."""
-        if self.range.per_pct:
-            return self.range.per_pct
-        cons, cap = _f(self.conf, CONF_EV_CONSUMPTION), self.soc.capacity_kwh
+        """How far a percent of the battery goes: learned from the car's range, else from the consumption set.
+        While the car plugged in is not known (not plugged in, or its tag not seen yet): of the car last
+        recognised, an estimate (see car_known)."""
+        car = self.car or self.last_car
+        rng = car.range if car is not None else self.own_range
+        if rng.per_pct:
+            return rng.per_pct
+        cap = car.soc.capacity_kwh if car is not None else self.soc.capacity_kwh
+        cons = _f(self.conf, CONF_EV_CONSUMPTION)
         return cap / cons if cons > 0 and cap > 0 else None
+
+    @property
+    def estimate_car(self) -> str | None:
+        """The car an estimate is made for while the car plugged in is not known (None: the charger's own settings)."""
+        car = self.car or self.last_car
+        return car.name if car is not None else None
 
     @property
     def has_calendar(self) -> bool:
@@ -2489,6 +2502,7 @@ class HomeEMSRuntime:
         self._sync_charger_range(ch)
         self._apply_charger_max(ch)
         ch.km_ready = self.km_ready(ch)
+        ch.car_known = self.car_known(ch)
         soc, reported = ch.adapter.soc()
         ch.own_soc.reading(now, soc, reported)
         self._car_sensors(ch.conf, ch.own_soc, ch.own_range, soc)
@@ -2663,6 +2677,11 @@ class HomeEMSRuntime:
             self._geo = {}
             self._schedule_save()
 
+    def car_known(self, ch: ChargerRuntime) -> bool:
+        """Which car is plugged in is known: plugged in, and recognised by its tag, or no cars set up (the charger's
+        own car is the only one). Not plugged in: any car may come, so what a trip needs in % is an estimate."""
+        return ch.connected and (ch.car is not None or not self._cars_of(ch))
+
     def km_ready(self, ch: ChargerRuntime) -> bool:
         """The target can be a range: the car plugged in is known (by its tag, or the charger's own car when no
         cars are set up), and its state of charge and its range (how far a percent goes) are known."""
@@ -2744,6 +2763,8 @@ class HomeEMSRuntime:
             return
         ch.car = car
         ch.soc = car.soc if car is not None else ch.own_soc
+        if car is not None:
+            ch.last_car = car
         self.request_replan()
         self._schedule_save()
 
@@ -4422,7 +4443,8 @@ class HomeEMSRuntime:
                 self.notices.post(f"trip_{sid}", "trip", now, "info", {
                     "charger": ch.name, "title": trip.get("title"), "at": trip["at"], "km": trip.get("km"),
                     "location": trip.get("location"), "found": trip.get("found"),
-                    "soc": round(ch.goal_soc), "need_soc": round(ch.trip_soc()) if ch.trip_soc() else None},
+                    "soc": round(ch.goal_soc), "need_soc": round(ch.trip_soc()) if ch.trip_soc() else None,
+                    "car_known": ch.car_known},
                     until=trip["at"], key=(trip["at"], trip.get("title")))
             else:
                 self.notices.clear_prefix(f"trip_{sid}")
@@ -5136,6 +5158,9 @@ class HomeEMSRuntime:
             car = self.vehicles.get(c.get("car") or "")
             if car is not None and car.charger_id == sid:
                 ch.car, ch.soc = car, car.soc
+            last = self.vehicles.get(c.get("last_car") or "") or ch.car
+            if last is not None and last.charger_id == sid:
+                ch.last_car = last
         for sid, app in self.appliances.items():
             a = (data.get("appliances") or {}).get(sid, {})
             if a.get("job"):
@@ -5207,6 +5232,7 @@ class HomeEMSRuntime:
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
+                      "last_car": ch.last_car.subentry_id if ch.last_car else None,
                       "reaction": ch.reactions.to_dict(), "target_km": ch.target_km, "target_unit": ch.target_unit,
                       "goal_source": ch.goal_source,
                       "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}

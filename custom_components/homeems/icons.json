@@ -83,6 +83,9 @@
       "ev_target_soc": {
         "default": "mdi:battery-arrow-up"
       },
+      "ev_target_km": {
+        "default": "mdi:map-marker-distance"
+      },
       "ev_min_soc": {
         "default": "mdi:battery-arrow-up"
       },

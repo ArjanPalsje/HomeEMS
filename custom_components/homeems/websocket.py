@@ -123,7 +123,12 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "session_start": _ms(ch.session_start) if ch.connected else None,
             "capacity_kwh": _r(ch.soc.capacity_kwh, 1),  # the car's own sensor when it has one, else as set
             # the range now (estimated with the state of charge between the car's reports) and at the target
-            "range_km": _r(ch.range.at(ch.soc.soc)), "range_target_km": _r(ch.range.at(ch.target_soc)),
+            "range_km": _r(ch.range.at(ch.soc.soc)), "range_target_km": _r(ch.range.at(ch.goal_soc)),
+            # what it charges to: the target, as range when set in km, at least what the calendar's next trip needs
+            "goal_soc": _r(ch.goal_soc, 1), "target_km": ch.target_km, "km_per_pct": _r(ch.km_per_pct(), 2),
+            "trip": ({"at": _ms(ch.trip["at"]), "title": ch.trip.get("title"), "location": ch.trip.get("location"),
+                      "km": ch.trip.get("km"), "found": ch.trip.get("found"), "applies": ch.trip_applies,
+                      "soc": _r(ch.trip_soc(), 1)} if ch.trip else None),
             # the car charging now, when cars are set up by their tag (None: the charger's own car)
             "car": ch.car.name if ch.car else None, "car_id": ch.car.subentry_id if ch.car else None,
             # the tag (card) that started the charging now, and the car it belongs to (None: no car has it)
@@ -231,6 +236,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "price_forecast": {**fc, "from": _ms(fc["from"])} if fc else None,
         "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},
         "debug": rt.debug is not None,
+        "notices": [{**n, "since": _ms(n["since"]), "until": _ms(n["until"]) if n.get("until") else None}
+                    for n in rt.notice_list()],
     }
 
 
@@ -432,6 +439,17 @@ def notify_payload(rt: HomeEMSRuntime, user_id: str | None) -> dict:
     return {"me": me, "name": name, "phones": n.phones(me) if me else [], "chargers": chargers, "events": list(EV_EVENTS)}
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/notice_dismiss", vol.Optional("entry_id"): str,
+                                  vol.Required("notice_id"): str})
+@callback
+def ws_notice_dismiss(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    connection.send_result(msg["id"], {"dismissed": rt.dismiss_notice(msg["notice_id"])})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ev_notify", vol.Optional("entry_id"): str})
 @callback
 def ws_ev_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -500,5 +518,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_battery_table)
     websocket_api.async_register_command(hass, ws_response_test)
     websocket_api.async_register_command(hass, ws_ev_notify)
+    websocket_api.async_register_command(hass, ws_notice_dismiss)
     websocket_api.async_register_command(hass, ws_ev_tag_people)
     websocket_api.async_register_command(hass, ws_ev_notify_prefs)

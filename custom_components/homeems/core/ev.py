@@ -229,6 +229,21 @@ class CarRange:
         return max(0.0, soc * self.per_pct)
 
 
+def immediate_cost(prices: Sequence[tuple[float, float]], start: float, kwh: float, max_kw: float) -> float | None:
+    """What ``kwh`` would have cost charged at once on plugging in at ``start``, at full power ``max_kw``, from the
+    grid at the import price: ``prices`` are (moment, price from then on), in order. None: no price or no power."""
+    if kwh <= 0 or max_kw <= 0 or not prices:
+        return None
+    end = start + kwh / max_kw * 3600
+    total = 0.0
+    for i, (t, p) in enumerate(prices):
+        a = start if i == 0 else max(start, t)  # before the first price known: that price
+        b = min(end, prices[i + 1][0]) if i + 1 < len(prices) else end
+        if b > a:
+            total += (b - a) / 3600 * max_kw * p
+    return total
+
+
 @dataclass
 class SessionEnergy:
     """Energy of one charging session: from a cumulative kWh meter when there is one, else from power.

@@ -333,12 +333,22 @@ CONF_EV_PLUG_REMINDER_PEOPLE = "ev_plug_reminder_people"  # persons whose phones
 # departures from a calendar: an event (with the word, when set) is a departure this many minutes before its start
 CONF_EV_CALENDAR = "ev_calendar"
 CONF_EV_CALENDAR_FILTER = "ev_calendar_filter"
+# an iCalendar feed (https:// or webcal://, e.g. the secret address of a Google, Outlook or iCloud calendar): read by
+# HomeEMS itself, next to or instead of a calendar of Home Assistant. Kept from the dashboard (only whether it is set
+# and its host are shown there: such a link gives access to the calendar)
+CONF_EV_CALENDAR_URL = "ev_calendar_url"
 CONF_EV_CALENDAR_LEAD_MIN = "ev_calendar_lead_min"
 # the event's location: the distance (a zone, coordinates, or an address looked up) sets how much charge the trip needs
 CONF_EV_CALENDAR_DISTANCE = "ev_calendar_distance"
 CONF_EV_CALENDAR_GEOCODE = "ev_calendar_geocode"  # look an address up at OpenStreetMap (sends the location there)
+# when the user gave that consent on the dashboard (ISO time); switching the lookup on there needs it, off removes it
+CONF_EV_CALENDAR_GEOCODE_CONSENT = "ev_calendar_geocode_consent"
 CONF_EV_TRIP_RESERVE_KM = "ev_trip_reserve_km"  # left in the battery on return
 CONF_EV_CONSUMPTION = "ev_consumption"  # kWh per 100 km, while the car's range has taught nothing
+# the charger's settings that can also be changed on the charger tab of the dashboard (reminders and trips)
+TRIP_KEYS = (CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
+             CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN,
+             CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION)
 
 # ---------------------------------------------------------------- appliance subentry
 CONF_ACTUATOR = "actuator"
@@ -597,6 +607,11 @@ DEPARTURE_NONE = "none"
 DEPARTURE_DATE = "date"  # a chosen date and time, days ahead (e.g. a car that stays home a while)
 DEPARTURE_MAX_DAYS = 14  # how far ahead a departure may be chosen
 DEPARTURE_DAYS = [DEPARTURE_NEXT, DEPARTURE_DAY_LATER, DEPARTURE_DATE, DEPARTURE_NONE]
+# the charge target as a state of charge or as a range: km only counts while the car plugged in is known with its
+# state of charge and its range (how far a percent goes)
+TARGET_PERCENT = "percent"
+TARGET_KM = "km"
+TARGET_UNITS = [TARGET_PERCENT, TARGET_KM]
 ATTR_SOC = "soc"
 
 SERVICE_SCHEDULE = "schedule_appliance"

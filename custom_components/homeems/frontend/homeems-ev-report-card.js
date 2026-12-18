@@ -220,7 +220,23 @@ const Engine = (() => {
    *         'interpolated' spread over a longer gap using power/status data
    *         'assumed'      spread over a default window (no supporting data)
    * ------------------------------------------------------------------- */
-  function buildPieces(energy, power, active, opts, issues) {
+  // the increments of a finer meter within [s,e]: only steps of at most `spread` (where it measured closely)
+  function meterSteps(meter, s, e, spread) {
+    const out = [];
+    if (!meter || !meter.length) return out;
+    let prev = null;
+    for (const m of meter) {
+      if (m.v === null) { prev = null; continue; }
+      if (m.t > e + spread) break;
+      if (prev && m.v > prev.v && m.t - prev.t <= spread) {
+        const a = Math.max(prev.t, s), b = Math.min(m.t, e);
+        if (b > a) out.push({ s: a, e: b, kwh: (m.v - prev.v) * (b - a) / (m.t - prev.t) });
+      }
+      prev = m;
+    }
+    return out;
+  }
+  function buildPieces(energy, power, active, opts, issues, meter) {
     const o = Object.assign({}, DEFAULTS, opts);
     const spread = o.max_spread_minutes * MIN;
     const largeGap = o.large_gap_minutes * MIN;
@@ -285,8 +301,11 @@ const Engine = (() => {
         made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
         lastRateKw = d / (gap / 3600000);
       } else {
-        // Large gap. Preference: power history > local charging rate > status mask > assumed.
-        if (power && power.length) {
+        // Large gap. Preference: a finer meter > power history > local charging rate > status mask > assumed.
+        const fine = meterSteps(meter, prev.t, p.t, spread);
+        const fineKwh = fine.reduce((a, x) => a + x.kwh, 0);
+        if (fineKwh > EPS_KWH) made = fine.map(x => ({ s: x.s, e: x.e, kwh: d * x.kwh / fineKwh, kind: 'measured', basis: 'meter' }));
+        if (!made && power && power.length) {
           const ints = powerIntervals(power, o.power_threshold_w, p.t);
           const inside = clipIntervals(ints, prev.t, p.t);
           const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
@@ -318,7 +337,7 @@ const Engine = (() => {
           made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
           if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
             msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
-        } else if (gap > largeGap && d > 0.1 && !hourly) {
+        } else if (gap > largeGap && d > 0.1 && !hourly && made[0].basis !== 'meter') {
           issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
             msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
         }
@@ -411,7 +430,7 @@ const Engine = (() => {
     let r = map.get(q);
     if (!r) { r = { start: q, end: q + Q, kwh: 0, measured_kwh: 0, interpolated_kwh: 0 }; map.set(q, r); }
     r.kwh += kwh;
-    if (kind === 'measured') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;
+    if (kind === 'measured' || kind === 'meter') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;  // meter: timed by a finer meter
     if (kind === 'power') r.by_power_kwh = (r.by_power_kwh || 0) + kwh;
   }
 
@@ -497,7 +516,7 @@ const Engine = (() => {
     } else if (input.power && input.power.length) {
       activity = powerIntervals(input.power, o.power_threshold_w, endT); activitySource = 'power';
     }
-    const pieces = buildPieces(input.energy || [], input.power, activity, o, issues);
+    const pieces = buildPieces(input.energy || [], input.power, activity, o, issues, input.meter);
     let plugged = null;
     if (input.plug && input.plug.some(p => p.v === true)) {
       plugged = boolIntervals(input.plug, endT);
@@ -588,6 +607,9 @@ const Engine = (() => {
     const qsum = fn => included.reduce((a, s) => a + s.quarters.reduce((b, q) => b + fn(q), 0), 0);
     const kwhPriced = qsum(q => (q.cost === null ? 0 : q.kwh));
     const kwhInterp = qsum(q => Math.max(0, Math.min(q.kwh, q.interpolated_kwh || 0)));
+    // of which spread by the measured charging power (readings seconds apart): its timing is measured too
+    const kwhByPower = qsum(q => Math.max(0, Math.min(q.kwh, q.interpolated_kwh || 0, q.by_power_kwh || 0)));
+    const kwhEstimated = Math.max(0, kwhInterp - kwhByPower);
     // Gather severity
     const sessionErrors = included.flatMap(s => s.flags.filter(f => f.level === 'error').map(f => Object.assign({ session: s.id }, f)));
     const level = (issues.some(i => i.level === 'error') || sessionErrors.length) ? 'error'
@@ -604,9 +626,10 @@ const Engine = (() => {
         cost_partial: totalCost,
         avg_price: complete && totalKwh > EPS_KWH ? totalCost / totalKwh : null,
         kwh_priced: kwhPriced,
-        kwh_interpolated: kwhInterp,
+        kwh_interpolated: kwhInterp, kwh_by_power: kwhByPower, kwh_estimated: kwhEstimated,
         price_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, kwhPriced / totalKwh)) : null,
-        measured_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, 1 - kwhInterp / totalKwh)) : null,
+        // the share of the energy whose timing (quarter, price) comes from measurements: a meter or the charging power
+        measured_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, 1 - kwhEstimated / totalKwh)) : null,
         cost_complete: complete,
       },
       issues, quality: level,
@@ -1068,7 +1091,7 @@ const ReportOut = (() => {
     if (t.price_coverage != null && t.price_coverage < 0.9995 && report.tariff.model !== 'fixed')
       parts.push(`a price was known for ${Engine.round(t.price_coverage * 100, 1)}% of the energy (${Engine.round(t.kwh - t.kwh_priced, 3)} kWh without a price; the total cost is a lower bound)`);
     if (t.measured_coverage != null && t.measured_coverage < 0.9995)
-      parts.push(`${Engine.round(t.measured_coverage * 100, 1)}% of the energy was measured directly (${Engine.round(t.kwh_interpolated, 3)} kWh interpolated over meter gaps)`);
+      parts.push(`${Engine.round(t.measured_coverage * 100, 1)}% of the energy was timed by measurements (the meter or the charging power); ${Engine.round(t.kwh_estimated ?? t.kwh_interpolated, 3)} kWh was spread over meter gaps without them`);
     return parts.length ? 'Coverage: ' + parts.join('; ') + '.' : '';
   }
   function fmt(ctx) {
@@ -1722,7 +1745,12 @@ class MidEvChargingReportCard extends HTMLElement {
     const ent = src.entities;
     // a report for one charging tag: that tag's own energy meter counts only its sessions
     const tag = this._s && this._s.tag;
-    if (tag && this._hass && this._hass.states[tag]) ent.energy = tag;
+    if (tag && this._hass && this._hass.states[tag]) {
+      // the tag's meter counts its energy, but often updates only now and then: the charger's own meter (fine
+      // steps) gives when that energy came, so each quarter gets its own energy and price
+      if (ent.energy && ent.energy !== tag && this._hass.states[ent.energy]) ent.meter = ent.energy;
+      ent.energy = tag;
+    }
     return {
       entities: ent, charger: src.charger, chargers: src.chargers, chargerFixed: src.chargerFixed, sourceError: src.error,
       tz: st.timezone || (this._hass && this._hass.config && this._hass.config.time_zone) || Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1829,7 +1857,7 @@ class MidEvChargingReportCard extends HTMLElement {
       entities: Object.assign({}, cfg.entities), model: s.tariff.model };
     sel.period = this._period(sel);
     sel.key = JSON.stringify([sel.mode, sel.year, sel.month, sel.fromDate, sel.fromTime, sel.toDate, sel.toTime, sel.tag, sel.tz,
-      sel.entities.energy, sel.entities.price, sel.entities.power, sel.entities.status]);
+      sel.entities.energy, sel.entities.price, sel.entities.power, sel.entities.status, sel.entities.meter || '']);
     return sel;
   }
   _periodLabel(sel) {
@@ -1877,6 +1905,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (need.price) plan.push(['price', 14, true]);   // a fixed compensation needs no price history
     if (ent.status) plan.push(['status', 14, false]);
     if (ent.power) plan.push(['power', 2, false]);
+    if (ent.meter) plan.push(['meter', 7, false]);
     const token = {}; this._loading = { token, done: 0, total: plan.reduce((a, p) => a + HistoryLoader.chunkCount(from, to, p[1]), 0) };
     if (force) await HistoryLoader.clear();
     if (!live()) return;
@@ -1891,7 +1920,7 @@ class MidEvChargingReportCard extends HTMLElement {
         if (!live()) return;     // superseded: a newer selection or load owns the card now
         // older than the recorder keeps: hourly statistics (no status there; sessions then come from the meter)
         const first = raw[k].reduce((m, r) => Math.min(m, r.lu * 1000), Infinity);
-        if (k !== 'status' && first > from + 3600000) {
+        if (k !== 'status' && k !== 'meter' && first > from + 3600000) {
           const end = Math.min(first, to);
           const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => []);
           if (!live()) return;
@@ -1930,6 +1959,10 @@ class MidEvChargingReportCard extends HTMLElement {
       units[k] = st[ent[k]].attributes.unit_of_measurement || '';
     }
     if (Engine.energyFactor(units.energy) === null) return { fatal: `Energy entity ${ent.energy} has unit "${units.energy}"; expected kWh, Wh or MWh.` };
+    if (ent.meter) {   // the charger's own meter, for when a tag's energy came: only a usable energy meter
+      units.meter = st[ent.meter] ? st[ent.meter].attributes.unit_of_measurement || '' : null;
+      if (units.meter === null || Engine.energyFactor(units.meter) === null) { ent.meter = ''; delete units.meter; }
+    }
     if (ent.power && Engine.powerFactor(units.power) === null) { msgs.push(`Power entity unit "${units.power}" not supported (W or kW); power is ignored.`); ent.power = ''; }
     let priceFactor = null;
     if (need.price) {
@@ -1948,6 +1981,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (!d.raw) return;   // an imported archive: its series are normalised already
     d.energy = Engine.normalizeEnergy((d.raw && d.raw.energy) || [], Engine.energyFactor(u.energy) ?? 1);
     d.power = d.raw && d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
+    d.meter = d.raw && d.raw.meter && d.raw.meter.length ? Engine.normalizeEnergy(d.raw.meter, Engine.energyFactor(u.meter) ?? 1) : null;
     d.status = d.raw && d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
     d.plug = d.raw && d.raw.status ? Engine.normalizePlug(d.raw.status, s.engine.unplugged_states) : null;
     // prices in <currency>/kWh: the unit of each recorded state where known (a sensor can change unit), else the
@@ -1988,7 +2022,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (Engine.requiredSeries(s.tariff.model).price && d.withPrice === false && !s.archive) { this._report = null; this._bound = null; this._load(); return; }
     const pc = Object.assign({}, s.pc);
     if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
-    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc,
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price, meter: d.meter }, period, s.tariff, pc,
       Object.assign({}, s.engine, { stats_until: d.statsUntil || 0 }), s.excluded);
     if (d.statsUntil > period.from) {
       const F = ReportOut.fmt(this._cfg());

@@ -287,7 +287,22 @@ Object.assign(I18N.en, {
   nb_trip: '{c}: trip {v}', nb_trip_km: 'Departure {t} · about {km} km there and back · charges to {s}.',
   nb_trip_nf: 'Departure {t} · location “{l}” not found: charges to the target ({s}).', nb_trip_plain: 'Departure {t} · charges to {s}.',
   nb_month: 'Saved in {m}: {v}', nb_month_b: 'Net cost {n}.', nb_m_bat: 'battery {v}', nb_m_sol: 'solar {v}', nb_m_ev: 'smart charging {v}',
-  c_negative_price: 'Charging on: the price is below zero.', target_km_l: 'Target in km', target_km_note: 'Charges to {s} for {km} km.',
+  unit_pct: 'Percent', unit_km: 'Kilometres',
+  tr_title: 'Reminders and trips', tr_negative: 'Charge on at a price below zero', tr_reminder: 'Reminder to plug in',
+  tr_reminder_on: 'Remind me when the car is not plugged in and the next departure needs a charge', tr_time: 'At', tr_people: 'Also on the phone of',
+  tr_calendar: 'Departures from a calendar', tr_cal: 'Calendar', tr_none: 'None', tr_no_cal: 'No calendar in Home Assistant: use a calendar link.',
+  tr_url: 'Calendar link (iCal)', tr_url_ph: 'https://… or webcal://… (.ics)', tr_url_set: 'Set ({h}): type a new link to replace it', tr_url_clear: 'Remove link',
+  tr_url_about: 'Next to or instead of the calendar of Home Assistant: the address of an .ics calendar, e.g. the secret address of Google, Outlook or iCloud. Keep it private: it gives access to the calendar.',
+  tr_url_removed: 'Link removed: saved with Save.',
+  nb_ical: '{c}: calendar link cannot be read', nb_ical_b: 'HomeEMS cannot read the calendar link ({e}) for an hour now. Check the link in the charger settings; the last departure found is kept meanwhile.',
+  tr_filter: 'Only events with', tr_filter_ph: 'a word, e.g. car (empty: all)', tr_lead: 'Leave before the event',
+  tr_distance: 'Charge for the distance to the location', tr_geocode: 'Addresses', tr_geo_off: 'Only zones of Home Assistant and coordinates are recognised. The distance is computed in Home Assistant itself.',
+  tr_geo_ask: 'Also look addresses up…', tr_geo_title: 'Consent to look addresses up',
+  tr_geo_text: 'To turn the location of an event (for example “Main Street 1, Springfield”) into a place, HomeEMS sends that location text to OpenStreetMap (nominatim.openstreetmap.org), once per address. Nothing else is sent: not your home, not the title or time of the event. The places found are kept in Home Assistant. You can withdraw the consent at any time; they are then removed.',
+  tr_geo_yes: 'I consent', tr_geo_no: 'Cancel', tr_geo_on: 'Addresses are looked up at OpenStreetMap, with your consent{d}.', tr_geo_new: 'Consent given: saved with Save.',
+  tr_geo_revoke: 'Withdraw consent', tr_geo_revoked: 'Consent withdrawn: saved with Save.',
+  tr_reserve: 'Reserve on return', tr_consumption: 'Consumption (until learned)', tr_save: 'Save', tr_saving: 'Saving…',
+  tr_saved: 'Saved: HomeEMS reloads with it.', tr_nothing: 'Nothing changed.', tr_error: 'Not saved: {e}', tr_admin: 'Only an administrator can change this.', c_negative_price: 'Charging on: the price is below zero.', target_km_l: 'Target in km', target_km_note: 'Charges to {s} for {km} km.',
   trip_l: 'Calendar trip', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
   rp_ev: 'Smart charging', rp_ev_n: '{n} sessions · {k} · against charging at once',
 });
@@ -302,7 +317,22 @@ Object.assign(I18N.nl, {
   nb_trip: '{c}: rit {v}', nb_trip_km: 'Vertrek {t} · ca. {km} km heen en terug · laadt tot {s}.',
   nb_trip_nf: 'Vertrek {t} · locatie “{l}” niet gevonden: laadt tot het doel ({s}).', nb_trip_plain: 'Vertrek {t} · laadt tot {s}.',
   nb_month: 'Bespaard in {m}: {v}', nb_month_b: 'Netto kosten {n}.', nb_m_bat: 'accu {v}', nb_m_sol: 'zon {v}', nb_m_ev: 'slim laden {v}',
-  c_negative_price: 'Doorladen: de prijs is onder nul.', target_km_l: 'Laaddoel in km', target_km_note: 'Laadt tot {s} voor {km} km.',
+  unit_pct: 'Procent', unit_km: 'Kilometers',
+  tr_title: 'Herinneringen en ritten', tr_negative: 'Doorladen bij een prijs onder nul', tr_reminder: 'Herinnering om de stekker in te steken',
+  tr_reminder_on: 'Herinner me als de auto niet aangesloten is en het volgende vertrek lading nodig heeft', tr_time: 'Om', tr_people: 'Ook op de telefoon van',
+  tr_calendar: 'Vertrektijden uit een agenda', tr_cal: 'Agenda', tr_none: 'Geen', tr_no_cal: 'Geen agenda in Home Assistant: gebruik een agenda-link.',
+  tr_url: 'Agenda-link (iCal)', tr_url_ph: 'https://… of webcal://… (.ics)', tr_url_set: 'Ingesteld ({h}): typ een nieuwe link om te vervangen', tr_url_clear: 'Link verwijderen',
+  tr_url_about: 'Naast of in plaats van de agenda van Home Assistant: het adres van een .ics-agenda, bijv. het geheime adres van Google, Outlook of iCloud. Houd het privé: het geeft toegang tot de agenda.',
+  tr_url_removed: 'Link verwijderd: wordt bewaard met Opslaan.',
+  nb_ical: '{c}: agenda-link niet te lezen', nb_ical_b: 'HomeEMS kan de agenda-link al een uur niet lezen ({e}). Controleer de link bij de instellingen van de laadpaal; het laatst gevonden vertrek blijft zolang staan.',
+  tr_filter: 'Alleen afspraken met', tr_filter_ph: 'een woord, bijv. auto (leeg: alle)', tr_lead: 'Vertrekken voor de afspraak',
+  tr_distance: 'Laden voor de afstand naar de locatie', tr_geocode: 'Adressen', tr_geo_off: 'Alleen zones uit Home Assistant en coördinaten worden herkend. De afstand wordt in Home Assistant zelf berekend.',
+  tr_geo_ask: 'Ook adressen opzoeken…', tr_geo_title: 'Toestemming om adressen op te zoeken',
+  tr_geo_text: 'Om de locatie van een afspraak (bijv. “Stationsplein 1, Utrecht”) om te zetten naar een plaats, stuurt HomeEMS die locatietekst naar OpenStreetMap (nominatim.openstreetmap.org), één keer per adres. Verder gaat er niets heen: niet je thuisadres, niet de titel of tijd van de afspraak. De gevonden plaatsen blijven in Home Assistant. Je kunt de toestemming altijd intrekken; dan worden ze gewist.',
+  tr_geo_yes: 'Ik geef toestemming', tr_geo_no: 'Annuleren', tr_geo_on: 'Adressen worden opgezocht bij OpenStreetMap, met je toestemming{d}.', tr_geo_new: 'Toestemming gegeven: wordt bewaard met Opslaan.',
+  tr_geo_revoke: 'Toestemming intrekken', tr_geo_revoked: 'Toestemming ingetrokken: wordt bewaard met Opslaan.',
+  tr_reserve: 'Reserve bij terugkomst', tr_consumption: 'Verbruik (tot het geleerd is)', tr_save: 'Opslaan', tr_saving: 'Opslaan…',
+  tr_saved: 'Opgeslagen: HomeEMS laadt opnieuw.', tr_nothing: 'Niets gewijzigd.', tr_error: 'Niet opgeslagen: {e}', tr_admin: 'Alleen een beheerder kan dit wijzigen.', c_negative_price: 'Doorladen: de prijs is onder nul.', target_km_l: 'Laaddoel in km', target_km_note: 'Laadt tot {s} voor {km} km.',
   trip_l: 'Rit uit agenda', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
   rp_ev: 'Slim laden', rp_ev_n: '{n} sessies · {k} · t.o.v. direct laden',
 });
@@ -2702,9 +2732,20 @@ function chargerPlanChart(c, d, f, sys, dark, hours) {
     <svg viewBox="0 0 ${W} ${H}" data-own-scale role="img" aria-label="${esc(f.s('pc_title'))}">${out.join('')}</svg><div class="evtip"></div>${key}</div>`;
 }
 
+const TRIP_CSS = `
+  .tr{display:flex;flex-direction:column;gap:6px;font-size:.92em}
+  .tr-h{font-weight:600;margin-top:8px}
+  .tr-c{display:flex;gap:8px;align-items:flex-start;cursor:pointer;line-height:1.35}
+  .tr-c input{margin-top:2px;flex:none}
+  .tr-p{display:flex;flex-direction:column;gap:4px;padding-left:4px} .tr-p small{color:var(--secondary-text-color)}
+  .tr select,.tr input[type=text],.tr input[type=url],.tr input[type=number],.tr input[type=time]{font:inherit;color:inherit;background:var(--secondary-background-color);border:none;border-radius:8px;padding:5px 8px;max-width:220px}
+  .tr input[type=number]{width:70px} .tr-n{white-space:nowrap}
+  .tr-a{display:flex;align-items:center;gap:10px;margin-top:6px}
+  .tr-g{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;background:var(--secondary-background-color);line-height:1.4}
+`;
 class HomeEMSChargerCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 72, mode: 'box' } } }] }); }
-  get css() { return super.css + EV_CSS + EV_DEV_CSS; }
+  get css() { return super.css + EV_CSS + EV_DEV_CSS + TRIP_CSS; }
   body(d, f) {
     const c = pickDevice(d.chargers || [], this._config), sys = EV_SYS[this.dark ? 'dark' : 'light'];
     if (!c) return this._head(f.s('k_charger')) + this._missing(f);
@@ -2729,15 +2770,19 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     const tagRow = c.tag_entity && c.connected ? row(f.s('tag_l'), esc(c.tag ? `${c.tag} · ${c.tag_car || f.s('tag_free')}` : f.s('tag_none')))
       + (c.tag && !c.tag_car ? `<div class="note">${esc(f.s('tag_hint'))}</div>` : '') : '';
     const day = Optim.pick(e.ev_departure_day, c.departure_day || 'next');
+    // the target as % or km: the choice only once the car plugged in is known with its state of charge and range
+    const kmOn = !!(c.km_ready && e.ev_target_unit && e.ev_target_km);
+    const unit = kmOn ? Optim.pick(e.ev_target_unit, c.target_unit || 'percent') : 'percent';
     const depNote = day === 'none' ? f.s('dep_none_l') : c.departure ? f.s('dep_at', { t: f.when(c.departure, d.now) }) : '';
     // a car without a state of charge sensor: enter it by hand (a dialog)
     const socEnt = c.car_id ? ((d.entities || {})[c.car_id] || {}).vehicle_manual_soc : e.ev_manual_soc;
     const socRow = socEnt && c.connected ? row(f.s('soc_l'), `<span class="socv">${esc(c.soc != null ? f.pct(c.soc) + (c.soc_manual ? ' · ' + f.s('soc_manual') : '') : f.s('soc_unknown_s'))}</span>
       <button class="btn socbtn" data-act="socdlg|${socEnt}|${c.soc ?? ''}|${esc(c.car || c.name)}">${esc(f.s(c.soc != null ? 'soc_change' : 'soc_enter'))}</button>`) : '';
     const goal = `<div class="grp">${cars}${tagRow}${socRow}
-      ${row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
-      ${e.ev_target_km && c.km_per_pct ? row(f.s('target_km_l'), this._stepper(c.target_km ? `${f._n0.format(c.target_km)} km` : f.s('ev_off'), `num|${e.ev_target_km}|${c.target_km || 0}|10|0|1500`, v => v ? `${f._n0.format(v)} km` : f.s('ev_off'))) : ''}
-      ${c.target_km && c.goal_soc != null ? `<div class="note">${esc(f.s('target_km_note', { s: f.pct(c.goal_soc), km: f._n0.format(c.target_km) }))}</div>` : ''}
+      ${kmOn ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['percent', f.s('unit_pct')], ['km', f.s('unit_km')]], unit, `select|${e.ev_target_unit}`)}</div>` : ''}
+      ${unit === 'km' && kmOn ? row(f.s('target_km_l'), this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`))
+        : row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
+      ${unit === 'km' && kmOn && c.target_km && c.goal_soc != null ? `<div class="note">${esc(f.s('target_km_note', { s: f.pct(c.goal_soc), km: f._n0.format(c.target_km) }))}</div>` : ''}
       ${c.trip ? row(f.s('trip_l'), esc(c.trip.km && c.trip.soc != null ? f.s('trip_v_km', { t: f.when(c.trip.at, d.now), v: c.trip.title || '', km: f._n0.format(c.trip.km), s: f.pct(c.trip.soc) }) : f.s('trip_v', { t: f.when(c.trip.at, d.now), v: c.trip.title || '' }))) : ''}
       ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`)) : ''}
       ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
@@ -2862,7 +2907,111 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     if (c.connected && c.session_kwh != null) rows.push(this._row(f.s('session_kwh'), esc(`${f.n1(c.session_kwh)} kWh`)));
     rows.push(this._row(f.s('bat_helps'), esc(f.s(c.battery_helps ? 'ev_yes' : 'ev_no'))));
     rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('ev_settings_about'))}</div>`);
+    rows.push(this._tripsHtml(c, f));
     return rows.join('');
+  }
+  // looking addresses up sends the location of an event to OpenStreetMap: only after the user's explicit consent,
+  // asked with what is sent and where; withdrawn with one button
+  _geoHtml(c, t, f, admin) {
+    const dr = (this._tripDraft || {})[c.id] || {}, asking = (this._geoAsk || {})[c.id];
+    let body;
+    if (t.ev_calendar_geocode) {
+      const when = t.ev_calendar_geocode_consent && !('ev_calendar_geocode' in dr)
+        ? ' (' + new Date(t.ev_calendar_geocode_consent).toLocaleDateString(f.lang) + ')' : '';
+      body = `<div class="note">${esc(dr.ev_calendar_geocode ? f.s('tr_geo_new') : f.s('tr_geo_on', { d: when }))}</div>`
+        + (admin ? `<div><button class="btn" data-geo-revoke="${esc(c.id)}">${esc(f.s('tr_geo_revoke'))}</button></div>` : '');
+    } else if (asking) {
+      body = `<div class="tr-g"><b>${esc(f.s('tr_geo_title'))}</b><div>${esc(f.s('tr_geo_text'))}</div>
+        <div class="tr-a"><button class="btn" data-geo-yes="${esc(c.id)}">${esc(f.s('tr_geo_yes'))}</button><button class="btn" data-geo-no="${esc(c.id)}">${esc(f.s('tr_geo_no'))}</button></div></div>`;
+    } else {
+      body = `<div class="note">${esc(dr.ev_calendar_geocode === false ? f.s('tr_geo_revoked') : f.s('tr_geo_off'))}</div>`
+        + (admin ? `<div><button class="btn" data-geo-ask="${esc(c.id)}">${esc(f.s('tr_geo_ask'))}</button></div>` : '');
+    }
+    return `<div class="tr-p"><small>${esc(f.s('tr_geocode'))}</small>${body}</div>`;
+  }
+  // reminders and trips: settings of the charger, saved at once with one button (HomeEMS reloads with them)
+  _tripsHtml(c, f) {
+    if (!c.trips_conf || !this._hass) return '';
+    const t = Object.assign({}, c.trips_conf, ((this._tripDraft || {})[c.id]) || {});
+    const admin = !this._hass.user || this._hass.user.is_admin;
+    const st = this._hass.states || {}, name = id => (st[id] && st[id].attributes.friendly_name) || id;
+    const ids = dom => Object.keys(st).filter(k => k.startsWith(dom + '.')).sort((a, b) => name(a).localeCompare(name(b)));
+    const dis = admin ? '' : ' disabled';
+    const chk = (k, label) => `<label class="tr-c"><input type="checkbox" data-trip="${k}"${t[k] ? ' checked' : ''}${dis}> ${esc(label)}</label>`;
+    const num = (k, label, lo, hi, step, unit) => this._row(label, `<span class="tr-n"><input type="number" data-trip="${k}" min="${lo}" max="${hi}" step="${step}" value="${esc(t[k] ?? '')}"${dis}> ${esc(unit)}</span>`);
+    const people = ids('person'), cals = ids('calendar'), chosen = t.ev_plug_reminder_people || [];
+    const cal = t.ev_calendar || '', dr = ((this._tripDraft || {})[c.id]) || {};
+    // the link itself is never shown (it gives access to the calendar): only that it is set, and its host
+    const urlHost = t.ev_calendar_url_host, urlSet = !!urlHost && dr.ev_calendar_url !== '';
+    const urlOn = urlSet || !!dr.ev_calendar_url;
+    const calSel = `<select data-trip="ev_calendar"${dis}><option value="">${esc(f.s('tr_none'))}</option>${cals.map(id => `<option value="${esc(id)}"${id === cal ? ' selected' : ''}>${esc(name(id))}</option>`).join('')}</select>`;
+    const msg = (this._tripMsg || {})[c.id];
+    return `<div class="gh" style="margin-top:12px">${esc(f.s('tr_title'))}</div><div class="tr">
+      ${chk('ev_negative_charge', f.s('tr_negative'))}
+      <div class="tr-h">${esc(f.s('tr_reminder'))}</div>
+      ${chk('ev_plug_reminder', f.s('tr_reminder_on'))}
+      ${t.ev_plug_reminder ? this._row(f.s('tr_time'), `<input type="time" data-trip="ev_plug_reminder_time" value="${esc(String(t.ev_plug_reminder_time || '21:00').slice(0, 5))}"${dis}>`)
+        + (people.length ? `<div class="tr-p"><small>${esc(f.s('tr_people'))}</small>${people.map(id => `<label class="tr-c"><input type="checkbox" data-trip-person="${esc(id)}"${chosen.includes(id) ? ' checked' : ''}${dis}> ${esc(name(id))}</label>`).join('')}</div>` : '') : ''}
+      <div class="tr-h">${esc(f.s('tr_calendar'))}</div>
+      ${cals.length ? this._row(f.s('tr_cal'), calSel) : `<div class="note">${esc(f.s('tr_no_cal'))}</div>`}
+      ${this._row(f.s('tr_url'), `<input type="url" data-trip="ev_calendar_url" value="${esc(dr.ev_calendar_url || '')}" placeholder="${esc(urlSet ? f.s('tr_url_set', { h: urlHost }) : f.s('tr_url_ph'))}"${dis}>`)}
+      <div class="tr-p"><small>${esc(dr.ev_calendar_url === '' ? f.s('tr_url_removed') : f.s('tr_url_about'))}</small>${urlSet && admin ? `<div><button class="btn" data-url-clear="${esc(c.id)}">${esc(f.s('tr_url_clear'))}</button></div>` : ''}</div>
+      ${cal || urlOn ? this._row(f.s('tr_filter'), `<input type="text" data-trip="ev_calendar_filter" value="${esc(t.ev_calendar_filter || '')}" placeholder="${esc(f.s('tr_filter_ph'))}"${dis}>`)
+        + num('ev_calendar_lead_min', f.s('tr_lead'), 0, 240, 5, 'min')
+        + chk('ev_calendar_distance', f.s('tr_distance'))
+        + (t.ev_calendar_distance ? this._geoHtml(c, t, f, admin) + num('ev_trip_reserve_km', f.s('tr_reserve'), 0, 500, 5, 'km')
+          + num('ev_consumption', f.s('tr_consumption'), 5, 50, 0.5, 'kWh/100 km') : '') : ''}
+      ${admin ? `<div class="tr-a"><button class="btn" data-trips-save="${esc(c.id)}"${this._tripBusy ? ' disabled' : ''}>${esc(f.s(this._tripBusy ? 'tr_saving' : 'tr_save'))}</button>${msg ? `<span class="note">${esc(msg)}</span>` : ''}</div>`
+        : `<div class="note">${esc(f.s('tr_admin'))}</div>`}
+    </div>`;
+  }
+  afterRender() {
+    super.afterRender();
+    const root = this.shadowRoot, d = this.data;
+    const draft = id => { this._tripDraft = this._tripDraft || {}; return (this._tripDraft[id] = this._tripDraft[id] || {}); };
+    const charger = el => { const sec = el.closest('.tr'); const b = sec && sec.querySelector('[data-trips-save]'); return b ? b.dataset.tripsSave : null; };
+    root.querySelectorAll('.tr [data-trip], .tr [data-trip-person]').forEach(el => el.addEventListener('change', () => {
+      const id = charger(el) || ((d && d.chargers && d.chargers[0]) || {}).id;
+      if (!id) return;
+      const ch = ((d && d.chargers) || []).find(x => x.id === id) || {}, dr = draft(id);
+      if (el.dataset.tripPerson) {
+        const cur = new Set(dr.ev_plug_reminder_people || (ch.trips_conf || {}).ev_plug_reminder_people || []);
+        el.checked ? cur.add(el.dataset.tripPerson) : cur.delete(el.dataset.tripPerson);
+        dr.ev_plug_reminder_people = [...cur];
+      } else {
+        const k = el.dataset.trip;
+        dr[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value))
+          : el.type === 'time' ? (el.value ? el.value + ':00' : null) : el.value;
+      }
+      (this._tripMsg || {})[id] = '';
+      if (el.type === 'checkbox' || el.type === 'url' || el.tagName === 'SELECT') this.rerender(); // fields that show or hide others
+    }));
+    // consent to look addresses up: asked, given, or withdrawn (all saved with Save)
+    const geo = (attr, fn) => root.querySelectorAll(`[${attr}]`).forEach(b => b.addEventListener('click', () => {
+      const id = b.getAttribute(attr); this._geoAsk = this._geoAsk || {}; fn(id, draft(id)); (this._tripMsg || {})[id] = ''; this.rerender();
+    }));
+    geo('data-url-clear', (id, dr) => { dr.ev_calendar_url = ''; });
+    geo('data-geo-ask', id => { this._geoAsk[id] = true; });
+    geo('data-geo-no', id => { this._geoAsk[id] = false; });
+    geo('data-geo-yes', (id, dr) => { this._geoAsk[id] = false; dr.ev_calendar_geocode = true; dr._consent = true; });
+    geo('data-geo-revoke', (id, dr) => { dr.ev_calendar_geocode = false; delete dr._consent; });
+    root.querySelectorAll('[data-trips-save]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.tripsSave, values = Object.assign({}, (this._tripDraft || {})[id] || {});
+      const consent = !!values._consent; delete values._consent;
+      for (const k of Object.keys(values)) if (values[k] === null) delete values[k];
+      const f = new Fmt(this._hass, d);
+      this._tripMsg = this._tripMsg || {};
+      if (!Object.keys(values).length) { this._tripMsg[id] = f.s('tr_nothing'); this.rerender(); return; }
+      this._tripBusy = true; this.rerender();
+      try {
+        await this._hass.callWS({ type: 'homeems/charger_trips', charger_id: id, values, ...(consent ? { consent: true } : {}),
+          ...(this.entryId ? { entry_id: this.entryId } : {}) });
+        delete this._tripDraft[id];
+        this._tripMsg[id] = f.s('tr_saved');
+      } catch (err) {
+        this._tripMsg[id] = f.s('tr_error', { e: (err && (err.message || err.code)) || String(err) });
+      } finally { this._tripBusy = false; this.rerender(); }
+    }));
   }
 }
 
@@ -4939,6 +5088,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
           x.cars && x.cars.length ? f.s('nb_soon_cars', { v: names(x.cars) }) : ''].filter(Boolean).join(' ')];
       case 'plug': return [f.s('nb_plug', { c: x.charger || '' }), f.s('nb_plug_b', { t: f.when(x.at * 1000, now), k: f.n1(x.kwh),
         x: x.trip ? f.s('nb_plug_trip', { v: x.trip }) : '' })];
+      case 'ical': return [f.s('nb_ical', { c: x.charger || '' }), f.s('nb_ical_b', { e: x.error || '?' })];
       case 'trip': {
         const t = f.when(x.at * 1000, now), s = f.pct(x.soc);
         return [f.s('nb_trip', { c: x.charger || '', v: x.title || '' }), x.km ? f.s('nb_trip_km', { t, km: f._n0.format(x.km), s })

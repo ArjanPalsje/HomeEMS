@@ -49,23 +49,40 @@ async def test_a_price_below_zero_charges_the_car_on(hass: HomeAssistant, freeze
 
 
 async def test_the_target_in_km(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The target as a range counts only while the car plugged in is known with its state of charge and range."""
     from custom_components.homeems.websocket import plan_payload
 
     e = _entry(hass, ev_consumption=20.0)
     await _setup(hass, e, freezer)
-    assert _entity(hass, "ev_target_km")
+    assert _entity(hass, "ev_target_km") and _entity(hass, "ev_target_unit")
     rt = e.runtime_data
     ch = next(iter(rt.chargers.values()))
-    # 50 kWh at 20 kWh per 100 km: 2.5 km per percent, until the car's range teaches otherwise
-    assert ch.km_per_pct() == pytest.approx(2.5)
     ch.target_soc = 80
-    assert ch.goal_soc == 80
-    ch.target_km = 150
-    assert ch.goal_soc == pytest.approx(60.0)
-    ch.range.reading(200, 50)  # the car: 200 km at 50 %
-    assert ch.goal_soc == pytest.approx(37.5)
+    ch.connected = True
+    ch.soc.manual(time.time(), 50)
+    # no range known yet: km cannot be turned into a percentage, the percentage counts
+    assert not rt.km_ready(ch)
+    ch.range.reading(200, 50)  # the car: 200 km at 50 %, 4 km per percent
+    assert rt.km_ready(ch)
+    # switching to km starts from what the percentage gives (80 % x 4 km)
+    rt.update_charger(ch.subentry_id, target_unit="km")
+    assert ch.target_unit == "km" and ch.target_km == 320
+    ch.km_ready = rt.km_ready(ch)
+    rt.update_charger(ch.subentry_id, target_km=180)
+    assert ch.goal_soc == pytest.approx(45.0)
     c = plan_payload(rt)["chargers"][0]
-    assert c["goal_soc"] == pytest.approx(37.5) and c["target_km"] == 150 and c["km_per_pct"] == 4.0
+    assert c["km_ready"] and c["target_unit"] == "km" and c["goal_soc"] == pytest.approx(45.0) and c["km_per_pct"] == 4.0
+    # unplugged (or a car not known): back to the percentage, the km is not shown
+    ch.connected = False
+    ch.km_ready = rt.km_ready(ch)
+    assert ch.goal_soc == 80
+    c = plan_payload(rt)["chargers"][0]
+    assert not c["km_ready"] and c["km_per_pct"] is None and c["range_target_km"] is None
+    # in percent: the km set does not count
+    ch.connected = True
+    ch.km_ready = rt.km_ready(ch)
+    rt.update_charger(ch.subentry_id, target_unit="percent")
+    assert ch.goal_soc == 80
 
 
 async def test_a_trip_from_the_calendar(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -172,3 +189,119 @@ async def test_what_smart_charging_saved(hass: HomeAssistant, freezer: FrozenDat
     rt._month_notice(time.time())
     n = rt.notices.items.get(f"month_{day.year}-{day.month:02d}")
     assert n is not None and n["params"]["evsav"] == pytest.approx(m["evsav"])
+
+
+async def test_reminders_and_trips_set_on_the_charger_tab(hass: HomeAssistant, freezer: FrozenDateTimeFactory,
+                                                          hass_ws_client) -> None:
+    """The charger tab saves the calendar and the reminder in the charger's settings; wrong values are refused."""
+    from custom_components.homeems.websocket import plan_payload
+
+    from homeassistant.setup import async_setup_component
+
+    from test_init import _set_states
+
+    assert await async_setup_component(hass, "http", {})
+    e = _entry(hass)
+    # the sign-in tokens are made at the real time: keep the clock there (no jump to a fixed day)
+    _set_states(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    rt = e.runtime_data
+    sid = next(iter(rt.chargers))
+    conf = plan_payload(rt)["chargers"][0]["trips_conf"]
+    assert conf["ev_calendar"] is None and conf["ev_plug_reminder"] is False and conf["ev_calendar_lead_min"] == 15.0
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "homeems/charger_trips", "charger_id": sid,
+                            "values": {"ev_calendar": "light.kitchen"}})
+    assert not (await client.receive_json())["success"]
+    await client.send_json({"id": 2, "type": "homeems/charger_trips", "charger_id": sid,
+                            "values": {"ev_calendar": "calendar.trips", "ev_calendar_filter": "auto",
+                                       "ev_plug_reminder": True, "ev_plug_reminder_time": "21:30",
+                                       "ev_plug_reminder_people": ["person.me"], "ev_calendar_lead_min": 20}})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    data = e.subentries[sid].data
+    assert data["ev_calendar"] == "calendar.trips" and data["ev_calendar_filter"] == "auto"
+    assert data["ev_plug_reminder_time"] == "21:30:00" and data["ev_plug_reminder_people"] == ["person.me"]
+    assert data["ev_calendar_lead_min"] == 20.0 and data["charger_power_entity"] == CHARGER["charger_power_entity"]
+    # emptied: the setting is gone
+    e.runtime_data.set_charger_trips(sid, {"ev_calendar": "", "ev_calendar_filter": ""})
+    await hass.async_block_till_done()
+    assert "ev_calendar" not in e.subentries[sid].data and "ev_calendar_filter" not in e.subentries[sid].data
+    # looking addresses up sends the location to OpenStreetMap: refused without the user's consent
+    await client.send_json({"id": 3, "type": "homeems/charger_trips", "charger_id": sid,
+                            "values": {"ev_calendar_distance": True, "ev_calendar_geocode": True}})
+    res = await client.receive_json()
+    assert not res["success"] and res["error"]["code"] == "consent_required"
+    assert "ev_calendar_geocode" not in e.subentries[sid].data
+    await client.send_json({"id": 4, "type": "homeems/charger_trips", "charger_id": sid,
+                            "values": {"ev_calendar_distance": True, "ev_calendar_geocode": True}, "consent": True})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    data = e.subentries[sid].data
+    assert data["ev_calendar_geocode"] is True and data["ev_calendar_geocode_consent"]
+    rt = e.runtime_data
+    assert plan_payload(rt)["chargers"][0]["trips_conf"]["ev_calendar_geocode_consent"] == data["ev_calendar_geocode_consent"]
+    # withdrawn: the consent and the addresses looked up are gone
+    rt._geo = {"stationsplein 1, utrecht": [52.09, 5.11]}
+    rt.set_charger_trips(sid, {"ev_calendar_geocode": False})
+    assert rt._geo == {}
+    await hass.async_block_till_done()
+    data = e.subentries[sid].data
+    assert "ev_calendar_geocode" not in data and "ev_calendar_geocode_consent" not in data
+    assert e.runtime_data._geo == {}
+    # a calendar link: only http(s) and webcal; empty removes it
+    await client.send_json({"id": 5, "type": "homeems/charger_trips", "charger_id": sid,
+                            "values": {"ev_calendar_url": "file:///etc/passwd"}})
+    assert not (await client.receive_json())["success"]
+    await client.send_json({"id": 6, "type": "homeems/charger_trips", "charger_id": sid,
+                            "values": {"ev_calendar_url": "webcal://p01-caldav.icloud.com/published/2/abc"}})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert e.subentries[sid].data["ev_calendar_url"] == "webcal://p01-caldav.icloud.com/published/2/abc"
+    e.runtime_data.set_charger_trips(sid, {"ev_calendar_url": ""})
+    await hass.async_block_till_done()
+    assert "ev_calendar_url" not in e.subentries[sid].data
+
+
+async def test_a_trip_from_an_ical_link(hass: HomeAssistant, freezer: FrozenDateTimeFactory, aioclient_mock) -> None:
+    """A calendar link (.ics, webcal://) is read by HomeEMS itself: a weekly event gives the departure; a link that
+    cannot be read keeps the trip and gives a notice after an hour."""
+    from custom_components.homeems.websocket import plan_payload
+
+    e = _entry(hass, ev_calendar_url="webcal://cal.example.org/private-abc/basic.ics", ev_calendar_lead_min=30)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    first = (dt_util.now() + timedelta(hours=3)).replace(second=0, microsecond=0) - timedelta(weeks=2)
+    tz = str(dt_util.get_default_time_zone())
+    feed = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:w\r\n"
+            f"DTSTART;TZID={tz}:{first:%Y%m%dT%H%M%S}\r\nDURATION:PT1H\r\nRRULE:FREQ=WEEKLY\r\n"
+            "SUMMARY:Training\r\nLOCATION:Sporthal\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    aioclient_mock.get("https://cal.example.org/private-abc/basic.ics", text=feed)
+    now = time.time()
+    ch.trip_checked = 0.0
+    await rt._refresh_trips(now)
+    assert ch.trip is not None and ch.trip["title"] == "Training"
+    assert ch.trip["start"] == pytest.approx((first + timedelta(weeks=2)).timestamp())
+    assert rt.charger_deadline(ch, now) == pytest.approx(ch.trip["start"] - 1800)
+    # the link itself is not sent to the dashboard: only its host
+    conf = plan_payload(rt)["chargers"][0]["trips_conf"]
+    assert conf["ev_calendar_url"] is None and conf["ev_calendar_url_host"] == "cal.example.org"
+    # unreadable: the trip stays; after an hour a notice
+    aioclient_mock.clear_requests()
+    aioclient_mock.get("https://cal.example.org/private-abc/basic.ics", status=404)
+    trip = ch.trip
+    ch.trip_checked = 0.0
+    await rt._refresh_trips(now + 60)
+    assert ch.trip == trip and not [n for n in rt.notice_list() if n["kind"] == "ical"]
+    ch.trip_checked = 0.0
+    await rt._refresh_trips(now + 3700)
+    bad = [n for n in rt.notice_list() if n["kind"] == "ical"]
+    assert bad and bad[0]["params"]["error"] == "HTTP 404"
+    # readable again: the notice goes
+    aioclient_mock.clear_requests()
+    aioclient_mock.get("https://cal.example.org/private-abc/basic.ics", text=feed)
+    ch.trip_checked = 0.0
+    await rt._refresh_trips(now + 3800)
+    assert not [n for n in rt.notice_list() if n["kind"] == "ical"]

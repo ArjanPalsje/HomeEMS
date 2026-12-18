@@ -311,3 +311,32 @@ test('5-minute statistics: session times to 5 minutes', () => {
   assert.equal(r.sessions[0].start, t0 + M);
   assert.equal(r.sessions[0].end, t0 + 8 * M);
 });
+
+test('Tag meter with long gaps: timed by the charger meter, counted as measured', () => {
+  const s = at(2026, 11, 20, 9, 0);
+  // the tag's meter only reports at s-1h and s+2h (6 kWh); the charger's own meter steps every minute, charging
+  // 10:00-11:00 at 6 kW
+  const energy = [{ t: s - 3600000, v: 10 }, { t: s + 120 * MIN, v: 16 }];
+  const meter = [{ t: s - 3600000, v: 500 }];
+  for (let k = 0; k <= 60; k++) meter.push({ t: s + 60 * MIN + k * MIN, v: 500 + 0.1 * k });
+  meter.push({ t: s + 130 * MIN, v: 506 });
+  const r = E.buildReport({ energy, meter, price: flatPrices(s - 3600000, s + 4 * 3600000, () => 0.3) }, month,
+    { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  const q = r.sessions[0].quarters;
+  assert.deepEqual(Array.from(q, x => x.start), [s + 60 * MIN, s + 75 * MIN, s + 90 * MIN, s + 105 * MIN]);
+  for (const x of q) close(x.kwh, 1.5, 1e-9);
+  close(r.totals.measured_coverage, 1, 1e-9);
+  assert.ok(!r.issues.some(i => i.code === 'gap_interpolated'));
+});
+
+test('Energy spread by the charging power counts as measured; by status only it does not', () => {
+  const s = at(2026, 11, 21, 9, 0);
+  const energy = [{ t: s - 3600000, v: 100 }, { t: s + 60 * MIN, v: 107 }];
+  const power = [{ t: s - 3600000, v: 0 }, { t: s + 30 * MIN, v: 14000 }, { t: s + 60 * MIN, v: 0 }];
+  const price = flatPrices(s - 3600000, s + 7200000, () => 0.3);
+  const byPower = E.buildReport({ energy, power, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  close(byPower.totals.measured_coverage, 1, 1e-9);
+  const status = [{ t: s - 3600000, v: false }, { t: s + 30 * MIN, v: true }, { t: s + 60 * MIN, v: false }];
+  const byStatus = E.buildReport({ energy, status, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  close(byStatus.totals.measured_coverage, 0, 1e-9);
+});

@@ -212,7 +212,23 @@ const Engine = (() => {
    *         'interpolated' spread over a longer gap using power/status data
    *         'assumed'      spread over a default window (no supporting data)
    * ------------------------------------------------------------------- */
-  function buildPieces(energy, power, active, opts, issues) {
+  // the increments of a finer meter within [s,e]: only steps of at most `spread` (where it measured closely)
+  function meterSteps(meter, s, e, spread) {
+    const out = [];
+    if (!meter || !meter.length) return out;
+    let prev = null;
+    for (const m of meter) {
+      if (m.v === null) { prev = null; continue; }
+      if (m.t > e + spread) break;
+      if (prev && m.v > prev.v && m.t - prev.t <= spread) {
+        const a = Math.max(prev.t, s), b = Math.min(m.t, e);
+        if (b > a) out.push({ s: a, e: b, kwh: (m.v - prev.v) * (b - a) / (m.t - prev.t) });
+      }
+      prev = m;
+    }
+    return out;
+  }
+  function buildPieces(energy, power, active, opts, issues, meter) {
     const o = Object.assign({}, DEFAULTS, opts);
     const spread = o.max_spread_minutes * MIN;
     const largeGap = o.large_gap_minutes * MIN;
@@ -277,8 +293,11 @@ const Engine = (() => {
         made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
         lastRateKw = d / (gap / 3600000);
       } else {
-        // Large gap. Preference: power history > local charging rate > status mask > assumed.
-        if (power && power.length) {
+        // Large gap. Preference: a finer meter > power history > local charging rate > status mask > assumed.
+        const fine = meterSteps(meter, prev.t, p.t, spread);
+        const fineKwh = fine.reduce((a, x) => a + x.kwh, 0);
+        if (fineKwh > EPS_KWH) made = fine.map(x => ({ s: x.s, e: x.e, kwh: d * x.kwh / fineKwh, kind: 'measured', basis: 'meter' }));
+        if (!made && power && power.length) {
           const ints = powerIntervals(power, o.power_threshold_w, p.t);
           const inside = clipIntervals(ints, prev.t, p.t);
           const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
@@ -310,7 +329,7 @@ const Engine = (() => {
           made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
           if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
             msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
-        } else if (gap > largeGap && d > 0.1 && !hourly) {
+        } else if (gap > largeGap && d > 0.1 && !hourly && made[0].basis !== 'meter') {
           issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
             msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
         }
@@ -403,7 +422,7 @@ const Engine = (() => {
     let r = map.get(q);
     if (!r) { r = { start: q, end: q + Q, kwh: 0, measured_kwh: 0, interpolated_kwh: 0 }; map.set(q, r); }
     r.kwh += kwh;
-    if (kind === 'measured') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;
+    if (kind === 'measured' || kind === 'meter') r.measured_kwh += kwh; else r.interpolated_kwh += kwh;  // meter: timed by a finer meter
     if (kind === 'power') r.by_power_kwh = (r.by_power_kwh || 0) + kwh;
   }
 
@@ -489,7 +508,7 @@ const Engine = (() => {
     } else if (input.power && input.power.length) {
       activity = powerIntervals(input.power, o.power_threshold_w, endT); activitySource = 'power';
     }
-    const pieces = buildPieces(input.energy || [], input.power, activity, o, issues);
+    const pieces = buildPieces(input.energy || [], input.power, activity, o, issues, input.meter);
     let plugged = null;
     if (input.plug && input.plug.some(p => p.v === true)) {
       plugged = boolIntervals(input.plug, endT);
@@ -580,6 +599,9 @@ const Engine = (() => {
     const qsum = fn => included.reduce((a, s) => a + s.quarters.reduce((b, q) => b + fn(q), 0), 0);
     const kwhPriced = qsum(q => (q.cost === null ? 0 : q.kwh));
     const kwhInterp = qsum(q => Math.max(0, Math.min(q.kwh, q.interpolated_kwh || 0)));
+    // of which spread by the measured charging power (readings seconds apart): its timing is measured too
+    const kwhByPower = qsum(q => Math.max(0, Math.min(q.kwh, q.interpolated_kwh || 0, q.by_power_kwh || 0)));
+    const kwhEstimated = Math.max(0, kwhInterp - kwhByPower);
     // Gather severity
     const sessionErrors = included.flatMap(s => s.flags.filter(f => f.level === 'error').map(f => Object.assign({ session: s.id }, f)));
     const level = (issues.some(i => i.level === 'error') || sessionErrors.length) ? 'error'
@@ -596,9 +618,10 @@ const Engine = (() => {
         cost_partial: totalCost,
         avg_price: complete && totalKwh > EPS_KWH ? totalCost / totalKwh : null,
         kwh_priced: kwhPriced,
-        kwh_interpolated: kwhInterp,
+        kwh_interpolated: kwhInterp, kwh_by_power: kwhByPower, kwh_estimated: kwhEstimated,
         price_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, kwhPriced / totalKwh)) : null,
-        measured_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, 1 - kwhInterp / totalKwh)) : null,
+        // the share of the energy whose timing (quarter, price) comes from measurements: a meter or the charging power
+        measured_coverage: totalKwh > EPS_KWH ? Math.max(0, Math.min(1, 1 - kwhEstimated / totalKwh)) : null,
         cost_complete: complete,
       },
       issues, quality: level,

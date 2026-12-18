@@ -190,7 +190,12 @@ class MidEvChargingReportCard extends HTMLElement {
     const ent = src.entities;
     // a report for one charging tag: that tag's own energy meter counts only its sessions
     const tag = this._s && this._s.tag;
-    if (tag && this._hass && this._hass.states[tag]) ent.energy = tag;
+    if (tag && this._hass && this._hass.states[tag]) {
+      // the tag's meter counts its energy, but often updates only now and then: the charger's own meter (fine
+      // steps) gives when that energy came, so each quarter gets its own energy and price
+      if (ent.energy && ent.energy !== tag && this._hass.states[ent.energy]) ent.meter = ent.energy;
+      ent.energy = tag;
+    }
     return {
       entities: ent, charger: src.charger, chargers: src.chargers, chargerFixed: src.chargerFixed, sourceError: src.error,
       tz: st.timezone || (this._hass && this._hass.config && this._hass.config.time_zone) || Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -297,7 +302,7 @@ class MidEvChargingReportCard extends HTMLElement {
       entities: Object.assign({}, cfg.entities), model: s.tariff.model };
     sel.period = this._period(sel);
     sel.key = JSON.stringify([sel.mode, sel.year, sel.month, sel.fromDate, sel.fromTime, sel.toDate, sel.toTime, sel.tag, sel.tz,
-      sel.entities.energy, sel.entities.price, sel.entities.power, sel.entities.status]);
+      sel.entities.energy, sel.entities.price, sel.entities.power, sel.entities.status, sel.entities.meter || '']);
     return sel;
   }
   _periodLabel(sel) {
@@ -345,6 +350,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (need.price) plan.push(['price', 14, true]);   // a fixed compensation needs no price history
     if (ent.status) plan.push(['status', 14, false]);
     if (ent.power) plan.push(['power', 2, false]);
+    if (ent.meter) plan.push(['meter', 7, false]);
     const token = {}; this._loading = { token, done: 0, total: plan.reduce((a, p) => a + HistoryLoader.chunkCount(from, to, p[1]), 0) };
     if (force) await HistoryLoader.clear();
     if (!live()) return;
@@ -359,7 +365,7 @@ class MidEvChargingReportCard extends HTMLElement {
         if (!live()) return;     // superseded: a newer selection or load owns the card now
         // older than the recorder keeps: hourly statistics (no status there; sessions then come from the meter)
         const first = raw[k].reduce((m, r) => Math.min(m, r.lu * 1000), Infinity);
-        if (k !== 'status' && first > from + 3600000) {
+        if (k !== 'status' && k !== 'meter' && first > from + 3600000) {
           const end = Math.min(first, to);
           const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => []);
           if (!live()) return;
@@ -398,6 +404,10 @@ class MidEvChargingReportCard extends HTMLElement {
       units[k] = st[ent[k]].attributes.unit_of_measurement || '';
     }
     if (Engine.energyFactor(units.energy) === null) return { fatal: `Energy entity ${ent.energy} has unit "${units.energy}"; expected kWh, Wh or MWh.` };
+    if (ent.meter) {   // the charger's own meter, for when a tag's energy came: only a usable energy meter
+      units.meter = st[ent.meter] ? st[ent.meter].attributes.unit_of_measurement || '' : null;
+      if (units.meter === null || Engine.energyFactor(units.meter) === null) { ent.meter = ''; delete units.meter; }
+    }
     if (ent.power && Engine.powerFactor(units.power) === null) { msgs.push(`Power entity unit "${units.power}" not supported (W or kW); power is ignored.`); ent.power = ''; }
     let priceFactor = null;
     if (need.price) {
@@ -416,6 +426,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (!d.raw) return;   // an imported archive: its series are normalised already
     d.energy = Engine.normalizeEnergy((d.raw && d.raw.energy) || [], Engine.energyFactor(u.energy) ?? 1);
     d.power = d.raw && d.raw.power ? Engine.normalizePower(d.raw.power, Engine.powerFactor(u.power) ?? 1) : null;
+    d.meter = d.raw && d.raw.meter && d.raw.meter.length ? Engine.normalizeEnergy(d.raw.meter, Engine.energyFactor(u.meter) ?? 1) : null;
     d.status = d.raw && d.raw.status ? Engine.normalizeStatus(d.raw.status, s.engine.charging_states) : null;
     d.plug = d.raw && d.raw.status ? Engine.normalizePlug(d.raw.status, s.engine.unplugged_states) : null;
     // prices in <currency>/kWh: the unit of each recorded state where known (a sensor can change unit), else the
@@ -456,7 +467,7 @@ class MidEvChargingReportCard extends HTMLElement {
     if (Engine.requiredSeries(s.tariff.model).price && d.withPrice === false && !s.archive) { this._report = null; this._bound = null; this._load(); return; }
     const pc = Object.assign({}, s.pc);
     if (pc.price_type === 'consumer') { pc.vat_included = pc.energy_tax_included = pc.supplier_markup_included = true; }
-    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price }, period, s.tariff, pc,
+    this._report = Engine.buildReport({ energy: d.energy, power: d.power, status: d.status, plug: d.plug, price: d.price, meter: d.meter }, period, s.tariff, pc,
       Object.assign({}, s.engine, { stats_until: d.statsUntil || 0 }), s.excluded);
     if (d.statsUntil > period.from) {
       const F = ReportOut.fmt(this._cfg());

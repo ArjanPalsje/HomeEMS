@@ -6,6 +6,7 @@ HomeEMS entry). Times are epoch milliseconds, powers W, prices per kWh.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -18,7 +19,7 @@ from homeassistant.helpers import entity_registry as er
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
 from .ev_notify import EVENTS as EV_EVENTS
-from .const import DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
 
@@ -123,9 +124,14 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "session_start": _ms(ch.session_start) if ch.connected else None,
             "capacity_kwh": _r(ch.soc.capacity_kwh, 1),  # the car's own sensor when it has one, else as set
             # the range now (estimated with the state of charge between the car's reports) and at the target
-            "range_km": _r(ch.range.at(ch.soc.soc)), "range_target_km": _r(ch.range.at(ch.goal_soc)),
+            "range_km": _r(ch.range.at(ch.soc.soc)), "range_target_km": _r(ch.range.at(ch.goal_soc)) if ch.km_ready else None,
             # what it charges to: the target, as range when set in km, at least what the calendar's next trip needs
-            "goal_soc": _r(ch.goal_soc, 1), "target_km": ch.target_km, "km_per_pct": _r(ch.km_per_pct(), 2),
+            "goal_soc": _r(ch.goal_soc, 1), "target_km": ch.target_km, "target_unit": ch.target_unit,
+            "km_ready": ch.km_ready,
+            # reminders and trips, as set: changed on the dashboard (homeems/charger_trips)
+            "trips_conf": {**{k: ch.conf.get(k, DEFAULTS.get(k)) for k in TRIP_KEYS},
+                           "ev_calendar_url": None, "ev_calendar_url_host": _feed_host(ch.conf.get("ev_calendar_url")),
+                           "ev_calendar_geocode_consent": ch.conf.get("ev_calendar_geocode_consent")}, "km_per_pct": _r(ch.range.per_pct, 2) if ch.km_ready else None,
             "trip": ({"at": _ms(ch.trip["at"]), "title": ch.trip.get("title"), "location": ch.trip.get("location"),
                       "km": ch.trip.get("km"), "found": ch.trip.get("found"), "applies": ch.trip_applies,
                       "soc": _r(ch.trip_soc(), 1)} if ch.trip else None),
@@ -450,6 +456,75 @@ def ws_notice_dismiss(hass: HomeAssistant, connection: websocket_api.ActiveConne
     connection.send_result(msg["id"], {"dismissed": rt.dismiss_notice(msg["notice_id"])})
 
 
+def _clock(value: str) -> str:
+    """A time of day as HH:MM:SS."""
+    parts = str(value).strip().split(":")
+    if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts):
+        raise vol.Invalid("time")
+    h, m, s = (int(p) for p in (parts + ["0"])[:3])
+    if not (0 <= h < 24 and 0 <= m < 60 and 0 <= s < 60):
+        raise vol.Invalid("time")
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def _feed_url(value: str) -> str:
+    """The address of an iCalendar feed: https://, http:// or webcal://."""
+    v = value.strip()
+    if not re.match(r"^(https?|webcal)://[^\s/]+\S*$", v, re.IGNORECASE):
+        raise vol.Invalid("url")
+    return v
+
+
+def _feed_host(value: str | None) -> str | None:
+    """Only the host of a feed: its address gives access to the calendar, so it is not shown to everybody."""
+    if not value:
+        return None
+    m = re.match(r"^[a-z]+://([^/?#]+)", value.strip(), re.IGNORECASE)
+    return m.group(1).rsplit("@", 1)[-1] if m else "?"
+
+
+def _of(domain: str):
+    def check(value: Any) -> str:
+        if not isinstance(value, str) or not value.startswith(domain + "."):
+            raise vol.Invalid(domain)
+        return value
+    return check
+
+
+TRIP_VALUES = vol.Schema({
+    vol.Optional(k): bool for k in TRIP_KEYS if k in (
+        "ev_negative_charge", "ev_plug_reminder", "ev_calendar_distance", "ev_calendar_geocode")
+} | {
+    vol.Optional(CONF_EV_PLUG_REMINDER_TIME): _clock,
+    vol.Optional("ev_plug_reminder_people"): [_of("person")],
+    vol.Optional("ev_calendar"): vol.Any(None, "", _of("calendar")),
+    vol.Optional("ev_calendar_url"): vol.Any(None, "", vol.All(str, vol.Length(max=2000), _feed_url)),
+    vol.Optional("ev_calendar_filter"): vol.All(str, vol.Length(max=100)),
+    vol.Optional(CONF_EV_CALENDAR_LEAD_MIN): vol.All(vol.Coerce(float), vol.Range(min=0, max=240)),
+    vol.Optional(CONF_EV_TRIP_RESERVE_KM): vol.All(vol.Coerce(float), vol.Range(min=0, max=500)),
+    vol.Optional(CONF_EV_CONSUMPTION): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
+})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/charger_trips", vol.Optional("entry_id"): str,
+                                  vol.Required("charger_id"): str, vol.Required("values"): TRIP_VALUES,
+                                  vol.Optional("consent", default=False): bool})
+@callback
+def ws_charger_trips(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Reminders and trips of a charger, set on the charger tab: saved in its settings."""
+    rt = _entry_rt(hass, msg)
+    if rt is None or msg["charger_id"] not in rt.chargers:
+        connection.send_error(msg["id"], "not_found", "No such charger")
+        return
+    try:
+        rt.set_charger_trips(msg["charger_id"], msg["values"], consent=msg["consent"])
+    except ValueError as err:   # looking addresses up without the user's consent
+        connection.send_error(msg["id"], str(err), "Looking addresses up needs your consent")
+        return
+    connection.send_result(msg["id"], {"saved": True})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ev_notify", vol.Optional("entry_id"): str})
 @callback
 def ws_ev_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -519,5 +594,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_response_test)
     websocket_api.async_register_command(hass, ws_ev_notify)
     websocket_api.async_register_command(hass, ws_notice_dismiss)
+    websocket_api.async_register_command(hass, ws_charger_trips)
     websocket_api.async_register_command(hass, ws_ev_tag_people)
     websocket_api.async_register_command(hass, ws_ev_notify_prefs)

@@ -424,7 +424,7 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
         result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
             "name": "Driveway", "current_entity": "number.c", "charger_phases": "1", "min_current_a": 6, "max_current_a": 16,
             "car": {"default_target_soc": 80, "default_departure": "07:00", "ev_solar_priority": False},
-            "switching": {}, "control": {}})
+            "trips": {}, "switching": {}, "control": {}})
     assert result["type"] == "abort", result
     assert entry.subentries[charger.subentry_id].data["ev_capacity_kwh"] == 77
 

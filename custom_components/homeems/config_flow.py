@@ -39,7 +39,7 @@ from .const import (
     CONF_DEVICE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
     CONF_DISCHARGE_POWER, CONF_DURATION_MIN, CONF_ECONOMIC_GATE, CONF_ENABLE_ENTITY,
     CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_ENERGY_TAX, CONF_EV_CAPACITY_KWH,
-    CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
+    CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE, CONF_EV_CALENDAR, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
     CONF_EXPORT_FIXED, CONF_EXPORT_FLOOR_ZERO, CONF_EXPORT_INCLUDE_VAT, CONF_EXPORT_LIMIT_W, CONF_EXPORT_MODE,
     CONF_EXPORT_VALUE_KEY, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FIXED_DUAL, CONF_FIXED_LOW, CONF_FIXED_NORMAL,
     CONF_FUSE_A, CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S,
@@ -556,7 +556,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "switching", "detection", "comfort", "price")
+SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "switching", "detection", "comfort", "price")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -903,7 +903,20 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_DEFAULT_DEPARTURE, c): TIME,
                 **({} if self._has_cars() else {_req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01)}),
                 _req(CONF_EV_SOLAR_PRIORITY, c): BOOL,
+                _req(CONF_EV_NEGATIVE_CHARGE, c): BOOL,
             }, False),
+            ("trips", {
+                _req(CONF_EV_PLUG_REMINDER, c): BOOL,
+                _req(CONF_EV_PLUG_REMINDER_TIME, c): TIME,
+                _opt(CONF_EV_PLUG_REMINDER_PEOPLE, c): _ent(["person"], multiple=True),
+                _opt(CONF_EV_CALENDAR, c): _ent(["calendar"]),
+                _opt(CONF_EV_CALENDAR_FILTER, c): TEXT,
+                _req(CONF_EV_CALENDAR_LEAD_MIN, c): _num(0, 240, 5, "min"),
+                _req(CONF_EV_CALENDAR_DISTANCE, c): BOOL,
+                _req(CONF_EV_CALENDAR_GEOCODE, c): BOOL,
+                _req(CONF_EV_TRIP_RESERVE_KM, c): _num(0, 500, 5, "km"),
+                _req(CONF_EV_CONSUMPTION, c): _num(5, 50, 0.5, "kWh/100 km"),
+            }, True),
             ("switching", {
                 _opt(CONF_ENABLE_ENTITY, c): _ent(["switch", "input_boolean", "select", "input_select"]),
                 _opt(CONF_ENABLE_ON, c): TEXT,

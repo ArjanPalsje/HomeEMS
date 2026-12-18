@@ -19,7 +19,7 @@ from datetime import date, timedelta
 
 MAX_DAYS = 800  # a little over two years: this year and the whole of last year
 KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "ssav", "net", "nimp", "nearn", "nexp", "ncost",
-        "neg_s", "cut_s", "el_s", "gap_s", "nop_s", "nop_imp", "nop_exp")
+        "neg_s", "cut_s", "el_s", "gap_s", "nop_s", "nop_imp", "nop_exp", "evkwh", "evsav", "evn")
 H = 3_600_000.0  # W·s per kWh
 HOUR_KEYS = ("imp", "exp", "sol", "bin", "bout", "use")  # kWh per hour of the day, for the history of a day
 HOUR_COV_KEYS = ("t", "gap")  # seconds measured and not measured per hour (only in profiles kept since coverage)
@@ -124,6 +124,16 @@ class EnergyLedger:
         for sid, w in (devices or {}).items():
             if w and w > 0:
                 d["dev"][sid] = d["dev"].get(sid, 0.0) + w * dt / H
+
+    def add_ev_session(self, day: str, kwh: float, saved: float) -> None:
+        """A charging session that ended on ``day``: its kWh and what smart charging saved against charging at once."""
+        d = self.days.get(day)
+        if d is None:
+            d = self.days[day] = {k: 0.0 for k in KEYS}
+            d["dev"] = {}
+        d["evkwh"] += max(0.0, kwh)
+        d["evsav"] += saved
+        d["evn"] += 1
 
     def _add_hour(self, day: str, hour: int, dt: float, grid_w: float, battery_w: float, solar_w: float | None,
                   devices: dict[str, float] | None, gap_s: float = 0.0, coverage: bool = True) -> None:
@@ -371,7 +381,8 @@ def _battery_energy(d: dict, counters: bool = True) -> dict:
 def _derived(t: dict) -> dict:
     """Net cost, self-sufficiency and the share of the solar energy used at home, and the coverage."""
     t["net_cost"] = t.get("cost", 0.0) - t.get("rev", 0.0)
-    t["tsav"] = t.get("sav", 0.0) + t.get("ssav", 0.0)  # saved in all: battery and solar panels
+    # saved in all: battery, solar panels and charging the car at the right moments
+    t["tsav"] = t.get("sav", 0.0) + t.get("ssav", 0.0) + t.get("evsav", 0.0)
     use, sol, imp, exp = t.get("use", 0.0), t.get("sol", 0.0), t.get("imp", 0.0), t.get("exp", 0.0)
     t["self_suff"] = max(0.0, min(1.0, 1 - imp / use)) if use > 0.05 else None
     t["self_use"] = max(0.0, min(1.0, 1 - exp / sol)) if sol > 0.05 else None

@@ -44,6 +44,9 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
+    CONF_EV_CALENDAR, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE,
+    CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
     DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
@@ -88,7 +91,7 @@ from .debug import DebugMonitor
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.grid_guard import GridGuard
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
-from .core.report import EnergyLedger
+from .core.report import EnergyLedger, month_back
 from .core.battery_plan import BatterySpec
 from .core.sensor_check import BatterySignCheck, ChargerCheck, GridResponseCheck, SetpointCheck
 from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
@@ -100,8 +103,10 @@ from .ev_notify import EvNotifier
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
     CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, ReactionLearners, SessionEnergy,
-    SocEstimator, CarRange, reaction_key, vehicle_tags,
+    SocEstimator, CarRange, immediate_cost, reaction_key, vehicle_tags,
 )
+from .core.notices import NoticeBoard
+from .core import trips as trip_calc
 from .core.grid import GridConnection
 from .core.autoconf import HouseMeterJudge, LagLearner, config_signature
 from . import ownership
@@ -157,6 +162,9 @@ def _minute_medians(samples: list[tuple]) -> tuple[list[list[int] | None], list[
         out.append([round(_wmedian([r[2] for r in rows], w)), round(_wmedian(house, w)), round(_wmedian([r[4] for r in rows], w)),
                     round(_wmedian([r[3] for r in rows], w)), round(_wmedian([r[5] for r in rows], w))])
     return out, counts
+
+
+TRIP_REFRESH_S = 900.0  # how often a charger's calendar is read for the next departure
 
 
 def _f(conf: dict, key: str) -> float:
@@ -302,6 +310,13 @@ class ChargerRuntime:
     own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
     car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
     own_range: CarRange = field(default_factory=CarRange)  # the range of the charger's own car
+    target_km: float = 0.0  # the target as range (km); 0: the target state of charge counts
+    # the next departure from the calendar: {"at", "start", "title", "location", "km" (there and back, or None)}
+    trip: dict | None = None
+    trip_applies: bool = False  # that trip is the departure planned for now: what it needs counts
+    trip_checked: float = 0.0  # when the calendar was last read
+    session_prices: list = field(default_factory=list)  # [(moment, import price)] while plugged in: the savings
+    remind_day: str | None = None  # the day the reminder to plug in was given (once a day)
 
     def __post_init__(self) -> None:
         if self.own_soc is None:
@@ -321,6 +336,30 @@ class ChargerRuntime:
     def phases(self) -> int:
         return int(self.conf.get(CONF_CHARGER_PHASES) or 1)
 
+    def km_per_pct(self) -> float | None:
+        """How far a percent of the battery goes: learned from the car's range, else from the consumption set."""
+        if self.range.per_pct:
+            return self.range.per_pct
+        cons, cap = _f(self.conf, CONF_EV_CONSUMPTION), self.soc.capacity_kwh
+        return cap / cons if cons > 0 and cap > 0 else None
+
+    def trip_soc(self) -> float | None:
+        """The state of charge the calendar's next trip needs (there and back plus the reserve)."""
+        if not self.trip or not self.trip.get("km"):
+            return None
+        return trip_calc.trip_soc(self.trip["km"], _f(self.conf, CONF_EV_TRIP_RESERVE_KM), self.km_per_pct())
+
+    @property
+    def goal_soc(self) -> float:
+        """The state of charge to charge to: the target (as range when set in km), and at least what the trip from
+        the calendar that is the next departure needs."""
+        goal = self.target_soc
+        per = self.km_per_pct()
+        if self.target_km > 0 and per:
+            goal = min(100.0, self.target_km / per)
+        need = self.trip_soc() if self.trip_applies else None
+        return max(goal, need) if need is not None else goal
+
     def energy_needed_kwh(self) -> float:
         soc = self.soc.soc
         cap = self.soc.capacity_kwh  # from the car's own sensor when it has one, else as set
@@ -328,7 +367,7 @@ class ChargerRuntime:
         if soc is None or cap <= 0:
             # without a state of charge: the charge target in kWh, less what this session already charged
             return max(0.0, self.energy_target_kwh - self.session_kwh)
-        return max(0.0, (self.target_soc - soc) / 100 * cap / eff)
+        return max(0.0, (self.goal_soc - soc) / 100 * cap / eff)
 
     @property
     def energy_proof(self) -> str | None:
@@ -668,6 +707,9 @@ class HomeEMSRuntime:
         self.busy: dict | None = None
         self._step_s: dict[str, float] = {}
         self.notifier = EvNotifier(hass)  # push notifications of the chargers, per person and tag
+        self.notices = NoticeBoard()  # short notices for the dashboard (the bell)
+        self._trips_busy = False
+        self._geo: dict[str, list[float] | None] = {}  # addresses looked up: [lat, lon], or None (not found)
         self._price_sig: tuple = ()
         self._replan_requested = True
         self._planning = False
@@ -1138,6 +1180,14 @@ class HomeEMSRuntime:
             self._track_health(now)
             self._update_issues()
             self._net_metering_issue()
+            for step in (self._price_notices, self._plug_reminders, self._month_notice):
+                try:
+                    step(now)
+                except Exception:  # noqa: BLE001 - a notice must never stop the control
+                    _LOGGER.exception("Notice step failed")
+            if not self._trips_busy and any(c.conf.get(CONF_EV_CALENDAR) or c.trip for c in self.chargers.values()):
+                self._trips_busy = True
+                self.hass.async_create_task(self._refresh_trips(now))
 
     def _log_failure(self, key: str, message: str) -> None:
         """Log a failing device with its traceback, once every 10 minutes (it is tried again every tick)."""
@@ -2384,8 +2434,12 @@ class HomeEMSRuntime:
         self, now: float, ch: ChargerRuntime, grid_w: float, phase_i: list[float], battery_w: float
     ) -> None:
         ch.connected = ch.adapter.connected()
+        if not ch.connected and ch.was_connected:
+            self._book_ev_session(now, ch)
+            ch.session_prices = []
         if ch.connected and not ch.was_connected:
             ch.session_kwh = ch.session_cost = ch.session_solar_kwh = 0.0  # a new charging session
+            ch.session_prices = []
             ch.session_energy.start()
             ch.slot_hold = None  # a quarter held is of the session it was given to
             ch.session_start = now
@@ -2434,6 +2488,10 @@ class HomeEMSRuntime:
         by_counter = self._energy_choice(ch.conf, bool(ch.conf.get(CONF_CHARGER_ENERGY))) == ENERGY_COUNTER
         kwh_now = ch.session_energy.update(now, kwh if by_counter else None,
                                            power if not by_counter or kwh is None else None) if ch.connected else 0.0
+        if ch.connected and self.import_price is not None and (
+                not ch.session_prices or ch.session_prices[-1][1] != self.import_price):
+            ch.session_prices.append((now, self.import_price))
+            del ch.session_prices[:-3000]
         if kwh_now > 0:
             ch.session_kwh += kwh_now
             if power:
@@ -2475,7 +2533,7 @@ class HomeEMSRuntime:
         solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
         cur_soc = ch.soc.soc
-        target_reached = (cur_soc >= ch.target_soc - 0.2 if cur_soc is not None
+        target_reached = (cur_soc >= ch.goal_soc - 0.2 if cur_soc is not None
                           else ch.energy_target_kwh > 0 and ch.session_kwh >= ch.energy_target_kwh)
         below_min = cur_soc is not None and ch.min_soc > 0 and cur_soc < ch.min_soc
         # without a state of charge: the first kWh of a session right away
@@ -2494,6 +2552,8 @@ class HomeEMSRuntime:
             wanted, reason = lim.max_current_a, "charge_on"
         elif priority_kwh:
             wanted, reason = lim.max_current_a, "priority_kwh"
+        elif (neg_a := self._ev_negative_a(ch, cur_soc, solar_a)) > 0:
+            wanted, reason = neg_a, "negative_price"
         elif ch.mode == EV_MODE_SOLAR:
             wanted, reason = (0.0, "full") if cur_soc is not None and cur_soc >= 99.5 else (solar_a, "solar")
         elif target_reached:
@@ -2534,6 +2594,32 @@ class HomeEMSRuntime:
                  if own is not None and ch.power_buffer.fresh(now) else None)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a)
         await self._apply_charger(ch, new)
+
+    def _ev_negative_a(self, ch: ChargerRuntime, cur_soc: float | None, solar_a: float) -> float:
+        """The current for charging on at a price below zero, past the target: all it can at an import price below
+        zero (taking is paid for), what would be delivered at an export price below zero; 0: not now."""
+        if not ch.conf.get(CONF_EV_NEGATIVE_CHARGE, True) or not self.conf.get(CONF_NEGATIVE_LOADS, True):
+            return 0.0
+        if cur_soc is not None and cur_soc >= 99.5:
+            return 0.0
+        lim = ch.controller.limits
+        if self.import_price is not None and self.import_price < 0:
+            return lim.max_current_a
+        if self.export_price is not None and self.export_price < 0 and solar_a >= lim.min_current_a:
+            return solar_a
+        return 0.0
+
+    def _book_ev_session(self, now: float, ch: ChargerRuntime) -> None:
+        """A session that ended: what charging at the right moments saved against charging at once at full power."""
+        if ch.session_start is None or ch.session_kwh < 0.5 or not ch.session_prices:
+            return
+        lim = ch.controller.limits
+        max_kw = lim.max_current_a * self._voltage() * ch.phases * self.charger_ratio(ch) / 1000
+        at_once = immediate_cost(ch.session_prices, ch.session_start, ch.session_kwh, max_kw)
+        if at_once is None:
+            return
+        day = dt_util.as_local(dt_util.utc_from_timestamp(now)).date().isoformat()
+        self.ledger.add_ev_session(day, ch.session_kwh, at_once - ch.session_cost)
 
     def _notify_charger(self, now: float, ch: ChargerRuntime) -> None:
         """Push notifications of plugging in, unplugging and power changes, to the persons of the session's tag."""
@@ -3882,7 +3968,14 @@ class HomeEMSRuntime:
         )
 
     def charger_deadline(self, ch: ChargerRuntime, now: float, local_now: datetime | None = None) -> float | None:
-        """When the car must be charged: the next departure time, the day after it, or None (no departure)."""
+        """When the car must be charged: the departure set (the next departure time, the day after it, a date, or
+        none), or the trip from the calendar when that comes first."""
+        base = self._set_deadline(ch, now, local_now)
+        at = ch.trip.get("at") if ch.trip else None
+        ch.trip_applies = at is not None and at > now and (base is None or at <= base + 60)
+        return at if ch.trip_applies else base
+
+    def _set_deadline(self, ch: ChargerRuntime, now: float, local_now: datetime | None = None) -> float | None:
         if ch.departure_day == DEPARTURE_NONE:
             return None
         local_now = local_now or dt_util.as_local(dt_util.utc_from_timestamp(now))  # the moment asked about
@@ -4171,6 +4264,189 @@ class HomeEMSRuntime:
         iso = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).isoformat() if ts else None  # noqa: E731
         return {"next_start": iso(start), "next_end": iso(end), "lowest_import_price": low_imp,
                 "lowest_export_price": low_exp, "solar_limited": self.limiter.state != FREE}
+
+    # ------------------------------------------------------------- notices (the bell on the dashboard)
+    def notice_list(self) -> list[dict]:
+        """What the dashboard shows under the bell: HomeEMS's own notices and its repair notices in Home Assistant."""
+        from homeassistant.helpers import issue_registry as ir
+
+        out = self.notices.active(time.time())
+        for issue in ir.async_get(self.hass).issues.values():
+            if issue.domain != DOMAIN or issue.dismissed_version is not None or not issue.active:
+                continue
+            sev = str(getattr(issue.severity, "value", issue.severity) or "warning")
+            out.append({"id": "issue:" + issue.issue_id, "kind": "issue",
+                        "level": "error" if sev in ("error", "critical") else "warning",
+                        "since": issue.created.timestamp() if issue.created else 0.0, "until": None,
+                        "params": {"key": issue.translation_key or "", **(issue.translation_placeholders or {})}})
+        levels = ("error", "warning", "info")
+        out.sort(key=lambda n: (levels.index(n["level"]), -n["since"]))
+        return out
+
+    def dismiss_notice(self, nid: str) -> bool:
+        if not self.notices.dismiss(nid):
+            return False
+        self._schedule_save()
+        self._notify()
+        return True
+
+    def _price_notices(self, now: float) -> None:
+        """A price below zero now, or coming: what HomeEMS does then."""
+        if self.negative_price_now():
+            self.notices.post("negative_now", "negative_now", now, "info", {
+                "import": self.import_price, "export": self.export_price, "solar_limited": self.limiter.state != FREE,
+                "cars": [ch.name for ch in self.chargers.values() if ch.reason == "negative_price"],
+                "loads": bool(self.conf.get(CONF_NEGATIVE_LOADS, True))})
+        else:
+            self.notices.clear("negative_now")
+        info = self.negative_price_info()
+        start = dt_util.parse_datetime(info["next_start"]) if info.get("next_start") else None
+        if start is not None and start.timestamp() > now:
+            self.notices.post("negative_soon", "negative_soon", now, "info", {
+                "start": info["next_start"], "end": info.get("next_end"), "import": info.get("lowest_import_price"),
+                "export": info.get("lowest_export_price"), "limit": bool(self.conf.get(CONF_PV_LIMIT_ENTITY)),
+                "cars": [ch.name for ch in self.chargers.values() if ch.conf.get(CONF_EV_NEGATIVE_CHARGE, True)]
+                if self.conf.get(CONF_NEGATIVE_LOADS, True) else []},
+                until=start.timestamp(), key=info["next_start"])
+        else:
+            self.notices.clear("negative_soon")
+
+    def _plug_reminders(self, now: float) -> None:
+        """Once a day at the time set: the car is not plugged in while the next departure needs a charge. And the
+        next trip from the calendar, while it is the departure planned for."""
+        local = dt_util.now()
+        today = local.date().isoformat()
+        nl = (self.hass.config.language or "").lower().startswith("nl")
+        for sid, ch in self.chargers.items():
+            deadline = self.charger_deadline(ch, now, local)
+            trip = ch.trip if ch.trip_applies else None
+            if trip is not None:
+                self.notices.post(f"trip_{sid}", "trip", now, "info", {
+                    "charger": ch.name, "title": trip.get("title"), "at": trip["at"], "km": trip.get("km"),
+                    "location": trip.get("location"), "found": trip.get("found"),
+                    "soc": round(ch.goal_soc), "need_soc": round(ch.trip_soc()) if ch.trip_soc() else None},
+                    until=trip["at"], key=(trip["at"], trip.get("title")))
+            else:
+                self.notices.clear_prefix(f"trip_{sid}")
+            nid = f"plug_{sid}"
+            if not ch.conf.get(CONF_EV_PLUG_REMINDER) or ch.connected or deadline is None or deadline <= now:
+                self.notices.clear(nid)
+                continue
+            at = _parse_time(ch.conf.get(CONF_EV_PLUG_REMINDER_TIME), "21:00:00")
+            if ch.remind_day == today or local.time() < at or nid in self.notices.items:
+                continue
+            ch.remind_day = today
+            if deadline - now > 36 * 3600:
+                continue
+            need = ch.energy_needed_kwh() if ch.soc.soc is not None else ch.energy_target_kwh
+            if need < 1.0:
+                continue
+            when = dt_util.as_local(dt_util.utc_from_timestamp(deadline))
+            self.notices.post(nid, "plug", now, "warning", {
+                "charger": ch.name, "at": deadline, "kwh": round(need, 1), "soc": ch.soc.soc, "goal": round(ch.goal_soc),
+                "trip": trip.get("title") if trip else None}, until=deadline)
+            self._schedule_save()
+            title = f"{ch.name}: " + ("stekker erin?" if nl else "plug in?")
+            day = ("morgen " if nl else "tomorrow ") if when.date() > local.date() else ""
+            kwh = f"{need:.1f}".replace(".", ",") if nl else f"{need:.1f}"
+            msg = (f"De auto is niet aangesloten. Vertrek {day}{when:%H:%M}: nog {kwh} kWh nodig." if nl
+                   else f"The car is not plugged in. Departure {day}{when:%H:%M}: {kwh} kWh still needed.")
+            for person in ch.conf.get(CONF_EV_PLUG_REMINDER_PEOPLE) or []:
+                for service in self.notifier.phones(person):
+                    self.notifier.sent.append((service, title, msg))
+                    del self.notifier.sent[:-20]
+                    self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
+
+    def _month_notice(self, now: float) -> None:
+        """In the first week of a month: what the month before saved."""
+        local = dt_util.now()
+        if local.day > 7:
+            return
+        y, m = month_back(local.date())
+        nid = f"month_{y}-{m:02d}"
+        if nid in self.notices.items:
+            return
+        tot = self.ledger.month(y, m)
+        if not tot.get("days"):
+            return
+        end = local.replace(day=8, hour=0, minute=0, second=0, microsecond=0).timestamp()
+        self.notices.post(nid, "month", now, "info", {
+            "period": f"{y}-{m:02d}", "tsav": tot.get("tsav", 0.0), "sav": tot.get("sav", 0.0),
+            "ssav": tot.get("ssav", 0.0), "evsav": tot.get("evsav", 0.0), "evkwh": tot.get("evkwh", 0.0),
+            "net": tot.get("cost", 0.0) - tot.get("rev", 0.0)}, until=end)
+        self._schedule_save()
+
+    async def _refresh_trips(self, now: float) -> None:
+        """Read the next departure from each charger's calendar (every 15 minutes, and when the last one passed)."""
+        try:
+            for ch in self.chargers.values():
+                cal = ch.conf.get(CONF_EV_CALENDAR)
+                if not cal:
+                    if ch.trip is not None:
+                        ch.trip = None
+                        self.request_replan()
+                    continue
+                passed = ch.trip is not None and ch.trip["at"] <= now
+                if now - ch.trip_checked < TRIP_REFRESH_S and not passed:
+                    continue
+                ch.trip_checked = now
+                try:
+                    resp = await self.hass.services.async_call(
+                        "calendar", "get_events", {"entity_id": cal, "duration": {"days": DEPARTURE_MAX_DAYS}},
+                        blocking=True, return_response=True)
+                except Exception as err:  # noqa: BLE001 - a calendar that is gone must not stop the rest
+                    _LOGGER.debug("Reading calendar %s failed: %s", cal, err)
+                    continue
+                events = ((resp or {}).get(cal) or {}).get("events") or []
+                trip = trip_calc.next_departure(events, now, _f(ch.conf, CONF_EV_CALENDAR_LEAD_MIN) * 60,
+                                                ch.conf.get(CONF_EV_CALENDAR_FILTER))
+                if trip is not None and ch.conf.get(CONF_EV_CALENDAR_DISTANCE) and trip["location"]:
+                    there = await self._locate(trip["location"], bool(ch.conf.get(CONF_EV_CALENDAR_GEOCODE)))
+                    home = (self.hass.config.latitude, self.hass.config.longitude)
+                    trip["found"] = there is not None
+                    trip["km"] = round(2 * trip_calc.road_km(home, there), 1) if there is not None else None
+                old = ch.trip or {}
+                ch.trip = trip
+                if old.get("at") != (trip or {}).get("at") or old.get("km") != (trip or {}).get("km"):
+                    self.request_replan()
+                    self._notify()
+        finally:
+            self._trips_busy = False
+
+    async def _locate(self, text: str, lookup: bool) -> tuple[float, float] | None:
+        """Where a location is: coordinates in it, a zone by its name, or (when allowed) an address at OpenStreetMap."""
+        found = trip_calc.parse_coords(text)
+        if found is not None:
+            return found
+        zones = [(st.attributes.get("friendly_name") or st.object_id, float(st.attributes["latitude"]),
+                  float(st.attributes["longitude"])) for st in self.hass.states.async_all("zone")
+                 if st.attributes.get("latitude") is not None and st.attributes.get("longitude") is not None]
+        found = trip_calc.match_zone(text, zones)
+        if found is not None or not lookup:
+            return found
+        key = " ".join(text.lower().split())
+        if key in self._geo:
+            v = self._geo[key]
+            return (v[0], v[1]) if v else None
+        import aiohttp  # noqa: PLC0415
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
+
+        try:
+            async with async_get_clientsession(self.hass).get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": text, "format": "json", "limit": "1", "accept-language": self.hass.config.language or "en"},
+                    headers={"User-Agent": "HomeEMS Home Assistant integration (https://github.com/ArjanPalsje/HomeEMS)"},
+                    timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                data = await resp.json() if resp.status == 200 else None
+        except Exception as err:  # noqa: BLE001 - offline: tried again at the next reading of the calendar
+            _LOGGER.debug("Looking up %s failed: %s", text, err)
+            return None
+        if data is None:
+            return None
+        v = [float(data[0]["lat"]), float(data[0]["lon"])] if data else None
+        self._geo[key] = v
+        self._schedule_save()
+        return (v[0], v[1]) if v else None
 
     def device_kinds(self) -> dict[str, str]:
         return {sid: kind for kind, group in (("charger", self.chargers), ("appliance", self.appliances), ("load", self.loads),
@@ -4622,6 +4898,8 @@ class HomeEMSRuntime:
         self.self_tuning = bool(tune.get("enabled", True))
         self._step_s = {k: float(v) for k, v in (data.get("step_s") or {}).items() if isinstance(v, (int, float))}
         self.notifier.restore(data.get("notify"))
+        self.notices.restore(data.get("notices"))
+        self._geo = {str(k): v for k, v in (data.get("geo") or {}).items()}
         self._apply_consumption()
         # what was learned of another battery (replaced: removed and added again) does not apply to this one; saved
         # before this was kept (no id): it is this battery's
@@ -4698,6 +4976,9 @@ class HomeEMSRuntime:
             ch.session_cost = float(c.get("session_cost") or 0.0)
             ch.session_solar_kwh = float(c.get("session_solar_kwh") or 0.0)
             ch.session_start = c.get("session_start")
+            ch.target_km = float(c.get("target_km") or 0.0)
+            ch.session_prices = [(float(t), float(p)) for t, p in (c.get("session_prices") or [])][-3000:]
+            ch.remind_day = c.get("remind_day")
             ch.own_soc.restore(c.get("soc") or {})
             car = self.vehicles.get(c.get("car") or "")
             if car is not None and car.charger_id == sid:
@@ -4726,6 +5007,8 @@ class HomeEMSRuntime:
             "active": self.active,
             "step_s": self._step_s,
             "notify": self.notifier.to_dict(),
+            "notices": self.notices.to_dict(),
+            "geo": dict(list(self._geo.items())[-200:]),
             "savings_total": self.savings_total, "savings_battery": self.savings_battery, "savings_solar": self.savings_solar,
             "history": self.history,
             "ledger": self.ledger.to_dict(),
@@ -4769,7 +5052,8 @@ class HomeEMSRuntime:
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
-                      "reaction": ch.reactions.to_dict()}
+                      "reaction": ch.reactions.to_dict(), "target_km": ch.target_km,
+                      "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}
                 for sid, ch in self.chargers.items()
             },
             "vehicles": {sid: {"soc": v.soc.to_dict()} for sid, v in self.vehicles.items()},

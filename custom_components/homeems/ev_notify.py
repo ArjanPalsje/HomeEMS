@@ -55,11 +55,13 @@ WHY = {
     "nl": {"planned": "volgens de planning", "solar": "op zonne-overschot", "grid": "om de aansluiting te beschermen",
            "price_above_cap": "de prijs is boven de grens", "waiting_for_cheap_slot": "wacht op een goedkoper moment",
            "target_reached": "het doel is bereikt", "paused": "met de hand gepauzeerd", "fast": "snel laden",
-           "normal": "normaal laden", "below_min_soc": "onder de minimale laadtoestand", "charge_on": "doorladen"},
+           "normal": "normaal laden", "below_min_soc": "onder de minimale laadtoestand", "charge_on": "doorladen",
+           "negative_price": "de prijs is onder nul"},
     "en": {"planned": "as planned", "solar": "on solar surplus", "grid": "to protect the grid connection",
            "price_above_cap": "the price is above the limit", "waiting_for_cheap_slot": "waiting for a cheaper moment",
            "target_reached": "the target is reached", "paused": "paused by hand", "fast": "fast charging",
-           "normal": "normal charging", "below_min_soc": "below the minimum state of charge", "charge_on": "charging on"},
+           "normal": "normal charging", "below_min_soc": "below the minimum state of charge", "charge_on": "charging on",
+           "negative_price": "the price is below zero"},
 }
 
 

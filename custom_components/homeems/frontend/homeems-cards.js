@@ -275,6 +275,37 @@ const I18N = {
     saves_v: 'Bespaart {v} ten opzichte van nu starten.', planned_run: 'geplande run',
   },
 };
+// notices (the bell), the target in km, a trip from the calendar and smart charging in the report
+Object.assign(I18N.en, {
+  tab_notices: 'Notifications', nb_bell: 'Notifications', nb_empty: 'No notifications. HomeEMS shows here what you should know: prices below zero, a car to plug in, a trip from the calendar, sensor problems.',
+  nb_dismiss: 'Dismiss', nb_issue: 'Repair notice', nb_open: 'Open in Settings',
+  nb_negative_now: 'Price below zero now', nb_negative_now_b: 'Import {i} · export {e}.',
+  nb_neg_pv: 'The solar panels are limited.', nb_neg_cars: 'Charging on: {v}.', nb_neg_loads: 'Controlled devices run on it.',
+  nb_negative_soon: 'Price below zero {a} – {b}', nb_negative_soon_b: 'Lowest import {i}, export {e}.',
+  nb_soon_pv: 'The solar panels will be limited then.', nb_soon_cars: 'Charges on then: {v}.',
+  nb_plug: '{c}: plug the car in', nb_plug_b: 'Departure {t}: {k} kWh still needed{x}.', nb_plug_trip: ' for {v}',
+  nb_trip: '{c}: trip {v}', nb_trip_km: 'Departure {t} · about {km} km there and back · charges to {s}.',
+  nb_trip_nf: 'Departure {t} · location “{l}” not found: charges to the target ({s}).', nb_trip_plain: 'Departure {t} · charges to {s}.',
+  nb_month: 'Saved in {m}: {v}', nb_month_b: 'Net cost {n}.', nb_m_bat: 'battery {v}', nb_m_sol: 'solar {v}', nb_m_ev: 'smart charging {v}',
+  c_negative_price: 'Charging on: the price is below zero.', target_km_l: 'Target in km', target_km_note: 'Charges to {s} for {km} km.',
+  trip_l: 'Calendar trip', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
+  rp_ev: 'Smart charging', rp_ev_n: '{n} sessions · {k} · against charging at once',
+});
+Object.assign(I18N.nl, {
+  tab_notices: 'Meldingen', nb_bell: 'Meldingen', nb_empty: 'Geen meldingen. HomeEMS laat hier zien wat je moet weten: prijzen onder nul, een auto die aan de stekker moet, een rit uit de agenda, sensorproblemen.',
+  nb_dismiss: 'Wegdoen', nb_issue: 'Reparatiemelding', nb_open: 'Openen in Instellingen',
+  nb_negative_now: 'Prijs nu onder nul', nb_negative_now_b: 'Afname {i} · teruglevering {e}.',
+  nb_neg_pv: 'De zonnepanelen zijn beperkt.', nb_neg_cars: 'Doorladen: {v}.', nb_neg_loads: 'Gestuurde apparaten draaien erop.',
+  nb_negative_soon: 'Prijs onder nul {a} – {b}', nb_negative_soon_b: 'Laagste afname {i}, teruglevering {e}.',
+  nb_soon_pv: 'De zonnepanelen worden dan beperkt.', nb_soon_cars: 'Laadt dan door: {v}.',
+  nb_plug: '{c}: stekker erin', nb_plug_b: 'Vertrek {t}: nog {k} kWh nodig{x}.', nb_plug_trip: ' voor {v}',
+  nb_trip: '{c}: rit {v}', nb_trip_km: 'Vertrek {t} · ca. {km} km heen en terug · laadt tot {s}.',
+  nb_trip_nf: 'Vertrek {t} · locatie “{l}” niet gevonden: laadt tot het doel ({s}).', nb_trip_plain: 'Vertrek {t} · laadt tot {s}.',
+  nb_month: 'Bespaard in {m}: {v}', nb_month_b: 'Netto kosten {n}.', nb_m_bat: 'accu {v}', nb_m_sol: 'zon {v}', nb_m_ev: 'slim laden {v}',
+  c_negative_price: 'Doorladen: de prijs is onder nul.', target_km_l: 'Laaddoel in km', target_km_note: 'Laadt tot {s} voor {km} km.',
+  trip_l: 'Rit uit agenda', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
+  rp_ev: 'Slim laden', rp_ev_n: '{n} sessies · {k} · t.o.v. direct laden',
+});
 
 /* ------------------------------------------------------------------ colors (validated set, see README) */
 const PALETTE = {
@@ -2530,7 +2561,7 @@ function chargerDevice(c, d, f, sys, dark, st) {
       <span class="st">${state === 'charging' ? icon('bolt', green, 13) : ''}${esc(f.s(state === 'charging' ? 'st_charging' : state === 'idle' ? 'scr_ring_idle' : state === 'paused' ? 'ev_paused_l' : state === 'done' ? 'st_ready' : soc == null ? 'soc_unknown_s' : 'connected_t'))}</span></div></div>`;
   const kwh = c.session_kwh || 0;
   const under = c.connected ? `<div class="under"><span>${icon('battery', '#f5f5f7', 18)}${esc(soc != null ? f.pct(soc) + (c.soc_estimated ? '*' : '') : '—')}${c.range_km != null ? ' · ' + esc(f._n0.format(c.range_km)) + ' km' : ''} · ${esc(f.n1(kwh))} kWh</span>
-    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: f.pct(c.target_soc) + (c.range_target_km != null ? ` (${f._n0.format(c.range_target_km)} km)` : '') }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
+    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: f.pct(c.goal_soc ?? c.target_soc) + (c.range_target_km != null ? ` (${f._n0.format(c.range_target_km)} km)` : '') }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
   // the numbers beside the ring
   const mins = proj && proj.ready && c.needed_kwh > 0.05 ? Math.max(0, Math.round((proj.ready - d.now) / 60000)) : null;
   const left = mins == null ? (c.connected && c.needed_kwh <= 0.05 ? f.s('ses_ready_now') : '—')
@@ -2705,6 +2736,9 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       <button class="btn socbtn" data-act="socdlg|${socEnt}|${c.soc ?? ''}|${esc(c.car || c.name)}">${esc(f.s(c.soc != null ? 'soc_change' : 'soc_enter'))}</button>`) : '';
     const goal = `<div class="grp">${cars}${tagRow}${socRow}
       ${row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
+      ${e.ev_target_km && c.km_per_pct ? row(f.s('target_km_l'), this._stepper(c.target_km ? `${f._n0.format(c.target_km)} km` : f.s('ev_off'), `num|${e.ev_target_km}|${c.target_km || 0}|10|0|1500`, v => v ? `${f._n0.format(v)} km` : f.s('ev_off'))) : ''}
+      ${c.target_km && c.goal_soc != null ? `<div class="note">${esc(f.s('target_km_note', { s: f.pct(c.goal_soc), km: f._n0.format(c.target_km) }))}</div>` : ''}
+      ${c.trip ? row(f.s('trip_l'), esc(c.trip.km && c.trip.soc != null ? f.s('trip_v_km', { t: f.when(c.trip.at, d.now), v: c.trip.title || '', km: f._n0.format(c.trip.km), s: f.pct(c.trip.soc) }) : f.s('trip_v', { t: f.when(c.trip.at, d.now), v: c.trip.title || '' }))) : ''}
       ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`)) : ''}
       ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
       ${row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}>` : esc(f.time(c.departure)))}
@@ -4569,7 +4603,7 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
   }
 }
 
-const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advanced', 'debug'];
+const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advanced', 'debug', 'notices'];
 class HomeEMSPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
@@ -4664,12 +4698,26 @@ class HomeEMSPanel extends HTMLElement {
       .advsec h2{display:flex;align-items:baseline;gap:10px;font-size:22px;font-weight:700;letter-spacing:-.02em;margin:10px 4px 10px}
       .advsec h2 small{font-size:13px;font-weight:400;color:var(--secondary-text-color)}
       .advsec .none{color:var(--secondary-text-color);font-size:14px;margin:0 2px 6px}
+      .bell svg{width:18px;height:18px;fill:currentColor}
+      .bell.has{color:#ff9f0a;background:rgba(255,159,10,.2)} .bell.on{box-shadow:0 0 0 2px var(--primary-color) inset}
+      .bell .cnt{font-variant-numeric:tabular-nums;font-weight:700} .bell .cnt:empty{display:none}
+      .nb{display:flex;flex-direction:column;gap:10px;max-width:900px}
+      .nb-i{display:flex;gap:12px;align-items:flex-start;background:var(--card-background-color);border-radius:16px;padding:14px 16px}
+      .nb-d{width:10px;height:10px;border-radius:50%;margin-top:6px;flex:none;background:var(--primary-color)}
+      .nb-i.warning .nb-d{background:var(--warning-color)} .nb-i.error .nb-d{background:var(--error-color)}
+      .nb-b{flex:1;min-width:0} .nb-b b{display:block;font-size:15px;font-weight:600}
+      .nb-b p{margin:3px 0 0;font-size:14px;color:var(--secondary-text-color);line-height:1.4}
+      .nb-b small{display:block;margin-top:6px;font-size:12px;color:var(--secondary-text-color)}
+      .nb-b a{color:var(--primary-color);cursor:pointer;text-decoration:none}
+      .nb-x{border:none;background:var(--secondary-background-color);color:var(--primary-text-color);border-radius:999px;font:inherit;font-size:12.5px;padding:5px 11px;cursor:pointer;flex:none}
+      .nb-e{color:var(--secondary-text-color);font-size:14px;margin:4px}
       @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px} .tri{gap:12px}
         .bar{padding:10px 12px 8px} nav{padding:0 12px 10px} h1{font-size:22px} .st{display:none}}
       @media (max-width:520px){.live .lb{display:none} .logo{display:none}}
     </style>
     <header><div class="bar"><span id="menu"></span><img class="logo" src="${ASSET_BASE}homeems-logo.png" alt="">
       <div class="tt"><h1 id="ttl">HomeEMS</h1><div class="st" id="sub"></div></div>
+      <button class="live bell" id="bell" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span class="cnt" id="bell-n"></span></button>
       <button class="live" id="ctl" title=""><span class="dt"></span><span class="lb" id="ctl-l"></span></button>
       <button class="live rp" id="replan" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="lb" id="replan-l"></span></button><span class="clock" id="clock"></span></div>
       <nav><div class="pl" id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</div></nav>
@@ -4686,6 +4734,7 @@ class HomeEMSPanel extends HTMLElement {
       <section class="pane one" id="p-charging"></section>
       <section class="pane one" id="p-history"></section>
       <section class="pane one" id="p-debug"></section>
+      <section class="pane one" id="p-notices"><div class="nb" id="nb"></div></section>
       <section class="pane one" id="p-advanced">
         <div class="insec"><h2 id="h-review"></h2><div class="duo" id="ins-review"></div></div>
         <div class="insec"><h2 id="h-learn"></h2><div class="duo" id="ins-learn"></div></div>
@@ -4723,6 +4772,21 @@ class HomeEMSPanel extends HTMLElement {
     add('homeems-tuning-card', {}, 'ins-learn');
     this._advEff = add('homeems-efficiency-card', { hide_missing: true, details: true }, 'ins-devs');
     this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => this._go(b.dataset.tab)));
+    this.shadowRoot.getElementById('bell').addEventListener('click', () => this._go(this._tab === 'notices' ? 'overview' : 'notices'));
+    this.shadowRoot.getElementById('nb').addEventListener('click', ev => {
+      const x = ev.target.closest('[data-dismiss]'), link = ev.target.closest('[data-repairs]');
+      if (link) {
+        ev.preventDefault();
+        window.history.pushState(null, '', '/config/repairs');
+        window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+        return;
+      }
+      if (!x || !this._hass) return;
+      const id = x.dataset.dismiss;
+      this._nbHidden = this._nbHidden || new Set();
+      this._nbHidden.add(id); this._nbKey = null; this._update();
+      this._hass.callWS({ type: 'homeems/notice_dismiss', notice_id: id, ...(this._entry ? { entry_id: this._entry } : {}) }).catch(() => {});
+    });
     // plan again now (the plan of every HomeEMS); the icon turns until the new plan is there
     this.shadowRoot.getElementById('replan').addEventListener('click', async ev => {
       const btn = ev.currentTarget;
@@ -4819,6 +4883,7 @@ class HomeEMSPanel extends HTMLElement {
       customElements.whenDefined('homeems-ev-report-card').then(() => this._update());
     }
     if (ok) this._advanced(d, f);
+    this._notices(ok ? d : null, f);
     // the debug tab: only when turned on in the settings
     const dbg = !!(ok && d.debug);
     if (dbg && !this._dbgCard) {
@@ -4836,12 +4901,73 @@ class HomeEMSPanel extends HTMLElement {
       const b = this.shadowRoot.getElementById('t-' + t);
       b.textContent = f.s('tab_' + t);
       b.classList.toggle('on', t === tab);
-      b.style.display = (t === 'charging' && !this._ev) || (t === 'debug' && !this._dbgCard) ? 'none' : '';
+      b.style.display = (t === 'charging' && !this._ev) || (t === 'debug' && !this._dbgCard) || t === 'notices' ? 'none' : '';
       this.shadowRoot.getElementById('p-' + t).classList.toggle('on', t === tab);
     }
     if (this._shown !== tab) { this._shown = tab; for (const c of this._cards) if (c.rerender) c.rerender(); }
   }
 }
+// The bell in the header (orange with the number of notifications) and the notifications page it opens.
+HomeEMSPanel.prototype._notices = function (d, f) {
+  const hidden = this._nbHidden || new Set();
+  const list = ((d && d.notices) || []).filter(n => !hidden.has(n.id));
+  const bell = this.shadowRoot.getElementById('bell');
+  bell.classList.toggle('has', list.length > 0);
+  bell.classList.toggle('on', this._tab === 'notices');
+  bell.title = f.s('nb_bell');
+  this.shadowRoot.getElementById('bell-n').textContent = list.length ? String(list.length) : '';
+  // the texts of Home Assistant's repair notices of HomeEMS (its own translations, loaded once)
+  if (list.some(n => n.kind === 'issue') && !this._issueLoc && this._hass) {
+    this._issueLoc = 'loading';
+    const done = fn => { this._issueLoc = typeof fn === 'function' ? fn : this._hass.localize; this._nbKey = null; this._update(); };
+    if (this._hass.loadBackendTranslation) this._hass.loadBackendTranslation('issues', 'homeems').then(done, () => done());
+    else done();
+  }
+  const key = JSON.stringify([f.lang, list, typeof this._issueLoc === 'function', d && d.now ? Math.floor(d.now / 60000) : 0]);
+  if (key === this._nbKey) return;
+  this._nbKey = key;
+  const now = (d && d.now) || Date.now(), p = n => n.params || {};
+  const names = v => (v || []).join(', ');
+  const text = n => {
+    const x = p(n), cur = v => v == null ? '—' : f.price(v);
+    switch (n.kind) {
+      case 'negative_now': return [f.s('nb_negative_now'), [f.s('nb_negative_now_b', { i: cur(x.import), e: cur(x.export) }),
+        x.solar_limited ? f.s('nb_neg_pv') : '', x.cars && x.cars.length ? f.s('nb_neg_cars', { v: names(x.cars) }) : '',
+        x.loads ? f.s('nb_neg_loads') : ''].filter(Boolean).join(' ')];
+      case 'negative_soon': return [f.s('nb_negative_soon', { a: f.when(Date.parse(x.start), now), b: x.end ? f.time(Date.parse(x.end)) : '' }),
+        [f.s('nb_negative_soon_b', { i: cur(x.import), e: cur(x.export) }), x.limit ? f.s('nb_soon_pv') : '',
+          x.cars && x.cars.length ? f.s('nb_soon_cars', { v: names(x.cars) }) : ''].filter(Boolean).join(' ')];
+      case 'plug': return [f.s('nb_plug', { c: x.charger || '' }), f.s('nb_plug_b', { t: f.when(x.at * 1000, now), k: f.n1(x.kwh),
+        x: x.trip ? f.s('nb_plug_trip', { v: x.trip }) : '' })];
+      case 'trip': {
+        const t = f.when(x.at * 1000, now), s = f.pct(x.soc);
+        return [f.s('nb_trip', { c: x.charger || '', v: x.title || '' }), x.km ? f.s('nb_trip_km', { t, km: f._n0.format(x.km), s })
+          : x.location && x.found === false ? f.s('nb_trip_nf', { t, l: x.location, s }) : f.s('nb_trip_plain', { t, s })];
+      }
+      case 'month': {
+        const lbl = new Intl.DateTimeFormat(f.lang, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(+x.period.slice(0, 4), +x.period.slice(5, 7) - 1, 15)));
+        const parts = [x.sav ? f.s('nb_m_bat', { v: f.money(x.sav) }) : '', x.ssav ? f.s('nb_m_sol', { v: f.money(x.ssav) }) : '',
+          x.evsav ? f.s('nb_m_ev', { v: f.money(x.evsav) }) : ''].filter(Boolean).join(' · ');
+        return [f.s('nb_month', { m: lbl, v: f.money(x.tsav) }), [parts, f.s('nb_month_b', { n: f.money(x.net) })].filter(Boolean).join(' · ')];
+      }
+      case 'issue': {
+        const loc = typeof this._issueLoc === 'function' ? this._issueLoc : null, ph = Object.assign({}, x);
+        delete ph.key;
+        const tr = k => (loc && loc(`component.homeems.issues.${x.key}.${k}`, ph)) || '';
+        const body = tr('description').replace(/[*_`#>]/g, '');
+        return [tr('title') || x.key, body.length > 280 ? body.slice(0, 277) + '…' : body];
+      }
+      default: return [n.kind, ''];
+    }
+  };
+  const el = this.shadowRoot.getElementById('nb');
+  el.innerHTML = list.length ? list.map(n => {
+    const [t, b] = text(n), issue = n.kind === 'issue';
+    return `<div class="nb-i ${esc(n.level)}"><span class="nb-d"></span><div class="nb-b"><b>${esc(t)}</b>${b ? `<p>${esc(b)}</p>` : ''}
+      <small>${esc(n.since ? f.when(n.since, now) : '')}${issue ? ` · ${esc(f.s('nb_issue'))} · <a href="/config/repairs" data-repairs>${esc(f.s('nb_open'))}</a>` : ''}</small></div>
+      ${issue ? '' : `<button class="nb-x" data-dismiss="${esc(n.id)}">${esc(f.s('nb_dismiss'))}</button>`}</div>`;
+  }).join('') : `<p class="nb-e">${esc(f.s('nb_empty'))}</p>`;
+};
 // The advanced tab: a section per device with its technical details (for now the battery's efficiency).
 HomeEMSPanel.prototype._advanced = function (d, f) {
   const devs = [];
@@ -5031,6 +5157,7 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
     if (rep.has_solar && x.ssav != null) tiles.push(tile(f.s('rp_tsav'), f.money((x.sav || 0) + x.ssav),
       rep.has_battery ? f.s('rp_sav_split', { a: f.money(x.sav || 0), b: f.money(x.ssav) }) : ''));
     else if (rep.has_battery) tiles.push(tile(f.s('rp_sav'), f.money(x.sav), f.s('rp_bat_io', { a: kwh(x.bin), b: kwh(x.bout) })));
+    if (x.evn) tiles.push(tile(f.s('rp_ev'), f.money(x.evsav || 0), f.s('rp_ev_n', { n: f._n0.format(x.evn), k: kwh(x.evkwh || 0) })));
     // per day (month) or per month (year): from the grid up, to the grid down; one axis
     const bars = month
       ? Array.from({ length: x.length }, (_, k) => { const day = `${x.year}-${String(x.month).padStart(2, '0')}-${String(k + 1).padStart(2, '0')}`;

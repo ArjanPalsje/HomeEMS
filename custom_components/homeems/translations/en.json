@@ -694,13 +694,41 @@
                 "default_departure": "Default departure",
                 "ev_charge_efficiency": "Charging efficiency",
                 "ev_solar_priority": "Solar surplus to the car first",
-                "battery_may_supply": "Home battery may charge the car"
+                "battery_may_supply": "Home battery may charge the car",
+                "ev_negative_charge": "Charge on at a price below zero"
               },
               "data_description": {
                 "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value.",
                 "ev_capacity_entity": "Optional. The usable capacity the car reports (kWh or Wh), e.g. from the car's own integration; while it has no value the capacity above counts.",
                 "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge.",
-                "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take."
+                "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take.",
+                "ev_negative_charge": "On (default): when the import price is below zero the car charges at full power from the grid, and when the export price is below zero it takes what would be delivered, also past its target (up to full). The general setting for prices below zero must be on as well."
+              }
+            },
+            "trips": {
+              "name": "Reminders and trips",
+              "data": {
+                "ev_plug_reminder": "Reminder to plug in",
+                "ev_plug_reminder_time": "Reminder time",
+                "ev_plug_reminder_people": "Send the reminder to",
+                "ev_calendar": "Departures from calendar",
+                "ev_calendar_filter": "Only events with this word",
+                "ev_calendar_lead_min": "Leave before the event",
+                "ev_calendar_distance": "Charge for the distance to the location",
+                "ev_calendar_geocode": "Look addresses up at OpenStreetMap",
+                "ev_trip_reserve_km": "Reserve on return",
+                "ev_consumption": "Consumption (until learned)"
+              },
+              "data_description": {
+                "ev_plug_reminder": "At the reminder time HomeEMS reminds you when the car is not plugged in while the next departure needs a charge. It shows in HomeEMS and, when people are chosen below, on their phones (Companion app).",
+                "ev_plug_reminder_people": "Optional. Without anyone the reminder only shows in HomeEMS.",
+                "ev_calendar": "Optional. An event in this calendar is a departure: the car is charged by then (the earliest of this and the departure set on the charger). All-day events are left out.",
+                "ev_calendar_filter": "Optional. Only events whose title or description contains this word (for example \"car\"). Empty: every event with a time.",
+                "ev_calendar_lead_min": "The departure is this long before the start of the event.",
+                "ev_calendar_distance": "Off (default): charged to the target. On: when the event has a location HomeEMS works out the distance there and back (as the crow flies × 1.3) and charges at least what that needs plus the reserve. A location is the name of a zone, coordinates (52.1, 5.1), or an address (only with the lookup below).",
+                "ev_calendar_geocode": "Off (default). On: an address that is not a zone is looked up at OpenStreetMap (Nominatim); the location text is sent there, once per address.",
+                "ev_trip_reserve_km": "What should be left in the battery after the trip.",
+                "ev_consumption": "Used for the distance until the car's range sensor has taught HomeEMS how far a percent goes."
               }
             },
             "switching": {
@@ -1621,6 +1649,9 @@
     "number": {
       "ev_target_soc": {
         "name": "Target state of charge"
+      },
+      "ev_target_km": {
+        "name": "Target range"
       },
       "ev_min_soc": {
         "name": "Priority charge to"

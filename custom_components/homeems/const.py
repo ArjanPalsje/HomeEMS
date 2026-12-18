@@ -323,6 +323,22 @@ CONF_BATTERY_MAY_SUPPLY = "battery_may_supply"
 # on the battery: it may help charge the car (else it covers the house only); overrides the old per-charger setting
 CONF_BATTERY_CHARGES_CAR = "battery_charges_car"
 CONF_EV_SOLAR_PRIORITY = "ev_solar_priority"
+# a price below zero: charge the car on beyond its target (import price below zero: from the grid; export price below
+# zero: what would be delivered)
+CONF_EV_NEGATIVE_CHARGE = "ev_negative_charge"
+# a reminder to plug the car in: at this time, when it is not plugged in and the next departure needs a charge
+CONF_EV_PLUG_REMINDER = "ev_plug_reminder"
+CONF_EV_PLUG_REMINDER_TIME = "ev_plug_reminder_time"
+CONF_EV_PLUG_REMINDER_PEOPLE = "ev_plug_reminder_people"  # persons whose phones get it (none: only in HomeEMS)
+# departures from a calendar: an event (with the word, when set) is a departure this many minutes before its start
+CONF_EV_CALENDAR = "ev_calendar"
+CONF_EV_CALENDAR_FILTER = "ev_calendar_filter"
+CONF_EV_CALENDAR_LEAD_MIN = "ev_calendar_lead_min"
+# the event's location: the distance (a zone, coordinates, or an address looked up) sets how much charge the trip needs
+CONF_EV_CALENDAR_DISTANCE = "ev_calendar_distance"
+CONF_EV_CALENDAR_GEOCODE = "ev_calendar_geocode"  # look an address up at OpenStreetMap (sends the location there)
+CONF_EV_TRIP_RESERVE_KM = "ev_trip_reserve_km"  # left in the battery on return
+CONF_EV_CONSUMPTION = "ev_consumption"  # kWh per 100 km, while the car's range has taught nothing
 
 # ---------------------------------------------------------------- appliance subentry
 CONF_ACTUATOR = "actuator"
@@ -531,6 +547,14 @@ DEFAULTS: dict[str, object] = {
     CONF_DEFAULT_DEPARTURE: "07:00:00",
     CONF_BATTERY_MAY_SUPPLY: False,
     CONF_EV_SOLAR_PRIORITY: True,
+    CONF_EV_NEGATIVE_CHARGE: True,
+    CONF_EV_PLUG_REMINDER: False,
+    CONF_EV_PLUG_REMINDER_TIME: "21:00:00",
+    CONF_EV_CALENDAR_LEAD_MIN: 15.0,
+    CONF_EV_CALENDAR_DISTANCE: False,
+    CONF_EV_CALENDAR_GEOCODE: False,
+    CONF_EV_TRIP_RESERVE_KM: 30.0,
+    CONF_EV_CONSUMPTION: 18.0,
     CONF_CHARGER_HOUSE_EXCLUDE: True,
     # appliance
     CONF_ACTUATOR: ACTUATOR_BUTTON,

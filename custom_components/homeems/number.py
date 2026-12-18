@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfEnergy, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfEnergy, UnitOfLength, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -153,6 +153,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for sid, c in rt.chargers.items():
         entities = [
             ChargerNumber(rt, sid, "ev_target_soc", "target_soc", PERCENTAGE, 100),
+            ChargerNumber(rt, sid, "ev_target_km", "target_km", UnitOfLength.KILOMETERS, 1500, 10),
             ChargerNumber(rt, sid, "ev_min_soc", "min_soc", PERCENTAGE, 100),
             ChargerNumber(rt, sid, "ev_energy_target", "energy_target_kwh", UnitOfEnergy.KILO_WATT_HOUR, 200, 0.5),
             ChargerNumber(rt, sid, "ev_max_current", "max_current_a", UnitOfElectricCurrent.AMPERE,

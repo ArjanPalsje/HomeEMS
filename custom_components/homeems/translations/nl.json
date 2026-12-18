@@ -694,13 +694,41 @@
                 "default_departure": "Standaard vertrektijd",
                 "ev_charge_efficiency": "Laadrendement",
                 "ev_solar_priority": "Zonne-overschot eerst naar de auto",
-                "battery_may_supply": "Thuisaccu mag de auto laden"
+                "battery_may_supply": "Thuisaccu mag de auto laden",
+                "ev_negative_charge": "Doorladen bij een prijs onder nul"
               },
               "data_description": {
                 "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd.",
                 "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh), bijv. uit de integratie van de auto; zolang die geen waarde heeft telt de capaciteit hierboven.",
                 "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
-                "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt."
+                "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt.",
+                "ev_negative_charge": "Aan (standaard): bij een afnameprijs onder nul laadt de auto op vol vermogen uit het net, bij een terugleverprijs onder nul neemt hij wat anders teruggeleverd zou worden, ook voorbij het doel (tot vol). De algemene instelling voor prijzen onder nul moet ook aan staan."
+              }
+            },
+            "trips": {
+              "name": "Herinneringen en ritten",
+              "data": {
+                "ev_plug_reminder": "Herinnering om de stekker in te steken",
+                "ev_plug_reminder_time": "Tijd van de herinnering",
+                "ev_plug_reminder_people": "Herinnering sturen naar",
+                "ev_calendar": "Vertrektijden uit agenda",
+                "ev_calendar_filter": "Alleen afspraken met dit woord",
+                "ev_calendar_lead_min": "Vertrekken voor de afspraak",
+                "ev_calendar_distance": "Laden voor de afstand naar de locatie",
+                "ev_calendar_geocode": "Adressen opzoeken bij OpenStreetMap",
+                "ev_trip_reserve_km": "Reserve bij terugkomst",
+                "ev_consumption": "Verbruik (tot het geleerd is)"
+              },
+              "data_description": {
+                "ev_plug_reminder": "Op de tijd van de herinnering meldt HomeEMS het als de auto niet aangesloten is terwijl het volgende vertrek lading nodig heeft. Dit staat in HomeEMS en, als hieronder personen gekozen zijn, op hun telefoon (Companion-app).",
+                "ev_plug_reminder_people": "Optioneel. Zonder personen staat de herinnering alleen in HomeEMS.",
+                "ev_calendar": "Optioneel. Een afspraak in deze agenda is een vertrek: de auto is dan geladen (het vroegste van dit en de vertrektijd van de laadpaal). Afspraken die de hele dag duren tellen niet mee.",
+                "ev_calendar_filter": "Optioneel. Alleen afspraken met dit woord in de titel of omschrijving (bijvoorbeeld \"auto\"). Leeg: elke afspraak met een tijd.",
+                "ev_calendar_lead_min": "Het vertrek is zoveel eerder dan het begin van de afspraak.",
+                "ev_calendar_distance": "Uit (standaard): geladen tot het doel. Aan: heeft de afspraak een locatie, dan berekent HomeEMS de afstand heen en terug (hemelsbreed × 1,3) en laadt minstens wat daarvoor nodig is plus de reserve. Een locatie is de naam van een zone, coördinaten (52.1, 5.1) of een adres (alleen met het opzoeken hieronder).",
+                "ev_calendar_geocode": "Uit (standaard). Aan: een adres dat geen zone is wordt opgezocht bij OpenStreetMap (Nominatim); de tekst van de locatie gaat daarheen, één keer per adres.",
+                "ev_trip_reserve_km": "Wat er na de rit nog in de accu moet zitten.",
+                "ev_consumption": "Gebruikt voor de afstand zolang de actieradius van de auto HomeEMS nog niet geleerd heeft hoe ver een procent komt."
               }
             },
             "switching": {
@@ -1621,6 +1649,9 @@
     "number": {
       "ev_target_soc": {
         "name": "Doel laadtoestand"
+      },
+      "ev_target_km": {
+        "name": "Laaddoel in km"
       },
       "ev_min_soc": {
         "name": "Voorrang laden tot"

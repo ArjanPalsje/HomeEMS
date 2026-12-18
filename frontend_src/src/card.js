@@ -254,7 +254,7 @@ class MidEvChargingReportCard extends HTMLElement {
         employee: rp.employee || '', employer: rp.employer || '', location: rp.location || '',
         report_number: '', charger_id: st.charger_id || rp.charger_id || '', vehicle: rp.vehicle || '',
         meter_manufacturer: st.meter_manufacturer || '', meter_model: st.meter_model || '', meter_serial: st.meter_serial || '',
-        meter_certified: !!st.meter_certified, logo: rp.logo || '',
+        meter_certified: !!st.meter_certified, logo: rp.logo || '', charger_logo: !!rp.charger_logo,
       },
       options: Object.assign({ graphs: false, quarters: false, times: false, meter: false, price_calc: false, summary_only: false }, c_opts(this._config.options)),
       excluded: [],
@@ -516,6 +516,7 @@ class MidEvChargingReportCard extends HTMLElement {
     const hasError = r && r.quality === 'error' || !!(this._data && this._data.historyNote);
     const canExport = !!this._exportable() && r && T.sessions > 0 && (!hasError || this._ack);
     const covText = r ? ReportOut.coverageText(r) : '';
+    const brand = this._chargerBrand((this._data && this._data.sel && this._data.sel.entities) || (this._cfg().entities));
     const chk = (k, label) => `<label class="chk"><input type="checkbox" data-opt="${k}" ${s.options[k] ? 'checked' : ''}><span>${label}</span></label>`;
     const num = (path, v, step, label, suffix) => `<label class="fld"><span>${label}</span><div class="inp"><input type="number" step="${step}" data-path="${path}" value="${esc(v)}">${suffix ? `<em>${suffix}</em>` : ''}</div></label>`;
     const txt = (path, v, label, ph) => `<label class="fld"><span>${label}</span><div class="inp"><input type="text" data-path="${path}" value="${esc(v)}" placeholder="${esc(ph || '')}"></div></label>`;
@@ -639,6 +640,7 @@ class MidEvChargingReportCard extends HTMLElement {
       </div>
       <div class="quick">
         <label class="chk"><input type="checkbox" data-bool="info.meter_certified" ${s.info.meter_certified ? 'checked' : ''}><span>Energy meter is MID certified (I confirm)</span></label>
+        ${brand ? `<label class="chk"><input type="checkbox" data-bool="info.charger_logo" ${s.info.charger_logo ? 'checked' : ''}><span>Show the logo of the charger integration</span><img class="brand" src="${esc(this._brandUrl(brand))}" alt="${esc(brand)}" title="${esc(brand)}"></label>` : ''}
         <button data-act="logo-upload">${this._logoLocal ? 'Replace uploaded logo' : 'Upload logo'}</button>${this._logoLocal ? '<button data-act="logo-clear">Remove logo</button>' : ''}
         <input type="file" accept="image/*" class="hidden" data-file="logo">
       </div>
@@ -675,7 +677,7 @@ class MidEvChargingReportCard extends HTMLElement {
     <div class="foot">v${CARD_VERSION} · ${r ? `detection: ${r.activity_source}` : ''}${this._hash ? ` · data ${this._hash.slice(0, 12)}` : ''}</div>
   </div>
 </ha-card>
-  ${this._preview ? `<div class="overlay" data-act="close-preview"><div class="sheet" onclick="event.stopPropagation()"><div class="sheethead"><b>Report preview</b><button class="icon" data-act="close-preview" title="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div><iframe src="${this._preview}" title="PDF preview"></iframe></div></div>` : ''}`;
+  ${this._preview ? `<div class="overlay" data-act="close-preview"><div class="sheet" onclick="event.stopPropagation()"><div class="sheethead"><b>Report preview</b><span class="sheetbtns"><a class="lnk" href="${this._preview}" target="_blank" rel="noopener">Open in new tab</a><button class="icon" data-act="close-preview" title="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></span></div><iframe src="${this._preview}#view=FitH&pagemode=none" title="PDF preview"></iframe></div></div>` : ''}`;
     this._bind();
   }
 
@@ -801,6 +803,9 @@ class MidEvChargingReportCard extends HTMLElement {
     root.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.toggle; if (this._open.has(id)) this._open.delete(id); else this._open.add(id); this._render();
     }));
+    // the preview: the page behind it does not scroll along (the wheel over the PDF itself scrolls the PDF)
+    const ov = root.querySelector('.overlay');
+    if (ov) ov.addEventListener('wheel', e => e.preventDefault(), { passive: false });
     root.querySelectorAll('[data-act]').forEach(b => b.addEventListener(b.type === 'checkbox' ? 'change' : 'click', e => this._action(b.dataset.act, b, e)));
     const af = root.querySelector('[data-file="archive"]');
     if (af) af.addEventListener('change', () => this._importArchive(af.files[0]));
@@ -857,13 +862,25 @@ class MidEvChargingReportCard extends HTMLElement {
       info: Object.assign({}, st.info, { period_label: b.periodLabel, report_number: b.reportNumber, generated: F.dt(Date.now()), tag: b.tagLabel }),
       options: st.options, estimate,
       logo: await this._logo(),
+      brand: st.info.charger_logo ? await this._logo(this._brandUrl(this._chargerBrand(b.entities))) : null,
       entities: b.entities,
       hash: b.hash, priceText: b.priceText,
       historyNote: b.data && b.data.historyNote,
     };
   }
-  async _logo() {
-    const src = this._logoLocal || this._s.info.logo;
+  // The integration that measures the charging (go-e, Wallbox, ...): the platform of the meter entities, not
+  // HomeEMS or a helper that only passes them on. Its logo comes from the Home Assistant brands server.
+  _chargerBrand(entities) {
+    const reg = (this._hass && this._hass.entities) || {}, skip = /^(homeems|template|utility_meter|integration|derivative|statistics|group|min_max|filter|sensor)$/;
+    for (const id of [entities && entities.meter, entities && entities.energy, entities && entities.power, entities && entities.status]) {
+      const p = id && reg[id] && reg[id].platform;
+      if (p && !skip.test(p) && /^[a-z0-9_]+$/.test(p)) return p;
+    }
+    return '';
+  }
+  _brandUrl(domain) { return domain ? `https://brands.home-assistant.io/_/${domain}/logo.png` : ''; }
+  async _logo(src) {
+    if (src === undefined) src = this._logoLocal || this._s.info.logo;
     if (!src) return null;
     try {
       const img = await new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
@@ -1052,6 +1069,7 @@ details.group:not([open]) .gtitle{margin-bottom:0}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
 .dot.warn{background:var(--mev-warn)}.dot.err{background:var(--mev-err)}
 .bad{color:var(--mev-err)}
+.chk img.brand{height:18px;max-width:90px;object-fit:contain;margin-left:8px;vertical-align:middle;background:#fff;border-radius:3px;padding:2px 4px}
 .detail{grid-column:1/-1;padding:4px 0 14px 28px}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:8px}
 .kv span{display:block;font-size:11px;color:var(--mev-mute)}
@@ -1092,7 +1110,8 @@ details.group:not([open]) .gtitle{margin-bottom:0}
 .sec{background:none;border:1px solid var(--mev-line)}
 .btns button:disabled{opacity:.4;cursor:not-allowed}
 .foot{font-size:11px;color:var(--mev-mute);margin-top:10px;text-align:right}
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:grid;place-items:center;padding:16px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:grid;place-items:center;padding:16px;overscroll-behavior:contain}
+.sheetbtns{display:flex;align-items:center;gap:8px}.sheetbtns .lnk{font-size:13px;color:var(--mev-accent);text-decoration:none}
 .sheet{background:var(--card-background-color,#fff);border-radius:12px;width:min(900px,100%);height:min(92vh,1100px);display:flex;flex-direction:column;overflow:hidden}
 .sheethead{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 16px;border-bottom:1px solid var(--mev-line)}
 .sheet iframe{flex:1;border:0;width:100%;background:#525659}

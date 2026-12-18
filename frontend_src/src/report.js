@@ -98,14 +98,17 @@ const ReportOut = (() => {
     const header = (first) => {
       if (first) {
         doc.rect(0, 0, doc.W, 104, { fill: C.navy });
-        let titleW = W;
-        if (ctx.logo) {
-          const maxW = 120, maxH = 56;
-          const sc = Math.min(maxW / ctx.logo.w, maxH / ctx.logo.h);
-          const w = ctx.logo.w * sc, h = ctx.logo.h * sc;
-          doc.rect(doc.W - M - w - 12, 24, w + 12, h + 12, { fill: '#FFFFFF', radius: 6 });
-          doc.image(ctx.logo.jpeg, ctx.logo.w, ctx.logo.h, doc.W - M - w - 6, 30, w, h);
-          titleW = W - w - 12 - 16;
+        let titleW = W, right = doc.W - M;
+        // the company logo on the right, the charger's (its integration) left of it; each on a white plate
+        for (const lg of [ctx.logo, ctx.brand]) {
+          if (!lg) continue;
+          const maxW = ctx.logo && ctx.brand ? 100 : 120, maxH = 56;
+          const sc = Math.min(maxW / lg.w, maxH / lg.h);
+          const w = lg.w * sc, h = lg.h * sc;
+          doc.rect(right - w - 12, 24, w + 12, h + 12, { fill: '#FFFFFF', radius: 6 });
+          doc.image(lg.jpeg, lg.w, lg.h, right - w - 6, 30, w, h);
+          right -= w + 12 + 8;
+          titleW = right - M - 8;
         }
         // Shrink the title so it never runs under the logo.
         const title = 'EV CHARGING REIMBURSEMENT REPORT';

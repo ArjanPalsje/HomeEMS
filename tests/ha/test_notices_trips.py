@@ -375,3 +375,26 @@ async def test_a_trip_in_percent_only_for_a_known_car(hass: HomeAssistant, freez
     assert trip and trip[0]["params"]["car_known"] is False
     # the car last recognised survives a restart
     assert rt._data()["chargers"][ch.subentry_id]["last_car"] == tesla.subentry_id
+
+
+async def test_the_calendar_is_read_before_the_first_plan_and_kept_over_a_restart(
+        hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Right after a (re)start the plan must know the calendar's trip: without it, it takes the fixed departure (the
+    next morning) and may start charging at once for a trip days away (seen: charging at 23:00 for Monday)."""
+    start = dt_util.now() + timedelta(days=2, hours=3)
+    async_mock_service(hass, "calendar", "get_events", supports_response=SupportsResponse.ONLY, response={
+        "calendar.trips": {"events": [{"start": start.isoformat(), "end": (start + timedelta(hours=1)).isoformat(),
+                                       "summary": "Work trip"}]}})
+    e = _entry(hass, ev_calendar="calendar.trips", ev_calendar_lead_min=30)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    assert ch.trip and ch.trip["title"] == "Work trip"
+    assert rt.charger_deadline(ch, time.time()) == pytest.approx(start.timestamp() - 1800)
+    # saved with the rest, and back at once after a restart (before the calendar is read again)
+    saved = rt._data()["chargers"][ch.subentry_id]["trip"]
+    assert saved["at"] == pytest.approx(start.timestamp() - 1800)
+    await rt.store.async_save(rt._data())
+    ch.trip = None
+    await rt._restore()
+    assert ch.trip and ch.trip["title"] == "Work trip"

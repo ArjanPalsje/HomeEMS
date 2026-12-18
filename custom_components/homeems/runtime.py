@@ -166,8 +166,9 @@ def _minute_medians(samples: list[tuple]) -> tuple[list[list[int] | None], list[
     return out, counts
 
 
-TRIP_REFRESH_S = 900.0
-ICAL_MAX_BYTES = 10 * 1024 * 1024  # a calendar feed larger than this is not read  # how often a charger's calendar is read for the next departure
+TRIP_REFRESH_S = 900.0  # how often a charger's calendar is read for the next departure
+TRIP_INITIAL_WAIT_S = 20.0  # the calendars read before the first plan, at most this long
+ICAL_MAX_BYTES = 10 * 1024 * 1024  # a calendar feed larger than this is not read
 
 
 def _f(conf: dict, key: str) -> float:
@@ -936,6 +937,9 @@ class HomeEMSRuntime:
         except Exception:  # noqa: BLE001 - the full read below tries again
             _LOGGER.exception("Reading the recent history failed")
         self._end("history")
+        # the calendar's next trip before the first plan: without it the plan takes the fixed departure (often
+        # the next morning) and may start charging at once, for a trip that is days away
+        await self._initial_trips()
         await self.async_plan()
         try:
             await self.async_refresh_history()
@@ -943,6 +947,22 @@ class HomeEMSRuntime:
             _LOGGER.exception("Reading the history failed")
             self._history_day = None
         await self.async_plan()
+
+    async def _initial_trips(self) -> None:
+        """Read the chargers' calendars once at the start (a calendar that hangs does not hold the first plan long)."""
+        if self._trips_busy or not any(c.conf.get(CONF_EV_CALENDAR) or c.conf.get(CONF_EV_CALENDAR_URL)
+                                       for c in self.chargers.values()):
+            return
+        self._trips_busy = True
+        try:
+            async with asyncio.timeout(TRIP_INITIAL_WAIT_S):
+                await self._refresh_trips(time.time())
+        except TimeoutError:
+            _LOGGER.debug("Reading the calendars at the start takes long: the first plan goes on without them")
+        except Exception:  # noqa: BLE001 - read again by the control loop
+            _LOGGER.exception("Reading the calendars at the start failed")
+        finally:
+            self._trips_busy = False
 
     async def _async_on_ha_stop(self, _event: Any) -> None:
         try:
@@ -5160,6 +5180,9 @@ class HomeEMSRuntime:
             car = self.vehicles.get(c.get("car") or "")
             if car is not None and car.charger_id == sid:
                 ch.car, ch.soc = car, car.soc
+            trip = c.get("trip")
+            if isinstance(trip, dict) and isinstance(trip.get("at"), (int, float)) and trip["at"] > time.time():
+                ch.trip = trip  # until the calendar is read again (trip_checked is 0: at the first tick)
             last = self.vehicles.get(c.get("last_car") or "") or ch.car
             if last is not None and last.charger_id == sid:
                 ch.last_car = last
@@ -5235,6 +5258,8 @@ class HomeEMSRuntime:
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
                       "last_car": ch.last_car.subentry_id if ch.last_car else None,
+                      # the calendar's next trip: known at once after a restart (read again soon after)
+                      "trip": ch.trip if ch.trip and ch.trip.get("at") else None,
                       "reaction": ch.reactions.to_dict(), "target_km": ch.target_km, "target_unit": ch.target_unit,
                       "goal_source": ch.goal_source,
                       "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}

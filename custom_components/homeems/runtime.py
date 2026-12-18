@@ -27,6 +27,7 @@ import time
 from typing import Any
 import uuid
 
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
@@ -901,6 +902,8 @@ class HomeEMSRuntime:
         interval = max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S))
         self._unsubs.append(async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=interval)))
         self._unsubs.append(async_track_time_interval(self.hass, self._async_save_periodic, timedelta(minutes=5)))
+        # Home Assistant stopping does not unload HomeEMS: save then too (with the quarter running now)
+        self._unsubs.append(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_on_ha_stop))
         self.entry.async_create_background_task(self.hass, self._async_initial(), f"{DOMAIN}_initial")
 
     async def _async_daily_history(self) -> None:
@@ -927,6 +930,12 @@ class HomeEMSRuntime:
             _LOGGER.exception("Reading the history failed")
             self._history_day = None
         await self.async_plan()
+
+    async def _async_on_ha_stop(self, _event: Any) -> None:
+        try:
+            await self._save()
+        except Exception:  # noqa: BLE001 - stopping goes on
+            _LOGGER.exception("Saving at the stop of Home Assistant failed")
 
     async def async_stop(self) -> None:
         if self.debug is not None:
@@ -3380,6 +3389,28 @@ class HomeEMSRuntime:
             bat.ledger.discharge(kwh)
 
     # ------------------------------------------------------------- measured history (for the cards)
+    def _restore_running_quarter(self, h: Any) -> None:
+        """The quarter that ran when HomeEMS stopped: the same quarter goes on (the minutes it was down stay
+        unmeasured); an earlier one is finished by the first control step, as if it had ended normally."""
+        keys = ("s", "t", "grid", "bat", "solar", "loads", "f", "mm")
+        if not isinstance(h, dict) or not all(k in h for k in keys) or self._hist is not None:
+            return
+        try:
+            s = float(h["s"])
+            if s < time.time() - 3600 or any(x.get("s") == s for x in self.history):
+                return
+            h = {**h, "s": s, "m": None, "loads": dict(h.get("loads") or {}), "pw": dict(h.get("pw") or {}),
+                 "f": [list(x) for x in h["f"]], "mm": [list(x) for x in h["mm"]],
+                 "smp": [tuple(x) for x in h.get("smp") or []], "pk": h.get("pk"), "e0": dict(h.get("e0") or {}),
+                 "e0_t": float(h.get("e0_t") or time.time())}
+            if s != math.floor(time.time() / 900) * 900:
+                h["e0"] = {}  # the devices' meters since then also count the time after the quarter
+            if len(h["f"]) != 3 or len(h["mm"]) != 15:
+                return
+        except (TypeError, ValueError):
+            return
+        self._hist = h
+
     def _record(self, now: float, dt: float, grid_w: float, battery_w: float) -> None:
         """Time-weighted averages per quarter hour of what really happened."""
         q0 = math.floor(now / 900) * 900
@@ -3387,6 +3418,7 @@ class HomeEMSRuntime:
         if h is not None and h["s"] != q0:
             self._finish_quarter(h)
             h = None
+            self._schedule_save()  # kept at once: a restart soon after must not lose the quarter
         if h is None:
             h = self._hist = {"s": q0, "t": 0.0, "grid": 0.0, "bat": 0.0, "solar": 0.0, "loads": {},
                               "ip": self.import_price, "ep": self.export_price, "e0": {}, "e0_t": now, "pw": {},
@@ -4989,6 +5021,7 @@ class HomeEMSRuntime:
         self.savings_solar = float(data.get("savings_solar", 0.0))
         self.savings_total = self.savings_battery + self.savings_solar
         self.history = [x for x in data.get("history") or [] if x.get("s", 0) > time.time() - 48 * 3600]
+        self._restore_running_quarter(data.get("hist_now"))
         self.ledger.restore(data.get("ledger") or {})
         self.remember_names()
         self.ledger.restore_hours(await self.day_store.async_load() or {})
@@ -5131,6 +5164,8 @@ class HomeEMSRuntime:
             "geo": dict(list(self._geo.items())[-200:]),
             "savings_total": self.savings_total, "savings_battery": self.savings_battery, "savings_solar": self.savings_solar,
             "history": self.history,
+            # the quarter running now: after a restart in the same quarter it goes on, an older one is finished
+            "hist_now": copy.deepcopy(self._hist) if self._hist is not None else None,
             "ledger": self.ledger.to_dict(),
             "pv_peak_w": self.pv_peak_w,
             "pv_limited": self.pv_limited,

@@ -22,9 +22,9 @@ const ctx = {
   Blob: class { constructor(parts, opt) { this.parts = parts; this.type = opt && opt.type; } },
 };
 vm.createContext(ctx);
-for (const f of ['engine.js', 'pdf.js', 'xlsx.js', 'report.js', 'card.js'])
+for (const f of ['i18n.js', 'engine.js', 'pdf.js', 'xlsx.js', 'report.js', 'card.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8'), ctx, { filename: f });
-vm.runInContext('this.Engine = Engine; this.ReportOut = ReportOut; this.Card = MidEvChargingReportCard;', ctx);
+vm.runInContext('this.Engine = Engine; this.ReportOut = ReportOut; this.Card = MidEvChargingReportCard; this.I18n = I18n;', ctx);
 ctx.saveBlob = (blob, name) => saved.push({ blob, name });
 const E = ctx.Engine, R = ctx.ReportOut, Card = ctx.Card;
 const TZ = 'Europe/Amsterdam';
@@ -46,13 +46,13 @@ function priceRows(from, to, value, unitAttr) {
   for (let t = from; t < to; t += 900000) rows.push({ s: String(value), lu: t / 1000, ...(unitAttr ? { a: { unit_of_measurement: unitAttr } } : {}) });
   return rows;
 }
-function fakeHass({ states, entities = {}, series = {}, gate = null }) {
+function fakeHass({ states, entities = {}, series = {}, gate = null, lang = 'en' }) {
   const calls = [];
   return {
     calls,
     states, entities,
     config: { time_zone: TZ, currency: 'EUR' },
-    locale: { language: 'en' },
+    locale: { language: lang },
     async callWS(msg) {
       calls.push(msg);
       if (msg.type === 'frontend/get_user_data') return { value: null };
@@ -329,4 +329,72 @@ test('No history note for a meter that only exists since later in the period (no
     { states: { 'sensor.e': kwh, 'sensor.p': price('EUR/kWh') }, series: { 'sensor.e': rows, 'sensor.p': priceRows(E.zonedToUtc(2026, 11, 29, 0, 0, TZ), NOW, 0.25) } });
   assert.ok(card._data && card._data.newer && card._data.newer.energy);
   assert.equal(card._data.historyNote, null);
+});
+
+/* ------------------------------------------------------------ report options and translation */
+const monthRows = () => meterRows(2026, 12, [[3, 18, 3], [9, 22, 4]]);
+async function decemberCard(lang) {
+  return makeCard({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'fixed', fixed_price: 0.3 } },
+    { states: { 'sensor.e': kwh }, series: { 'sensor.e': monthRows() }, lang });
+}
+
+test('A changed report option goes into the export at once (not only after the next computation)', async () => {
+  const { card } = await decemberCard('en');
+  assert.ok(card._exportable());
+  assert.equal(card._exportable().settings.options.quarters, false);
+  // what the checkbox does: the option, then the computation the export is bound to
+  card._s.options.quarters = true; card._compute();
+  assert.equal(card._exportable().settings.options.quarters, true);
+  const ctx = await card._ctx(card._exportable(), false);
+  const pdf = Buffer.from(R.pdf(card._exportable().report, ctx)).toString('latin1');
+  assert.ok(pdf.includes('QUARTER-HOUR DETAILS'));
+});
+
+test('Summary only: no session list, no quarters and no charts, in the PDF and in Excel', () => {
+  const s = E.zonedToUtc(2026, 12, 3, 18, 0, TZ), energy = [{ t: s - H, v: 10 }];
+  for (let t = s, v = 10; t <= s + 2 * H; t += 20000) { v += 7.2 * 20000 / H; energy.push({ t, v }); }
+  const rep = E.buildReport({ energy, price: [] }, E.monthRange(2026, 12, TZ), { model: 'fixed', fixed_price: 0.3 }, { vat_included: true, energy_tax_included: true, supplier_markup_included: true }, {});
+  const base = { tz: TZ, locale: 'en', currency: 'EUR', info: {}, entities: {}, hash: 'x', version: 't' };
+  const pdf = o => Buffer.from(R.pdf(rep, Object.assign({}, base, { options: o }))).toString('latin1');
+  const full = pdf({ graphs: true, quarters: true, times: true }), summary = pdf({ graphs: true, quarters: true, summary_only: true });
+  for (const t of ['CHARGING SESSIONS', 'QUARTER-HOUR DETAILS', 'CHARTS']) { assert.ok(full.includes(t), t); assert.ok(!summary.includes('(' + t + ')'), t); }
+  const xl = o => Buffer.from(R.xlsx(rep, Object.assign({}, base, { options: o }))).toString('latin1');
+  assert.ok(xl({ quarters: true }).includes('Quarter Details'));
+  const sx = xl({ quarters: true, summary_only: true });
+  assert.ok(!sx.includes('Quarter Details') && !sx.includes('name="Charging Sessions"'));
+  // start and end times only when asked for
+  assert.ok(xl({ times: true }).includes('Start time') && !xl({}).includes('Start time'));
+});
+
+test('Dutch: the card, the PDF and the Excel speak Dutch, with every text translated', async () => {
+  // every text that goes through the translation has a Dutch one
+  const src = ['card.js', 'report.js'].map(f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n');
+  const NL = ctx.I18n.DICT.nl.text, missing = [];
+  const lit = `(['"])((?:\\\\.|(?!\\1).)*)\\1`;
+  for (const re of [new RegExp(`(?:\\bL|\\))\\(\\s*${lit}`, 'g'), new RegExp(`\\bkv\\(\\s*${lit}`, 'g'), new RegExp(`header:\\s*${lit}`, 'g')])
+    for (const m of src.matchAll(re)) { const k = m[2].replace(/\\(.)/g, '$1'); if (k && !(k in NL)) missing.push(k); }
+  assert.deepEqual([...new Set(missing)], []);
+  const { card } = await decemberCard('nl');
+  const html = card.shadowRoot.innerHTML;
+  for (const t of ['EV-laadrapporten', 'Totale energie', 'Rapportopties', 'Kwartierdetails opnemen', 'Taal van het rapport', 'december'])
+    assert.ok(html.includes(t), t);
+  for (const t of ['Total Energy', 'Report Options', 'Download Excel', '${']) assert.ok(!html.includes(t), t);
+  // the exports in the report language: Dutch as Home Assistant, or English when chosen
+  card._s.options.quarters = true; card._compute();
+  let b = card._exportable(), c = await card._ctx(b, false);
+  assert.equal(b.lang, 'nl'); assert.match(b.fileStem, /^EV_Laadrapport_2026-12/); assert.match(b.periodLabel, /^december 2026/);
+  const pdf = Buffer.from(R.pdf(b.report, c)).toString('latin1');
+  for (const t of ['DECLARATIE LAADKOSTEN EV', 'KWARTIERDETAILS', 'LAADSESSIES', 'Pagina 1 van']) assert.ok(pdf.includes(t), t);
+  assert.ok(!pdf.includes('Page 1 of'));
+  const xl = Buffer.from(R.xlsx(b.report, c)).toString('latin1');
+  assert.ok(xl.includes('Samenvatting') && xl.includes('Kwartierdetails') && !xl.includes('name="Summary"'));
+  card._s.options.lang = 'en'; card._compute();
+  b = card._exportable(); c = await card._ctx(b, false);
+  assert.equal(b.lang, 'en'); assert.match(b.fileStem, /^EV_Charging_Report_/);
+  assert.ok(Buffer.from(R.pdf(b.report, c)).toString('latin1').includes('EV CHARGING REIMBURSEMENT REPORT'));
+  // the notes of the engine are translated by pattern; an unknown one stays as it is
+  const L = ctx.I18n.make('nl');
+  assert.equal(L.msg('3 charged quarter(s) without a price.'), '3 geladen kwartier(en) zonder prijs.');
+  assert.equal(L.msg('Something new.'), 'Something new.');
+  assert.equal(ctx.I18n.make('en')('Total'), 'Total');
 });

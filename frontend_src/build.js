@@ -2,7 +2,7 @@
 // (single file, no dependencies). Run: node frontend_src/build.js
 const fs = require('fs');
 const path = require('path');
-const parts = ['engine.js', 'pdf.js', 'xlsx.js', 'report.js', 'card.js'];
+const parts = ['i18n.js', 'engine.js', 'pdf.js', 'xlsx.js', 'report.js', 'card.js'];
 const src = parts.map(f => `/* ---- ${f} ---- */\n` + fs.readFileSync(path.join(__dirname, 'src', f), 'utf8')).join('\n');
 const header = `/*!
  * homeems-ev-report-card — part of the HomeEMS integration for Home Assistant

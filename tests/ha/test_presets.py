@@ -133,6 +133,7 @@ async def test_charger_without_on_off_goes_to_its_minimum_current(hass: HomeAssi
     assert await ad.async_apply(0, force=True)
     assert calls[-1] == {"entity_id": "number.amps", "value": 6.0}
     calls.clear()
+    hass.states.async_set("number.amps", "6", {"min": 6, "max": 16})  # the charger shows what it was given
     assert await ad.async_apply(0, force=True)
     assert calls == []  # already as low as it goes
     hass.states.async_set("number.amps", "16", {"min": 0, "max": 16})

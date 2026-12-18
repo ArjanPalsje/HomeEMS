@@ -2982,6 +2982,8 @@ class HomeEMSRuntime:
         # a pause the charger cannot do (no on/off, its lowest current above 0): it charges at its minimum
         ch.limitation = "cannot_pause" if amps <= 0 and ch.connected and not ch.adapter.can_pause() else (
             None if sent else (ch.adapter.last_error and "write_failed"))
+        if amps <= 0 and ch.adapter.pause_ignored:
+            ch.limitation = "pause_ignored"  # it shows the pause, sent again and again, and still charges
         if sent and amps > before:
             ch.raise_t = sent_t
         lo = ch.controller.limits.min_current_a

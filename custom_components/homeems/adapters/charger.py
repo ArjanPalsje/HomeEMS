@@ -26,6 +26,9 @@ _LOGGER = logging.getLogger(__name__)
 
 
 CHARGING_W = 200.0  # above this the charger is charging a car
+# a pause sent and shown, yet the car still charges this long after it: the charger let go of the pause (go-e: a tag
+PAUSE_RESEND_S = 30.0
+RESUME_RETRIES = 3  # a resume shown but no charging: sent again this often (then the car is taken as full or waiting)
 # car states that mean no car is plugged in, of the common charger integrations (lower case, without separators)
 NOT_CONNECTED = {"idle", "available", "disconnected", "notconnected", "unplugged", "nocar", "nocarconnected",
                  "nocarplugged", "carnotconnected", "standby", "disconnectednocar", "free", "notplugged", "statea"}
@@ -43,6 +46,9 @@ class ChargerAdapter:
         self._last_enabled: bool | None = None
         self._warned_no_pause = False
         self._last_write_t = 0.0
+        self._enabled_sent_t = 0.0  # when the on/off entity was last written (monotonic)
+        self._pause_resends = 0  # pauses sent again while it went on charging (logged once)
+        self._resume_resends = 0  # resumes sent again while it did not start
         self.last_error: str | None = None
 
     def entities(self) -> list[str]:
@@ -105,10 +111,30 @@ class ChargerAdapter:
         if not entity:
             return
         shown = self._enabled_now()
+        now = time.monotonic()
         # sent before and the charger shows it (or cannot say): nothing to do; after a reboot, the maker's app or a
-        # schedule it shows something else: send it again
-        if self._last_enabled == enabled and shown in (None, enabled):
+        # schedule it shows something else: send it again. A pause it shows while the car goes on charging is not
+        # taken (the state shown is stale, or the charger let go of it): send it again, now and then
+        power = self.power_w()
+        charging = power is not None and power > CHARGING_W
+        due = now - self._enabled_sent_t >= PAUSE_RESEND_S
+        if self._last_enabled != enabled:
+            self._pause_resends = self._resume_resends = 0  # a new command: its own tries
+        if not enabled and not charging:
+            self._pause_resends = 0  # stopped: the pause holds
+        ignored = not enabled and charging and due
+        # the other way round (a resume shown, the charger still holding the pause it had): a few times, since a
+        # full car, or one waiting for its own timer, does not charge either
+        stalled = (enabled and power is not None and not charging and due and self._resume_resends < RESUME_RETRIES)
+        if self._last_enabled == enabled and shown in (None, enabled) and not (ignored or stalled):
             return
+        if self._last_enabled == enabled and ignored:
+            self._pause_resends += 1
+            if self._pause_resends == 1:
+                _LOGGER.warning("%s shows the pause but the car charges at %.0f W: the pause is sent again",
+                                entity, power)
+        elif self._last_enabled == enabled and stalled:
+            self._resume_resends += 1
         domain = domain_of(entity)
         if domain in ("select", "input_select"):
             option = self.conf.get(CONF_ENABLE_ON if enabled else CONF_ENABLE_OFF)
@@ -117,6 +143,12 @@ class ChargerAdapter:
         else:
             await self._call("homeassistant", "turn_on" if enabled else "turn_off", {"entity_id": entity})
         self._last_enabled = enabled
+        self._enabled_sent_t = now
+
+    @property
+    def pause_ignored(self) -> bool:
+        """The pause was sent again and again, and the car still charges: the charger does not take it."""
+        return self._pause_resends >= 2
 
     async def async_apply(self, amps: float, force: bool = False) -> bool:
         """Set the current; 0 A pauses charging (via the enable entity when present)."""
@@ -133,7 +165,9 @@ class ChargerAdapter:
                 else:
                     # no way to pause: as little as the current setting allows (0 A, or its minimum)
                     lowest = self._lowest_current()
-                    if self._last_current != lowest:
+                    shown = self.current_setting()
+                    # also when it shows another current again (a reboot, its app): the lowest again
+                    if self._last_current != lowest or (shown is not None and abs(shown - lowest) >= 1.0):
                         await self._write_current(lowest)
                     self._last_current = lowest
             else:

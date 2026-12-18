@@ -57,3 +57,17 @@ for (const model of ['fixed', 'fixed_plus', 'variable']) {
     fs.writeFileSync(path.join(out, `sample_${model}.xlsx`), x);
   });
 }
+
+test('PDF header: the company logo and the charger integration logo side by side', () => {
+  const rep = E.buildReport(sample(), period, { model: 'fixed', fixed_price: 0.30 }, PC, {});
+  const img = { jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), w: 200, h: 100 };
+  const base = { tz: TZ, locale: 'nl-NL', currency: 'EUR', info, options: { quarters: true }, entities: {}, hash: 'abc', version: 'test' };
+  const both = Buffer.from(R.pdf(rep, Object.assign({}, base, { logo: img, brand: Object.assign({}, img, { w: 400 }) }))).toString('latin1');
+  assert.ok(both.includes('/Im1 ') && both.includes('/Im2 '));
+  // the brand plate sits left of the company logo: two image draws at different x
+  const xs = [...both.matchAll(/q [\d.]+ 0 0 [\d.]+ ([\d.]+) [\d.]+ cm \/Im\d Do Q/g)].map(m => +m[1]);
+  assert.equal(xs.length, 2); assert.ok(xs[1] < xs[0]);
+  const one = Buffer.from(R.pdf(rep, Object.assign({}, base, { brand: img }))).toString('latin1');
+  assert.ok(one.includes('/Im1 ') && !one.includes('/Im2 '));
+  assert.ok(one.includes('QUARTER-HOUR DETAILS'));
+});

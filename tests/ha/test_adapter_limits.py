@@ -144,3 +144,78 @@ async def test_car_connected_from_a_car_state_text(hass: HomeAssistant) -> None:
     ad = ChargerAdapter(hass, {"connected_entity": "sensor.car", "connected_states": ["Charging"]})
     hass.states.async_set("sensor.car", "Complete")
     assert not ad.connected()
+
+
+async def test_a_pause_the_charger_shows_but_does_not_take_is_sent_again(hass: HomeAssistant, monkeypatch) -> None:
+    """go-e: plugged in again with a tag, the charger let go of the pause ("charging because of fallback") while
+    its force state still showed "off". The car charging shows the pause was not taken: it is sent again."""
+    import custom_components.homeems.adapters.charger as mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    calls = _record(hass, "select.select_option", "number.set_value")
+    hass.states.async_set("number.amp", "6", {"min": 6, "max": 16})
+    hass.states.async_set("select.frc", "0")
+    hass.states.async_set("sensor.power", "0")
+    ad = ChargerAdapter(hass, {"current_entity": "number.amp", "enable_entity": "select.frc", "enable_on_option": "0",
+                               "enable_off_option": "1", "charger_power_entity": "sensor.power"})
+    assert await ad.async_apply(0, force=True)
+    assert calls == [("select.select_option", {"entity_id": "select.frc", "option": "1"})]
+    hass.states.async_set("select.frc", "1")
+    # shown and not charging: nothing more to send
+    clock[0] += 60
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 1
+    # the car charges anyway: not at once (a car takes a moment to stop) ...
+    hass.states.async_set("sensor.power", "1340")
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 2  # 60 s since the pause was sent: again
+    clock[0] += 10
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 2  # ... and then at most every 30 s
+    clock[0] += 30
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 3 and calls[-1] == ("select.select_option", {"entity_id": "select.frc", "option": "1"})
+    # stopped: quiet again
+    hass.states.async_set("sensor.power", "0")
+    clock[0] += 60
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 3
+    assert not ad.pause_ignored
+
+
+async def test_a_resume_the_charger_does_not_take_is_sent_again_a_few_times(hass: HomeAssistant, monkeypatch) -> None:
+    """The other way round: the resume shown, the charger still holding its pause. Sent again a few times, then
+    left (a full car, or one waiting for its own timer, does not charge either)."""
+    import custom_components.homeems.adapters.charger as mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    calls = _record(hass, "select.select_option", "number.set_value")
+    hass.states.async_set("number.amp", "6", {"min": 6, "max": 16})
+    hass.states.async_set("select.frc", "1")
+    hass.states.async_set("sensor.power", "0")
+    ad = ChargerAdapter(hass, {"current_entity": "number.amp", "enable_entity": "select.frc", "enable_on_option": "0",
+                               "enable_off_option": "1", "charger_power_entity": "sensor.power"})
+    await ad.async_apply(6, force=True)
+    hass.states.async_set("select.frc", "0")
+    on = lambda: [c for c in calls if c == ("select.select_option", {"entity_id": "select.frc", "option": "0"})]
+    assert len(on()) == 1
+    for _ in range(6):
+        clock[0] += 31
+        await ad.async_apply(6, force=True)
+    assert len(on()) == 1 + mod.RESUME_RETRIES
+
+
+async def test_a_charger_without_on_off_goes_back_to_its_lowest_current(hass: HomeAssistant) -> None:
+    """No on/off entity: 'pause' is its lowest current. Gone back to another current (its app): written again."""
+    calls = _record(hass, "number.set_value")
+    hass.states.async_set("number.amp", "6", {"min": 6, "max": 16})
+    ad = ChargerAdapter(hass, {"current_entity": "number.amp"})
+    await ad.async_apply(0, force=True)
+    assert calls == [("number.set_value", {"entity_id": "number.amp", "value": 6})]
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 1
+    hass.states.async_set("number.amp", "16", {"min": 6, "max": 16})
+    await ad.async_apply(0, force=True)
+    assert len(calls) == 2 and calls[-1][1]["value"] == 6

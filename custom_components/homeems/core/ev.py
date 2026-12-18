@@ -203,6 +203,33 @@ class SocEstimator:
 
 
 @dataclass
+class CarRange:
+    """The range the car reports, and how far it gets per percent state of charge: the range at another state of
+    charge (the estimated one while charging, the target). Learned from the car's own readings, range and state of
+    charge reported together."""
+
+    km: float | None = None  # the last range reported
+    soc: float | None = None  # the state of charge reported with it
+    per_pct: float | None = None  # km per percent, a running mean of the readings
+
+    def reading(self, km: float | None, soc: float | None) -> None:
+        if km is None or km < 0 or km > 3000:
+            return
+        if km == self.km and soc == self.soc:
+            return  # the same report again
+        self.km, self.soc = km, soc
+        if soc is not None and soc >= 10 and km > 0:  # a low state of charge says little about the range per percent
+            p = km / soc
+            self.per_pct = p if self.per_pct is None else 0.7 * self.per_pct + 0.3 * p
+
+    def at(self, soc: float | None) -> float | None:
+        """The range at this state of charge (None: not known)."""
+        if soc is None or self.per_pct is None:
+            return self.km if soc is None or soc == self.soc else None
+        return max(0.0, soc * self.per_pct)
+
+
+@dataclass
 class SessionEnergy:
     """Energy of one charging session: from a cumulative kWh meter when there is one, else from power.
 

@@ -50,6 +50,18 @@ def state_value(state: State | None, kind: str | None = None) -> float | None:
     return value
 
 
+_DISTANCE = {"km": 1.0, "m": 0.001, "mi": 1.609344}
+
+
+def distance_km(state: State | None) -> float | None:
+    """A distance (a car's range) in km, from km, m or miles."""
+    value = state_value(state)
+    if value is None:
+        return None
+    unit = str(state.attributes.get("unit_of_measurement") or "km").strip().lower()
+    return value * _DISTANCE.get(unit, 1.0)
+
+
 def read(hass: HomeAssistant, entity_id: str | None, kind: str | None = None) -> float | None:
     if not entity_id:
         return None

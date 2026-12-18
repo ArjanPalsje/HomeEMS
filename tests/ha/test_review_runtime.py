@@ -661,3 +661,38 @@ async def test_energy_counted_as_chosen_per_device(hass: HomeAssistant, entry: M
     assert rt.battery_energy_source() == ENERGY_POWER
     await _tick(hass, freezer, 2)
     assert rt.ledger.use_counters is False
+
+
+async def test_car_capacity_and_range_from_its_own_sensors(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The car's integration reports its battery capacity and its range: the capacity replaces the one set (and
+    is kept while the sensor has no value), the range is shown with the state of charge and, per percent, at the
+    target."""
+    from custom_components.homeems.websocket import plan_payload
+
+    data = {**CHARGER, "ev_soc_entity": "sensor.car_soc", "ev_capacity_entity": "sensor.car_capacity",
+            "ev_range_entity": "sensor.car_range"}
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[
+        ConfigSubentryData(subentry_type="battery", title="Battery", data=BATTERY, unique_id=None),
+        ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=data, unique_id=None),
+    ])
+    e.add_to_hass(hass)
+    hass.states.async_set("sensor.car_soc", "50", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.car_capacity", "77000", {"unit_of_measurement": "Wh"})
+    hass.states.async_set("sensor.car_range", "200", {"unit_of_measurement": "km"})
+    await _setup(hass, e, freezer)
+    await _tick(hass, freezer, 2)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    assert ch.soc.capacity_kwh == pytest.approx(77.0)
+    ch.target_soc = 80
+    assert ch.energy_needed_kwh() == pytest.approx(0.3 * 77.0 / ch.car_conf["ev_charge_efficiency"])
+    c = plan_payload(rt)["chargers"][0]
+    assert c["capacity_kwh"] == 77.0 and c["range_km"] == 200 and c["range_target_km"] == 320
+
+    # no value for a while: the last capacity holds; a range in miles is converted
+    hass.states.async_set("sensor.car_capacity", "unavailable")
+    await _tick(hass, freezer, 1)
+    assert ch.soc.capacity_kwh == pytest.approx(77.0)
+    hass.states.async_set("sensor.car_range", "150", {"unit_of_measurement": "mi"})
+    await _tick(hass, freezer, 1)
+    assert ch.own_range.km == pytest.approx(241.4, abs=0.1)

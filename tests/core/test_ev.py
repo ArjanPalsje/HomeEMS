@@ -551,3 +551,22 @@ def test_charger_backoff_clears_after_calm_charging():
         t += 1
         c.step(t, free_a=12, wanted_a=8, charger_a_measured=c.current_a)
     assert c.current_a == 8 and not c.grid_stops and c.restart_at is None
+
+
+def test_car_range_follows_the_state_of_charge():
+    """The range per percent from the car's own reports: the range at the estimated state of charge and at the
+    target; a report at a low state of charge or a repeated one teaches nothing."""
+    from core.ev import CarRange
+
+    r = CarRange()
+    assert r.at(50) is None
+    r.reading(150, None)
+    assert r.at(None) == 150 and r.at(80) is None  # without a state of charge: only the range as reported
+    r.reading(200, 50)
+    assert r.at(50) == 200 and r.at(80) == 320
+    r.reading(200, 50)  # the same report again
+    assert r.per_pct == 4.0
+    r.reading(30, 5)  # too low to learn from
+    assert r.per_pct == 4.0 and r.km == 30
+    r.reading(-1, 60)
+    assert r.km == 30

@@ -33,7 +33,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .adapters import call_service, read, reported_at
+from .adapters import call_service, distance_km, read, reported_at
 from .adapters.appliance import ApplianceAdapter
 from .adapters.battery import BatteryAdapter
 from .adapters.charger import CHARGING_W, ChargerAdapter
@@ -68,7 +68,7 @@ from .const import (
     CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_START_DELAY_S, CONF_STOP_DELAY_S,
     CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES,
     CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, HOUSE_SENSOR, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY,
-    SUBENTRY_CHARGER, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY, CONF_EV_SOC_ENTITY, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
+    SUBENTRY_CHARGER, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_TEMP, CONF_DAILY_HOURS,
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
     CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
@@ -100,7 +100,7 @@ from .ev_notify import EvNotifier
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
     CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, ReactionLearners, SessionEnergy,
-    SocEstimator, reaction_key, vehicle_tags,
+    SocEstimator, CarRange, reaction_key, vehicle_tags,
 )
 from .core.grid import GridConnection
 from .core.autoconf import HouseMeterJudge, LagLearner, config_signature
@@ -301,6 +301,7 @@ class ChargerRuntime:
     overdue: bool = False  # that departure passed with the car still plugged in and not full: charge on now
     own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
     car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
+    own_range: CarRange = field(default_factory=CarRange)  # the range of the charger's own car
 
     def __post_init__(self) -> None:
         if self.own_soc is None:
@@ -312,12 +313,17 @@ class ChargerRuntime:
         return self.car.conf if self.car is not None else self.conf
 
     @property
+    def range(self) -> CarRange:
+        """The range of the car charging now."""
+        return self.car.range if self.car is not None else self.own_range
+
+    @property
     def phases(self) -> int:
         return int(self.conf.get(CONF_CHARGER_PHASES) or 1)
 
     def energy_needed_kwh(self) -> float:
         soc = self.soc.soc
-        cap = _f(self.car_conf, CONF_EV_CAPACITY_KWH)
+        cap = self.soc.capacity_kwh  # from the car's own sensor when it has one, else as set
         eff = max(0.5, min(1.0, _f(self.car_conf, CONF_EV_EFFICIENCY)))
         if soc is None or cap <= 0:
             # without a state of charge: the charge target in kWh, less what this session already charged
@@ -354,6 +360,7 @@ class VehicleRuntime:
     charger_id: str | None
     tag_entity: str | None
     tags: list[str]  # one car may charge with more than one tag (card)
+    range: CarRange = field(default_factory=CarRange)
 
     def charges_now(self, hass: HomeAssistant) -> bool:
         st = hass.states.get(self.tag_entity or "")
@@ -729,6 +736,15 @@ class HomeEMSRuntime:
             # charger with its tag, state of charge and what was learned
             if not v.charger_id and len(self.chargers) == 1:
                 v.charger_id = next(iter(self.chargers))
+
+    def _car_sensors(self, conf: dict, soc: SocEstimator, rng: CarRange, reported_soc: float | None) -> None:
+        """The car's own battery capacity and range, from its sensors (e.g. the car's integration): a capacity
+        reported replaces the one set (kept while the sensor has no value)."""
+        cap = read(self.hass, conf.get(CONF_EV_CAPACITY_ENTITY), "energy")
+        if cap is not None and 1 <= cap <= 300:
+            soc.capacity_kwh = cap
+        if conf.get(CONF_EV_RANGE_ENTITY):
+            rng.reading(distance_km(self.hass.states.get(conf[CONF_EV_RANGE_ENTITY])), reported_soc)
 
     def _battery_runtime(self, sub: ConfigSubentry) -> BatteryRuntime:
         data = dict(sub.data)
@@ -2393,11 +2409,14 @@ class HomeEMSRuntime:
         self._apply_charger_max(ch)
         soc, reported = ch.adapter.soc()
         ch.own_soc.reading(now, soc, reported)
+        self._car_sensors(ch.conf, ch.own_soc, ch.own_range, soc)
         cars = self._cars_of(ch)
         for car in cars:
+            car_soc = None
             if car.conf.get(CONF_EV_SOC_ENTITY):  # each car's own reading, also while it is away
-                car.soc.reading(now, read(self.hass, car.conf[CONF_EV_SOC_ENTITY]),
-                                reported_at(self.hass.states.get(car.conf[CONF_EV_SOC_ENTITY])))
+                car_soc = read(self.hass, car.conf[CONF_EV_SOC_ENTITY])
+                car.soc.reading(now, car_soc, reported_at(self.hass.states.get(car.conf[CONF_EV_SOC_ENTITY])))
+            self._car_sensors(car.conf, car.soc, car.range, car_soc)
         kwh = ch.adapter.energy_kwh()
         power = ch.adapter.power_w()
         if power is not None:
@@ -3911,7 +3930,7 @@ class HomeEMSRuntime:
             else:
                 deadline = None
             if ch.mode == EV_MODE_SOLAR:
-                needed = max(needed, (100 - (ch.soc.soc or 0)) / 100 * _f(ch.car_conf, CONF_EV_CAPACITY_KWH))
+                needed = max(needed, (100 - (ch.soc.soc or 0)) / 100 * ch.soc.capacity_kwh)
             out.append(EVInput(
                 ch.subentry_id, EVPlanRequest(
                     needed, deadline, min_w, max_w, solar_only, price_cap=ch.price_cap if ch.price_cap > 0 else None,

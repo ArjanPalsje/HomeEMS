@@ -354,14 +354,22 @@ const Engine = (() => {
             msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
         }
       }
-      // plausibility: implied power of each piece
+      // plausibility: a meter that reports in bursts (a few seconds apart) gives steps that, taken on their own,
+      // imply far more power than the charger can give. The energy is right, only its timing is not: such a
+      // piece is stretched back (never before the previous reading) to the charger's maximum power, quietly.
       for (const m of made) {
         const h = (m.e - m.s) / 3600000;
         const kw = h > 0 ? m.kwh / h : Infinity;
         if (kw > o.max_power_kw && m.kwh > 0.05) {
-          m.implausible = true;
-          issues.push({ level: 'error', code: 'implausible_step', t: m.e,
-            msg: `Meter step of ${m.kwh.toFixed(3)} kWh at ${iso(m.e)} implies ${kw.toFixed(1)} kW (> ${o.max_power_kw} kW).` });
+          // back over the readings just before (a burst comes seconds after the one before it), at most the spread
+          m.s = Math.max(m.e - o.max_spread_minutes * MIN, Math.min(m.s, m.e - m.kwh / o.max_power_kw * 3600000));
+          const kw2 = m.kwh / Math.max(1e-9, (m.e - m.s) / 3600000);
+          // still impossible within the spread: a real jump of the meter
+          if (kw2 > o.max_power_kw * 1.05) {
+            m.implausible = true;
+            issues.push({ level: 'error', code: 'implausible_step', t: m.e,
+              msg: `Meter step of ${m.kwh.toFixed(3)} kWh at ${iso(m.e)} implies ${kw2.toFixed(1)} kW (> ${o.max_power_kw} kW).` });
+          }
         }
         pieces.push(m);
       }
@@ -2016,19 +2024,9 @@ class MidEvChargingReportCard extends HTMLElement {
     d.historyNote = null;
     const lim = 10 * 60000;
     const F = ReportOut.fmt(this._cfg());
-    // energy history starts late, but the status or power history from before shows no charging: nothing is missing
-    const quietBefore = firstE && [d.status, d.power].some(ser => {
-      if (!ser || !ser.length || ser[0].t > period.from + lim) return false;
-      return !ser.some((p, i) => {
-        const end = i + 1 < ser.length ? ser[i + 1].t : Infinity;
-        const on = ser === d.status ? p.v === true : p.v !== null && p.v > (s.engine.power_threshold_w || 100);
-        return on && end > period.from && p.t < firstE.t;
-      });
-    });
-    const newer = d.newer || {};
-    if (firstE && newer.energy) { /* the meter only exists since its first reading: nothing is missing */ }
-    else if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
-    else if (d.withPrice !== false && !(firstP && newer.price) && (!firstP || firstP.t > period.from + lim)) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
+    // a history that starts later than the period is no note: a meter starts at its first reading, and sessions
+    // before it are not known anyway; only no energy history at all is worth saying
+    if (!firstE) d.historyNote = 'No energy history in this period.';
   }
   _compute() {
     if (!this._data) { this._render(); return; }

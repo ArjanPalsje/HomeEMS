@@ -340,3 +340,29 @@ test('Energy spread by the charging power counts as measured; by status only it 
   const byStatus = E.buildReport({ energy, status, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
   close(byStatus.totals.measured_coverage, 0, 1e-9);
 });
+
+test('Tag meter reporting in bursts (seconds apart): no implausible steps when the charger meter times it', () => {
+  const s = at(2026, 11, 22, 1, 0);
+  // charging 7.2 kW from 01:00 to 02:00: the charger meter steps 0.02 kWh every 10 s; the tag meter reports every
+  // ~7 minutes, each report followed 5 s later by a second one (0.06 kWh in 5 s: 43 kW on its own)
+  const meter = [{ t: s - 3600000, v: 100 }];
+  for (let k = 0; k <= 360; k++) meter.push({ t: s + k * 10000, v: 100 + 0.02 * k });
+  const energy = [{ t: s - 3600000, v: 5 }];
+  let v = 5;
+  for (let m = 7; m < 60; m += 7) {
+    const t = s + m * MIN, total = 5 + 7.2 * m / 60;
+    energy.push({ t, v: total - 0.06 }, { t: t + 5000, v: total });
+    v = total;
+  }
+  energy.push({ t: s + 61 * MIN, v: 5 + 7.2 });
+  const price = flatPrices(s - 3600000, s + 4 * 3600000, () => 0.3);
+  const without = E.buildReport({ energy, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  assert.ok(without.issues.some(i => i.code === 'implausible_step'));
+  const r = E.buildReport({ energy, meter, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  assert.ok(!r.issues.some(i => i.code === 'implausible_step'), JSON.stringify(r.issues.map(i => i.msg)));
+  assert.equal(r.quality, 'ok');
+  close(r.totals.kwh, 7.2, 1e-6);
+  close(r.totals.measured_coverage, 1, 1e-9);
+  // each quarter of the hour 1.8 kWh, as the charger meter saw it
+  for (const q of r.sessions[0].quarters) close(q.kwh, 1.8, 0.05);
+});

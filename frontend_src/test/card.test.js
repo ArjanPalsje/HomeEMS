@@ -321,3 +321,12 @@ test('A tag report keeps the charger meter to time the tag energy, and loads its
   card._s.tag = '';
   assert.equal(card._cfg().entities.meter, undefined);
 });
+
+test('No history note for a meter that only exists since later in the period (nothing older, not even statistics)', async () => {
+  const from = E.zonedToUtc(2026, 12, 14, 15, 0, TZ);
+  const rows = [{ s: '0', lu: from / 1000 }, { s: '1.5', lu: from / 1000 + 3600 }];
+  const { card } = await makeCard({ entities: { energy: 'sensor.e', price: 'sensor.p' } },
+    { states: { 'sensor.e': kwh, 'sensor.p': price('EUR/kWh') }, series: { 'sensor.e': rows, 'sensor.p': priceRows(E.zonedToUtc(2026, 11, 29, 0, 0, TZ), NOW, 0.25) } });
+  assert.ok(card._data && card._data.newer && card._data.newer.energy);
+  assert.equal(card._data.historyNote, null);
+});

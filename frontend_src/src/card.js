@@ -358,6 +358,7 @@ class MidEvChargingReportCard extends HTMLElement {
     try {
       const raw = {};
       let statsUntil = 0, hourlyUntil = 0;
+      const newer = {};
       for (const [k, days, attrs] of plan) {
         raw[k] = await HistoryLoader.fetchEntity(hass, ent[k], from, to, { chunkDays: days, withAttributes: attrs, stopWhenEmpty: true }, n => {
           if (live() && this._loading && this._loading.token === token) { this._loading.done += n; this._progress(); }
@@ -367,10 +368,12 @@ class MidEvChargingReportCard extends HTMLElement {
         const first = raw[k].reduce((m, r) => Math.min(m, r.lu * 1000), Infinity);
         if (k !== 'status' && k !== 'meter' && first > from + 3600000) {
           const end = Math.min(first, to);
-          const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => []);
+          const st = await HistoryLoader.fetchStats(hass, ent[k], from, end, k).catch(() => null);
           if (!live()) return;
+          // nothing older kept at all, not even in the statistics: the meter did not exist yet (nothing is missing)
+          if (st && !st.length) newer[k] = true;
           // only whole periods before the first state: the period the history starts in is no older data
-          const older = st.filter(r => (r.lu * 1000) + (k === 'energy' ? 0 : r.h) <= end);
+          const older = (st || []).filter(r => (r.lu * 1000) + (k === 'energy' ? 0 : r.h) <= end);
           if (older.length) {
             raw[k] = older.concat(raw[k]); statsUntil = Math.max(statsUntil, end);
             const hr = older.filter(r => r.h === 3600000);
@@ -378,7 +381,7 @@ class MidEvChargingReportCard extends HTMLElement {
           }
         }
       }
-      this._data = { raw, window: { from, to }, units: check.units, priceFactor: check.priceFactor, loaded: Date.now(), statsUntil, hourlyUntil,
+      this._data = { raw, window: { from, to }, units: check.units, priceFactor: check.priceFactor, loaded: Date.now(), statsUntil, hourlyUntil, newer,
         sel, withPrice: need.price };
       this._normalize();
       this._loading = null;
@@ -455,8 +458,10 @@ class MidEvChargingReportCard extends HTMLElement {
         return on && end > period.from && p.t < firstE.t;
       });
     });
-    if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
-    else if (d.withPrice !== false && (!firstP || firstP.t > period.from + lim)) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
+    const newer = d.newer || {};
+    if (firstE && newer.energy) { /* the meter only exists since its first reading: nothing is missing */ }
+    else if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
+    else if (d.withPrice !== false && !(firstP && newer.price) && (!firstP || firstP.t > period.from + lim)) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
   }
   _compute() {
     if (!this._data) { this._render(); return; }

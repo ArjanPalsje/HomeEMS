@@ -304,6 +304,13 @@ Object.assign(I18N.en, {
   tr_reserve: 'Reserve on return', tr_consumption: 'Consumption (until learned)', tr_save: 'Save', tr_saving: 'Saving…',
   tr_saved: 'Saved: HomeEMS reloads with it.', tr_nothing: 'Nothing changed.', tr_error: 'Not saved: {e}', tr_admin: 'Only an administrator can change this.', c_negative_price: 'Charging on: the price is below zero.', target_km_l: 'Target in km', target_km_note: 'Charges to {s} for {km} km.',
   trip_l: 'Calendar trip', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
+  goal_src_cal: 'Follow calendar', goal_src_fixed: 'Fixed target', appt_l: 'Next event', appt_loc_l: 'Location',
+  appt_ret_l: 'There and back', appt_ret_v: 'about {km} km', appt_dep_l: 'At departure', appt_leave_l: 'Departure',
+  appt_leave_v: '{t} ({m} min before)', appt_note: 'Charges to {s} before {t}: {km} km there and back plus {r} km reserve.',
+  appt_no_loc: 'The event has no location: charges to the fixed target ({s}) before departure.',
+  appt_nf: 'Location “{l}” not found: charges to the fixed target ({s}) before departure.',
+  appt_no_dist: 'Charging for the distance is off (Settings): charges to the fixed target ({s}) before departure.',
+  appt_none: 'No event in the next 14 days: the fixed target and departure time apply.', appt_fixed_l: 'Fixed target',
   rp_ev: 'Smart charging', rp_ev_n: '{n} sessions · {k} · against charging at once',
 });
 Object.assign(I18N.nl, {
@@ -334,6 +341,13 @@ Object.assign(I18N.nl, {
   tr_reserve: 'Reserve bij terugkomst', tr_consumption: 'Verbruik (tot het geleerd is)', tr_save: 'Opslaan', tr_saving: 'Opslaan…',
   tr_saved: 'Opgeslagen: HomeEMS laadt opnieuw.', tr_nothing: 'Niets gewijzigd.', tr_error: 'Niet opgeslagen: {e}', tr_admin: 'Alleen een beheerder kan dit wijzigen.', c_negative_price: 'Doorladen: de prijs is onder nul.', target_km_l: 'Laaddoel in km', target_km_note: 'Laadt tot {s} voor {km} km.',
   trip_l: 'Rit uit agenda', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
+  goal_src_cal: 'Volg agenda', goal_src_fixed: 'Vast laaddoel', appt_l: 'Eerstvolgende afspraak', appt_loc_l: 'Locatie',
+  appt_ret_l: 'Retour', appt_ret_v: 'ca. {km} km', appt_dep_l: 'Bij vertrek', appt_leave_l: 'Vertrek',
+  appt_leave_v: '{t} ({m} min ervoor)', appt_note: 'Laadt tot {s} vóór {t}: {km} km heen en terug plus {r} km reserve.',
+  appt_no_loc: 'De afspraak heeft geen locatie: laadt tot het vaste doel ({s}) vóór vertrek.',
+  appt_nf: 'Locatie “{l}” niet gevonden: laadt tot het vaste doel ({s}) vóór vertrek.',
+  appt_no_dist: 'Laden voor de afstand staat uit (Instellingen): laadt tot het vaste doel ({s}) vóór vertrek.',
+  appt_none: 'Geen afspraak in de komende 14 dagen: het vaste doel en de vertrektijd gelden.', appt_fixed_l: 'Vast doel',
   rp_ev: 'Slim laden', rp_ev_n: '{n} sessies · {k} · t.o.v. direct laden',
 });
 
@@ -2773,22 +2787,38 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     // the target as % or km: the choice only once the car plugged in is known with its state of charge and range
     const kmOn = !!(c.km_ready && e.ev_target_unit && e.ev_target_km);
     const unit = kmOn ? Optim.pick(e.ev_target_unit, c.target_unit || 'percent') : 'percent';
-    const depNote = day === 'none' ? f.s('dep_none_l') : c.departure ? f.s('dep_at', { t: f.when(c.departure, d.now) }) : '';
+    // the goal from the calendar (the next event: its trip there and back) or the fixed target and departure time
+    const src = c.has_calendar && e.ev_goal_source ? Optim.pick(e.ev_goal_source, c.goal_source || 'calendar') : 'fixed';
+    const byCal = src === 'calendar' && c.has_calendar, trip = byCal ? c.trip : null;
+    const tc = c.trips_conf || {}, tripKm = !!(trip && trip.km && trip.soc != null);
+    const depNote = byCal && trip ? '' : day === 'none' ? f.s('dep_none_l') : c.departure ? f.s('dep_at', { t: f.when(c.departure, d.now) }) : '';
     // a car without a state of charge sensor: enter it by hand (a dialog)
     const socEnt = c.car_id ? ((d.entities || {})[c.car_id] || {}).vehicle_manual_soc : e.ev_manual_soc;
     const socRow = socEnt && c.connected ? row(f.s('soc_l'), `<span class="socv">${esc(c.soc != null ? f.pct(c.soc) + (c.soc_manual ? ' · ' + f.s('soc_manual') : '') : f.s('soc_unknown_s'))}</span>
       <button class="btn socbtn" data-act="socdlg|${socEnt}|${c.soc ?? ''}|${esc(c.car || c.name)}">${esc(f.s(c.soc != null ? 'soc_change' : 'soc_enter'))}</button>`) : '';
-    const goal = `<div class="grp">${cars}${tagRow}${socRow}
-      ${kmOn ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['percent', f.s('unit_pct')], ['km', f.s('unit_km')]], unit, `select|${e.ev_target_unit}`)}</div>` : ''}
-      ${unit === 'km' && kmOn ? row(f.s('target_km_l'), this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`))
-        : row(f.s('target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
-      ${unit === 'km' && kmOn && c.target_km && c.goal_soc != null ? `<div class="note">${esc(f.s('target_km_note', { s: f.pct(c.goal_soc), km: f._n0.format(c.target_km) }))}</div>` : ''}
-      ${c.trip ? row(f.s('trip_l'), esc(c.trip.km && c.trip.soc != null ? f.s('trip_v_km', { t: f.when(c.trip.at, d.now), v: c.trip.title || '', km: f._n0.format(c.trip.km), s: f.pct(c.trip.soc) }) : f.s('trip_v', { t: f.when(c.trip.at, d.now), v: c.trip.title || '' }))) : ''}
+    const srcSeg = c.has_calendar && e.ev_goal_source ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['calendar', f.s('goal_src_cal')], ['fixed', f.s('goal_src_fixed')]], src, `select|${e.ev_goal_source}`)}</div>` : '';
+    let appt = '';
+    if (byCal && trip) {
+      const fixedS = f.pct(c.target_unit === 'km' && kmOn && c.target_km && c.km_per_pct ? Math.min(100, c.target_km / c.km_per_pct) : c.target_soc);
+      appt = row(f.s('appt_l'), esc(f.s('trip_v', { t: f.when(trip.start || trip.at, d.now), v: trip.title || '' })))
+        + (trip.location ? row(f.s('appt_loc_l'), esc(trip.location)) : '')
+        + (tripKm ? row(f.s('appt_ret_l'), esc(f.s('appt_ret_v', { km: f._n0.format(trip.km) }))) + row(f.s('appt_dep_l'), `<b>${esc(f.pct(c.goal_soc))}</b>`) : '')
+        + row(f.s('appt_leave_l'), esc(f.s('appt_leave_v', { t: f.when(trip.at, d.now), m: f._n0.format(tc.ev_calendar_lead_min ?? 0) })))
+        + `<div class="note">${esc(tripKm ? f.s('appt_note', { s: f.pct(c.goal_soc), t: f.when(trip.at, d.now), km: f._n0.format(trip.km), r: f._n0.format(tc.ev_trip_reserve_km ?? 0) })
+          : !tc.ev_calendar_distance ? f.s('appt_no_dist', { s: fixedS }) : !trip.location ? f.s('appt_no_loc', { s: fixedS }) : f.s('appt_nf', { l: trip.location, s: fixedS }))}</div>`;
+    } else if (byCal) appt = `<div class="note">${esc(f.s('appt_none'))}</div>`;
+    // the fixed target: shown with the fixed target, and following the calendar while it gives no distance
+    const showFixed = !(byCal && tripKm), showDep = !(byCal && trip);
+    const goal = `<div class="grp">${cars}${tagRow}${socRow}${srcSeg}${appt}
+      ${showFixed && kmOn ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['percent', f.s('unit_pct')], ['km', f.s('unit_km')]], unit, `select|${e.ev_target_unit}`)}</div>` : ''}
+      ${!showFixed ? '' : unit === 'km' && kmOn ? row(f.s(byCal ? 'appt_fixed_l' : 'target_km_l'), this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`))
+        : row(f.s(byCal ? 'appt_fixed_l' : 'target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
+      ${showFixed && unit === 'km' && kmOn && c.target_km && c.goal_soc != null ? `<div class="note">${esc(f.s('target_km_note', { s: f.pct(c.goal_soc), km: f._n0.format(c.target_km) }))}</div>` : ''}
       ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`)) : ''}
       ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
-      ${row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}>` : esc(f.time(c.departure)))}
-      ${e.ev_departure_day ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], day, `select|${e.ev_departure_day}`)}</div>` : ''}
-      ${day === 'date' && e.ev_departure_at ? row(f.s('dep_date_l'), depInput(c, d, e.ev_departure_at)) : ''}
+      ${!showDep ? '' : row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}>` : esc(f.time(c.departure)))}
+      ${showDep && e.ev_departure_day ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], day, `select|${e.ev_departure_day}`)}</div>` : ''}
+      ${showDep && day === 'date' && e.ev_departure_at ? row(f.s('dep_date_l'), depInput(c, d, e.ev_departure_at)) : ''}
     </div>${depNote ? `<div class="note">${esc(depNote)}</div>` : ''}`;
     const plan = c.connected ? [
       c.needed_kwh != null ? row(f.s('still_needed'), esc(f.n1(c.needed_kwh) + ' kWh')) : '',

@@ -80,6 +80,12 @@
       },
       "battery_efficiency_mode": {
         "default": "mdi:battery-heart-variant"
+      },
+      "ev_goal_source": {
+        "default": "mdi:calendar-check",
+        "state": {
+          "fixed": "mdi:target"
+        }
       }
     },
     "number": {

@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DEPARTURE_DAYS, EFF_MODES, TARGET_UNITS
+from .const import DEPARTURE_DAYS, EFF_MODES, GOAL_SOURCES, TARGET_UNITS
 from .core.battery_control import BATTERY_MODES
 from .core.ev import EV_MODES
 from .entity import HomeEMSEntity
@@ -95,10 +95,28 @@ class ChargerTargetUnitSelect(HomeEMSEntity, SelectEntity):
         self.runtime.update_charger(self.subentry_id, target_unit=option)
 
 
+class ChargerGoalSourceSelect(HomeEMSEntity, SelectEntity):
+    """What sets the goal: the calendar (the next event and its trip) or the fixed target and departure time."""
+
+    _attr_options = GOAL_SOURCES
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        c = rt.chargers[sid]
+        super().__init__(rt, "ev_goal_source", sid, c.name, "EV charger")
+
+    @property
+    def current_option(self) -> str | None:
+        return self.runtime.chargers[self.subentry_id].goal_source
+
+    async def async_select_option(self, option: str) -> None:
+        self.runtime.update_charger(self.subentry_id, goal_source=option)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     if rt.battery is not None:
         async_add_entities([BatteryModeSelect(rt), BatteryEfficiencyModeSelect(rt)], config_subentry_id=rt.battery.subentry_id)
     for sid in rt.chargers:
-        async_add_entities([ChargerModeSelect(rt, sid), ChargerDepartureDaySelect(rt, sid), ChargerTargetUnitSelect(rt, sid)],
+        async_add_entities([ChargerModeSelect(rt, sid), ChargerDepartureDaySelect(rt, sid), ChargerTargetUnitSelect(rt, sid),
+                            ChargerGoalSourceSelect(rt, sid)],
                            config_subentry_id=sid)

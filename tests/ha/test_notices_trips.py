@@ -113,6 +113,27 @@ async def test_a_trip_from_the_calendar(hass: HomeAssistant, freezer: FrozenDate
     rt._plug_reminders(now)
     trip = [n for n in rt.notice_list() if n["kind"] == "trip"]
     assert trip and trip[0]["params"]["km"] == ch.trip["km"]
+    # following the calendar the trip sets the goal, also below the fixed target
+    ch.target_soc = 90
+    assert ch.goal_soc == pytest.approx(need)
+    # the fixed target: the calendar does not count (the departure set, the target set)
+    from custom_components.homeems.websocket import plan_payload
+    rt.update_charger(ch.subentry_id, goal_source="fixed")
+    assert rt.charger_deadline(ch, now) != pytest.approx(start.timestamp() - 1800)
+    assert not ch.trip_applies and ch.goal_soc == 90
+    p = plan_payload(rt)["chargers"][0]
+    assert p["goal_source"] == "fixed" and p["has_calendar"] and not p["follows_calendar"]
+    with pytest.raises(ValueError):
+        rt.update_charger(ch.subentry_id, goal_source="moon")
+    rt.update_charger(ch.subentry_id, goal_source="calendar")
+    # an event later than the departure time set: following the calendar it is still the departure
+    later = dt_util.now() + timedelta(days=3)
+    ch.trip = {**ch.trip, "at": later.timestamp() - 1800, "start": later.timestamp()}
+    assert rt.charger_deadline(ch, now) == pytest.approx(later.timestamp() - 1800) and ch.trip_applies
+    p = plan_payload(rt)["chargers"][0]
+    assert p["follows_calendar"] and p["trip"]["start"] == int(later.timestamp() * 1000)
+    assert p["goal_soc"] == pytest.approx(need, abs=0.1)
+    ch.target_soc = 50
     # the calendar taken away: no trip any more
     ch.conf = {k: v for k, v in ch.conf.items() if k != "ev_calendar"}
     await rt._refresh_trips(now + 1)

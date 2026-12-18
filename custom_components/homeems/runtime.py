@@ -47,7 +47,7 @@ from .const import (
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE,
     CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
-    TARGET_KM, TARGET_PERCENT, TARGET_UNITS,
+    TARGET_KM, TARGET_PERCENT, TARGET_UNITS, GOAL_CALENDAR, GOAL_SOURCES,
     DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
@@ -318,6 +318,7 @@ class ChargerRuntime:
     # the next departure from the calendar: {"at", "start", "title", "location", "km" (there and back, or None)}
     trip: dict | None = None
     trip_applies: bool = False  # that trip is the departure planned for now: what it needs counts
+    goal_source: str = GOAL_CALENDAR  # follow the calendar (when there is one) or the fixed target
     trip_checked: float = 0.0  # when the calendar was last read
     session_prices: list = field(default_factory=list)  # [(moment, import price)] while plugged in: the savings
     remind_day: str | None = None  # the day the reminder to plug in was given (once a day)
@@ -347,6 +348,15 @@ class ChargerRuntime:
         cons, cap = _f(self.conf, CONF_EV_CONSUMPTION), self.soc.capacity_kwh
         return cap / cons if cons > 0 and cap > 0 else None
 
+    @property
+    def has_calendar(self) -> bool:
+        return bool(self.conf.get(CONF_EV_CALENDAR) or self.conf.get(CONF_EV_CALENDAR_URL))
+
+    @property
+    def follows_calendar(self) -> bool:
+        """The goal comes from the calendar: chosen, and the charger has a calendar."""
+        return self.goal_source == GOAL_CALENDAR and self.has_calendar
+
     def trip_soc(self) -> float | None:
         """The state of charge the calendar's next trip needs (there and back plus the reserve)."""
         if not self.trip or not self.trip.get("km"):
@@ -355,13 +365,16 @@ class ChargerRuntime:
 
     @property
     def goal_soc(self) -> float:
-        """The state of charge to charge to: the target (as range when set in km), and at least what the trip from
-        the calendar that is the next departure needs."""
+        """The state of charge to charge to. Following the calendar: what the trip to the next event needs (there
+        and back plus the reserve). Otherwise, and when that trip's distance is not known: the fixed target (as
+        range when set in km)."""
+        need = self.trip_soc() if self.trip_applies else None
+        if need is not None:
+            return need
         goal = self.target_soc
         if self.target_unit == TARGET_KM and self.km_ready and self.target_km > 0 and self.range.per_pct:
             goal = min(100.0, self.target_km / self.range.per_pct)
-        need = self.trip_soc() if self.trip_applies else None
-        return max(goal, need) if need is not None else goal
+        return goal
 
     def energy_needed_kwh(self) -> float:
         soc = self.soc.soc
@@ -4021,12 +4034,12 @@ class HomeEMSRuntime:
         )
 
     def charger_deadline(self, ch: ChargerRuntime, now: float, local_now: datetime | None = None) -> float | None:
-        """When the car must be charged: the departure set (the next departure time, the day after it, a date, or
-        none), or the trip from the calendar when that comes first."""
-        base = self._set_deadline(ch, now, local_now)
-        at = ch.trip.get("at") if ch.trip else None
-        ch.trip_applies = at is not None and at > now and (base is None or at <= base + 60)
-        return at if ch.trip_applies else base
+        """When the car must be charged. Following the calendar: the next event (less the time to leave before it);
+        without one, and with the fixed target: the departure set (the next departure time, the day after it, a
+        date, or none)."""
+        at = ch.trip.get("at") if ch.trip and ch.follows_calendar else None
+        ch.trip_applies = at is not None and at > now
+        return at if ch.trip_applies else self._set_deadline(ch, now, local_now)
 
     def _set_deadline(self, ch: ChargerRuntime, now: float, local_now: datetime | None = None) -> float | None:
         if ch.departure_day == DEPARTURE_NONE:
@@ -5083,6 +5096,7 @@ class HomeEMSRuntime:
             ch.session_start = c.get("session_start")
             ch.target_km = float(c.get("target_km") or 0.0)
             ch.target_unit = c.get("target_unit") if c.get("target_unit") in TARGET_UNITS else TARGET_PERCENT
+            ch.goal_source = c.get("goal_source") if c.get("goal_source") in GOAL_SOURCES else GOAL_CALENDAR
             ch.session_prices = [(float(t), float(p)) for t, p in (c.get("session_prices") or [])][-3000:]
             ch.remind_day = c.get("remind_day")
             ch.own_soc.restore(c.get("soc") or {})
@@ -5159,6 +5173,7 @@ class HomeEMSRuntime:
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
                       "reaction": ch.reactions.to_dict(), "target_km": ch.target_km, "target_unit": ch.target_unit,
+                      "goal_source": ch.goal_source,
                       "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}
                 for sid, ch in self.chargers.items()
             },
@@ -5253,6 +5268,8 @@ class HomeEMSRuntime:
             ch.target_km = max(10.0, round(ch.target_soc * ch.range.per_pct / 10) * 10)
         if "target_unit" in values and values["target_unit"] not in TARGET_UNITS:
             raise ValueError("unknown_target_unit")
+        if "goal_source" in values and values["goal_source"] not in GOAL_SOURCES:
+            raise ValueError("unknown_goal_source")
         for key, value in values.items():
             if key == "manual_soc":
                 ch.soc.manual(time.time(), float(value))

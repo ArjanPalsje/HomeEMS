@@ -612,6 +612,11 @@ DEPARTURE_DAYS = [DEPARTURE_NEXT, DEPARTURE_DAY_LATER, DEPARTURE_DATE, DEPARTURE
 TARGET_PERCENT = "percent"
 TARGET_KM = "km"
 TARGET_UNITS = [TARGET_PERCENT, TARGET_KM]
+# what sets the goal: the calendar (the next event is the departure, its trip there and back the charge) or the fixed
+# target and departure time; the calendar only counts while the charger has one
+GOAL_CALENDAR = "calendar"
+GOAL_FIXED = "fixed"
+GOAL_SOURCES = [GOAL_CALENDAR, GOAL_FIXED]
 ATTR_SOC = "soc"
 
 SERVICE_SCHEDULE = "schedule_appliance"

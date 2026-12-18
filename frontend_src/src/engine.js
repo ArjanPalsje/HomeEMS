@@ -216,8 +216,12 @@ const Engine = (() => {
   function meterSteps(meter, s, e, spread) {
     const out = [];
     if (!meter || !meter.length) return out;
-    let prev = null;
-    for (const m of meter) {
+    // the first reading that can end a step inside [s,e] (the readings are in time order)
+    let lo = 0, hi = meter.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (meter[mid].t <= s) lo = mid + 1; else hi = mid; }
+    let prev = lo > 0 && meter[lo - 1].v !== null ? meter[lo - 1] : null;
+    for (let i = lo; i < meter.length; i++) {
+      const m = meter[i];
       if (m.v === null) { prev = null; continue; }
       if (m.t > e + spread) break;
       if (prev && m.v > prev.v && m.t - prev.t <= spread) {
@@ -287,17 +291,25 @@ const Engine = (() => {
       // hourly statistics: a meter reading at the end of each hour (unchanged hours dropped), so the step lies in
       // the hour before the reading
       const hourly = !!p.h;
-      if (hourly) {
+      // timed by a finer meter (the charger's own, while this one counts a tag): the energy of this step where
+      // that meter saw it, looking back up to half an hour when this meter reports late or in bursts
+      if (!hourly && meter && meter.length) {
+        let from = prev.t, fine = meterSteps(meter, from, p.t, spread), fineKwh = fine.reduce((a, x) => a + x.kwh, 0);
+        for (let k = 0; k < 30 && fineKwh < 0.9 * d; k++) {
+          from -= MIN; fine = meterSteps(meter, from, p.t, spread); fineKwh = fine.reduce((a, x) => a + x.kwh, 0);
+        }
+        if (fineKwh >= 0.5 * d) made = fine.map(x => ({ s: x.s, e: x.e, kwh: d * x.kwh / fineKwh, kind: 'measured', basis: 'meter' }));
+      }
+      if (made) {
+        // timed above
+      } else if (hourly) {
         made = [{ s: Math.max(prev.t, p.t - p.h), e: p.t, kwh: d, kind: 'hourly' }];
       } else if (gap <= spread) {
         made = [{ s: prev.t, e: p.t, kwh: d, kind: 'measured' }];
         lastRateKw = d / (gap / 3600000);
       } else {
-        // Large gap. Preference: a finer meter > power history > local charging rate > status mask > assumed.
-        const fine = meterSteps(meter, prev.t, p.t, spread);
-        const fineKwh = fine.reduce((a, x) => a + x.kwh, 0);
-        if (fineKwh > EPS_KWH) made = fine.map(x => ({ s: x.s, e: x.e, kwh: d * x.kwh / fineKwh, kind: 'measured', basis: 'meter' }));
-        if (!made && power && power.length) {
+        // Large gap. Preference: power history > local charging rate > status mask > assumed.
+        if (power && power.length) {
           const ints = powerIntervals(power, o.power_threshold_w, p.t);
           const inside = clipIntervals(ints, prev.t, p.t);
           const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
@@ -329,7 +341,7 @@ const Engine = (() => {
           made = [{ s: Math.max(prev.t, p.t - spread), e: p.t, kwh: d, kind: 'assumed' }];
           if (d > 0.01) issues.push({ level: gap > largeGap ? 'warning' : 'info', code: 'gap_assumed', t: p.t,
             msg: `${d.toFixed(3)} kWh between ${iso(prev.t)} and ${iso(p.t)} without charging data; placed in the last ${o.max_spread_minutes} min before the reading.` });
-        } else if (gap > largeGap && d > 0.1 && !hourly && made[0].basis !== 'meter') {
+        } else if (gap > largeGap && d > 0.1 && !hourly) {
           issues.push({ level: 'info', code: 'gap_interpolated', t: p.t,
             msg: `${d.toFixed(3)} kWh across a ${Math.round(gap / MIN)} min meter gap distributed using ${power && power.length ? 'power' : 'status'} history.` });
         }

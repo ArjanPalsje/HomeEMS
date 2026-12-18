@@ -1653,6 +1653,13 @@
           "percent": "State of charge (%)",
           "km": "Range (km)"
         }
+      },
+      "ev_goal_source": {
+        "name": "Goal",
+        "state": {
+          "calendar": "Follow calendar",
+          "fixed": "Fixed target"
+        }
       }
     },
     "number": {

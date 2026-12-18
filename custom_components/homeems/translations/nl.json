@@ -1653,6 +1653,13 @@
           "percent": "Laadtoestand (%)",
           "km": "Actieradius (km)"
         }
+      },
+      "ev_goal_source": {
+        "name": "Doel",
+        "state": {
+          "calendar": "Volg agenda",
+          "fixed": "Vast laaddoel"
+        }
       }
     },
     "number": {

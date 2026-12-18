@@ -27,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CHARGING_W = 200.0  # above this the charger is charging a car
 # a pause sent and shown, yet the car still charges this long after it: the charger let go of the pause (go-e: a tag
+# presented, its "simulate unplugging" after plugging in again) or the state shown is not its own any more: send it again
 PAUSE_RESEND_S = 30.0
 RESUME_RETRIES = 3  # a resume shown but no charging: sent again this often (then the car is taken as full or waiting)
 # car states that mean no car is plugged in, of the common charger integrations (lower case, without separators)

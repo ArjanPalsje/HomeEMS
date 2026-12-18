@@ -7,9 +7,9 @@ const vm = require('vm');
 
 const ctx = { Intl, TextEncoder, Date, Math, Number, Uint8Array, Uint32Array, DataView, ArrayBuffer, String, Object, Array, JSON, isFinite };
 vm.createContext(ctx);
-for (const f of ['engine.js', 'pdf.js', 'xlsx.js', 'report.js'])
+for (const f of ['i18n.js', 'engine.js', 'pdf.js', 'xlsx.js', 'report.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8'), ctx, { filename: f });
-vm.runInContext('this.Engine = Engine; this.ReportOut = ReportOut;', ctx);
+vm.runInContext('this.Engine = Engine; this.ReportOut = ReportOut; this.I18n = I18n;', ctx);
 const E = ctx.Engine, R = ctx.ReportOut;
 const TZ = 'Europe/Amsterdam';
 const out = path.join(__dirname, '../out');

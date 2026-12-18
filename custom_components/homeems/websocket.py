@@ -18,7 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
 from .ev_notify import EVENTS as EV_EVENTS
-from .const import DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_EV_CAPACITY_KWH, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
 
@@ -121,13 +121,15 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "efficiency": ch.car_conf.get(CONF_EV_EFFICIENCY),
             "session_cost": _r(ch.session_cost, 3), "session_solar_kwh": _r(ch.session_solar_kwh, 2),
             "session_start": _ms(ch.session_start) if ch.connected else None,
-            "capacity_kwh": ch.car_conf.get(CONF_EV_CAPACITY_KWH),
+            "capacity_kwh": _r(ch.soc.capacity_kwh, 1),  # the car's own sensor when it has one, else as set
+            # the range now (estimated with the state of charge between the car's reports) and at the target
+            "range_km": _r(ch.range.at(ch.soc.soc)), "range_target_km": _r(ch.range.at(ch.target_soc)),
             # the car charging now, when cars are set up by their tag (None: the charger's own car)
             "car": ch.car.name if ch.car else None, "car_id": ch.car.subentry_id if ch.car else None,
             # the tag (card) that started the charging now, and the car it belongs to (None: no car has it)
             **_tag_info(rt, ch),
             "cars": [{"id": v.subentry_id, "name": v.name, "soc": _r(v.soc.soc, 1), "soc_estimated": bool(v.soc.estimated),
-                      "capacity_kwh": v.conf.get(CONF_EV_CAPACITY_KWH), "tags": v.tags}
+                      "capacity_kwh": _r(v.soc.capacity_kwh, 1), "range_km": _r(v.range.at(v.soc.soc)), "tags": v.tags}
                      for v in rt.vehicles.values() if v.charger_id == ch.subentry_id],
             "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1),
             # what it would charge at without the connection: never above the maximum set for the charger

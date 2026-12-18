@@ -1821,7 +1821,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       const dep = !!c.departure;
       const depVal = c.departure_time || (dep ? f.hm(c.departure) : '');
       tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span><span class="k">${esc(c.connected ? '🔌' : '')}</span></div>
-        ${c.connected ? `<div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${c.soc_estimated ? esc(f.s('soc_est')) : ''}${c.power_w ? ' · ' + esc(f.watt(c.power_w)) : ''}</span></div>
+        ${c.connected ? `<div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${esc([c.range_km != null ? f._n0.format(c.range_km) + ' km' : '', c.soc_estimated ? f.s('soc_est') : '', c.power_w ? f.watt(c.power_w) : ''].filter(Boolean).join(' · '))}</span></div>
         ${this._bar(c.soc, c.target_soc, p.devices)}` : ''}
         <div class="why">${esc(f.s('c_' + (c.reason || 'mode_off')))}</div>
         ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
@@ -2529,8 +2529,8 @@ function chargerDevice(c, d, f, sys, dark, st) {
       : `<span style="opacity:.75">${evIcon(state === 'idle' ? '<path d="M9 3v4.5M15 3v4.5"/><path d="M6.5 7.5h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.2V21"/>' : EV_ICONS.bolt, '#f5f5f7', 34)}</span>`}
       <span class="st">${state === 'charging' ? icon('bolt', green, 13) : ''}${esc(f.s(state === 'charging' ? 'st_charging' : state === 'idle' ? 'scr_ring_idle' : state === 'paused' ? 'ev_paused_l' : state === 'done' ? 'st_ready' : soc == null ? 'soc_unknown_s' : 'connected_t'))}</span></div></div>`;
   const kwh = c.session_kwh || 0;
-  const under = c.connected ? `<div class="under"><span>${icon('battery', '#f5f5f7', 18)}${esc(soc != null ? f.pct(soc) + (c.soc_estimated ? '*' : '') : '—')} · ${esc(f.n1(kwh))} kWh</span>
-    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: f.pct(c.target_soc) }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
+  const under = c.connected ? `<div class="under"><span>${icon('battery', '#f5f5f7', 18)}${esc(soc != null ? f.pct(soc) + (c.soc_estimated ? '*' : '') : '—')}${c.range_km != null ? ' · ' + esc(f._n0.format(c.range_km)) + ' km' : ''} · ${esc(f.n1(kwh))} kWh</span>
+    <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: f.pct(c.target_soc) + (c.range_target_km != null ? ` (${f._n0.format(c.range_target_km)} km)` : '') }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
   // the numbers beside the ring
   const mins = proj && proj.ready && c.needed_kwh > 0.05 ? Math.max(0, Math.round((proj.ready - d.now) / 60000)) : null;
   const left = mins == null ? (c.connected && c.needed_kwh <= 0.05 ? f.s('ses_ready_now') : '—')

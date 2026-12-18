@@ -39,7 +39,7 @@ from .const import (
     CONF_DEVICE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
     CONF_DISCHARGE_POWER, CONF_DURATION_MIN, CONF_ECONOMIC_GATE, CONF_ENABLE_ENTITY,
     CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_ENERGY_TAX, CONF_EV_CAPACITY_KWH,
-    CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
+    CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
     CONF_EXPORT_FIXED, CONF_EXPORT_FLOOR_ZERO, CONF_EXPORT_INCLUDE_VAT, CONF_EXPORT_LIMIT_W, CONF_EXPORT_MODE,
     CONF_EXPORT_VALUE_KEY, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FIXED_DUAL, CONF_FIXED_LOW, CONF_FIXED_NORMAL,
     CONF_FUSE_A, CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S,
@@ -896,6 +896,8 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 **({} if self._has_cars() else {
                     vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
                     _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
+                    _opt(CONF_EV_CAPACITY_ENTITY, c): _ent(SENSOR),
+                    _opt(CONF_EV_RANGE_ENTITY, c): _ent(["sensor"]),
                 }),
                 _req(CONF_DEFAULT_TARGET_SOC, c): _num(10, 100, 1, "%"),
                 _req(CONF_DEFAULT_DEPARTURE, c): TIME,
@@ -935,7 +937,8 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         if self._has_cars():  # the fields not shown keep what they were (for a car no tag is known of)
-            for k in (CONF_EV_CAPACITY_KWH, CONF_EV_SOC_ENTITY, CONF_EV_EFFICIENCY):
+            for k in (CONF_EV_CAPACITY_KWH, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY,
+                      CONF_EV_EFFICIENCY):
                 if k not in data and self._data.get(k) is not None:
                     data[k] = self._data[k]
         errors = {}
@@ -982,6 +985,8 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
                 sel.TextSelector(sel.TextSelectorConfig(multiple=True)),
             vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
             _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
+            _opt(CONF_EV_CAPACITY_ENTITY, c): _ent(SENSOR),
+            _opt(CONF_EV_RANGE_ENTITY, c): _ent(["sensor"]),
             _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
         })
 

@@ -688,6 +688,8 @@
               "data": {
                 "ev_capacity_kwh": "Accucapaciteit auto",
                 "ev_soc_entity": "Laadtoestand auto",
+                "ev_capacity_entity": "Accucapaciteit auto (sensor)",
+                "ev_range_entity": "Actieradius auto",
                 "default_target_soc": "Standaarddoel",
                 "default_departure": "Standaard vertrektijd",
                 "ev_charge_efficiency": "Laadrendement",
@@ -696,6 +698,8 @@
               },
               "data_description": {
                 "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd.",
+                "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh), bijv. uit de integratie van de auto; zolang die geen waarde heeft telt de capaciteit hierboven.",
+                "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
                 "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt."
               }
             },
@@ -1249,12 +1253,16 @@
             "vehicle_tag": "Tags van deze auto",
             "ev_capacity_kwh": "Accucapaciteit",
             "ev_soc_entity": "Laadtoestandsensor",
+            "ev_capacity_entity": "Accucapaciteitsensor",
+            "ev_range_entity": "Actieradiussensor",
             "ev_charge_efficiency": "Laadrendement"
           },
           "data_description": {
             "vehicle_tag_entity": "De entiteit die zegt welke tag het laden startte. go-e: \"Authorize Loading\" (select …_trx).",
             "vehicle_tag": "Een of meer: de waarde van de tag-entiteit als deze auto laadt, één per pas waarmee hij laadt. go-e: 1 voor de eerste tag, 2 voor de tweede, enzovoort. Staat de auto aan de laadpaal met zijn tag, dan is de huidige waarde al ingevuld.",
-            "ev_soc_entity": "Optioneel. Zonder sensor vul je de laadtoestand zelf in bij het apparaat van de auto; vanaf daar wordt hij geschat."
+            "ev_soc_entity": "Optioneel. Zonder sensor vul je de laadtoestand zelf in bij het apparaat van de auto; vanaf daar wordt hij geschat.",
+            "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh); zolang die geen waarde heeft telt de capaciteit hierboven.",
+            "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand."
           }
         }
       },

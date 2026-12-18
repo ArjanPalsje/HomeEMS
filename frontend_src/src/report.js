@@ -14,7 +14,7 @@ const ReportOut = (() => {
     if (t.price_coverage != null && t.price_coverage < 0.9995 && report.tariff.model !== 'fixed')
       parts.push(`a price was known for ${Engine.round(t.price_coverage * 100, 1)}% of the energy (${Engine.round(t.kwh - t.kwh_priced, 3)} kWh without a price; the total cost is a lower bound)`);
     if (t.measured_coverage != null && t.measured_coverage < 0.9995)
-      parts.push(`${Engine.round(t.measured_coverage * 100, 1)}% of the energy was measured directly (${Engine.round(t.kwh_interpolated, 3)} kWh interpolated over meter gaps)`);
+      parts.push(`${Engine.round(t.measured_coverage * 100, 1)}% of the energy was timed by measurements (the meter or the charging power); ${Engine.round(t.kwh_estimated ?? t.kwh_interpolated, 3)} kWh was spread over meter gaps without them`);
     return parts.length ? 'Coverage: ' + parts.join('; ') + '.' : '';
   }
   function fmt(ctx) {

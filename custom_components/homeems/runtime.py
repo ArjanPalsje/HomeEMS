@@ -45,8 +45,9 @@ from .adapters.sources import (
 )
 from .const import (
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
-    CONF_EV_CALENDAR, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE,
+    CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE,
     CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
+    TARGET_KM, TARGET_PERCENT, TARGET_UNITS,
     DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
@@ -164,7 +165,8 @@ def _minute_medians(samples: list[tuple]) -> tuple[list[list[int] | None], list[
     return out, counts
 
 
-TRIP_REFRESH_S = 900.0  # how often a charger's calendar is read for the next departure
+TRIP_REFRESH_S = 900.0
+ICAL_MAX_BYTES = 10 * 1024 * 1024  # a calendar feed larger than this is not read  # how often a charger's calendar is read for the next departure
 
 
 def _f(conf: dict, key: str) -> float:
@@ -310,7 +312,9 @@ class ChargerRuntime:
     own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
     car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
     own_range: CarRange = field(default_factory=CarRange)  # the range of the charger's own car
-    target_km: float = 0.0  # the target as range (km); 0: the target state of charge counts
+    target_unit: str = TARGET_PERCENT  # the target as a state of charge or as a range
+    target_km: float = 0.0  # the target as range (km)
+    km_ready: bool = False  # the car plugged in is known, with its state of charge and range: km can be turned into %
     # the next departure from the calendar: {"at", "start", "title", "location", "km" (there and back, or None)}
     trip: dict | None = None
     trip_applies: bool = False  # that trip is the departure planned for now: what it needs counts
@@ -354,9 +358,8 @@ class ChargerRuntime:
         """The state of charge to charge to: the target (as range when set in km), and at least what the trip from
         the calendar that is the next departure needs."""
         goal = self.target_soc
-        per = self.km_per_pct()
-        if self.target_km > 0 and per:
-            goal = min(100.0, self.target_km / per)
+        if self.target_unit == TARGET_KM and self.km_ready and self.target_km > 0 and self.range.per_pct:
+            goal = min(100.0, self.target_km / self.range.per_pct)
         need = self.trip_soc() if self.trip_applies else None
         return max(goal, need) if need is not None else goal
 
@@ -710,6 +713,7 @@ class HomeEMSRuntime:
         self.notices = NoticeBoard()  # short notices for the dashboard (the bell)
         self._trips_busy = False
         self._geo: dict[str, list[float] | None] = {}  # addresses looked up: [lat, lon], or None (not found)
+        self._ical_failing: dict[str, float] = {}  # since when a charger's calendar feed cannot be read
         self._price_sig: tuple = ()
         self._replan_requested = True
         self._planning = False
@@ -1185,7 +1189,8 @@ class HomeEMSRuntime:
                     step(now)
                 except Exception:  # noqa: BLE001 - a notice must never stop the control
                     _LOGGER.exception("Notice step failed")
-            if not self._trips_busy and any(c.conf.get(CONF_EV_CALENDAR) or c.trip for c in self.chargers.values()):
+            if not self._trips_busy and any(c.conf.get(CONF_EV_CALENDAR) or c.conf.get(CONF_EV_CALENDAR_URL) or c.trip
+                                            for c in self.chargers.values()):
                 self._trips_busy = True
                 self.hass.async_create_task(self._refresh_trips(now))
 
@@ -2461,6 +2466,7 @@ class HomeEMSRuntime:
             self._pick_car(ch)
         self._sync_charger_range(ch)
         self._apply_charger_max(ch)
+        ch.km_ready = self.km_ready(ch)
         soc, reported = ch.adapter.soc()
         ch.own_soc.reading(now, soc, reported)
         self._car_sensors(ch.conf, ch.own_soc, ch.own_range, soc)
@@ -2594,6 +2600,53 @@ class HomeEMSRuntime:
                  if own is not None and ch.power_buffer.fresh(now) else None)
         new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a)
         await self._apply_charger(ch, new)
+
+    def set_charger_trips(self, subentry_id: str, values: dict[str, Any], consent: bool = False) -> None:
+        """Reminders and trips set on the dashboard: into the charger's settings (Home Assistant then reloads
+        HomeEMS, as after the settings form). An empty calendar, word or list of persons removes the setting.
+
+        Looking addresses up at OpenStreetMap sends the location of an event there: it is switched on only with the
+        user's explicit consent (`consent`), kept with its time; switched off, the consent and the addresses looked
+        up are removed."""
+        from .const import CONF_EV_CALENDAR_GEOCODE_CONSENT, TRIP_KEYS  # noqa: PLC0415
+
+        if subentry_id not in self.chargers:
+            raise ValueError("unknown_charger")
+        sub = self.entry.subentries[subentry_id]
+        data = dict(sub.data)
+        for key, value in values.items():
+            if key not in TRIP_KEYS:
+                raise ValueError("unknown_setting")
+            if value in (None, "", []):
+                data.pop(key, None)
+            else:
+                data[key] = value
+        was = bool(sub.data.get(CONF_EV_CALENDAR_GEOCODE))
+        if data.get(CONF_EV_CALENDAR_GEOCODE) and not was:
+            if not consent:
+                raise ValueError("consent_required")
+            data[CONF_EV_CALENDAR_GEOCODE_CONSENT] = dt_util.utcnow().isoformat(timespec="seconds")
+        elif not data.get(CONF_EV_CALENDAR_GEOCODE):
+            data.pop(CONF_EV_CALENDAR_GEOCODE, None)
+            data.pop(CONF_EV_CALENDAR_GEOCODE_CONSENT, None)
+            if was:
+                self.forget_addresses(but=subentry_id)
+        if data != dict(sub.data):
+            self.hass.config_entries.async_update_subentry(self.entry, sub, data=data)
+
+    def forget_addresses(self, but: str | None = None) -> None:
+        """Remove the addresses looked up at OpenStreetMap, unless another charger (than `but`) still has that
+        consent."""
+        if self._geo and not any(c.conf.get(CONF_EV_CALENDAR_GEOCODE) for sid, c in self.chargers.items() if sid != but):
+            self._geo = {}
+            self._schedule_save()
+
+    def km_ready(self, ch: ChargerRuntime) -> bool:
+        """The target can be a range: the car plugged in is known (by its tag, or the charger's own car when no
+        cars are set up), and its state of charge and its range (how far a percent goes) are known."""
+        if not ch.connected or ch.soc.soc is None or not ch.range.per_pct or ch.soc.capacity_kwh <= 0:
+            return False
+        return ch.car is not None or not self._cars_of(ch)
 
     def _ev_negative_a(self, ch: ChargerRuntime, cur_soc: float | None, solar_a: float) -> float:
         """The current for charging on at a price below zero, past the target: all it can at an import price below
@@ -4380,8 +4433,8 @@ class HomeEMSRuntime:
         """Read the next departure from each charger's calendar (every 15 minutes, and when the last one passed)."""
         try:
             for ch in self.chargers.values():
-                cal = ch.conf.get(CONF_EV_CALENDAR)
-                if not cal:
+                cal, url = ch.conf.get(CONF_EV_CALENDAR), ch.conf.get(CONF_EV_CALENDAR_URL)
+                if not cal and not url:
                     if ch.trip is not None:
                         ch.trip = None
                         self.request_replan()
@@ -4390,14 +4443,24 @@ class HomeEMSRuntime:
                 if now - ch.trip_checked < TRIP_REFRESH_S and not passed:
                     continue
                 ch.trip_checked = now
-                try:
-                    resp = await self.hass.services.async_call(
-                        "calendar", "get_events", {"entity_id": cal, "duration": {"days": DEPARTURE_MAX_DAYS}},
-                        blocking=True, return_response=True)
-                except Exception as err:  # noqa: BLE001 - a calendar that is gone must not stop the rest
-                    _LOGGER.debug("Reading calendar %s failed: %s", cal, err)
+                events: list[dict] = []
+                read = False
+                if cal:
+                    try:
+                        resp = await self.hass.services.async_call(
+                            "calendar", "get_events", {"entity_id": cal, "duration": {"days": DEPARTURE_MAX_DAYS}},
+                            blocking=True, return_response=True)
+                        events += ((resp or {}).get(cal) or {}).get("events") or []
+                        read = True
+                    except Exception as err:  # noqa: BLE001 - a calendar that is gone must not stop the rest
+                        _LOGGER.debug("Reading calendar %s failed: %s", cal, err)
+                if url:
+                    feed = await self._read_ical(ch, url, now)
+                    if feed is not None:
+                        events += feed
+                        read = True
+                if not read:
                     continue
-                events = ((resp or {}).get(cal) or {}).get("events") or []
                 trip = trip_calc.next_departure(events, now, _f(ch.conf, CONF_EV_CALENDAR_LEAD_MIN) * 60,
                                                 ch.conf.get(CONF_EV_CALENDAR_FILTER))
                 if trip is not None and ch.conf.get(CONF_EV_CALENDAR_DISTANCE) and trip["location"]:
@@ -4412,6 +4475,46 @@ class HomeEMSRuntime:
                     self._notify()
         finally:
             self._trips_busy = False
+
+    async def _read_ical(self, ch: ChargerRuntime, url: str, now: float) -> list[dict] | None:
+        """The events of the charger's iCalendar feed for the coming days; None when it cannot be read (a notice
+        says so after an hour, the last trip found stays meanwhile)."""
+        import aiohttp  # noqa: PLC0415
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
+
+        from .core import ical  # noqa: PLC0415
+
+        nid = f"ical_{ch.subentry_id}"
+        err: str | None = None
+        text = None
+        try:
+            async with async_get_clientsession(self.hass).get(
+                    ical.to_url(url), timeout=aiohttp.ClientTimeout(total=30),
+                    headers={"Accept": "text/calendar, */*"}) as resp:
+                if resp.status != 200:
+                    err = f"HTTP {resp.status}"
+                else:
+                    raw = await resp.content.read(ICAL_MAX_BYTES + 1)
+                    if len(raw) > ICAL_MAX_BYTES:
+                        err = "too_large"
+                    else:
+                        text = raw.decode(resp.charset or "utf-8", errors="replace")
+        except Exception as e:  # noqa: BLE001 - offline, wrong address: tried again in 15 minutes
+            err = type(e).__name__
+        if text is not None and "BEGIN:VCALENDAR" not in text[:4096].upper():
+            text, err = None, "not_ical"
+        if text is None:
+            _LOGGER.debug("Reading the calendar feed of %s failed: %s", ch.name, err)
+            first = self._ical_failing.setdefault(ch.subentry_id, now)
+            if now - first >= 3600 and self.notices.post(nid, "ical", now, "warning", {"charger": ch.name, "error": err}):
+                self._schedule_save()
+            return None
+        self._ical_failing.pop(ch.subentry_id, None)
+        self.notices.clear(nid)
+        start = dt_util.utc_from_timestamp(now)
+        tz = dt_util.get_time_zone(self.hass.config.time_zone) or dt_util.UTC
+        return await self.hass.async_add_executor_job(
+            ical.events_between, text, start, start + timedelta(days=DEPARTURE_MAX_DAYS), tz)
 
     async def _locate(self, text: str, lookup: bool) -> tuple[float, float] | None:
         """Where a location is: coordinates in it, a zone by its name, or (when allowed) an address at OpenStreetMap."""
@@ -4899,7 +5002,9 @@ class HomeEMSRuntime:
         self._step_s = {k: float(v) for k, v in (data.get("step_s") or {}).items() if isinstance(v, (int, float))}
         self.notifier.restore(data.get("notify"))
         self.notices.restore(data.get("notices"))
-        self._geo = {str(k): v for k, v in (data.get("geo") or {}).items()}
+        # addresses looked up are kept only while a charger has the consent to look them up
+        self._geo = {str(k): v for k, v in (data.get("geo") or {}).items()} if any(
+            c.conf.get(CONF_EV_CALENDAR_GEOCODE) for c in self.chargers.values()) else {}
         self._apply_consumption()
         # what was learned of another battery (replaced: removed and added again) does not apply to this one; saved
         # before this was kept (no id): it is this battery's
@@ -4977,6 +5082,7 @@ class HomeEMSRuntime:
             ch.session_solar_kwh = float(c.get("session_solar_kwh") or 0.0)
             ch.session_start = c.get("session_start")
             ch.target_km = float(c.get("target_km") or 0.0)
+            ch.target_unit = c.get("target_unit") if c.get("target_unit") in TARGET_UNITS else TARGET_PERCENT
             ch.session_prices = [(float(t), float(p)) for t, p in (c.get("session_prices") or [])][-3000:]
             ch.remind_day = c.get("remind_day")
             ch.own_soc.restore(c.get("soc") or {})
@@ -5052,7 +5158,7 @@ class HomeEMSRuntime:
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
-                      "reaction": ch.reactions.to_dict(), "target_km": ch.target_km,
+                      "reaction": ch.reactions.to_dict(), "target_km": ch.target_km, "target_unit": ch.target_unit,
                       "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}
                 for sid, ch in self.chargers.items()
             },
@@ -5142,6 +5248,11 @@ class HomeEMSRuntime:
     def update_charger(self, subentry_id: str, **values: Any) -> None:
         ch = self.chargers[subentry_id]
         at = values.pop("departure_at", None)
+        if values.get("target_unit") == TARGET_KM and ch.target_unit != TARGET_KM and ch.range.per_pct:
+            # to km: start from the range the percentage target gives now (in whole tens)
+            ch.target_km = max(10.0, round(ch.target_soc * ch.range.per_pct / 10) * 10)
+        if "target_unit" in values and values["target_unit"] not in TARGET_UNITS:
+            raise ValueError("unknown_target_unit")
         for key, value in values.items():
             if key == "manual_soc":
                 ch.soc.manual(time.time(), float(value))

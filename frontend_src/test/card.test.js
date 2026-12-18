@@ -308,3 +308,16 @@ test('16: an export is bound to the loaded report: changing period or tag during
   assert.equal(body.period.from, E.monthRange(2026, 11, TZ).from);
   assert.equal(body.entities.energy, 'sensor.e');
 });
+
+test('A tag report keeps the charger meter to time the tag energy, and loads its history', async () => {
+  const h = twoChargers({ 'sensor.goe_a_cards_0_energy': kwh });
+  const { card, hass } = await makeCard({ charger: 'sensor.wb_a_setpoint', entities: { price: 'sensor.homeems_import_price' } }, h);
+  card._s.tag = 'sensor.goe_a_cards_0_energy';
+  const ent = card._cfg().entities;
+  assert.equal(ent.energy, 'sensor.goe_a_cards_0_energy');
+  assert.equal(ent.meter, 'sensor.goe_a_eto');
+  await card._load(); await settle(card);
+  assert.ok(hass.calls.some(m => m.type === 'history/history_during_period' && m.entity_ids[0] === 'sensor.goe_a_eto'));
+  card._s.tag = '';
+  assert.equal(card._cfg().entities.meter, undefined);
+});

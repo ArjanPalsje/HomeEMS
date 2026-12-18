@@ -75,6 +75,9 @@
       "ev_departure_day": {
         "default": "mdi:calendar-clock"
       },
+      "ev_target_unit": {
+        "default": "mdi:swap-horizontal"
+      },
       "battery_efficiency_mode": {
         "default": "mdi:battery-heart-variant"
       }

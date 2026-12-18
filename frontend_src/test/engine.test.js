@@ -356,8 +356,11 @@ test('Tag meter reporting in bursts (seconds apart): no implausible steps when t
   }
   energy.push({ t: s + 61 * MIN, v: 5 + 7.2 });
   const price = flatPrices(s - 3600000, s + 4 * 3600000, () => 0.3);
+  // without the charger meter the bursts are re-timed quietly (stretched back to at most 25 kW): no notes
   const without = E.buildReport({ energy, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
-  assert.ok(without.issues.some(i => i.code === 'implausible_step'));
+  assert.ok(!without.issues.some(i => i.code === 'implausible_step'));
+  assert.ok(!without.sessions.some(x => x.flags.some(f => f.code === 'implausible')));
+  close(without.totals.kwh, 7.2, 1e-6);
   const r = E.buildReport({ energy, meter, price }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
   assert.ok(!r.issues.some(i => i.code === 'implausible_step'), JSON.stringify(r.issues.map(i => i.msg)));
   assert.equal(r.quality, 'ok');

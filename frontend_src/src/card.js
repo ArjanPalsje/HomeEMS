@@ -449,19 +449,9 @@ class MidEvChargingReportCard extends HTMLElement {
     d.historyNote = null;
     const lim = 10 * 60000;
     const F = ReportOut.fmt(this._cfg());
-    // energy history starts late, but the status or power history from before shows no charging: nothing is missing
-    const quietBefore = firstE && [d.status, d.power].some(ser => {
-      if (!ser || !ser.length || ser[0].t > period.from + lim) return false;
-      return !ser.some((p, i) => {
-        const end = i + 1 < ser.length ? ser[i + 1].t : Infinity;
-        const on = ser === d.status ? p.v === true : p.v !== null && p.v > (s.engine.power_threshold_w || 100);
-        return on && end > period.from && p.t < firstE.t;
-      });
-    });
-    const newer = d.newer || {};
-    if (firstE && newer.energy) { /* the meter only exists since its first reading: nothing is missing */ }
-    else if ((!firstE || firstE.t > period.from + lim) && !quietBefore) d.historyNote = `Energy history is only available from ${firstE ? F.dt(firstE.t) : 'never'}; the report period starts ${F.dt(period.from)}. Earlier sessions may be missing.`;
-    else if (d.withPrice !== false && !(firstP && newer.price) && (!firstP || firstP.t > period.from + lim)) d.historyNote = `Price history is only available from ${firstP ? F.dt(firstP.t) : 'never'}.`;
+    // a history that starts later than the period is no note: a meter starts at its first reading, and sessions
+    // before it are not known anyway; only no energy history at all is worth saying
+    if (!firstE) d.historyNote = 'No energy history in this period.';
   }
   _compute() {
     if (!this._data) { this._render(); return; }

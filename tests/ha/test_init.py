@@ -1988,3 +1988,48 @@ def test_house_meters_default_fast_and_old_choice_kept() -> None:
     assert with_old_choices({"display_house": "accurate"})["house_meters"] == "accurate"
     assert with_old_choices({"display_house": "accurate", "house_meters": "combined"})["house_meters"] == "combined"
     assert "house_meters" not in with_old_choices({"display_house": "nonsense"})
+
+
+async def test_a_planned_start_is_switched_on_early_and_shown_as_starting(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                          freezer: FrozenDateTimeFactory) -> None:
+    """The next planned quarter begins in a moment: the charger is switched on that much earlier (the time a start
+    takes, learned), shown as starting until the car draws power, and how long that took is learned."""
+    from custom_components.homeems.runtime import START_LAG_DEFAULT_S
+    from custom_components.homeems.websocket import plan_payload
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    ch.mode, ch.priority_kwh, ch.charge_on, ch.paused, ch.price_cap = "smart", 0.0, False, False, 0.0
+    power = {"w": 0.0}
+    ch.adapter.connected = lambda: True
+    ch.adapter.power_w = lambda: power["w"]
+    ch.was_connected = True
+    rt.active = True
+
+    async def apply(amps, force=False):
+        return True
+    ch.adapter.async_apply = apply
+    t0 = dt_util.now().timestamp()
+    ch.session_start = rt._start_t = t0 - 3600
+    ch.controller.config.start_delay_s = 60.0
+    q = t0 + 300  # the planned quarter
+    ch.plan_power = [(q, q + 900, 3600.0)]
+    await rt._control_charger(t0, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
+    if ch.reason == "target_reached":
+        pytest.skip("the test car is full")
+    assert ch.wanted_a == 0 and not rt.charger_starting(ch)
+    # within the start's lead before the quarter: switched on now, at once (no start delay for a planned start)
+    t1 = q - START_LAG_DEFAULT_S + 2
+    await rt._control_charger(t1, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
+    assert ch.reason == "planned" and ch.wanted_a > 0 and ch.current_a >= ch.controller.limits.min_current_a
+    assert ch.start_sent_t is not None and rt.charger_starting(ch)
+    pay = next(c for c in plan_payload(rt)["chargers"] if c["id"] == ch.subentry_id)
+    assert pay["starting"] is True and pay["starting_since"] is not None
+    # the car draws power 25 s after the start: no longer starting, the time learned
+    power["w"] = 3500.0
+    sent = ch.start_sent_t
+    await rt._control_charger(sent + 25, ch, 0.0, [15.0, 0.0, 0.0], 0.0)
+    assert not rt.charger_starting(ch) and ch.start_sent_t is None and abs(ch.start_lag_s - 25) < 1
+    # the next planned start is switched on 25 s early
+    assert abs(rt._start_lead_s(ch) - 25) < 1

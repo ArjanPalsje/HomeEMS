@@ -608,6 +608,7 @@ class CurrentController:
         free_a: float,
         wanted_a: float,
         charger_a_measured: float | None = None,
+        quick: bool = False,
     ) -> float:
         """New current (A, 0 = pause).
 
@@ -616,6 +617,7 @@ class CurrentController:
         already excludes what the charger itself draws.
         ``wanted_a``: what the mode wants (max for fast/normal, surplus for
         solar, plan for smart), before connection limits.
+        ``quick``: a start without ``start_delay_s`` (planned or asked for, not the sun's passing room).
         """
         c, lim = self.config, self.limits
         cur = self.current_a
@@ -665,7 +667,7 @@ class CurrentController:
                 # starting: needs room for the minimum for ``start_delay_s`` and a calm grid
                 if self.above_min_since is None:
                     self.above_min_since = now
-                if now - self.above_min_since < c.start_delay_s or not calm or \
+                if (not quick and now - self.above_min_since < c.start_delay_s) or not calm or \
                         (self.restart_at is not None and now < self.restart_at):
                     new = 0.0
                 else:
@@ -689,7 +691,7 @@ class CurrentController:
         # the margin is inside the safety band): no time, it waits for the house to use less
         if self.grid_limited and self.last_tight_t < now and free_a > new + 0.5 and free_a >= lim.min_current_a:
             t = max(now, self.last_tight_t + c.upscale_delay_s, self.last_change_t + c.response_s)
-            if new < lim.min_current_a and self.above_min_since is not None:
+            if new < lim.min_current_a and self.above_min_since is not None and not quick:
                 t = max(t, self.above_min_since + c.start_delay_s)
             if new < lim.min_current_a and self.restart_at is not None:
                 t = max(t, self.restart_at)

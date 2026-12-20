@@ -570,3 +570,17 @@ def test_car_range_follows_the_state_of_charge():
     assert r.per_pct == 4.0 and r.km == 30
     r.reading(-1, 60)
     assert r.km == 30
+
+
+def test_a_quick_start_does_not_wait_the_start_delay():
+    """A planned (or asked for) start goes at once; the sun's start waits the start delay; the wait after a stop by
+    the connection holds for both."""
+    cfg = dict(safety_band_a=2, upscale_delay_s=120, response_s=10, max_up_step_a=2, stop_delay_s=300)
+    slow = CurrentController(ChargerLimits(phases=1, min_current_a=6, max_current_a=16), CurrentControlConfig(start_delay_s=60, **cfg))
+    quick = CurrentController(ChargerLimits(phases=1, min_current_a=6, max_current_a=16), CurrentControlConfig(start_delay_s=60, **cfg))
+    assert slow.step(1000.0, free_a=20, wanted_a=16) == 0.0
+    assert quick.step(1000.0, free_a=20, wanted_a=16, quick=True) >= 6
+    assert slow.step(1061.0, free_a=20, wanted_a=16) >= 6  # after the start delay
+    quick.restart_at = 2000.0
+    quick.current_a = 0.0
+    assert quick.step(1500.0, free_a=20, wanted_a=16, quick=True) == 0.0  # still waiting after a stop

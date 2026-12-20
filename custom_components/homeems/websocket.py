@@ -150,6 +150,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "want_a": _r(ch.controller.want_a, 1),
             "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
+            # switched on and the car not drawing power yet; how long a start takes it (learned)
+            "starting": rt.charger_starting(ch), "starting_since": _ms(ch.start_sent_t), "start_lag_s": _r(ch.start_lag_s, 0),
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),
             "planned_kwh": _r(ch.planned_kwh, 2), "shortfall_kwh": _r(ch.shortfall_kwh, 2),
             "next_start": _ms(ch.next_start),

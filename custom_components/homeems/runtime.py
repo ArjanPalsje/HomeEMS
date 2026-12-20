@@ -306,6 +306,8 @@ class ChargerRuntime:
     own_ref_a: float = 0.0  # the charger's own current in that reading (A)
     rise_since: float | None = None  # since when the phase is higher than then
     raise_t: float | None = None  # when HomeEMS last sent a higher current (the car may still be starting on it)
+    start_sent_t: float | None = None  # when HomeEMS last started it from a pause, until the car draws power
+    start_lag_s: float | None = None  # how long the car took to draw power after a start (learned)
     device_max_a: float | None = None  # the highest current the charger's setting takes now
     limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
@@ -590,6 +592,12 @@ BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this l
 BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long
 UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
+# a start (from a pause): how long a charger and car take until the car draws power (go-e: the simulated unplugging,
+# the car waking up), learned per charger; a planned quarter is started this much earlier, so the car charges from
+# its first second (at most START_LEAD_MAX_S early)
+START_LAG_DEFAULT_S = 20.0
+START_LEAD_MAX_S = 45.0
+START_WATCH_S = 300.0  # a start the car has not answered within this long is no longer "starting"
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
 CHARGER_RAISE_WINDOW_S = 60.0  # a rise counts as the car's only this long after HomeEMS sent it a higher current
 CHARGE_ON_DONE_S = 180.0  # charging on by hand ends when the car has taken nothing this long while offered current
@@ -2546,6 +2554,7 @@ class HomeEMSRuntime:
             if ch.last_power_w is not None and abs(power - ch.last_power_w) >= CHARGER_JUMP_W:
                 ch.power_jump_t = now
             ch.last_power_w = power
+        self._watch_start(now, ch, power)
         for est in [ch.own_soc] + [car.soc for car in cars]:
             if est is ch.soc:
                 est.meter(kwh)
@@ -2652,6 +2661,11 @@ class HomeEMSRuntime:
                     ch.slot_hold = (*slot, ch.session_start)
             elif planned_w <= 0 and hold is not None:
                 planned_w = hold[2]
+            if planned_w <= 0 and (power or 0.0) <= CHARGING_W:
+                # the next planned quarter is about to begin: switched on a little earlier (what a start took the last
+                # times), so the car draws power from the quarter's start and not half a minute later
+                lead = self._start_lead_s(ch)
+                planned_w = next((w for s, e, w in ch.plan_power if now < s <= now + lead and w > 0), 0.0)
             # up to whole amps, but not for a rounding difference: the plan's maximum (16 A in W) back to amps can come
             # out a hair above 16 (the learned charger ratio moves a little between plan and now), which is not 17 A
             planned_a = min(lim.max_current_a, math.ceil(planned_w / per_amp_w - 0.05)) if planned_w > 0 else 0.0
@@ -2671,7 +2685,10 @@ class HomeEMSRuntime:
         own = ch.power_buffer.last()
         own_a = (max(0.0, own.value) / (self._voltage() * ch.phases * self.charger_ratio(ch))
                  if own is not None and ch.power_buffer.fresh(now) else None)
-        new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a)
+        # a start that is planned or asked for (not the sun): no waiting time to see the room stays (that guards
+        # against a passing cloud); the connection's own checks (calm grid, the wait after a stop) still apply
+        quick = reason in ("planned", EV_MODE_NORMAL, EV_MODE_FAST, "charge_on", "below_min_soc", "priority_kwh")
+        new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a, quick=quick)
         await self._apply_charger(ch, new)
 
     def set_charger_trips(self, subentry_id: str, values: dict[str, Any], consent: bool = False) -> None:
@@ -3022,6 +3039,9 @@ class HomeEMSRuntime:
         if sent is None:  # still on its way (a slow charger): the newest command follows when it is done
             if amps > before:
                 ch.raise_t = sent_t  # reserved as pending meanwhile: the room is not given to another device
+            lo = ch.controller.limits.min_current_a
+            if amps >= lo > before:
+                ch.start_sent_t = sent_t  # a start on its way: "starting" already
             return False
         # a pause the charger cannot do (no on/off, its lowest current above 0): it charges at its minimum
         ch.limitation = "cannot_pause" if amps <= 0 and ch.connected and not ch.adapter.can_pause() else (
@@ -3031,6 +3051,10 @@ class HomeEMSRuntime:
         if sent and amps > before:
             ch.raise_t = sent_t
         lo = ch.controller.limits.min_current_a
+        if amps < lo:
+            ch.start_sent_t = None
+        elif sent and before < lo:
+            ch.start_sent_t = sent_t  # started: "starting" until the car draws power
         if sent and abs(amps - before) * self._voltage() * ch.phases >= CHARGER_JUMP_W:
             ch.power_jump_t = sent_t  # switched on or off, or a big step: the battery holds while it settles
         if sent and amps != before and min(amps, before) >= lo:
@@ -3039,6 +3063,29 @@ class HomeEMSRuntime:
                 ratio = ch.power_ratio.value or 1.0
                 ch.reaction.sent(sent_t, power, (amps - before) * self._voltage() * ch.phases * ratio, before_w=before_w)
         return sent
+
+    def _watch_start(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
+        """A start under way: once the car draws power, how long that took is learned (the lead for the next
+        planned start); a start not answered for long, or the car unplugged, is no longer one."""
+        if ch.start_sent_t is None:
+            return
+        if power is not None and power > CHARGING_W:
+            lag = now - ch.start_sent_t
+            if 1.0 <= lag <= START_WATCH_S:
+                ch.start_lag_s = lag if ch.start_lag_s is None else 0.7 * ch.start_lag_s + 0.3 * lag
+                self._schedule_save()
+            ch.start_sent_t = None
+        elif not ch.adapter.connected() or now - ch.start_sent_t > START_WATCH_S:
+            ch.start_sent_t = None
+
+    def charger_starting(self, ch: ChargerRuntime) -> bool:
+        """Switched on by HomeEMS and the car not drawing power yet (the charger and car are starting)."""
+        return bool(ch.connected and ch.start_sent_t is not None and not ch.paused
+                    and ch.current_a >= ch.controller.limits.min_current_a)
+
+    def _start_lead_s(self, ch: ChargerRuntime) -> float:
+        lag = ch.start_lag_s if ch.start_lag_s is not None else START_LAG_DEFAULT_S
+        return max(0.0, min(START_LEAD_MAX_S, lag))
 
     def _learn_reaction(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
         """The reaction time seen in normal control: the control waits at least that long after a step (self-tuning)."""
@@ -4194,9 +4241,13 @@ class HomeEMSRuntime:
             out.append(EVInput(
                 ch.subentry_id, EVPlanRequest(
                     needed, deadline, min_w, max_w, solar_only, price_cap=ch.price_cap if ch.price_cap > 0 else None,
-                    # what the charger can really be given: whole current steps, and a pause costs its start delay
+                    # what the charger can really be given: whole current steps, and a pause costs its start delay:
+                    # by the sun the waiting time set; a planned start is switched on early by what a start takes
+                    # (only what is beyond that early start is lost), then it goes up to its power
                     volts=v, phases=ch.phases, current_step_a=lim.current_step_a,
-                    start_delay_s=ch.controller.config.start_delay_s + ch.controller.config.response_s,
+                    start_delay_s=(ch.controller.config.start_delay_s if solar_only else max(
+                        0.0, (ch.start_lag_s if ch.start_lag_s is not None else START_LAG_DEFAULT_S) - self._start_lead_s(ch)))
+                    + ch.controller.config.response_s,
                     charging=ch.current_a > 0),
                 protected=not self.battery_may_charge_car(ch),
                 solar_priority=bool(ch.conf.get(CONF_EV_SOLAR_PRIORITY)),
@@ -5183,6 +5234,7 @@ class HomeEMSRuntime:
             ch.max_current_a = float(c.get("max_current_a") or 0.0)
             ch.paused = bool(c.get("paused", False))
             ch.charge_on = bool(c.get("charge_on", False))
+            ch.start_lag_s = float(c["start_lag_s"]) if c.get("start_lag_s") else None
             ch.reactions.restore(c.get("reaction") or {}, legacy_key=reaction_key(None, ch.phases))
             ch.price_cap = float(c.get("price_cap") or 0.0)
             ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
@@ -5282,6 +5334,7 @@ class HomeEMSRuntime:
                       "session_cost": ch.session_cost, "session_solar_kwh": ch.session_solar_kwh, "session_start": ch.session_start,
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
+                      "start_lag_s": ch.start_lag_s,
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
                       "last_car": ch.last_car.subentry_id if ch.last_car else None,
                       # the calendar's next trip: known at once after a restart (read again soon after)

@@ -869,7 +869,9 @@ const BASE_CSS = `
   .fsb:hover{background:var(--secondary-background-color,rgba(127,127,127,.12));color:var(--primary-text-color)}
   .fsb.x{width:38px;height:38px;background:var(--secondary-background-color,rgba(127,127,127,.14));color:var(--primary-text-color)}
   .fsb.abs{position:absolute;top:10px;right:12px;z-index:2} ha-card{position:relative}
-  .hdr:has(>.fsb)>.title,.head:has(>.fsb)>.tt,.eh:has(>.fsb)>.title{margin-right:auto}
+  .has-fsb>.hdr:first-of-type,.has-fsb>.eh:first-of-type,.has-fsb>.ev>.head{padding-right:34px}
+  dialog.emsfull .fsb.abs{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));z-index:5}
+  dialog.emsfull .has-fsb>.hdr:first-of-type,dialog.emsfull .has-fsb>.eh:first-of-type,dialog.emsfull .has-fsb>.ev>.head{padding-right:48px}
   dialog.emsfull{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:none;
        overflow:auto;overscroll-behavior:contain;color:var(--primary-text-color);
        background:var(--ha-card-background,var(--card-background-color,var(--primary-background-color,#fff)))}
@@ -1153,8 +1155,8 @@ class HomeEMSBase extends HTMLElement {
     const act = () => { if (this._full) this.closeFull(); else this.openFull(); };
     b.addEventListener('pointerdown', ev => { if (ev.button) return; ev.preventDefault(); ev.stopPropagation(); act(); });
     b.addEventListener('click', ev => { ev.stopPropagation(); if (ev.detail === 0) act(); }); // the keyboard
-    const hd = c.querySelector('.hdr, .head, .eh');
-    if (hd) hd.appendChild(b); else { b.classList.add('abs'); c.prepend(b); }
+    // top right in the card's corner (the header keeps room for it); in full screen it stays in view
+    b.classList.add('abs'); c.prepend(b); c.classList.add('has-fsb');
   }
   openFull() {
     if (this._full || !this._main) return;
@@ -1614,8 +1616,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
       parts.push(`<path d="${dd}" fill="none" stroke="${p.ink2}" stroke-width="1.5" stroke-dasharray="5 3"/>`);
     }
     { // import price: stepped line coloured by price level (same green -> red scale as the schedule)
-      const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], sorted = slots.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
-      const lvl = v => Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / Math.max(1, sorted.length) * 5));
+      const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(allPrices(d));
       let prev = null;
       slots.forEach((s, i) => {
         const v = ipv[i];
@@ -1669,7 +1670,12 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
       { key: 'discharge', color: p.discharge, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.min(0, v)))), show: hasBat },
       { key: 'grid', color: p.ink, w: 2.5, vals: smooth(slots.map(s => s.grid)) },
     ].filter(sr => sr.show !== false && !hide.has(['charge', 'discharge'].includes(sr.key) ? 'battery' : sr.key));
-    const allW = series.flatMap(sr => sr.vals).filter(v => v != null).map(v => v / 1000);
+    // the scale covers all data of the chart (measured and planned, also what is scrolled away), so it stays the
+    // same while scrolling; what is drawn now is added in case it peaks higher (measured per 5 minutes)
+    const pick = { house: s => s.house, devices: devW, solar: s => s.solar, charge: s => s.bat > 0 ? s.bat : 0,
+      discharge: s => s.bat < 0 ? s.bat : 0, grid: s => s.grid };
+    const every = [...(d.history || []), ...d.slots, ...(d.ahead || [])];
+    const allW = series.flatMap(sr => sr.vals.concat(every.map(pick[sr.key]))).filter(v => v != null && Number.isFinite(v)).map(v => v / 1000);
     const wt = niceTicks(Math.min(0, ...allW), Math.max(0.5, ...allW), 4);
     const YW = kw => yW0 + hW - (kw - wt[0]) / (wt[wt.length - 1] - wt[0]) * hW;
     parts.push(title(yW0 - 12, f.s('power') + ' (kW)'));
@@ -1842,9 +1848,8 @@ class HomeEMSScheduleCard extends viewMixin(HomeEMSBase) {
       }
       return runs;
     };
-    // price strip (quintiles of the visible prices)
-    const sorted = slots.map(s => s.ip).filter(v => v != null).sort((a, b) => a - b);
-    const q = v => Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / Math.max(1, sorted.length) * 5));
+    // price strip (coloured against all known prices: the same while scrolling)
+    const q = priceLevel(allPrices(d));
     rows.push({ label: f.s('price'), draw: y => slots.filter(s => s.ip != null).map(s => {
       const x = X(s.s), w = Math.max(1, X(s.e) - x);
       items.push({ x, w, y, html: `<b>${span(s)}</b><br>${esc(f.s('import_price'))}: ${esc(f.price(s.ip))}` });
@@ -2169,10 +2174,19 @@ const pickDevice = (list, cfg) => {
   return list.find(x => x.id.toLowerCase() === want || String(x.name).toLowerCase() === want) || null;
 };
 // quintile level (0 = cheapest .. 4 = most expensive) of a price among the given prices
+// The price colour (0 cheap .. 4 expensive) by how far a price is from the middle of all known prices. Only a wide
+// spread reaches full green and full red: the scale is at least 30% of the price level wide on either side
+// (and 0.04 in the currency), so prices that differ a few cents stay in the middle colours. One spike (the top and
+// bottom 5% are left out of the spread) does not wash the rest out.
 const priceLevel = prices => {
-  const sorted = prices.filter(v => v != null).sort((a, b) => a - b);
-  return v => v == null || !sorted.length ? null : Math.min(4, Math.floor(sorted.filter(x => x < v - 1e-9).length / sorted.length * 5));
+  const v0 = prices.filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b);
+  if (!v0.length) return () => null;
+  const at = q => v0[Math.round(q * (v0.length - 1))], lo = at(0.05), hi = at(0.95), mid = (lo + hi) / 2;
+  const half = Math.max((hi - lo) / 2, Math.abs(mid) * 0.3, 0.04);
+  return v => v == null ? null : clamp(Math.round(2 + 2 * (v - mid) / half), 0, 4);
 };
+// all prices the data holds (measured, planned and predicted): the colours stay the same while a chart scrolls
+const allPrices = d => [...(d.history || []), ...(d.slots || []), ...(d.ahead || [])].map(s => s.ip);
 const localInput = ms => { // value for <input type=datetime-local>
   if (!ms) return '';
   const d = new Date(ms), z = n => String(n).padStart(2, '0');
@@ -2215,7 +2229,7 @@ class HomeEMSSingleCard extends HomeEMSDevicesCard {
   // the coming hours as small columns: a bar per quarter (value 0..1) on top of a price stripe (green -> red)
   _strip(d, f, slots, { val, color, stripe = true, mark = null, key = [], tip = null, part = 1 }) {
     if (!slots.length) return '';
-    const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(slots.map(s => s.ip));
+    const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(allPrices(d));
     const cells = slots.map(s => {
       const v = val ? val(s) : null, c = color ? color(s) : null, l = lvl(s.ip);
       const h = v == null ? 0 : clamp(v, 0, 1) * 100;
@@ -2816,7 +2830,7 @@ function chargerPlanChart(c, d, f, sys, dark, hours, big) {
   // what already happened: shaded, with a line at now
   if (past.length) out.push(`<rect x="${L}" y="${a0 - 4}" width="${(X(d.now) - L).toFixed(1)}" height="${(st0 + 8 - a0).toFixed(1)}" fill="${dark ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.03)'}"/>`,
     `<line x1="${X(d.now).toFixed(1)}" x2="${X(d.now).toFixed(1)}" y1="${a0 - 4}" y2="${st0 + 4}" stroke="${sys.label}" stroke-opacity=".5" stroke-width="1"/>`);
-  const ramp = PRICE_RAMP[dark ? 'dark' : 'light'], lvl = priceLevel(rows.map(r => r.ip));
+  const ramp = PRICE_RAMP[dark ? 'dark' : 'light'], lvl = priceLevel(allPrices(d));
   for (const r of rows) {
     const xa = X(r.s) + 0.7, wd = Math.max(0.8, X(r.e) - X(r.s) - 1.4);
     if (r.w > 1) { const y = Yb(r.w), hh = b1 - y; out.push(`<rect x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${wd.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(wd / 2, 2.5).toFixed(1)}" fill="url(#${id}b)"${r.past ? ' opacity=".55"' : r.pf ? ' opacity=".5"' : ''}/>`); }
@@ -3454,7 +3468,7 @@ class HomeEMSPriceCard extends HomeEMSSingleCard {
     if (!slots.length) return this._head(f.s('price_title')) + `<div class="empty">${esc(f.s('no_prices'))}</div>`;
     const ct = v => v == null ? '—' : f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v);
     const ct1 = v => v == null ? '—' : f.cur === 'EUR' ? f._n1.format(v * 100) + ' ct' : f.price(v);
-    const lvl = priceLevel(slots.map(s => s.ip)), now = d.import_price != null ? d.import_price : slots[0].ip;
+    const lvl = priceLevel(allPrices(d)), now = d.import_price != null ? d.import_price : slots[0].ip;
     const ln = lvl(now), word = ln == null ? '' : ln <= 1 ? f.s('cheap') : ln >= 3 ? f.s('expensive') : f.s('normal');
     const lo = slots.reduce((a, s) => s.ip < a.ip ? s : a), hi = slots.reduce((a, s) => s.ip > a.ip ? s : a);
     const avg = slots.reduce((a, s) => a + s.ip, 0) / slots.length;

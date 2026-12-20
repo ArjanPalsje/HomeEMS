@@ -194,6 +194,8 @@ const ReportOut = (() => {
     if (!opt.summary_only) {
       sectionTitle(L('Charging sessions'));
       const cols = [{ h: '#', w: 22, a: 'left', v: (s, i) => String(i + 1) }, { h: L('Date'), w: 62, a: 'left', v: s => F.date(s.start) }];
+      // a report per car: the tag that charged each session
+      if (sessions.some(s => s.tags && s.tags.length)) cols.push({ h: L('Charging tag'), w: 56, a: 'left', v: s => (s.tags || []).join(', ') });
       if (opt.times) { cols.push({ h: L('Start'), w: 38, a: 'left', v: s => F.time(s.start) }, { h: L('End'), w: 38, a: 'left', v: s => F.time(s.end) }); }
       const energyHead = L('Energy (kWh)'), costHead = L('Cost');
       cols.push({ h: energyHead, w: 64, a: 'right', v: s => F.kwhN(s.kwh) });
@@ -393,6 +395,7 @@ const ReportOut = (() => {
     const F = fmt(ctx), L = I18n.make(ctx.lang);
     const info = ctx.info || {}, opt = ctx.options || {};
     const sessions = report.sessions.filter(s => !s.excluded);
+    const withTags = sessions.some(s => s.tags && s.tags.length);   // a report per car: the tag of each session
     const t = report.tariff;
     const variable = isVariable(report);
     const r5 = v => v === null || v === undefined || isNaN(v) ? null : Engine.round(v, 5);
@@ -403,7 +406,7 @@ const ReportOut = (() => {
       columns: [{ width: 30 }, { width: 46 }],
       rows: [
         kv('Report period', info.period_label), kv('Period start', { t: report.period.from }, 'datetime'), kv('Period end', { t: report.period.to }, 'datetime'),
-        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location), kv('Charging tag', info.tag || ''),
+        kv('Report number', info.report_number), kv('Employee', info.employee), kv('Employer', info.employer), kv('Charging location', info.location), kv('Vehicle', info.vehicle || ''), kv('Charging tag', info.tag || ''),
         kv('Total charging sessions', report.totals.sessions, 'int'),
         kv('Total energy (kWh)', Engine.round(report.totals.kwh, 3), 'kwh'),
         kv('Total costs', report.totals.cost ?? report.totals.cost_partial, 'eur'),
@@ -420,6 +423,7 @@ const ReportOut = (() => {
       // start and end times only when asked for (the date always)
       columns: [
         { header: 'Session ID', width: 14 }, { header: 'Date', width: 12, style: 'date' },
+        ...(withTags ? [{ header: 'Charging tag', width: 16 }] : []),
         ...(opt.times ? [{ header: 'Start time', width: 17, style: 'datetime' }, { header: 'End time', width: 17, style: 'datetime' }] : []),
         { header: 'Energy (kWh)', width: 13, style: 'kwh' },
         ...(variable ? [{ header: 'Highest price (€/kWh)', width: 16, style: 'eur5' }, { header: 'Average price (€/kWh)', width: 16, style: 'eur5' }]
@@ -427,12 +431,12 @@ const ReportOut = (() => {
         { header: 'Total cost', width: 13, style: 'eur' },
         { header: 'Interpolated (kWh)', width: 14, style: 'kwh' }, { header: 'Partial period', width: 12 }, { header: 'Detection', width: 11 }, { header: 'Notes', width: 60, style: 'wrap' },
       ].map(col),
-      rows: sessions.map(s => [s.id, { t: s.start }, ...(opt.times ? [{ t: s.start }, { t: s.end }] : []), Engine.round(s.kwh, 3),
+      rows: sessions.map(s => [s.id, { t: s.start }, ...(withTags ? [(s.tags || []).join(', ')] : []), ...(opt.times ? [{ t: s.start }, { t: s.end }] : []), Engine.round(s.kwh, 3),
         ...(variable ? [r5(s.max_price), r5(s.avg_price)] : [r5(sessionPrice(report, s))]), s.cost,
         Engine.round(s.quarters.reduce((a, q) => a + q.interpolated_kwh, 0), 3), L(s.partial ? 'yes' : 'no'), s.source,
         [...new Set(sessionNotes(report, s, ['info', 'warning', 'error'], L))].join(' ')]),
     };
-    const tot = [L('Total'), null, ...(opt.times ? [null, null] : []), Engine.round(report.totals.kwh, 3), ...(variable ? [null] : []),
+    const tot = [L('Total'), null, ...(withTags ? [null] : []), ...(opt.times ? [null, null] : []), Engine.round(report.totals.kwh, 3), ...(variable ? [null] : []),
       r5(reportPrice(report)), report.totals.cost ?? report.totals.cost_partial];
     tot.__total = true; sesSheet.rows.push(tot);
     // "summary only": the summary and the report information, no list of sessions

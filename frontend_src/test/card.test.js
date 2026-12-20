@@ -46,7 +46,7 @@ function priceRows(from, to, value, unitAttr) {
   for (let t = from; t < to; t += 900000) rows.push({ s: String(value), lu: t / 1000, ...(unitAttr ? { a: { unit_of_measurement: unitAttr } } : {}) });
   return rows;
 }
-function fakeHass({ states, entities = {}, series = {}, gate = null, lang = 'en' }) {
+function fakeHass({ states, entities = {}, series = {}, gate = null, lang = 'en', vehicles = null }) {
   const calls = [];
   return {
     calls,
@@ -57,6 +57,7 @@ function fakeHass({ states, entities = {}, series = {}, gate = null, lang = 'en'
       calls.push(msg);
       if (msg.type === 'frontend/get_user_data') return { value: null };
       if (msg.type === 'frontend/set_user_data') return {};
+      if (msg.type === 'homeems/vehicles') { if (!vehicles) throw new Error('unknown command'); return { vehicles }; }
       if (msg.type === 'recorder/statistics_during_period') return {};
       if (msg.type === 'history/history_during_period') {
         if (gate) await gate(msg);
@@ -320,6 +321,40 @@ test('A tag report keeps the charger meter to time the tag energy, and loads its
   assert.ok(hass.calls.some(m => m.type === 'history/history_during_period' && m.entity_ids[0] === 'sensor.goe_a_eto'));
   card._s.tag = '';
   assert.equal(card._cfg().entities.meter, undefined);
+});
+
+test('A report per car: the meters of its tags together, each session with its tag, in the card, the PDF and Excel', async () => {
+  const card0 = meterRows(2026, 11, [[10, 20, 1]], 100), card1 = meterRows(2026, 11, [[12, 20, 1]], 40);
+  const h = twoChargers({ 'sensor.goe_a_cards_0_energy': kwh, 'sensor.goe_a_cards_1_energy': kwh, 'sensor.goe_a_cards_2_energy': kwh });
+  h.vehicles = [{ id: 'v1', name: 'ID.7', tags: ['1', '2'], charger: 'sensor.wb_a_setpoint' },
+    { id: 'v2', name: 'Other', tags: ['1'], charger: 'sensor.wb_b_setpoint' }, { id: 'v3', name: 'No meter', tags: ['abc'], charger: null }];
+  h.series = { 'sensor.goe_a_cards_0_energy': card0, 'sensor.goe_a_cards_1_energy': card1,
+    'sensor.homeems_import_price': priceRows(Date.UTC(2026, 9, 25), Date.UTC(2026, 11, 2), 0.25) };
+  const { card, hass } = await makeCard({ charger: 'sensor.wb_a_setpoint', entities: { price: 'sensor.homeems_import_price' } }, h);
+  // the cars at this charger whose tags have a meter here (go-e card N is tag N + 1)
+  assert.deepEqual(Array.from(card._cars(), c => [c.name, c.meters.map(m => m.entity).join()]),
+    [['ID.7', 'sensor.goe_a_cards_0_energy,sensor.goe_a_cards_1_energy']]);
+  Object.assign(card._s, { car: 'v1', tag: '', mode: 'month', year: 2026, month: 11 });
+  const ent = card._cfg().entities;
+  assert.equal(ent.tags.length, 2);
+  assert.equal(ent.meter, 'sensor.goe_a_eto');
+  await card._load(); await settle(card);
+  for (const id of ['sensor.goe_a_cards_0_energy', 'sensor.goe_a_cards_1_energy'])
+    assert.ok(hass.calls.some(m => m.type === 'history/history_during_period' && m.entity_ids[0] === id));
+  const r = card._report;
+  assert.deepEqual(Array.from(r.sessions, x => x.tags.join()), ['Tag 1', 'Tag 2']);
+  assert.ok(Math.abs(r.totals.kwh - 14.4) < 1e-6);
+  assert.match(card._bound.fileStem, /_ID-7$/);
+  const b = card._exportable(); assert.ok(b);
+  const c = await card._ctx(b, false);
+  assert.equal(c.info.vehicle, 'ID.7'); assert.equal(c.info.tag, 'Tag 1, Tag 2');
+  const xl = Buffer.from(R.xlsx(b.report, c)).toString('latin1');
+  for (const t of ['Charging tag', 'Tag 1', 'Tag 2', 'ID.7']) assert.ok(xl.includes(t), t);
+  const pdf = Buffer.from(R.pdf(b.report, c)).toString('latin1');
+  assert.ok(pdf.includes('Charging tag') && pdf.includes('Tag 2'), 'the PDF has the tag column');
+  // the old way still works: a report of one tag, without a tag column
+  Object.assign(card._s, { car: '', tag: 'sensor.goe_a_cards_0_energy' });
+  assert.equal(card._cfg().entities.tags, undefined);
 });
 
 test('No history note for a meter that only exists since later in the period (nothing older, not even statistics)', async () => {

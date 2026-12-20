@@ -369,3 +369,25 @@ test('Tag meter reporting in bursts (seconds apart): no implausible steps when t
   // each quarter of the hour 1.8 kWh, as the charger meter saw it
   for (const q of r.sessions[0].quarters) close(q.kwh, 1.8, 0.05);
 });
+
+test('One car with two tags: their meters as one, each session knows its tag and has its own meter readings', () => {
+  const a = at(2026, 11, 10, 20, 0), b = at(2026, 11, 12, 20, 0);
+  // tag 1 charges 7.2 kWh on the 10th, tag 2 3.6 kWh on the 12th; each meter reports every 5 minutes while charging
+  const t1 = meter([{ s: a, e: a + 3600000, kw: 7.2 }], 100, 300000);
+  const t2 = meter([{ s: b, e: b + 1800000, kw: 7.2 }], 40, 300000);
+  const merged = E.mergeMeters([{ tag: 'Tag 1', series: t1 }, { tag: 'Tag 2', series: t2 }]);
+  // the sum of both, from the first reading of each on
+  close(merged[merged.length - 1].v, 100 + 7.2 + 40 + 3.6, 1e-9);
+  const r = E.buildReport({ energy: merged, tagMeters: { 'Tag 1': t1, 'Tag 2': t2 }, price: flatPrices(a - 7200000, b + 7200000, () => 0.3) },
+    month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  assert.equal(r.sessions.length, 2);
+  assert.deepEqual(Array.from(r.sessions, s => s.tags.join()), ['Tag 1', 'Tag 2']);
+  close(r.sessions[0].kwh, 7.2, 1e-6); close(r.sessions[1].kwh, 3.6, 1e-6);
+  // the readings of the tag's own meter, not of the sum
+  close(r.sessions[0].meter_start, 100, 1e-6); close(r.sessions[1].meter_start, 40, 1e-6); close(r.sessions[1].meter_end, 43.6, 1e-6);
+  // one meter: labelled as it is
+  assert.equal(E.mergeMeters([{ tag: 'Tag 1', series: t1 }])[1].tag, 'Tag 1');
+  // without tags (a report of the charger or one tag): no tags on the sessions
+  const plain = E.buildReport({ energy: t1, price: flatPrices(a - 7200000, b + 7200000, () => 0.3) }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  assert.deepEqual(Array.from(plain.sessions[0].tags), []);
+});

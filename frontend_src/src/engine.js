@@ -87,6 +87,27 @@ const Engine = (() => {
     }
     return dedupe(out);
   }
+  // One car charging with more than one tag (card), each with its own cumulative meter: one meter of them all, each
+  // reading the sum of the latest of every meter, labelled with the tag whose meter moved. A step of this meter is the
+  // step of that one tag, so every piece (and so every session) knows which tag charged it. `meters`: [{tag, series}]
+  // (normalised). A meter before its first reading counts as its first reading; an unavailable reading of one meter
+  // of several is skipped (the others go on).
+  function mergeMeters(meters) {
+    const list = (meters || []).filter(m => m && m.series);
+    if (list.length === 1) return list[0].series.map(p => Object.assign({}, p, { tag: list[0].tag }));
+    const last = list.map(m => { const f = m.series.find(p => p.v !== null); return f ? f.v : 0; });
+    const all = [];
+    list.forEach((m, k) => m.series.forEach(p => { if (p.v !== null) all.push({ k, p }); }));
+    all.sort((a, b) => a.p.t - b.p.t || a.k - b.k);
+    const out = [];
+    for (const { k, p } of all) {
+      last[k] = p.v;
+      const x = { t: p.t, v: last.reduce((a, v) => a + v, 0), tag: list[k].tag };
+      if (p.h) x.h = p.h;
+      if (out.length && out[out.length - 1].t === p.t) out[out.length - 1] = x; else out.push(x);
+    }
+    return out;
+  }
   function normalizePower(rows, factor) {
     return normalizeEnergy(rows, factor);
   }
@@ -350,6 +371,7 @@ const Engine = (() => {
       // imply far more power than the charger can give. The energy is right, only its timing is not: such a
       // piece is stretched back (never before the previous reading) to the charger's maximum power, quietly.
       for (const m of made) {
+        if (p.tag) m.tag = p.tag;   // the tag whose meter made this step (one car with more tags)
         const h = (m.e - m.s) / 3600000;
         const kw = h > 0 ? m.kwh / h : Infinity;
         if (kw > o.max_power_kw && m.kwh > 0.05) {
@@ -587,7 +609,11 @@ const Engine = (() => {
       if (partial) flags.push({ level: 'info', code: 'partial', msg: `Session crosses the report period boundary; ${(kwhFull - kwh).toFixed(3)} kWh falls outside this period and is not counted here.` });
 
       // meter readings of the counted part
-      const startReading = meterAt(input.energy, Math.max(s.start, period.from), 'before');
+      // the tags that charged it (a report per car: its tags each have their own meter); the readings are those of
+      // its tag's own meter, none when it charged with more than one
+      const tags = [...new Set(s.pieces.map(p => p.tag).filter(Boolean))];
+      const own = input.tagMeters ? (tags.length === 1 ? input.tagMeters[tags[0]] : null) : input.energy;
+      const startReading = own ? meterAt(own, Math.max(s.start, period.from), 'before') : null;
       const meterStart = startReading;
       const kwhR = round(kwh, 3);
       const meterEnd = meterStart === null ? null : meterStart + kwh;
@@ -598,7 +624,7 @@ const Engine = (() => {
         id,
         start: Math.max(s.start, period.from), end: Math.min(s.end, period.to),
         session_start: s.start, session_end: s.end,
-        source: s.source,
+        source: s.source, tags,
         kwh, kwh_rounded: kwhR, kwh_full_session: kwhFull,
         meter_start: meterStart, meter_end: meterEnd,
         max_price: isFinite(peakBase) ? peakBase : null,
@@ -755,7 +781,7 @@ const Engine = (() => {
   return {
     Q, MIN, EPS_KWH, DEFAULTS,
     energyFactor, powerFactor, priceUnitFactor, requiredSeries,
-    normalizeEnergy, normalizePower, normalizeStatus, normalizePlug, normalizePrice,
+    normalizeEnergy, mergeMeters, normalizePower, normalizeStatus, normalizePlug, normalizePrice,
     buildPieces, detectSessions, toQuarters, priceAt, consumerPrice, applyVariableMarkup,
     buildReport, round, tzOffset, zonedToUtc, nextLocalDate, customRange, localParts, monthRange, sha256, floorQ,
   };

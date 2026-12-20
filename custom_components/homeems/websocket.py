@@ -262,6 +262,28 @@ def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     connection.send_result(msg["id"], plan_payload(entries[0].runtime_data))
 
 
+def vehicles_payload(rt: HomeEMSRuntime) -> list[dict[str, Any]]:
+    """The cars with their tags (cards) and the charger they charge at, by its setpoint entity (the report card names a
+    charger by that): for a charging report per car."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    reg = er.async_get(rt.hass)
+    setpoint = {e.config_subentry_id: e.entity_id for e in er.async_entries_for_config_entry(reg, rt.entry.entry_id)
+                if e.translation_key == "ev_current_setpoint" and e.config_subentry_id}
+    return [{"id": v.subentry_id, "name": v.name, "tags": [str(t) for t in v.tags if str(t).strip()],
+             "charger": setpoint.get(v.charger_id) if v.charger_id else None}
+            for v in rt.vehicles.values()]
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/vehicles", vol.Optional("entry_id"): str})
+@callback
+def ws_vehicles(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if msg.get("entry_id"):
+        entries = [e for e in entries if e.entry_id == msg["entry_id"]]
+    connection.send_result(msg["id"], {"vehicles": [v for e in entries for v in vehicles_payload(e.runtime_data)]})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/history_minutes", vol.Optional("entry_id"): str,
                                   vol.Optional("since"): vol.Coerce(int)})
 @callback
@@ -588,6 +610,7 @@ def ws_ev_notify_prefs(hass: HomeAssistant, connection: websocket_api.ActiveConn
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
+    websocket_api.async_register_command(hass, ws_vehicles)
     websocket_api.async_register_command(hass, ws_debug)
     websocket_api.async_register_command(hass, ws_history_minutes)
     websocket_api.async_register_command(hass, ws_report)

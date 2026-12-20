@@ -1501,11 +1501,18 @@ async def test_planned_quarter_is_not_stopped_by_a_new_plan(hass: HomeAssistant,
     ch.adapter.power_w = lambda: 3600.0
     ch.was_connected = True
     t0 = dt_util.now().timestamp()
+    from custom_components.homeems.runtime import HOLD_SETTLE_S
+    # just plugged in (or just started): the inputs still come in, a plan made then is not held
+    ch.session_start = t0 - 10
     ch.plan_power = [(t0 - 100, t0 + 800, 3600.0)]
     await rt._control_charger(t0, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
     if ch.reason == "target_reached":
         pytest.skip("the test car is full")
-    assert ch.reason == "planned" and ch.wanted_a > 0
+    assert ch.reason == "planned" and ch.slot_hold is None
+    # charging a while: a planned quarter is held
+    ch.session_start = rt._start_t = t0 - HOLD_SETTLE_S - 1
+    await rt._control_charger(t0, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
+    assert ch.reason == "planned" and ch.wanted_a > 0 and ch.slot_hold is not None
     ch.plan_power = []  # replanned: this quarter dropped
     await rt._control_charger(t0 + 60, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
     assert ch.reason == "planned" and ch.wanted_a > 0
@@ -1729,6 +1736,13 @@ async def test_each_tag_is_a_car_with_its_own_state_of_charge(hass: HomeAssistan
     assert _tag_info(rt, ch) == {"tag_entity": "select.goe_trx", "tag": "3", "tag_car": "Tesla"}
     await tick("4", 1010)
     assert ch.car is tesla and _tag_info(rt, ch)["tag_car"] is None and _tag_info(rt, ch)["tag"] == "4"
+    # for the charging report per car: each car with its tags and its charger (by the setpoint entity)
+    from custom_components.homeems.websocket import vehicles_payload
+    setpoint = next(x.entity_id for x in er.async_entries_for_config_entry(er.async_get(hass), e.entry_id)
+                    if x.translation_key == "ev_current_setpoint")
+    cars = {v["name"]: v for v in vehicles_payload(rt)}
+    assert cars["Tesla"]["tags"] == [str(t) for t in tesla.tags] and "3" in cars["Tesla"]["tags"]
+    assert cars["Tesla"]["charger"] == cars["Leaf"]["charger"] == setpoint
 
 
 async def test_solar_learning_battery_sun_room_and_solar_savings(hass: HomeAssistant, entry: MockConfigEntry,

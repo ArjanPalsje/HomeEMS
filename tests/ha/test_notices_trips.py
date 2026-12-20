@@ -398,3 +398,37 @@ async def test_the_calendar_is_read_before_the_first_plan_and_kept_over_a_restar
     ch.trip = None
     await rt._restore()
     assert ch.trip and ch.trip["title"] == "Work trip"
+
+
+async def test_just_plugged_in_waits_for_the_tag_before_planning(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Seen: plugged in, the tag 10 s later; meanwhile a stale state of charge of the charger's own car gave a plan
+    that started charging, and the quarter was held after the car was known. Now: no plan and no charging for the
+    charger until the tag tells which car it is (at most CAR_ID_WAIT_S), and no quarter held in the first minutes."""
+    from custom_components.homeems.runtime import CAR_ID_WAIT_S
+
+    car = {"vehicle_tag_entity": "select.goe_trx", "ev_charge_efficiency": 1.0}
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[
+        ConfigSubentryData(subentry_type="battery", title="Battery", data=BATTERY, unique_id=None),
+        ConfigSubentryData(subentry_type="ev_charger", title="Driveway", data=CHARGER, unique_id=None),
+        ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None,
+                           data={**car, "name": "Tesla", "vehicle_tag": "1", "ev_capacity_kwh": 75}),
+    ])
+    e.add_to_hass(hass)
+    hass.states.async_set("select.goe_trx", "null")
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    tesla = next(iter(rt.vehicles.values()))
+    now = time.time()
+    ch.connected, ch.car, ch.session_start = True, None, now
+    assert rt.identifying_car(ch, now)
+    assert all(i.key != ch.subentry_id for i in rt._ev_inputs(now))  # not planned yet
+    # the tag tells: planned as usual
+    rt._set_car(ch, tesla)
+    assert not rt.identifying_car(ch, now) and any(i.key == ch.subentry_id for i in rt._ev_inputs(now))
+    # a tag that never comes: after the wait the charger is planned (with the estimate)
+    rt._set_car(ch, None)
+    assert not rt.identifying_car(ch, now + CAR_ID_WAIT_S + 1)
+    # no cars with a tag: nothing to wait for
+    tesla.tag_entity = None
+    assert not rt.identifying_car(ch, now)

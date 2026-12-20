@@ -168,6 +168,12 @@ def _minute_medians(samples: list[tuple]) -> tuple[list[list[int] | None], list[
 
 TRIP_REFRESH_S = 900.0  # how often a charger's calendar is read for the next departure
 TRIP_INITIAL_WAIT_S = 20.0  # the calendars read before the first plan, at most this long
+# just plugged in, cars told apart by their tag: no charging and no plan until the tag says which car it is (seen: the
+# tag 10 s after plugging in, meanwhile a stale state of charge of another car and a plan that started charging)
+CAR_ID_WAIT_S = 90.0
+# a planned quarter is held (charging on to its end) only once the inputs settled: not in the first minutes after
+# plugging in or a start, when the car, the calendar and the readings are still coming in
+HOLD_SETTLE_S = 180.0
 ICAL_MAX_BYTES = 10 * 1024 * 1024  # a calendar feed larger than this is not read
 
 
@@ -907,6 +913,7 @@ class HomeEMSRuntime:
 
     # ------------------------------------------------------------- lifecycle
     async def async_start(self) -> None:
+        self._start_t = time.time()
         if self.debug is not None:
             self.debug.start()
         await self._restore()
@@ -2594,6 +2601,14 @@ class HomeEMSRuntime:
             surplus -= -battery_w  # export from a discharging battery is not sun for the car
         solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
+        if self.identifying_car(ch, now):
+            # which car is plugged in is not known yet (its tag comes a moment later): nothing yet, also no
+            # fallback charging of the charger; the plan follows once the car is known
+            ch.slot_hold = None
+            ch.wanted_a, ch.reason = 0.0, "identifying_car"
+            new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
+            await self._apply_charger(ch, new)
+            return
         cur_soc = ch.soc.soc
         target_reached = (cur_soc >= ch.goal_soc - 0.2 if cur_soc is not None
                           else ch.energy_target_kwh > 0 and ch.session_kwh >= ch.energy_target_kwh)
@@ -2629,7 +2644,9 @@ class HomeEMSRuntime:
             hold = ch.slot_hold
             if hold is not None and (not hold[0] <= now < hold[1] or hold[3] != ch.session_start):
                 hold = ch.slot_hold = None  # its quarter is over, or it was given to another session
-            if planned_w > 0 and (power or 0.0) > CHARGING_W:
+            settled = (ch.session_start is not None and now - ch.session_start >= HOLD_SETTLE_S
+                       and now - getattr(self, "_start_t", 0.0) >= HOLD_SETTLE_S)
+            if planned_w > 0 and (power or 0.0) > CHARGING_W and settled:
                 slot = next(((s, e, w) for s, e, w in ch.plan_power if s <= now < e), None)
                 if slot is not None:
                     ch.slot_hold = (*slot, ch.session_start)
@@ -2696,6 +2713,13 @@ class HomeEMSRuntime:
         if self._geo and not any(c.conf.get(CONF_EV_CALENDAR_GEOCODE) for sid, c in self.chargers.items() if sid != but):
             self._geo = {}
             self._schedule_save()
+
+    def identifying_car(self, ch: ChargerRuntime, now: float) -> bool:
+        """Just plugged in and the car not recognised yet, while its tag can tell (cars set up with a tag entity):
+        waiting a moment for it (at most CAR_ID_WAIT_S), rather than planning for a guessed car."""
+        if not ch.connected or ch.car is not None or ch.session_start is None or now - ch.session_start >= CAR_ID_WAIT_S:
+            return False
+        return any(v.tag_entity for v in self._cars_of(ch))
 
     def car_known(self, ch: ChargerRuntime) -> bool:
         """Which car is plugged in is known: plugged in, and recognised by its tag, or no cars set up (the charger's
@@ -4142,6 +4166,8 @@ class HomeEMSRuntime:
         for ch in self.chargers.values():
             if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
                 continue  # paused by hand: nothing to plan until it is resumed
+            if self.identifying_car(ch, now):
+                continue  # which car is not known yet: planned once its tag tells (the car set asks a new plan)
             lim = ch.controller.limits
             v = self._voltage() * self.charger_ratio(ch)
             min_w, max_w = lim.min_current_a * v * ch.phases, lim.max_current_a * v * ch.phases

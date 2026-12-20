@@ -124,7 +124,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "session_start": _ms(ch.session_start) if ch.connected else None,
             "capacity_kwh": _r(ch.soc.capacity_kwh, 1),  # the car's own sensor when it has one, else as set
             # the range now (estimated with the state of charge between the car's reports) and at the target
-            "range_km": _r(ch.range.at(ch.soc.soc)), "range_target_km": _r(ch.range.at(ch.goal_soc)) if ch.km_ready else None,
+            "range_km": _r(ch.range.at(ch.soc.soc)),
+            "range_target_km": _r(ch.goal_soc * ch.km_per_pct()) if ch.km_ready and ch.goal_soc is not None else None,
             # what it charges to: the target, as range when set in km, at least what the calendar's next trip needs
             "goal_soc": _r(ch.goal_soc, 1), "target_km": ch.target_km, "target_unit": ch.target_unit,
             "goal_source": ch.goal_source, "has_calendar": ch.has_calendar, "follows_calendar": ch.follows_calendar,
@@ -134,7 +135,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             # reminders and trips, as set: changed on the dashboard (homeems/charger_trips)
             "trips_conf": {**{k: ch.conf.get(k, DEFAULTS.get(k)) for k in TRIP_KEYS},
                            "ev_calendar_url": None, "ev_calendar_url_host": _feed_host(ch.conf.get("ev_calendar_url")),
-                           "ev_calendar_geocode_consent": ch.conf.get("ev_calendar_geocode_consent")}, "km_per_pct": _r(ch.range.per_pct, 2) if ch.km_ready else None,
+                           "ev_calendar_geocode_consent": ch.conf.get("ev_calendar_geocode_consent")}, "km_per_pct": _r(ch.km_per_pct(), 2) if ch.km_ready else None,
             "trip": ({"at": _ms(ch.trip["at"]), "start": _ms(ch.trip.get("start")), "title": ch.trip.get("title"), "location": ch.trip.get("location"),
                       "km": ch.trip.get("km"), "found": ch.trip.get("found"), "applies": ch.trip_applies,
                       "soc": _r(ch.trip_soc(), 1)} if ch.trip else None),

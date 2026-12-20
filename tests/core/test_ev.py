@@ -602,3 +602,18 @@ def test_a_short_overload_is_waited_out_a_lasting_one_cut():
     c.over_since = None
     assert c.step(200.0, free_a=4.0, wanted_a=16) == 0.0  # 7 A over: at once (below the minimum: a stop)
     assert c.grid_stops
+
+
+def test_the_range_learned_is_kept_over_a_restart():
+    """How far a percent goes is saved: after a restart with the car's integration out it is still known."""
+    from custom_components.homeems.core.ev import CarRange
+
+    r = CarRange()
+    r.reading(320, 80)
+    back = CarRange()
+    back.restore(r.to_dict())
+    assert back.per_pct == 4.0 and back.at(50) == 200.0
+    for bad in ({}, {"per_pct": "x"}, {"per_pct": 500}, None or {}):
+        other = CarRange()
+        other.restore(bad)
+        assert other.per_pct is None

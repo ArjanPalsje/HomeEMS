@@ -363,7 +363,9 @@ class ChargerRuntime:
         if rng.per_pct:
             return rng.per_pct
         cap = car.soc.capacity_kwh if car is not None else self.soc.capacity_kwh
-        cons = _f(self.conf, CONF_EV_CONSUMPTION)
+        # the car's own consumption when set, else the charger's
+        cons = _f(car.conf, CONF_EV_CONSUMPTION) if car is not None and car.conf.get(CONF_EV_CONSUMPTION) else 0.0
+        cons = cons or _f(self.conf, CONF_EV_CONSUMPTION)
         return cap / cons if cons > 0 and cap > 0 else None
 
     @property
@@ -396,8 +398,9 @@ class ChargerRuntime:
         if need is not None:
             return need
         goal = self.target_soc
-        if self.target_unit == TARGET_KM and self.km_ready and self.target_km > 0 and self.range.per_pct:
-            goal = min(100.0, self.target_km / self.range.per_pct)
+        per = self.km_per_pct() if self.target_unit == TARGET_KM and self.km_ready and self.target_km > 0 else None
+        if per:
+            goal = min(100.0, self.target_km / per)
         return goal
 
     def energy_needed_kwh(self) -> float:
@@ -2753,7 +2756,9 @@ class HomeEMSRuntime:
     def km_ready(self, ch: ChargerRuntime) -> bool:
         """The target can be a range: the car plugged in is known (by its tag, or the charger's own car when no
         cars are set up), and its state of charge and its range (how far a percent goes) are known."""
-        if not ch.connected or ch.soc.soc is None or not ch.range.per_pct or ch.soc.capacity_kwh <= 0:
+        # how far a percent goes: learned from the car's range, else from the consumption set (the car's
+        # integration may be out for a while)
+        if not ch.connected or ch.soc.soc is None or not ch.km_per_pct() or ch.soc.capacity_kwh <= 0:
             return False
         return ch.car is not None or not self._cars_of(ch)
 
@@ -5233,7 +5238,9 @@ class HomeEMSRuntime:
             self.battery.ledger = ChargeCostLedger(led.get("energy_kwh", 0.0), led.get("cost", 0.0))
         self.solar_learner.restore(data.get("solar_learn") or {})
         for sid, v in self.vehicles.items():
-            v.soc.restore(((data.get("vehicles") or {}).get(sid) or {}).get("soc") or {})
+            saved = (data.get("vehicles") or {}).get(sid) or {}
+            v.soc.restore(saved.get("soc") or {})
+            v.range.restore(saved.get("range") or {})
         for sid, ch in self.chargers.items():
             c = (data.get("chargers") or {}).get(sid, {})
             ch.mode = c.get("mode", ch.mode)
@@ -5246,6 +5253,7 @@ class HomeEMSRuntime:
             ch.paused = bool(c.get("paused", False))
             ch.charge_on = bool(c.get("charge_on", False))
             ch.start_lag_s = float(c["start_lag_s"]) if c.get("start_lag_s") else None
+            ch.own_range.restore(c.get("range") or {})
             ch.reactions.restore(c.get("reaction") or {}, legacy_key=reaction_key(None, ch.phases))
             ch.price_cap = float(c.get("price_cap") or 0.0)
             ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
@@ -5345,7 +5353,7 @@ class HomeEMSRuntime:
                       "session_cost": ch.session_cost, "session_solar_kwh": ch.session_solar_kwh, "session_start": ch.session_start,
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "charge_on": ch.charge_on,
-                      "start_lag_s": ch.start_lag_s,
+                      "start_lag_s": ch.start_lag_s, "range": ch.own_range.to_dict(),
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
                       "last_car": ch.last_car.subentry_id if ch.last_car else None,
                       # the calendar's next trip: known at once after a restart (read again soon after)
@@ -5355,7 +5363,7 @@ class HomeEMSRuntime:
                       "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}
                 for sid, ch in self.chargers.items()
             },
-            "vehicles": {sid: {"soc": v.soc.to_dict()} for sid, v in self.vehicles.items()},
+            "vehicles": {sid: {"soc": v.soc.to_dict(), "range": v.range.to_dict()} for sid, v in self.vehicles.items()},
             "solar_learn": self.solar_learner.to_dict(),
             "appliances": {
                 sid: {"job": app.job.to_dict() if app.job else None, "learned": app.learned.runs,
@@ -5441,9 +5449,10 @@ class HomeEMSRuntime:
     def update_charger(self, subentry_id: str, **values: Any) -> None:
         ch = self.chargers[subentry_id]
         at = values.pop("departure_at", None)
-        if values.get("target_unit") == TARGET_KM and ch.target_unit != TARGET_KM and ch.range.per_pct:
+        per = ch.km_per_pct()
+        if values.get("target_unit") == TARGET_KM and ch.target_unit != TARGET_KM and per:
             # to km: start from the range the percentage target gives now (in whole tens)
-            ch.target_km = max(10.0, round(ch.target_soc * ch.range.per_pct / 10) * 10)
+            ch.target_km = max(10.0, round(ch.target_soc * per / 10) * 10)
         if "target_unit" in values and values["target_unit"] not in TARGET_UNITS:
             raise ValueError("unknown_target_unit")
         if "goal_source" in values and values["goal_source"] not in GOAL_SOURCES:

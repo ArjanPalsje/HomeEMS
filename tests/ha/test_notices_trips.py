@@ -60,8 +60,13 @@ async def test_the_target_in_km(hass: HomeAssistant, freezer: FrozenDateTimeFact
     ch.target_soc = 80
     ch.connected = True
     ch.soc.manual(time.time(), 50)
-    # no range known yet: km cannot be turned into a percentage, the percentage counts
+    # no range known and no consumption set: km cannot be turned into a percentage, the percentage counts
+    conf = ch.conf
+    ch.conf = {**conf, "ev_consumption": 0}
     assert not rt.km_ready(ch)
+    # no range known (the car's integration out): from the consumption set
+    ch.conf = conf
+    assert rt.km_ready(ch) and ch.km_per_pct() == pytest.approx(ch.soc.capacity_kwh / 20.0)
     ch.range.reading(200, 50)  # the car: 200 km at 50 %, 4 km per percent
     assert rt.km_ready(ch)
     # switching to km starts from what the percentage gives (80 % x 4 km)

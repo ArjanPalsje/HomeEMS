@@ -222,6 +222,20 @@ class CarRange:
             p = km / soc
             self.per_pct = p if self.per_pct is None else 0.7 * self.per_pct + 0.3 * p
 
+    def to_dict(self) -> dict:
+        return {"km": self.km, "soc": self.soc, "per_pct": self.per_pct}
+
+    def restore(self, data: dict) -> None:
+        """What was learned before a restart (the car's integration may be out then)."""
+        try:
+            per = float(data["per_pct"]) if data.get("per_pct") else None
+        except (TypeError, ValueError):
+            return
+        if per is not None and 0.5 <= per <= 30:
+            self.per_pct = per
+            self.km = data.get("km") if isinstance(data.get("km"), (int, float)) else None
+            self.soc = data.get("soc") if isinstance(data.get("soc"), (int, float)) else None
+
     def at(self, soc: float | None) -> float | None:
         """The range at this state of charge (None: not known)."""
         if soc is None or self.per_pct is None:

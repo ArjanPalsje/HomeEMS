@@ -308,6 +308,7 @@ class ChargerRuntime:
     raise_t: float | None = None  # when HomeEMS last sent a higher current (the car may still be starting on it)
     start_sent_t: float | None = None  # when HomeEMS last started it from a pause, until the car draws power
     start_lag_s: float | None = None  # how long the car took to draw power after a start (learned)
+    draw_t: float | None = None  # when the car last drew power
     device_max_a: float | None = None  # the highest current the charger's setting takes now
     limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
@@ -597,6 +598,9 @@ RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it
 # its first second (at most START_LEAD_MAX_S early)
 START_LAG_DEFAULT_S = 20.0
 START_LEAD_MAX_S = 45.0
+OVERLOAD_CONFIRM_S = 3.0  # a charger above the room this long (or OVERLOAD_HARD_A above it) gets the safety cut
+OVERLOAD_HARD_A = 6.0
+CAR_RESUME_S = 600.0  # a car that drew power this recently may start again by itself (its own pause): its rise is its own
 START_WATCH_S = 300.0  # a start the car has not answered within this long is no longer "starting"
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
 CHARGER_RAISE_WINDOW_S = 60.0  # a rise counts as the car's only this long after HomeEMS sent it a higher current
@@ -889,6 +893,7 @@ class HomeEMSRuntime:
             response_s=_f(conf, CONF_RESPONSE_S) + _f(conf, CONF_MEASURE_DELAY_S),
             max_up_step_a=_f(conf, CONF_MAX_UP_STEP_A), start_delay_s=_f(conf, CONF_START_DELAY_S),
             stop_delay_s=_f(conf, CONF_STOP_DELAY_S),
+            overload_confirm_s=OVERLOAD_CONFIRM_S, overload_hard_a=OVERLOAD_HARD_A,
         )
         rt = ChargerRuntime(
             sub.subentry_id, sub.title, conf, ChargerAdapter(self.hass, conf), CurrentController(limits, cfg),
@@ -2555,6 +2560,8 @@ class HomeEMSRuntime:
                 ch.power_jump_t = now
             ch.last_power_w = power
         self._watch_start(now, ch, power)
+        if power is not None and power > CHARGING_W:
+            ch.draw_t = now
         for est in [ch.own_soc] + [car.soc for car in cars]:
             if est is ch.soc:
                 est.meter(kwh)
@@ -3018,7 +3025,11 @@ class HomeEMSRuntime:
                 return 0.0
         rise = load_a - ch.own_ref_load
         window = max(CHARGER_RAISE_WINDOW_S, 4 * ch.controller.config.response_s)
-        if rise < 0.5 or room <= 0.5 or ch.raise_t is None or now - ch.raise_t > window:
+        # the car's own: a higher current was just sent, or the car drew power a moment ago and stopped by itself
+        # (a pause of its own, balancing): it starts again on the current it is offered, without a command
+        recent = ((ch.raise_t is not None and now - ch.raise_t <= window)
+                  or (ch.draw_t is not None and now - ch.draw_t <= CAR_RESUME_S))
+        if rise < 0.5 or room <= 0.5 or not recent:
             # a rise without a recent higher current sent to it is not the car: another load (a car taking less
             # than offered for long does not explain a new load on the phase)
             ch.rise_since = None

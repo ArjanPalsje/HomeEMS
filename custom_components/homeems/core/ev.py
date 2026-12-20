@@ -560,6 +560,10 @@ class CurrentControlConfig:
     start_delay_s: float = 60.0
     stop_delay_s: float = 300.0
     solar_start_margin_w: float = 0.0
+    # an overload must last this long before the safety cut (a car starting draws a peak for a moment, a fuse
+    # takes that easily); this far above the room it cuts at once
+    overload_confirm_s: float = 0.0
+    overload_hard_a: float = 6.0
 
 
 RESTART_FIRST_S = 60.0  # after a stop by the connection: the first new start waits this long
@@ -583,6 +587,7 @@ class CurrentController:
     current_a: float = 0.0
     last_change_t: float = -1e9
     last_tight_t: float = -1e9
+    over_since: float | None = None  # since when it draws more than the room (not yet a safety cut)
     below_min_since: float | None = None
     above_min_since: float | None = None
     grid_limited: bool = False  # below what the mode wants because of the grid connection (or waiting after it)
@@ -636,11 +641,20 @@ class CurrentController:
         settled = now - self.last_change_t >= c.response_s
         target = max(0.0, min(wanted_a, lim.max_current_a))
 
-        safety_cut = cur > free_a + 1e-9
+        over = cur > free_a + 1e-9
+        if not over:
+            self.over_since = None
+        elif self.over_since is None:
+            self.over_since = now
+        # a moment above the room (the peak of a car starting, a meter's spike) is waited out; a lasting or large
+        # overload is cut at once
+        safety_cut = over and (now - self.over_since >= c.overload_confirm_s or cur - free_a >= c.overload_hard_a)
         if safety_cut:
             new = self._round(max(0.0, free_a))  # protection: down immediately
         elif target < cur:
             new = self._round(target)  # the mode wants less
+        elif over:
+            new = cur  # held (not raised) while it is seen whether it lasts
         elif calm and settled and not (cur > 0 and charger_a_measured is not None
                                        and charger_a_measured < 0.5 * lim.min_current_a):
             # up only once the car draws what it was given: going up before it started (a charger that simulates

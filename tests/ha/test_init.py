@@ -2033,3 +2033,36 @@ async def test_a_planned_start_is_switched_on_early_and_shown_as_starting(hass: 
     assert not rt.charger_starting(ch) and ch.start_sent_t is None and abs(ch.start_lag_s - 25) < 1
     # the next planned start is switched on 25 s early
     assert abs(rt._start_lead_s(ch) - 25) < 1
+
+
+async def test_a_car_starting_again_by_itself_is_not_another_load(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                  freezer: FrozenDateTimeFactory) -> None:
+    """The car paused by itself (balancing, its own timer) and starts again on the current it is offered, without
+    a new command: the phase meter shows it before the charger's own meter. That rise is the car's (no safety cut
+    and no wait after it); long after the car last drew power a rise is another load again."""
+    from custom_components.homeems.core.measurement import SignalBuffer
+    from custom_components.homeems.runtime import CAR_RESUME_S, CHARGER_RISE_GRACE_S
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    buf, ch.power_buffer = ch.power_buffer, SignalBuffer()
+    try:
+        lim = rt.grid.limit_a
+        ch.controller.current_a = 16.0
+        ch.raise_t = ch.own_ref_t = None  # no higher current sent lately (and nothing seen before this test)
+        rt.phases_measured = True
+        t0 = 10_000.0
+        ch.draw_t = t0 - 60  # it charged a minute ago
+        ch.power_buffer.add(t0, 0.0)  # and stopped by itself
+        assert rt._free_for_charger(t0 + 1, ch, [3.0]) == pytest.approx(lim - 3)
+        # it starts again: +16 A on the phase, the charger's meter still at 0 W
+        assert rt._free_for_charger(t0 + 2, ch, [19.0]) == pytest.approx(lim - 3)
+        # the same long after it last drew power: another load
+        ch.draw_t = t0 - CAR_RESUME_S - 10
+        ch.rise_since = None
+        later = t0 + 2 + max(CHARGER_RISE_GRACE_S, 2 * ch.controller.config.response_s) + 5
+        ch.power_buffer.add(later - 1, 0.0)
+        assert rt._free_for_charger(later, ch, [19.0]) == pytest.approx(lim - 19)
+    finally:
+        ch.power_buffer = buf

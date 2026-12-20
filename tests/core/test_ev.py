@@ -584,3 +584,21 @@ def test_a_quick_start_does_not_wait_the_start_delay():
     quick.restart_at = 2000.0
     quick.current_a = 0.0
     assert quick.step(1500.0, free_a=20, wanted_a=16, quick=True) == 0.0  # still waiting after a stop
+
+
+def test_a_short_overload_is_waited_out_a_lasting_one_cut():
+    """The peak of a car starting (a second above the room) is held, not cut; one that lasts the confirm time, or
+    one far above the room, is cut (and counts as a stop by the connection)."""
+    cfg = CurrentControlConfig(safety_band_a=2, upscale_delay_s=30, response_s=5, max_up_step_a=5, start_delay_s=0,
+                               stop_delay_s=300, overload_confirm_s=3.0, overload_hard_a=6.0)
+    c = CurrentController(ChargerLimits(phases=1, min_current_a=6, max_current_a=16), cfg)
+    c.current_a, c.last_change_t = 11.0, 0.0
+    assert c.step(100.0, free_a=7.0, wanted_a=16) == 11.0  # 4 A over for a moment: held
+    assert c.step(101.0, free_a=20.0, wanted_a=16) == 11.0  # gone: nothing happened
+    assert not c.grid_stops
+    assert c.step(110.0, free_a=7.0, wanted_a=16) == 11.0
+    assert c.step(113.5, free_a=7.0, wanted_a=16) == 7.0  # still over after the confirm time: down to the room
+    c.current_a = 11.0
+    c.over_since = None
+    assert c.step(200.0, free_a=4.0, wanted_a=16) == 0.0  # 7 A over: at once (below the minimum: a stop)
+    assert c.grid_stops

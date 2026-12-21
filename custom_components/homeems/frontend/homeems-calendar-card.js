@@ -28,6 +28,9 @@ const TEXT = {
     scope_one: 'Only this event', scope_future: 'This and all following events', del_q: 'Delete this event?',
     err_title: 'Give the event a title.', err_end: 'The end must be after the start.', err_save: 'Not saved: {e}',
     repeats: 'Repeats', where: 'Location', what: 'Description',
+    clip: 'Copying “{s}”: click a day or time to put a copy there.', clip_day: 'Copying “{s}”: tap a day (+) to put a copy there.', clip_x: 'Stop', copied: 'Copied to {d}',
+    copy_how: 'Drag to move · double-click: a copy 2 hours later · Alt-drag: copy · right-click or hold: copy to other days',
+    copy: 'Copy', copy_t: 'Copy this event to another day', t_copy: 'Copy event', copy_hint: 'A copy: pick the new date (and time), then save. The original stays as it is.',
   },
   nl: {
     title: 'Agenda', today: 'Vandaag', week: 'Week', month: 'Maand', prev: 'Vorige', next: 'Volgende', add: 'Nieuwe afspraak',
@@ -47,6 +50,9 @@ const TEXT = {
     scope_one: 'Alleen deze afspraak', scope_future: 'Deze en alle volgende', del_q: 'Deze afspraak verwijderen?',
     err_title: 'Geef de afspraak een titel.', err_end: 'Het einde moet na het begin liggen.', err_save: 'Niet opgeslagen: {e}',
     repeats: 'Herhaalt', where: 'Locatie', what: 'Beschrijving',
+    clip: 'Kopie van “{s}”: klik op een dag of tijd om er een kopie te zetten.', clip_day: 'Kopie van “{s}”: tik op een dag (+) om er een kopie te zetten.', clip_x: 'Stoppen', copied: 'Gekopieerd naar {d}',
+    copy_how: 'Slepen: verplaatsen · dubbelklik: kopie 2 uur later · Alt+slepen: kopiëren · rechtsklik of vasthouden: kopiëren naar andere dagen',
+    copy: 'Kopiëren', copy_t: 'Deze afspraak naar een andere dag kopiëren', t_copy: 'Afspraak kopiëren', copy_hint: 'Een kopie: kies de nieuwe datum (en tijd) en sla op. Het origineel blijft zoals het is.',
   },
 };
 const FEATURE = { create: 1, delete: 2, update: 4 };
@@ -210,6 +216,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   disconnectedCallback() {
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._esc) { document.removeEventListener('keydown', this._esc); this._esc = null; }
     clearInterval(this._timer); this._timer = null;
   }
   get lang() {
@@ -349,6 +356,8 @@ class HomeEMSCalendarCard extends HTMLElement {
         </div>
       </div>` : ''}
       ${this._err ? `<div class="err">${esc(this._err)}</div>` : ''}
+      ${this._clip ? `<div class="clip" role="status"><span>${esc(this._clipMsg ? this._clipMsg + ' · ' : '')}${esc(this.t(this._narrow ? 'clip_day' : 'clip', { s: this._clip.summary }))}</span>
+        <button data-act="clipx">${esc(this.t('clip_x'))}</button></div>` : ''}
       ${ent && st && !this.can('create') && !this.can('update') ? `<div class="note">${esc(this.t('readonly'))}</div>` : ''}
       <div class="body">${body}</div>`}
     </ha-card>`;
@@ -373,11 +382,71 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   _chip(e, day, cls = '') {
     const time = e.allDay || (!sameDay(e.s, day) && e.s < dayStart(day)) ? '' : `<span class="tm">${esc(this._time(e.s))}</span>`;
-    return `<button class="chip ${e.allDay ? 'ad' : ''} ${cls}" data-ev="${this._events.indexOf(e)}" title="${esc(this._tip(e))}">${this._isTrip(e) ? CAR : ''}${time}<span class="sm">${esc(e.summary)}</span></button>`;
+    return `<button class="chip ${e.allDay ? 'ad' : ''} ${cls}" data-ev="${this._events.indexOf(e)}" title="${esc(this._tip(e, true))}">${this._isTrip(e) ? CAR : ''}${time}<span class="sm">${esc(e.summary)}</span></button>`;
   }
-  _tip(e) {
+  _tip(e, how) {
     const when = e.allDay ? this.t('all_day') : `${this._time(e.s)} – ${this._time(e.e)}`;
-    return [e.summary, when, e.location].filter(Boolean).join(' · ');
+    return [e.summary, when, e.location].filter(Boolean).join(' · ') + (how && (this.can('create') || this.can('update')) ? '\n' + this.t('copy_how') : '');
+  }
+  _clipOf(e) {
+    return { summary: e.summary, description: e.description || '', location: e.location || '', s: new Date(e.s), e: new Date(e.e), allDay: !!e.allDay };
+  }
+  // dragging in the week: 'move' puts the event (this occurrence of a repeating one) at the time where it is let go,
+  // 'copy' (Alt/Ctrl/Cmd) puts a copy there; on quarters, the length stays
+  _drag(ev, b, e, mode, y0) {
+    const root = this.shadowRoot, r0 = b.getBoundingClientRect(), grab = (y0 ?? ev.clientY) - r0.top;
+    const ghost = b.cloneNode(true);
+    ghost.classList.add('ghost'); ghost.classList.remove('picked'); ghost.removeAttribute('data-ev');
+    ghost.style.left = '2px'; ghost.style.width = 'calc(100% - 4px)';
+    if (mode === 'move') b.classList.add('moving');
+    this._dragging = true;
+    let spot = null;
+    const at = m => {
+      const col = root.elementsFromPoint(m.clientX, m.clientY).find(x => x.classList && x.classList.contains('col'));
+      if (!col) return null;
+      const r = col.getBoundingClientRect();
+      const mins = Math.max(0, Math.min(24 * 60 - 15, Math.round((m.clientY - grab - r.top) / HOUR_H * 4) * 15));
+      const d = parseYmd(col.dataset.slot);
+      return { col, mins, when: new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mins / 60), mins % 60) };
+    };
+    const move = m => {
+      if (m.cancelable && m.pointerType !== 'mouse') m.preventDefault();
+      spot = at(m);
+      if (!spot) { ghost.remove(); return; }
+      if (ghost.parentNode !== spot.col) spot.col.appendChild(ghost);
+      ghost.style.top = `${(spot.mins / 60 * HOUR_H).toFixed(1)}px`;
+      const tm = ghost.querySelector('.bt'); if (tm) tm.textContent = this._time(spot.when);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', end);
+      ghost.remove(); b.classList.remove('moving', 'picked'); this._dragging = false;
+      this._held = true; setTimeout(() => { this._held = false; }, 50); // the click that ends the drag opens nothing
+    };
+    const up = m => {
+      end();
+      spot = at(m);
+      if (!spot || Math.abs(spot.when - e.s) < 60000) return;
+      if (mode === 'copy') this._paste(spot.when, false, Object.assign(this._clipOf(e), { allDay: false }));
+      else this._move(e, spot.when);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', end);
+    move(ev);
+  }
+  // an event moved to another start (the same length); of a repeating one only this occurrence
+  async _move(e, start) {
+    if (!this._hass || !e.uid) return;
+    const end = new Date(start.getTime() + (e.e - e.s));
+    const event = { summary: e.summary, description: e.description || '', location: e.location || '', dtstart: isoLocal(start), dtend: isoLocal(end) };
+    if (e.rrule && !e.rid) event.rrule = e.rrule; // a series without occurrences of its own: the series moves
+    try {
+      await this._hass.callWS(Object.assign({ type: 'calendar/event/update', entity_id: this.entity, uid: e.uid, event },
+        e.rid ? { recurrence_id: e.rid, recurrence_range: '' } : {}));
+      this._err = null;
+      await this._changed();
+    } catch (err) {
+      this._err = this.t('err_save', { e: (err && (err.message || err.code)) || String(err) });
+    }
+    this._render();
   }
   _monthGrid() {
     const [a, b] = this.span, today = new Date(), month = this._anchor.getMonth();
@@ -446,7 +515,7 @@ class HomeEMSCalendarCard extends HTMLElement {
         let span = 1;
         while (g.lane + span < gr.n && !gr.some(o => o !== g && o.lane === g.lane + span && o.s < g.f && o.f > g.s)) span++;
         const w = 100 / gr.n, short = hgt < HOUR_H * 0.9;
-        return `<button class="blk${this._isTrip(g.e) ? ' tr' : ''}${short ? ' short' : ''}" data-ev="${this._events.indexOf(g.e)}" title="${esc(this._tip(g.e))}"
+        return `<button class="blk${this._isTrip(g.e) ? ' tr' : ''}${short ? ' short' : ''}" data-ev="${this._events.indexOf(g.e)}" title="${esc(this._tip(g.e, true))}"
           style="top:${top.toFixed(1)}px;height:${hgt.toFixed(1)}px;left:calc(${(g.lane * w).toFixed(3)}% + 2px);width:calc(${(w * span).toFixed(3)}% - 4px)">
           <span class="bs">${this._isTrip(g.e) ? CAR : ''}${esc(g.e.summary)}</span><span class="bt">${esc(this._time(g.e.s))}${short ? '' : ' – ' + esc(this._time(g.e.e))}</span>${!short && g.e.location ? `<span class="bt">${esc(g.e.location)}</span>` : ''}</button>`;
       })).join('');
@@ -473,12 +542,61 @@ class HomeEMSCalendarCard extends HTMLElement {
       else if (act === 'week') { this._sel = parseYmd(arg); this._anchor = this._sel; this._view = 'week'; this._scrolled = false; this._load(); this._render(); }
       else if (act === 'new') this._newAt(null);
       else if (act === 'newon') this._newAt(parseYmd(arg), true);
+      else if (act === 'clipx') this._drop();
     }));
-    root.querySelectorAll('[data-ev]').forEach(b => b.addEventListener('click', ev => {
-      ev.stopPropagation();
+    root.querySelectorAll('[data-ev]').forEach(b => {
       const e = this._events[Number(b.dataset.ev)];
-      if (e) this._open(e);
-    }));
+      const edit = this.can('create') || this.can('update');
+      b.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (this._held) { this._held = false; return; } // the end of a long press or a drag, not a click
+        if (!e) return;
+        // a double click copies: the single click waits a moment to know which it is
+        if (!this.can('create')) { this._open(e); return; }
+        clearTimeout(this._clickT);
+        this._clickT = setTimeout(() => this._open(e), 260);
+      });
+      if (!edit) return;
+      b.addEventListener('dblclick', ev => {
+        ev.stopPropagation(); ev.preventDefault();
+        clearTimeout(this._clickT);
+        if (!e || !this.can('create')) return;
+        // a copy two hours later (all day: the next day), to drag where it belongs
+        this._paste(e.allDay ? addDays(dayStart(e.s), 1) : new Date(e.s.getTime() + 2 * 3600000), false, this._clipOf(e));
+      });
+      // copy to the clipboard: a right click
+      b.addEventListener('contextmenu', ev => { if (!this.can('create')) return; ev.preventDefault(); ev.stopPropagation(); this._held = false; this._hold(e); });
+      const grid = b.classList.contains('blk');
+      if (grid) b.addEventListener('touchmove', ev => { if (this._dragging) ev.preventDefault(); }, { passive: false });
+      b.addEventListener('pointerdown', ev => {
+        if (ev.button > 0) return;
+        const x0 = ev.clientX, y0 = ev.clientY, mouse = ev.pointerType === 'mouse';
+        const copy = mouse && (ev.altKey || ev.ctrlKey || ev.metaKey);
+        if (mouse) {
+          // the mouse: moving it a little with the button down drags (Alt/Ctrl/Cmd: a copy), else it is a click
+          if (!grid || (copy ? !this.can('create') : !this.can('update'))) return;
+          if (copy) ev.preventDefault();
+          const mv = m => { if (Math.abs(m.clientX - x0) > 5 || Math.abs(m.clientY - y0) > 5) { off(); this._drag(m, b, e, copy ? 'copy' : 'move', y0); } };
+          const off = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', off); };
+          window.addEventListener('pointermove', mv); window.addEventListener('pointerup', off);
+          return;
+        }
+        // touch: hold it; then drag to move it, or let go to put it on the clipboard (a copy on the next tap)
+        let picked = false;
+        const stop = () => { clearTimeout(timer); b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', stop); };
+        const mv = m => {
+          if (!picked) { if (Math.abs(m.clientX - x0) > 8 || Math.abs(m.clientY - y0) > 8) stop(); return; }
+          if (grid && this.can('update') && (Math.abs(m.clientX - x0) > 6 || Math.abs(m.clientY - y0) > 6)) { stop(); this._drag(m, b, e, 'move', y0); }
+        };
+        const up = () => { stop(); if (picked) { this._held = true; this._hold(e); } };
+        const timer = setTimeout(() => {
+          picked = true; this._dragging = grid; b.classList.add('picked');
+          if (navigator.vibrate) navigator.vibrate(15);
+          try { b.setPointerCapture(ev.pointerId); } catch (x) { /* still heard */ }
+        }, 500);
+        b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', () => { stop(); this._dragging = false; b.classList.remove('picked'); });
+      });
+    });
     // month: a day picked (narrow) or an event added on it
     root.querySelectorAll('.cell[data-day]').forEach(c => c.addEventListener('click', () => {
       const d = parseYmd(c.dataset.day);
@@ -512,6 +630,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   // a new event: at a moment, or on a day (the next whole hour today, else 09:00), or all day
   _newAt(at, isDay, allDay) {
     if (!this.can('create')) return;
+    if (this._clip && at) { this._paste(at, isDay); return; }
     const now = new Date();
     let s;
     if (at && !isDay) s = at;
@@ -522,8 +641,53 @@ class HomeEMSCalendarCard extends HTMLElement {
     const e = allDay ? { s: dayStart(s), e: addDays(dayStart(s), 1), allDay: true } : { s, e: new Date(s.getTime() + 3600000), allDay: false };
     this._open(Object.assign({ summary: '', description: '', location: '', uid: null, rid: null, rrule: '' }, e), true);
   }
-  _open(ev, isNew) {
-    eventDialog(this, ev, !!isNew);
+  _open(ev, isNew, copy) {
+    eventDialog(this, ev, !!isNew, !!copy);
+  }
+  // a copy of an event (one occurrence of a repeating one): the same title, time, location and description as a new
+  // single event, to put on another day; the repetition is not copied (a copy of a series would double it)
+  _copy(ev) {
+    if (!this.can('create')) return;
+    this._open({ summary: ev.summary, description: ev.description || '', location: ev.location || '', uid: null, rid: null,
+      rrule: '', s: new Date(ev.s), e: new Date(ev.e), allDay: !!ev.allDay }, true, true);
+  }
+  // copying from the week or month: the event is held ("on the clipboard") and every click on a day or a time puts a
+  // copy there, until stopped (Esc or the Stop button); a single copy, the repetition is not copied
+  _hold(ev) {
+    if (!this.can('create') || !ev) return;
+    this._clip = { summary: ev.summary, description: ev.description || '', location: ev.location || '',
+      s: new Date(ev.s), e: new Date(ev.e), allDay: !!ev.allDay };
+    this._clipMsg = null;
+    if (!this._esc) {
+      this._esc = e => { if (e.key === 'Escape' && this._clip && !document.querySelector('homeems-calendar-dialog')) this._drop(); };
+      document.addEventListener('keydown', this._esc);
+    }
+    this._render();
+  }
+  _drop() {
+    this._clip = null; this._clipMsg = null;
+    if (this._esc) { document.removeEventListener('keydown', this._esc); this._esc = null; }
+    this._render();
+  }
+  // a copy at a moment (a time in the week) or on a day (at the event's own time)
+  async _paste(at, isDay, clip) {
+    const c = clip || this._clip;
+    if (!c || !this._hass) return;
+    const s = c.allDay ? dayStart(at)
+      : isDay ? new Date(at.getFullYear(), at.getMonth(), at.getDate(), c.s.getHours(), c.s.getMinutes()) : at;
+    const e = new Date(s.getTime() + (c.e - c.s));
+    const event = { summary: c.summary, description: c.description, location: c.location,
+      dtstart: c.allDay ? ymd(s) : isoLocal(s), dtend: c.allDay ? ymd(e) : isoLocal(e) };
+    try {
+      await this._hass.callWS({ type: 'calendar/event/create', entity_id: this.entity, event });
+      this._err = null;
+      this._clipMsg = this.t('copied', { d: this._fmt(s, c.allDay ? { weekday: 'long', day: 'numeric', month: 'long' }
+        : { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) });
+      await this._changed();
+    } catch (err) {
+      this._err = this.t('err_save', { e: (err && (err.message || err.code)) || String(err) });
+    }
+    this._render();
   }
   async _changed() {
     this._range = '';
@@ -630,6 +794,13 @@ const CSS = `
   .blk.short{flex-direction:row;gap:5px;align-items:center}
   .bs{font-weight:600;display:flex;align-items:center;gap:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .bt{color:var(--secondary-text-color);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .blk.ghost{opacity:.8;z-index:4;pointer-events:none;outline:2px dashed var(--primary-color);outline-offset:-1px}
+  .blk.moving{opacity:.35} .blk.picked{box-shadow:0 0 0 2px var(--primary-color),0 4px 14px rgba(0,0,0,.25);z-index:3}
+  .blk{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .clip{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:8px 10px;border-radius:10px;font-size:.88em;line-height:1.35;
+    background:color-mix(in srgb,var(--primary-color) 12%,transparent);color:var(--primary-text-color)}
+  .clip span{flex:1;min-width:0}
+  .clip button{flex:none;border:0;border-radius:999px;padding:5px 12px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-size:.95em}
   .nowl{position:absolute;left:-1px;right:0;height:2px;background:var(--error-color,#e53935);z-index:3;pointer-events:none}
   .nowl::before{content:'';position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--error-color,#e53935)}
   @media (max-width:600px){.add .lbl{display:none}.add{padding:7px 11px}.bar{grid-template-columns:auto 1fr;}.seg{grid-column:1/-1;justify-self:stretch}.seg button{flex:1}.ttl{justify-content:flex-end}}
@@ -648,10 +819,11 @@ function darkBehind(el) {
 }
 
 /* ---- the dialog: view, add, change or delete an event ---- */
-function eventDialog(card, ev, isNew) {
+function eventDialog(card, ev, isNew, copy) {
   const t = (k, v) => card.t(k, v);
   const canEdit = isNew ? card.can('create') : card.can('update');
   const canDel = !isNew && card.can('delete') && ev.uid;
+  const canCopy = !isNew && card.can('create');
   const dark = darkBehind(card);
   document.querySelectorAll('homeems-calendar-dialog').forEach(x => x.remove());
   const host = document.createElement('homeems-calendar-dialog'), root = host.attachShadow({ mode: 'open' });
@@ -701,6 +873,8 @@ function eventDialog(card, ev, isNew) {
     .btns button{flex:1;border:0;border-radius:12px;padding:12px;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
     .cancel{background:${fill};color:${blue}} .save{background:${blue};color:#fff} .save:disabled{opacity:.6;cursor:default}
     .del{background:none;color:${red};flex:0 0 auto!important;padding:12px 6px!important}
+    .cpy{background:none;color:${blue};flex:0 0 auto!important;padding:12px 6px!important}
+    .cphint{font-size:13px;color:${sub};margin:-4px 0 10px;line-height:1.35}
     .scope{display:flex;flex-direction:column;gap:8px;margin-top:14px}
     .scope p{margin:0 0 2px;font-size:14px;color:${sub}}
     .scope button{border:0;border-radius:12px;padding:12px;font:inherit;font-size:15px;font-weight:600;background:${fill};color:${ink};cursor:pointer}
@@ -713,14 +887,15 @@ function eventDialog(card, ev, isNew) {
     @media (prefers-reduced-motion:reduce){.back,.sheet{animation:none}.tg::after{transition:none}}
   </style>
   <div class="back"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="h">
-    <h2 id="h">${esc(t(view ? 't_view' : isNew ? 't_new' : 't_edit'))}<button class="x" aria-label="${esc(t('close'))}">✕</button></h2>
+    <h2 id="h">${esc(t(view ? 't_view' : copy ? 't_copy' : isNew ? 't_new' : 't_edit'))}<button class="x" aria-label="${esc(t('close'))}">✕</button></h2>
+    ${copy ? `<div class="cphint">${esc(t('copy_hint'))}</div>` : ''}
     ${!isNew && card._isTrip(ev) ? `<div class="trip">${CAR}<span>${esc(t('trip'))}</span></div>` : ''}
     ${view ? `<div class="vw"><p><b>${esc(ev.summary)}</b></p><p>${esc(when)}</p>
       ${ev.rrule ? `<div class="k">${esc(t('repeats'))}</div><p>${esc(ruleText(card, rule))}</p>` : ''}
       ${ev.location ? `<div class="k">${esc(t('where'))}</div><p>${esc(ev.location)}</p>` : ''}
       ${ev.description ? `<div class="k">${esc(t('what'))}</div><p>${esc(ev.description)}</p>` : ''}</div>
       <div class="err" id="err"></div>
-      <div class="btns" id="btns">${canDel ? `<button class="del" id="del">${esc(t('delete'))}</button>` : ''}<button class="cancel" id="cancel">${esc(t('close'))}</button></div>`
+      <div class="btns" id="btns">${canDel ? `<button class="del" id="del">${esc(t('delete'))}</button>` : ''}${canCopy ? `<button class="cpy" id="cpy" title="${esc(t('copy_t'))}">${esc(t('copy'))}</button>` : ''}<button class="cancel" id="cancel">${esc(t('close'))}</button></div>`
     : `<input class="title" id="sum" type="text" maxlength="250" placeholder="${esc(t('f_title_ph'))}" aria-label="${esc(t('f_title'))}" value="${esc(ev.summary)}">
     <div class="sw"><span>${esc(t('f_allday'))}</span><input class="tg" id="ad" type="checkbox" role="switch"${ev.allDay ? ' checked' : ''} aria-label="${esc(t('f_allday'))}"></div>
     <label>${esc(t('f_start'))}</label><div class="two${ev.allDay ? ' ad' : ''}" id="r-s"><input id="sd" type="date" value="${ymd(ev.s)}"><input id="st" type="time" step="300" value="${hm(ev.s)}"${ev.allDay ? ' hidden' : ''}></div>
@@ -739,7 +914,7 @@ function eventDialog(card, ev, isNew) {
     <div class="hint">${esc(t('f_loc_hint'))}</div>
     <label for="desc">${esc(t('f_desc'))}</label><textarea id="desc" maxlength="2000">${esc(ev.description)}</textarea>
     <div class="err" id="err" role="alert"></div>
-    <div class="btns" id="btns">${canDel ? `<button class="del" id="del">${esc(t('delete'))}</button>` : ''}<button class="cancel" id="cancel">${esc(t('cancel'))}</button><button class="save" id="save">${esc(t('save'))}</button></div>`}
+    <div class="btns" id="btns">${canDel ? `<button class="del" id="del">${esc(t('delete'))}</button>` : ''}${canCopy ? `<button class="cpy" id="cpy" title="${esc(t('copy_t'))}">${esc(t('copy'))}</button>` : ''}<button class="cancel" id="cancel">${esc(t('cancel'))}</button><button class="save" id="save">${esc(t('save'))}</button></div>`}
     <div class="scope" id="scope" hidden></div>
   </div></div>`;
   document.body.appendChild(host);
@@ -750,6 +925,19 @@ function eventDialog(card, ev, isNew) {
   root.querySelector('.back').addEventListener('mousedown', e => { if (e.target === e.currentTarget) close(); });
   root.querySelector('.x').addEventListener('click', close);
   $('cancel').addEventListener('click', close);
+  // copied: the same as the event shown (unsaved changes in the form included), as a new one
+  if (canCopy) $('cpy').addEventListener('click', () => {
+    let src = ev;
+    if (!view) {
+      const allDay = $('ad').checked;
+      const s = allDay ? parseYmd($('sd').value) : new Date(`${$('sd').value}T${$('st').value || '00:00'}`);
+      const e = allDay ? addDays(parseYmd($('ed').value), 1) : new Date(`${$('ed').value}T${$('et').value || '00:00'}`);
+      src = { summary: $('sum').value.trim() || ev.summary, location: $('loc').value.trim(), description: $('desc').value,
+        allDay, s: isNaN(s) ? ev.s : s, e: isNaN(e) || e < s ? ev.e : e };
+    }
+    close();
+    card._copy(src);
+  });
   const fail = err => { const m = (err && (err.message || err.code)) || String(err); $('err').textContent = t('err_save', { e: m }); busy(false); };
   const busy = on => { const s = $('save'); if (s) { s.disabled = on; s.textContent = t(on ? 'saving' : 'save'); } };
   const call = msg => card._hass.callWS(Object.assign({ entity_id: card.entity }, msg));
@@ -822,7 +1010,7 @@ function eventDialog(card, ev, isNew) {
     b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); touched = true;
   }));
   sync();
-  setTimeout(() => { if (isNew) $('sum').focus(); }, 30);
+  setTimeout(() => { if (copy) $('sd').focus(); else if (isNew) $('sum').focus(); }, 30);
   root.querySelector('.sheet').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'sum') { e.preventDefault(); $('save').click(); } });
   $('save').addEventListener('click', () => {
     $('err').textContent = '';

@@ -201,6 +201,11 @@ device: Driveway                      #   planned energy and expected cost, the 
 hours: 12                             #   minimum and departure. device = the charger's name or id (default: the first charger)
 ```
 ```yaml
+type: custom:homeems-charger-compact-card  # the same charger, compact for a wall panel: state (with power while charging),
+device: Driveway                           #   state of charge against the target, when it is ready and what it costs, and
+                                           #   large buttons for mode, target, departure and pause
+```
+```yaml
 type: custom:homeems-battery-card     # the home battery: charge, power, why, what it does next, savings, cost of the stored
 hours: 12                             #   energy, the coming hours (height = charge, colour = charging / discharging), mode, trading
 ```

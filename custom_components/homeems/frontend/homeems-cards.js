@@ -142,7 +142,7 @@ const I18N = {
     t_cons_hl: ', older days count less', t_cons_live: ', follows the use of the last quarter',
     t_reserve: 'Planning reserve', t_reserve_v: '{f}× expected use (covers {q} of the time blocks)', t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand', en_dev: 'devices (part of use)', en_price: 'price',
     no_device: 'Device not found. Check "device" in the card settings.', am_no_feasible_start: 'No start possible before the ready-by time.', am_not_ready_in_time: 'Could not be ready in time.', am_start_not_confirmed: 'The start was not confirmed: check the appliance.', am_started_externally: 'Started on the appliance itself.', am_waiting_for_ready: 'Waiting until the appliance is ready to start.', am_shadow_mode_not_started: 'Not started: HomeEMS is in shadow mode.', k_charger: 'EV charger', k_appliance: 'Appliance',
-    connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', planned_e: 'Planned', from_t: 'from {t}',
+    connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', cc_ready: 'Ready {t}', cc_target: 'Target', planned_e: 'Planned', from_t: 'from {t}',
     exp_cost: 'Expected cost', next_hours: 'Next {h} hours', until_v: 'until {t}', charging: 'charging', discharging: 'discharging', min_soc: 'Minimum',
     next_up: 'Next', saves_plan: 'Saves in this plan', stored_cost: 'Stored energy (bought at)', bar_is_soc: 'height = charge',
     price_title: 'Electricity price', no_prices: 'No prices yet.', per_kwh_now: 'per kWh now', export_short: 'export',
@@ -266,7 +266,7 @@ const I18N = {
     t_reserve: 'Planningsreserve', t_reserve_v: '{f}× verwacht verbruik (dekt {q} van de tijdblokken)', t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht', en_dev: 'apparaten (deel van verbruik)', en_price: 'prijs',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
     no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', am_no_feasible_start: 'Geen start mogelijk vóór de klaar-tijd.', am_not_ready_in_time: 'Kon niet op tijd klaar zijn.', am_start_not_confirmed: 'De start is niet bevestigd: controleer het apparaat.', am_started_externally: 'Op het apparaat zelf gestart.', am_waiting_for_ready: 'Wacht tot het apparaat klaar is om te starten.', am_shadow_mode_not_started: 'Niet gestart: HomeEMS staat in schaduwmodus.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
-    connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', planned_e: 'Gepland', from_t: 'vanaf {t}',
+    connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', cc_ready: 'Klaar {t}', cc_target: 'Doel', planned_e: 'Gepland', from_t: 'vanaf {t}',
     exp_cost: 'Verwachte kosten', next_hours: 'Komende {h} uur', until_v: 'tot {t}', charging: 'laadt', discharging: 'ontlaadt', min_soc: 'Minimaal',
     next_up: 'Hierna', saves_plan: 'Bespaart in deze planning', stored_cost: 'Opgeslagen energie (inkoop)', bar_is_soc: 'hoogte = lading',
     price_title: 'Stroomprijs', no_prices: 'Nog geen prijzen.', per_kwh_now: 'per kWh nu', export_short: 'teruglevering',
@@ -3211,6 +3211,90 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
   }
 }
 
+// A compact charger card for a wall panel: state, state of charge against the target, when it is ready and what it
+// costs, and the controls that matter day to day (mode, target, departure, pause) as large touch targets.
+const CC_CSS = `
+  .cc{display:flex;flex-direction:column;gap:12px;color:var(--a-ink);min-width:0}
+  .cc .t1{display:flex;align-items:center;gap:10px;min-width:0}
+  .cc .nm{flex:1;min-width:0;font-weight:600;font-size:1.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cc .nm small{font-weight:500;color:var(--a-label);margin-left:6px;font-size:.85em}
+  .cc .pl{display:inline-flex;align-items:center;gap:6px;font-size:.82em;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--a-fill);white-space:nowrap;flex:none}
+  .cc .pl i{width:8px;height:8px;border-radius:50%;background:currentColor}
+  .cc .pl span{color:var(--a-ink)}
+  .cc .soc{display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums;min-width:0}
+  .cc .soc .v{font-size:2.1em;font-weight:300;letter-spacing:-.035em;line-height:1}
+  .cc .soc .g{color:var(--a-label);font-size:.9em;white-space:nowrap}
+  .cc .inf{color:var(--a-label);font-size:.85em;margin-top:-4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cc .cb{position:relative;height:8px;border-radius:4px;background:var(--a-fill)}
+  .cc .cb i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;transition:width .4s}
+  .cc .cb b{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--a-ink);border-radius:1px;opacity:.7}
+  .cc .ctl{display:flex;align-items:flex-end;gap:8px 12px;flex-wrap:wrap}
+  .cc .ctl label,.cc .ctl .grp{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;font-size:.78em;color:var(--a-label)}
+  .cc .ctl .grp>*,.cc .ctl label>*{font-size:1.28em}
+  .cc .step button{height:40px;width:40px!important;font-size:1.2em}
+  .cc .step span{min-width:50px;color:var(--a-ink);font-variant-numeric:tabular-nums}
+  .cc .ctl input[type=time]{height:40px;box-sizing:border-box;font-size:1.28em;padding:4px 10px;border:none;background:var(--a-fill);border-radius:9px;color:var(--a-ink)}
+  .cc .tv{color:var(--a-ink);font-weight:600}
+  .cc .ib{width:40px;height:40px;margin:-6px 0;border-radius:50%;border:none;background:var(--a-fill);color:var(--a-ink);display:grid;place-items:center;cursor:pointer;flex:none}
+  .cc .ib.on{background:var(--a-orange);color:#fff}
+  .cc .seg button{padding:10px 4px!important;font-size:.85em}
+  .cc .off{color:var(--a-label);font-size:.88em}
+  @media (prefers-reduced-motion:reduce){.cc .cb i{transition:none}}`;
+
+class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
+  static getConfigForm() { return withCommon({ schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] }); }
+  get css() { return super.css + CC_CSS; }
+  body(d, f) {
+    const c = pickDevice(d.chargers || [], this._config), sys = EV_SYS[this.dark ? 'dark' : 'light'];
+    if (!c) return this._head(f.s('k_charger')) + this._missing(f);
+    const e = (d.entities || {})[c.id] || {};
+    const paused = !!Optim.pick(e.ev_paused, !!c.paused);
+    const charging = c.connected && !paused && c.power_w > 200, starting = c.connected && !paused && !charging && !!c.starting;
+    const st = !c.connected ? ['not_connected_t', sys.gray] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
+      : starting ? ['st_starting_s', sys.green] : ['target_reached', 'full'].includes(c.reason) ? ['st_ready', sys.green] : ['connected_t', sys.blue];
+    const pause = e.ev_paused && c.connected ? `<button class="ib${paused ? ' on' : ''}" data-act="toggle|${e.ev_paused}|${paused}" title="${esc(f.s(paused ? 'ev_resume' : 'ev_pause'))}" aria-label="${esc(f.s(paused ? 'ev_resume' : 'ev_pause'))}">${paused
+      ? '<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/></svg>'
+      : '<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="1.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="8.5" y="1.5" width="3" height="11" rx="1" fill="currentColor"/></svg>'}</button>` : '';
+    const name = this._config.title === false ? '' : esc(this._config.title || c.name);
+    const head = `<div class="t1"><span class="nm">${name}${c.connected && c.car ? `<small>${esc(c.car)}</small>` : ''}</span>
+      <span class="pl" style="color:${st[1]}"><i></i><span>${esc(f.s(st[0]))}${charging ? ' · ' + esc(f.kw(c.power_w)) : ''}</span></span>${pause}</div>`;
+    // the target: in km (when the car's range is known and km is chosen), in %, or in kWh without a state of charge
+    const kmOn = !!(c.km_ready && e.ev_target_unit && e.ev_target_km);
+    const unit = kmOn ? Optim.pick(e.ev_target_unit, c.target_unit || 'percent') : 'percent';
+    const src = c.has_calendar && e.ev_goal_source ? Optim.pick(e.ev_goal_source, c.goal_source || 'calendar') : 'fixed';
+    const trip = src === 'calendar' && c.has_calendar ? c.trip : null;
+    const tgtPct = unit === 'percent' && e.ev_target_soc ? Optim.pick(e.ev_target_soc, c.target_soc) : (c.goal_soc ?? c.target_soc);
+    let target = '';
+    if (unit === 'km' && kmOn) target = this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`);
+    else if (c.soc == null && e.ev_energy_target) target = this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`);
+    else if (e.ev_target_soc) target = this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v));
+    // the state of charge with a bar to the target
+    const soc = c.connected ? c.soc : null;
+    const proj = c.connected ? evProjection(c, d) : null;
+    const kw = s => ((s.loads || {})[c.id] || 0);
+    const cost = c.connected ? (d.slots || []).filter(s => s.e > d.now).reduce((a, s) => a + kw(s) / 1000 * (s.e - Math.max(s.s, d.now)) / 3600000 * (s.ip || 0), 0) : 0;
+    const info = !c.connected ? '' : [
+      proj && proj.ready && c.planned_kwh ? f.s('cc_ready', { t: f.when(proj.ready, d.now) })
+        : c.next_start ? f.s('scr_plan_from', { t: f.when(c.next_start, d.now) }) : '',
+      cost > 0.005 ? f.money(cost) : '',
+    ].filter(Boolean).map(esc).join(' · ');
+    const pctTgt = tgtPct != null && soc != null ? clamp(tgtPct, 0, 100) : null;
+    const big = !c.connected ? `<div class="off">${esc(f.s('plug_in_hint'))}</div>`
+      : `<div class="soc"><span class="v">${soc != null ? esc(f.pct(soc)) : c.session_kwh != null ? esc(f.n1(c.session_kwh)) + '<small style="font-size:.45em"> kWh</small>' : '—'}</span>
+        ${pctTgt != null ? `<span class="g">→ ${esc(f.pct(pctTgt))}</span>` : ''}</div>
+        ${soc != null ? `<div class="cb" role="img" aria-label="${esc(f.pct(soc))}${pctTgt != null ? ' → ' + esc(f.pct(pctTgt)) : ''}"><i style="width:${clamp(soc, 0, 100)}%;background:${paused ? sys.orange : sys.green}"></i>${pctTgt != null ? `<b style="left:${pctTgt}%"></b>` : ''}</div>` : ''}
+        ${info ? `<div class="inf">${info}</div>` : ''}`;
+    // the departure: from the calendar (shown), or the time to set
+    const day = Optim.pick(e.ev_departure_day, c.departure_day || 'next');
+    const dep = trip && trip.at ? `<span class="grp">${esc(f.s('dep'))} <span class="tv">${esc(f.when(trip.at, d.now))}</span></span>`
+      : e.ev_departure ? `<label>${esc(f.s('dep'))}<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}></label>` : '';
+    const ctl = target || dep ? `<div class="ctl">${target ? `<span class="grp">${esc(f.s('cc_target'))}${target}</span>` : ''}${dep}</div>` : '';
+    const modes = e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : '';
+    return `<div class="cc">${head}${big}${modes}${ctl}</div>`;
+  }
+  getCardSize() { return 3; }
+}
+
 class HomeEMSBatteryCard extends HomeEMSSingleCard {
   get css() { return super.css + BUDGET_CSS; }
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 72, mode: 'box' } } }] }); }
@@ -5961,6 +6045,7 @@ const CARDS = [
   ['homeems-devices-card', HomeEMSDevicesCard, 'HomeEMS devices', 'Every device with its controls.'],
   ['homeems-tuning-card', HomeEMSTuningCard, 'HomeEMS self-learning', 'What HomeEMS learned about this home and the checks of its sensors.'],
   ['homeems-charger-card', HomeEMSChargerCard, 'HomeEMS EV charger', 'One charger: car charge, plan for the coming hours and its controls.'],
+  ['homeems-charger-compact-card', HomeEMSChargerCompactCard, 'HomeEMS EV charger (compact)', 'One charger, compact for a wall panel: state of charge, when it is ready, mode, target, departure and pause.'],
   ['homeems-battery-card', HomeEMSBatteryCard, 'HomeEMS home battery', 'The home battery: charge, what it does next, savings and its controls.'],
   ['homeems-stats-card', HomeEMSStatsCard, 'HomeEMS stats', 'Solar, battery, house, grid and charger now, with today\'s totals.'],
   ['homeems-energy-card', HomeEMSEnergyCard, 'HomeEMS energy today', 'Solar, use and battery charging over today (measured) and the rest of the day or tomorrow (expected).'],

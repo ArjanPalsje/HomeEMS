@@ -124,7 +124,7 @@ const plan = {
   entities: {
     hub: { control_active: 'switch.homeems_control', self_tuning: 'switch.homeems_self_tuning', reset_tuning: 'button.homeems_reset_tuning' },
     bat1: { battery_mode: 'select.home_battery_mode', battery_trading: 'switch.home_battery_trading', battery_trade_margin: 'number.home_battery_trade_margin', battery_trade_reserve: 'number.home_battery_trade_reserve', battery_efficiency_test: 'switch.home_battery_efficiency_test', battery_curve_test: 'switch.home_battery_curve_test', battery_efficiency_mode: 'select.home_battery_efficiency', battery_efficiency_learning: 'switch.home_battery_efficiency_learning', battery_test_step: 'number.home_battery_test_step', battery_curve_test_step: 'number.home_battery_curve_test_step', battery_test_pause: 'button.home_battery_test_pause', battery_test_resume: 'button.home_battery_test_resume', battery_forget_efficiency: 'button.home_battery_forget_efficiency' },
-    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure', ev_departure_day: 'select.car_departure_day', ev_departure_at: 'datetime.car_departure_at', ev_max_current: 'number.car_max_current', ev_price_cap: 'number.car_price_cap', ev_priority_kwh: 'number.car_priority_kwh' },
+    ev1: { ev_mode: 'select.car_mode', ev_target_soc: 'number.car_target', ev_min_soc: 'number.car_min', ev_departure: 'time.car_departure', ev_departure_day: 'select.car_departure_day', ev_departure_at: 'datetime.car_departure_at', ev_max_current: 'number.car_max_current', ev_price_cap: 'number.car_price_cap', ev_priority_kwh: 'number.car_priority_kwh', ev_paused: 'switch.car_paused' },
     app1: { appliance_finish_by: 'datetime.dw_ready', appliance_schedule: 'button.dw_plan', appliance_cancel: 'button.dw_cancel', appliance_auto_schedule: 'switch.dw_auto' },
     app2: { appliance_schedule: 'button.wm_plan', appliance_cancel: 'button.wm_cancel', appliance_auto_schedule: 'switch.wm_auto' },
     hp1: { load_comfort_temperature: 'number.hp_comfort', load_control: 'switch.hp_control' },
@@ -367,7 +367,7 @@ if (location.search.includes('rep')) {
   const c = document.createElement('script'); c.src = '../../custom_components/homeems/frontend/homeems-ev-report-card.js?v=' + Date.now(); document.head.appendChild(c);
 }
 const s = document.createElement('script');
-s.src = '../../custom_components/homeems/frontend/homeems-cards.js';
+s.src = '../../custom_components/homeems/frontend/homeems-cards.js?v=' + Date.now();
 s.onload = () => {
   const q = location.search;
   const wxm = q.match(/wx=([a-z-]+)/);
@@ -402,6 +402,14 @@ s.onload = () => {
   if (location.search.includes('panel')) {
     document.body.style.padding = '0'; document.querySelector('.grid').remove(); document.querySelector('.bar').style.margin = '0';
     const el = document.createElement('homeems-panel'); el.panel = { config: {} }; el.narrow = false; document.body.appendChild(el); el.hass = hass; cards.push(el);
+    return;
+  }
+  if (location.search.includes('compact')) {
+    // the compact charger card at wall-panel widths
+    for (const w of [280, 360, 460]) {
+      const box = document.createElement('div'); box.id = 'cc' + w; box.style.cssText = `width:${w}px;display:inline-block;vertical-align:top;margin:8px`;
+      document.getElementById('left').appendChild(box); add('homeems-charger-compact-card', {}, box.id);
+    }
     return;
   }
   if (location.search.includes('cards')) {

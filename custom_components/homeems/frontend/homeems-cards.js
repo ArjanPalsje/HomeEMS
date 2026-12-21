@@ -1585,7 +1585,11 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
       if (s[key] != null) { last = s[key]; lastE = s.e; return last; }
       return last != null && s.s - lastE < 2 * 3600000 ? last : null; }); };
     const ipv = held('ip'), epv = held('ep');
-    const ips = ipv.filter(v => v != null), eps = epv.filter(v => v != null);
+    // the scale: every price in the whole chart (history, plan and the prices ahead), not only what is in view, so
+    // it stays the same while scrolling (as the power scale does)
+    const whole = [...(d.history || []), ...(d.slots || []), ...(d.ahead || [])];
+    const num = v => v != null && Number.isFinite(v);
+    const ips = ipv.concat(whole.map(s => s.ip)).filter(num), eps = epv.concat(whole.map(s => s.ep)).filter(num);
     const eur = f.cur === 'EUR';
     // the scale follows the import price; the export price only joins when it is close (a fixed 0 would flatten everything)
     const iMin = Math.min(...ips), iMax = Math.max(...ips), eMin = Math.min(...eps), eMax = Math.max(...eps);
@@ -3659,7 +3663,7 @@ function weatherBack(wx, id) {
 }
 // rain, snow and fog: in front of the house, under the labels. The drops are dashes moved by the flow
 // animation; a dash pattern starts again on every sub-path, so each streak starts at its own height.
-function weatherFront(wx, VB) {
+function weatherFront(wx, VB, id) {
   const i = weatherInfo(wx), out = [];
   let seed = 7;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -3688,25 +3692,30 @@ function weatherFront(wx, VB) {
     out.push(tracks(45, 0.05, 0, 5, 'stroke="#f2f5f9" stroke-width="1.1" opacity=".6"'));
   }
   if (i.fog) {
-    // low clouds: banks of soft puffs at a few heights, thicker near the ground, drifting slowly to and fro
-    // by day a little stronger (it lies over a light house) with a soft grey underside, so it reads as cloud
-    const c = wx.night ? '150,158,170' : '236,239,244', boost = wx.night ? 1 : 1.6;
-    const puff = (cx, cy, s, a) => {
-      let g = wx.night ? '' : `<ellipse cx="${cx.toFixed(1)}" cy="${(cy + 5 * s).toFixed(1)}" rx="${(32 * s).toFixed(1)}" ry="${(6 * s).toFixed(1)}" fill="rgba(110,120,135,${(a * 0.45).toFixed(2)})"/>`;
-      g += `<ellipse cx="${cx.toFixed(1)}" cy="${(cy + 2 * s).toFixed(1)}" rx="${(30 * s).toFixed(1)}" ry="${(7 * s).toFixed(1)}"/>`;
+    // low clouds: soft banks at a few heights, thicker near the ground, drifting slowly to and fro. Blurred with an
+    // SVG filter (Safari ignores a CSS blur inside an SVG); each cloud's puffs are drawn solid and the cloud made
+    // see-through as a whole, so where its puffs overlap it does not get thicker
+    const c = wx.night ? '150,158,170' : '232,236,241', boost = wx.night ? 1 : 1.35;
+    const fid = id('fog');
+    out.push(`<filter id="${fid}" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>`);
+    const puff = (cx, cy, s) => {
+      let g = `<ellipse cx="${cx.toFixed(1)}" cy="${(cy + 2 * s).toFixed(1)}" rx="${(30 * s).toFixed(1)}" ry="${(7 * s).toFixed(1)}"/>`;
       for (let n = 0; n < 4; n++) {
-        const dx = (n - 1.5) * 13 * s + (rnd() - 0.5) * 6 * s, r = (8 + rnd() * 6) * s * (n === 1 || n === 2 ? 1.25 : 1);
+        const dx = (n - 1.5) * 13 * s + (rnd() - 0.5) * 6 * s, r = (7 + rnd() * 5) * s * (n === 1 || n === 2 ? 1.2 : 1);
         g += `<ellipse cx="${(cx + dx).toFixed(1)}" cy="${(cy - r * 0.35).toFixed(1)}" rx="${(r * 1.35).toFixed(1)}" ry="${r.toFixed(1)}"/>`;
       }
-      return `<g fill="rgba(${c},${Math.min(0.6, a * boost).toFixed(2)})">${g}</g>`;
+      return g;
     };
-    // [height, size, opacity, how many]: from high and thin to low and thick
-    const rows = [[-128, 0.8, 0.16, 4], [-86, 1.0, 0.2, 5], [-44, 1.15, 0.25, 5], [-2, 1.3, 0.3, 6], [42, 1.45, 0.32, 6]];
+    // [height, size, opacity, how many]: from high and thin to low and a little thicker
+    const rows = [[-124, 0.7, 0.12, 3], [-70, 0.85, 0.15, 3], [-14, 0.95, 0.18, 4], [40, 1.05, 0.22, 4]];
     rows.forEach(([y, s, a, n], r) => {
       const step = (VB[2] + 120) / n;
-      let row = '';
-      for (let k = 0; k < n; k++) row += puff(VB[0] - 60 + (k + 0.2 + rnd() * 0.6) * step, y + (rnd() - 0.5) * 14, s * (0.8 + rnd() * 0.4), a);
-      out.push(`<g class="fogrow" style="filter:blur(${(3 + r * 0.6).toFixed(1)}px);animation-duration:${36 + r * 9}s;animation-delay:-${(r * 7) % 30}s${r % 2 ? ';animation-direction:alternate-reverse' : ''}">${row}</g>`);
+      const clouds = [];
+      for (let k = 0; k < n; k++) clouds.push([VB[0] - 60 + (k + 0.2 + rnd() * 0.6) * step, y + (rnd() - 0.5) * 14, s * (0.8 + rnd() * 0.4)]);
+      const op = Math.min(0.4, a * boost);
+      const shade = wx.night ? '' : `<g fill="rgb(110,120,135)" opacity="${(op * 0.35).toFixed(2)}">${clouds.map(([x, cy, sc]) => `<ellipse cx="${x.toFixed(1)}" cy="${(cy + 5 * sc).toFixed(1)}" rx="${(30 * sc).toFixed(1)}" ry="${(5 * sc).toFixed(1)}"/>`).join('')}</g>`;
+      out.push(`<g class="fogrow" style="animation-duration:${36 + r * 9}s;animation-delay:-${(r * 7) % 30}s${r % 2 ? ';animation-direction:alternate-reverse' : ''}"><g filter="url(#${fid})">${shade}`
+        + clouds.map(([x, cy, sc]) => `<g fill="rgb(${c})" opacity="${op.toFixed(2)}">${puff(x, cy, sc)}</g>`).join('') + '</g></g>');
     });
   }
   return out.join('');
@@ -4259,7 +4268,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       if (batAnchor) lay.bat = [batAnchor, batAnchor[0] - 34, 46];
       lay.grid = [gEnd, 252, 46];
     }
-    if (wx) parts.push(weatherFront(wx, VB));
+    if (wx) parts.push(weatherFront(wx, VB, id));
     // labels with leader lines, like a product shot
     const kw = w => f.watt(Math.abs(w || 0));
     const cw = Math.max(280, this.clientWidth || 600), u = VB[2] / cw; // scene units per screen pixel

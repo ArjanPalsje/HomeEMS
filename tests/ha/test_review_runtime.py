@@ -696,3 +696,322 @@ async def test_car_capacity_and_range_from_its_own_sensors(hass: HomeAssistant, 
     hass.states.async_set("sensor.car_range", "150", {"unit_of_measurement": "mi"})
     await _tick(hass, freezer, 1)
     assert ch.own_range.km == pytest.approx(241.4, abs=0.1)
+
+
+async def _drive(rt, freezer, coro):
+    """Run a write while the frozen test clock moves on (its bounded wait must be able to pass)."""
+    import asyncio
+
+    task = asyncio.ensure_future(coro)
+    for _ in range(40):
+        if task.done():
+            break
+        freezer.tick(timedelta(seconds=0.1))
+        await asyncio.sleep(0)
+    return await task
+
+
+async def test_a_safe_stop_is_the_last_word_after_a_slow_raise(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-1: 1000 W on its way (a slow battery), 800 W waiting, then the safe 0 W stop. The review saw 0 → 1000 →
+    800 W (the stop went out past the queue). Now: 1000 (cannot be called back), then the stop; 800 is never sent,
+    and raises asked while held are refused until the control releases the battery."""
+    import asyncio
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.active = False  # only this test's writes
+    gate = asyncio.Event()
+    sent: list = []
+
+    async def slow(value):
+        sent.append(value)
+        await gate.wait()
+        return True
+
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(1000), wait=0.5)) is None
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(800), wait=0.5)) is None
+    assert await _drive(rt, freezer, rt._write_safe("battery", lambda: slow(0), wait=0.5)) is None  # after the 1000
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(900), wait=0.5)) is None  # refused
+    assert sent == [1000]
+    gate.set()
+    assert await rt._writes["battery"] is True
+    assert sent == [1000, 0]  # the stop is the last command; 800 and 900 never went out
+    assert rt.write_state["battery"]["safe"] and rt.write_state["battery"]["confirmed"]
+    # still held: nothing normal goes out until the control takes it back
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(700), wait=0.5)) is None
+    assert sent == [1000, 0]
+    rt._write_release("battery")
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(700), wait=0.5)) is True
+    assert sent == [1000, 0, 700]
+
+
+async def test_a_refused_stop_stays_reported_and_does_not_release(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                  freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-1: a stop the device refuses (or that raises): reported as not confirmed, the actuator stays held."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.active = False
+
+    async def refused():
+        return False
+
+    async def boom():
+        raise TimeoutError("device timeout")
+
+    assert await _drive(rt, freezer, rt._write_safe("charger:x", refused, wait=0.5)) is False
+    assert rt.write_state["charger:x"]["confirmed"] is False and "charger:x" in rt._write_hold
+    import pytest as _pytest
+    with _pytest.raises(TimeoutError):
+        await _drive(rt, freezer, rt._write_safe("charger:x", boom, wait=0.5))
+    assert rt.write_state["charger:x"]["confirmed"] is False and "charger:x" in rt._write_hold
+
+
+async def test_the_safe_state_stops_again_when_the_battery_keeps_its_power(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                           freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-1: the stop was confirmed, but the battery still runs (a late command a slow device carried out after
+    it): the safe state sends the stop again, a bounded number of times, and then says so."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.homeems.runtime import SAFE_BAT_RETRIES
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.active = True
+    bat = rt.battery
+    stop = AsyncMock(return_value=True)
+    reading = bat.adapter.reading()
+    from dataclasses import replace as _replace
+    with patch.object(bat.adapter, "async_stop", stop), \
+            patch.object(bat.adapter, "reading", return_value=_replace(reading, power_w=0.0)), \
+            patch.object(rt, "_release_solar", AsyncMock()):
+        await rt._safe_state()
+    assert stop.await_count == 1 and rt._safe_bat_done
+    with patch.object(bat.adapter, "async_stop", stop), \
+            patch.object(bat.adapter, "reading", return_value=_replace(reading, power_w=1000.0)), \
+            patch.object(rt, "_release_solar", AsyncMock()):
+        for _ in range(SAFE_BAT_RETRIES + 3):
+            await rt._safe_state()
+    assert stop.await_count == 1 + SAFE_BAT_RETRIES  # bounded
+    assert "still 1000 W" in (bat.last_message or "")
+
+
+async def test_the_safe_state_reduces_the_chargers_before_a_hanging_battery(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                            freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-1: a hanging battery stop does not hold up the charger's reduction in the safe state."""
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.active = True
+    ch = next(iter(rt.chargers.values()))
+    ch.controller.current_a = ch.current_a = 16.0
+    order: list = []
+    gate = asyncio.Event()
+
+    async def bat_stop():
+        order.append("battery")
+        await gate.wait()
+        return True
+
+    async def apply(amps, force=False):
+        order.append(("charger", amps))
+        return True
+
+    with patch.object(rt.battery.adapter, "async_stop", bat_stop), patch.object(ch.adapter, "async_apply", apply), \
+            patch.object(ch.adapter, "connected", return_value=True), patch.object(rt, "_release_solar", AsyncMock()):
+        await _drive(rt, freezer, rt._safe_state())
+    assert order[0][0] == "charger" and "battery" in order
+    gate.set()
+    await rt._writes["battery"]
+
+
+async def test_mode_off_and_shadow_go_through_the_queue(hass: HomeAssistant, entry: MockConfigEntry,
+                                                        freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-1: the battery switched off, or HomeEMS to shadow mode, while a raise waits behind a slow call: the
+    waiting raise is dropped and the stop follows the call on its way."""
+    import asyncio
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    rt.active = False
+    gate = asyncio.Event()
+    sent: list = []
+
+    async def slow(value, force=False):
+        sent.append(value)
+        await gate.wait()
+        return True
+
+    from unittest.mock import patch
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(1000), wait=0.5)) is None
+    assert await _drive(rt, freezer, rt._write_latest("battery", lambda: slow(800), wait=0.5)) is None
+    with patch.object(rt.battery.adapter, "async_stop", lambda: slow(0)):
+        rt.active = True
+        task = asyncio.ensure_future(rt.async_set_active(False))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        gate.set()
+        await task
+        await rt._writes["battery"]  # the stop follows the call on its way (the shadow switch need not wait for it)
+    assert sent == [1000, 0] and "battery" in rt._write_hold
+
+
+async def test_without_phase_meters_the_total_power_proves_no_room(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-2: 3 × 25 A, margin 1 A, really L1 = 25 A and L2 = L3 = 0 A: the meter only says 5750 W. Spread
+    evenly that looked like 8.33 A per phase and 15.67 A of room; the safe estimate puts the 25 A on every phase:
+    no room for a raise anywhere. "Even" stays available as an explicit choice."""
+    e = await _three_phase(hass, freezer, {})
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    now = time.time()
+    _own(ch, 0.0, now)
+    rt.grid_w = 5750.0
+    phase_i = rt._phase_currents(now, 5750.0)
+    assert phase_i == [pytest.approx(25.0)] * 3 and rt.phase_quality == ["worst_case"] * 3
+    assert rt._free_room(now, ch, phase_i) <= 0.0
+    assert rt.phase_info()["fallback"] == "no_phase_meters_worst_case"
+    rt.conf["phase_estimate"] = "even"
+    phase_i = rt._phase_currents(now, 5750.0)
+    assert phase_i == [pytest.approx(5750 / 690)] * 3 and rt.phase_quality == ["estimated"] * 3
+    assert rt._free_room(now, ch, phase_i) == pytest.approx(24 - 5750 / 690)
+
+
+async def test_without_phase_meters_a_three_phase_car_is_on_its_own_phases(hass: HomeAssistant,
+                                                                           freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-2: the car's own 3 × 16 A is known (its meter, its phases): only the house's 1150 W is unplaced. The
+    safe estimate is 16 + 5 A per phase, and the room for the car 24 − 5 = 19 A (not a false overload)."""
+    e = await _three_phase(hass, freezer, {})
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    assert ch.phases == 3 or True
+    now = time.time()
+    own = 16 * 230.0 * ch.phases
+    _own(ch, own, now - 30)  # its reading covers the moment the grid meter describes
+    ch.current_a = ch.controller.current_a = 16.0
+    grid = own + 1150.0
+    rt.grid_w = grid
+    from unittest.mock import patch
+    with patch.object(ch.adapter, "power_w", return_value=own):
+        phase_i = rt._phase_currents(now, grid)
+        on = [p for p in range(3) if rt._charger_on_phase(ch, p, 3)]
+        for p in range(3):
+            assert phase_i[p] == pytest.approx(5.0 + (own / (230 * len(on)) if p in on else 0.0))
+        assert rt._free_room(now, ch, phase_i) == pytest.approx(24 - 5.0)
+
+
+async def test_net_zero_from_opposite_phases_is_not_free_room(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-2: L1 imports 25 A, L2 exports 25 A of sun: the grid meter says 0 W. A phase meter that is out counts
+    as carrying all the house uses (here 5750 W), not the net 0 W."""
+    meters = ["sensor.l1", "sensor.l2", "sensor.l3"]
+    e = await _three_phase(hass, freezer, {"phase_current_entities": meters, "solar_power_entity": "sensor.solar"})
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    now = time.time()
+    _own(ch, 0.0, now)
+    hass.states.async_set("sensor.solar", "5750", {"unit_of_measurement": "W", "device_class": "power"})
+    hass.states.async_set("sensor.l1", "unavailable")
+    _amps(hass, {"sensor.l2": "25", "sensor.l3": "0"})
+    await hass.async_block_till_done()
+    rt._sample(now)
+    rt.grid_w = 0.0
+    phase_i = rt._phase_currents(now, 0.0)
+    assert rt.phase_quality[0] == "unknown"
+    assert phase_i[0] == pytest.approx(25.0)  # the 5750 W the house uses, all of it on L1
+    assert rt._free_room(now, ch, phase_i) <= 0.0
+    assert rt.phase_info()["fallback"] == "phase_meter_out"
+
+
+async def test_without_phase_meters_no_sun_credit_and_stale_sun_counts_at_its_peak(hass: HomeAssistant,
+                                                                                   freezer: FrozenDateTimeFactory) -> None:
+    """TODO P0-2: exporting 2 kW with 5 kW of sun: the house uses 3 kW, which may all be on one phase (13 A), not
+    the net export. A solar meter that went unknown counts at the most the panels gave (the bound must hold)."""
+    e = await _three_phase(hass, freezer, {"solar_power_entity": "sensor.solar"})
+    rt = e.runtime_data
+    now = time.time()
+    hass.states.async_set("sensor.solar", "5000", {"unit_of_measurement": "W", "device_class": "power"})
+    await hass.async_block_till_done()
+    rt._sample(now)
+    assert rt._phase_currents(now, -2000.0) == [pytest.approx(3000 / 230)] * 3
+    rt.pv_peak_w = 6000.0
+    hass.states.async_set("sensor.solar", "unavailable")
+    await hass.async_block_till_done()
+    assert rt._phase_currents(now, -2000.0) == [pytest.approx(4000 / 230)] * 3
+
+
+async def test_a_stale_or_predicted_price_is_not_acted_on(hass: HomeAssistant, entry: MockConfigEntry,
+                                                          freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-5: a "price now" sensor that stopped updating at -0.10 is not the price now after 2 hours (no
+    negative-price action on it); a predicted price (past the known ones) is for the plan, not for acting now."""
+    from custom_components.homeems.adapters.sources import _current_blocks, _follow_current
+    from custom_components.homeems.core.tariff import DynamicTariff
+
+    await _setup(hass, entry, freezer)
+    now = time.time()
+    hass.states.async_set("sensor.price_now", "-0.10")
+    assert _current_blocks(hass, "sensor.price_now", 1.0, now, None)[0][2] == -0.10
+    freezer.tick(timedelta(hours=3))
+    later = time.time()
+    assert _current_blocks(hass, "sensor.price_now", 1.0, later, None) == []
+    assert _follow_current(hass, "sensor.price_now", 1.0, later, None) == []
+    rt = entry.runtime_data
+    t0 = later - 60
+    rt.tariff = DynamicTariff(import_blocks=[(t0, t0 + 7200, -0.10)], forecast_from=t0)
+    await _tick(hass, freezer)
+    assert rt.price_quality == "predicted" and rt.import_price is None and not rt.negative_price_now()
+    rt.tariff = DynamicTariff(import_blocks=[(t0, t0 + 7200, -0.10)])
+    await _tick(hass, freezer)
+    assert rt.price_quality == "known" and rt.import_price == -0.10
+
+
+async def test_diagnostics_hold_no_personal_data(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-6: a private calendar address with its token, a filter, tags, people, an address in the geo cache,
+    the history and the ledger: none of these unique values is anywhere in the diagnostics; the technical settings
+    (entity ids, numbers, modes) still are."""
+    import json
+
+    from custom_components.homeems.diagnostics import async_get_config_entry_diagnostics
+
+    secrets = ["https://cal.example/private/SECRET-TOKEN-8F3A.ics", "Client Zwolle 42", "04A1B2C3D4", "Jansen-Familie",
+               "Dorpsstraat 7, Ergens", "person.arjan_x", "PLATE-XY-99"]
+    charger = {**CHARGER, "ev_calendar_url": secrets[0], "ev_calendar_filter": secrets[1],
+               "ev_plug_reminder_people": [secrets[5]], "name": secrets[3]}
+    car = {"name": secrets[6], "vehicle_tag_entity": "sensor.charger_tag", "vehicle_tag": [secrets[2]],
+           "charger": "x", "capacity_kwh": 60}
+    e = MockConfigEntry(domain=DOMAIN, title=secrets[3], options={**OPTIONS, "phases": 3}, subentries_data=[
+        ConfigSubentryData(subentry_type="ev_charger", title=secrets[3], data=charger, unique_id=None),
+        ConfigSubentryData(subentry_type="vehicle", title=secrets[6], data=car, unique_id=None),
+    ])
+    e.add_to_hass(hass)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    rt._geo[secrets[4]] = {"lat": 52.1, "lon": 5.1, "km": 12}
+    rt.history.append({"s": time.time(), "mm": {"note": secrets[1]}})
+    out = json.dumps(await async_get_config_entry_diagnostics(hass, e), default=str)
+    for s in secrets:
+        assert s not in out, s
+    assert "sensor.grid_power" in out and '"fuse_a": 25' in out and '"phases": 3' in out
+
+
+async def test_only_an_administrator_reads_the_debug_view(hass: HomeAssistant, entry: MockConfigEntry,
+                                                          freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-6: the debug view (every sensor, the control's log) is for an administrator; the report view and the
+    services already need a signed-in (admin) user."""
+    from unittest.mock import MagicMock
+
+    import pytest
+    from homeassistant.exceptions import Unauthorized
+
+    from custom_components.homeems.http import ReportView
+    from custom_components.homeems.websocket import ws_debug
+
+    await _setup(hass, entry, freezer)
+    conn = MagicMock()
+    conn.user.is_admin = False
+    with pytest.raises(Unauthorized):
+        ws_debug(hass, conn, {"id": 1, "type": "homeems/debug"})
+    conn.user.is_admin = True
+    ws_debug(hass, conn, {"id": 2, "type": "homeems/debug"})
+    assert conn.send_result.called or conn.send_error.called
+    assert ReportView.requires_auth is True

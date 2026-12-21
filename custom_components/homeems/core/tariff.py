@@ -155,25 +155,28 @@ class DynamicTariff(Tariff):
         return t
 
     def blocks(self, start: float, end: float) -> list[tuple[float, float, float, float]]:
+        """Split at every boundary that changes a price: the import blocks, but also the export and market blocks
+        (a 15-minute export price inside an hourly import price) and the end of net metering. A stretch without an
+        import price is left out (unknown), as before."""
+        cuts: set[float] = set()
+        for blocks in (self.export_blocks, self.market_blocks):
+            for b0, b1, _ in blocks or []:
+                cuts.update((b0, b1))
+        nm_end = self.net_metering.end_ts
+        if self.net_metering.enabled and nm_end is not None:
+            cuts.add(nm_end)
         out = []
         for b0, b1, _ in sorted(self.import_blocks):
             s, e = max(start, b0), min(end, b1)
             if e <= s:
                 continue
-            p = self.prices(s)
-            if p is None:
-                continue
-            # net metering may end inside a block: split there
-            nm_end = self.net_metering.end_ts
-            if self.net_metering.enabled and nm_end is not None and s < nm_end < e:
-                p2 = self.prices(nm_end)
-                out.append((s, nm_end, p[0], p[1]))
-                if p2:
-                    out.append((nm_end, e, p2[0], p2[1]))
-                continue
-            out.append((s, e, p[0], p[1]))
+            edges = [s, *sorted(c for c in cuts if s < c < e), e]
+            for a, z in zip(edges, edges[1:]):
+                p = self.prices(a)
+                if p is None:
+                    continue
+                out.append((a, z, p[0], p[1]))
         return out
-
 
 def _parse_hhmm(text: str) -> time:
     hh, mm = (text or "00:00").split(":")[:2]

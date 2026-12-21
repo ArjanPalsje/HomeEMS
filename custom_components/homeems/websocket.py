@@ -236,7 +236,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
                  if rt.busy else
                  # a plan asked for (newer input) that has not started yet: the bar goes on
                  {"step": "plan", "since": _ms(time.time()), "expected_s": None} if rt._replan_requested else None),
-        "plan_runs": rt.plan_runs, "phase_quality": list(rt.phase_quality), "conflicts": dict(rt.conflicts),
+        "plan_runs": rt.plan_runs, "phase_quality": list(rt.phase_quality), "price_quality": rt.price_quality, "conflicts": dict(rt.conflicts),
         "sun_room_released": rt.sun_room_released, "solar_failed": list(getattr(rt, "solar_failed", []) or []),
         "created": _ms(plan.created) if plan else None, "horizon_end": _ms(plan.horizon_end) if plan else None,
         "import_price": _r(rt.import_price, 5), "export_price": _r(rt.export_price, 5),
@@ -305,6 +305,7 @@ def ws_history_minutes(hass: HomeAssistant, connection: websocket_api.ActiveConn
                                        if h.get("mm") and h["s"] >= since])
 
 
+@websocket_api.require_admin  # every sensor, the control's log: for an administrator, not every dashboard user
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/debug", vol.Optional("entry_id"): str})
 @callback
 def ws_debug(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -649,6 +650,31 @@ def ws_ev_notify_prefs(hass: HomeAssistant, connection: websocket_api.ActiveConn
     connection.send_result(msg["id"], notify_payload(rt, user))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/grid_order", vol.Optional("entry_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_grid_order(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Who gets the room of a full connection first: the home battery or each car."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    connection.send_result(msg["id"], rt.grid_order_info())
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/grid_order_set", vol.Optional("entry_id"): str,
+                                  vol.Required("order"): vol.Any(None, [str])})
+@websocket_api.require_admin
+@callback
+def ws_grid_order_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    rt.set_grid_order(msg["order"])
+    connection.send_result(msg["id"], rt.grid_order_info())
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
@@ -666,5 +692,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_trips_refresh)
     websocket_api.async_register_command(hass, ws_surplus_order)
     websocket_api.async_register_command(hass, ws_surplus_order_set)
+    websocket_api.async_register_command(hass, ws_grid_order)
+    websocket_api.async_register_command(hass, ws_grid_order_set)
     websocket_api.async_register_command(hass, ws_ev_tag_people)
     websocket_api.async_register_command(hass, ws_ev_notify_prefs)

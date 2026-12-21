@@ -140,3 +140,14 @@ def test_an_own_setpoint_on_solar_surplus():
     assert target_temperature(LEVEL_SURPLUS, ThermalSettings("heating", 19.0, boost_offset=1.0)) == 20.0
     boiler = ThermalSettings("hot_water", 50.0, surplus_temp=60.0)
     assert target_temperature(LEVEL_SURPLUS, boiler) == 60 and target_temperature(LEVEL_NORMAL, boiler) == 50
+
+
+def test_the_maximum_holds_after_rounding():
+    """TODO P1-4: hot water with a 51.5 °C maximum and a boost to 55 °C: whole degrees, never 52 °C (the rounding
+    went past the maximum). The same for the minimum, and on the half degrees of heating."""
+    water = ThermalSettings(KIND_HOT_WATER, 50.0, boost_offset=10.0, max_temp=51.5)
+    assert target_temperature(LEVEL_BOOST, water) == 51.0
+    low = ThermalSettings(KIND_HOT_WATER, 40.0, eco_offset=10.0, min_temp=35.5)
+    assert target_temperature(LEVEL_ECO, low) == 36.0
+    heat = ThermalSettings(KIND_HEATING, 21.0, boost_offset=1.0, max_temp=21.7)
+    assert target_temperature(LEVEL_BOOST, heat) == 21.5

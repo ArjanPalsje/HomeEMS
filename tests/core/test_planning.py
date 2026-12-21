@@ -337,6 +337,10 @@ def test_battery_first_on_a_full_connection():
     assert any(b >= 3500 - 1 and abs(e - (5520 - 500 - 3500)) < 1 for b, e in first)  # battery full power, car the rest
     later = cheap(make_plan(0.0, tariff, cons, SolarForecast(), grid, bat, [ev], config=PlannerConfig(battery_first=False)))
     assert all(e >= 3700 - 1 and b <= 5520 - 500 - 3700 + 1 for b, e in later)
+    # the order of a full connection per car: this car above the battery goes first, though the battery is first
+    ev.grid_priority = True
+    mine = cheap(make_plan(0.0, tariff, cons, SolarForecast(), grid, bat, [ev], config=PlannerConfig(battery_first=True)))
+    assert all(e >= 3700 - 1 and b <= 5520 - 500 - 3700 + 1 for b, e in mine)
 
 
 # --- review point 12: simulated and executed appliance jobs kept apart -----------------------------------------------

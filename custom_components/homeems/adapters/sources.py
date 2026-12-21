@@ -131,12 +131,27 @@ PROFILE_SLOT_S = 900.0
 CURRENT_HORIZON_S = 48 * 3600.0
 
 
+CURRENT_MAX_AGE_S = 2 * 3600.0  # a "price now" sensor silent this long is stale: its value is not the price now
+
+
+def _current_value(state, now: float) -> float | None:
+    """A "price now" sensor's value, or None when unavailable or stale (it stopped updating, for instance at a
+    negative price: that price must not be taken as the price of every hour after)."""
+    value = as_float(state.state) if state is not None else None
+    if value is None:
+        return None
+    seen = getattr(state, "last_reported", None) or state.last_updated
+    if seen is not None and now - seen.timestamp() > CURRENT_MAX_AGE_S:
+        return None
+    return value
+
+
 def _current_blocks(
     hass: HomeAssistant, entity_id: str | None, scale: float, now: float, profile: dict[int, float] | None,
 ) -> list:
     """Current price for the running quarter; then the history profile (or the same price)."""
     state = hass.states.get(entity_id) if entity_id else None
-    value = as_float(state.state) if state is not None else None
+    value = _current_value(state, now)
     if value is None:
         return []
     value *= scale
@@ -165,7 +180,7 @@ def _follow_current(hass: HomeAssistant, entity_id: str, scale: float, now: floa
     import price) at the same distance as now. Without a usable reference the value is kept flat.
     """
     state = hass.states.get(entity_id)
-    value = as_float(state.state) if state is not None else None
+    value = _current_value(state, now)
     if value is None:
         return []
     value *= scale

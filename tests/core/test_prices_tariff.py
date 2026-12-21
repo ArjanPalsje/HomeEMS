@@ -183,3 +183,41 @@ def test_price_forecast_error_is_kept_per_horizon_and_survives_a_restart():
     again = PriceForecaster()
     again.restore(pf.to_dict())
     assert again.mae_by_horizon() == by
+
+
+def test_blocks_split_on_every_export_boundary():
+    """TODO P1-5: import €0.30 for one hour; export €0.20 (0-15 min), -€0.05 (15-30 min), €0.15 (30-60 min). The
+    blocks follow every export change (before: one block with the export price of its start for the whole hour)."""
+    t0 = ts("2026-12-21T12:00:00+00:00")
+    q = 900.0
+    tariff = DynamicTariff(import_blocks=[(t0, t0 + 4 * q, 0.30)],
+                           export_blocks=[(t0, t0 + q, 0.20), (t0 + q, t0 + 2 * q, -0.05), (t0 + 2 * q, t0 + 4 * q, 0.15)])
+    blocks = tariff.blocks(t0, t0 + 4 * q)
+    assert [(b[0] - t0, b[1] - t0, b[2], b[3]) for b in blocks] == [
+        (0.0, q, 0.30, 0.20), (q, 2 * q, 0.30, -0.05), (2 * q, 4 * q, 0.30, 0.15)]
+    # the same from the market prices of an export rule, and with net metering ending inside the hour
+    market = DynamicTariff(import_blocks=[(t0, t0 + 4 * q, 0.30)], export_rule=ExportRule(mode="market"),
+                           market_blocks=[(t0, t0 + 2 * q, 0.10), (t0 + 2 * q, t0 + 4 * q, -0.02)],
+                           net_metering=NetMetering(True, t0 + q))
+    cuts = [b[0] - t0 for b in market.blocks(t0, t0 + 4 * q)]
+    assert cuts == [0.0, q, 2 * q]
+    # a part without an import price stays out (unknown), as before
+    gap = DynamicTariff(import_blocks=[(t0, t0 + q, 0.30), (t0 + 2 * q, t0 + 3 * q, 0.31)],
+                        export_blocks=[(t0, t0 + 3 * q, 0.05)])
+    assert [(b[0] - t0, b[1] - t0) for b in gap.blocks(t0, t0 + 3 * q)] == [(0.0, q), (2 * q, 3 * q)]
+
+
+def test_the_planner_sees_the_negative_export_quarter():
+    """TODO P1-5: the planner's slots carry the export price of each quarter, the negative one included."""
+    from core.consumption import ConsumptionForecast
+    from core.grid import GridConnection
+    from core.planner import make_plan
+    from core.solar import SolarForecast
+
+    t0 = ts("2026-12-21T12:00:00+00:00")
+    q = 900.0
+    tariff = DynamicTariff(import_blocks=[(t0, t0 + 4 * q, 0.30), (t0 + 4 * q, t0 + 40 * q, 0.30)],
+                           export_blocks=[(t0, t0 + q, 0.20), (t0 + q, t0 + 2 * q, -0.05), (t0 + 2 * q, t0 + 40 * q, 0.15)])
+    plan = make_plan(t0, tariff, ConsumptionForecast(), SolarForecast(), GridConnection(), None, [])
+    exports = {s.start - t0: s.export_price for s in plan.slots if s.start < t0 + 4 * q}
+    assert exports[q] == -0.05 and exports[0.0] == 0.20 and exports[3 * q] == 0.15

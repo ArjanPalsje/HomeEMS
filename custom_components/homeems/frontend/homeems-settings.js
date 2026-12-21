@@ -16,7 +16,9 @@ const TEXT = {
     err: 'Something went wrong: {e}', leave_q: 'Your changes are not saved. Go on without saving?', admin: 'Only an administrator can change the settings.',
     nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}', close: 'Back to HomeEMS',
     t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels',
-    order: 'Solar surplus order', order_hint: 'Who gets the solar surplus first. Drag to change the order (or use the arrows): the top one takes what it can use, what is left goes to the next. Devices show here once "Use solar surplus" is on. The same order decides who goes first when the grid connection is full: the home battery above every car, or a car above it.',
+    order: 'Solar surplus order', order_hint: 'Who gets the solar surplus first. Drag to change the order (or use the arrows): the top one takes what it can use, what is left goes to the next. Devices show here once "Use solar surplus" is on. Who goes first on a full grid connection is set apart, under "Full connection order".',
+    gorder: 'Full connection order', gorder_hint: 'Who gets the room of the grid connection first when it is full: the home battery charging from the grid, or a car. Drag to change the order (or use the arrows). A car above the home battery charges first and the battery gets what is left; below it, the other way round. In the fast mode a car always comes first.',
+    gorder_none: 'Add a home battery and an EV charger to set this order.', gorder_auto: 'Not set: this follows the solar surplus order (the home battery above every car there: the battery first here).',
     order_default: 'Back to the default', order_none: 'Nothing uses the solar surplus yet: a home battery, an EV charger, or a device with "Use solar surplus" on.',
     order_auto: 'Default order: cars with solar priority, the home battery, the other cars, then the devices.', order_saved: 'Saved. The new order counts right away.',
     up: 'Up', down: 'Down', drag: 'Drag to move', k_heating: 'Heating', k_cooling: 'Air conditioning', k_hot_water: 'Hot water', k_switched: 'Switched device',
@@ -28,7 +30,9 @@ const TEXT = {
     err: 'Er ging iets mis: {e}', leave_q: 'Je wijzigingen zijn niet opgeslagen. Doorgaan zonder op te slaan?', admin: 'Alleen een beheerder kan de instellingen wijzigen.',
     nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}', close: 'Terug naar HomeEMS',
     t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen',
-    order: 'Volgorde zonne-overschot', order_hint: 'Wie het zonne-overschot het eerst krijgt. Sleep om de volgorde te wijzigen (of gebruik de pijltjes): de bovenste neemt wat hij kan gebruiken, wat overblijft gaat naar de volgende. Apparaten staan hier zodra "Zonne-overschot gebruiken" aan staat. Dezelfde volgorde bepaalt wie voorgaat als de aansluiting vol is: de thuisaccu boven alle auto\'s, of een auto erboven.',
+    order: 'Volgorde zonne-overschot', order_hint: 'Wie het zonne-overschot het eerst krijgt. Sleep om de volgorde te wijzigen (of gebruik de pijltjes): de bovenste neemt wat hij kan gebruiken, wat overblijft gaat naar de volgende. Apparaten staan hier zodra "Zonne-overschot gebruiken" aan staat. Wie voorgaat als de aansluiting vol is, stel je apart in bij "Volgorde volle aansluiting".',
+    gorder: 'Volgorde volle aansluiting', gorder_hint: 'Wie de ruimte van de aansluiting het eerst krijgt als die vol is: de thuisaccu die uit het net laadt, of een auto. Sleep om de volgorde te wijzigen (of gebruik de pijltjes). Een auto boven de thuisaccu laadt eerst en de accu krijgt wat overblijft; eronder andersom. In de modus Snel gaat een auto altijd voor.',
+    gorder_none: 'Voeg een thuisaccu en een laadpaal toe om deze volgorde in te stellen.', gorder_auto: 'Niet ingesteld: dit volgt de volgorde van het zonne-overschot (staat de thuisaccu daar boven alle auto\'s, dan gaat hij hier voor).',
     order_default: 'Standaard herstellen', order_none: 'Nog niets gebruikt het zonne-overschot: een thuisaccu, een laadpaal of een apparaat met "Zonne-overschot gebruiken" aan.',
     order_auto: 'Standaardvolgorde: auto\'s met zonvoorrang, de thuisaccu, de andere auto\'s en dan de apparaten.', order_saved: 'Opgeslagen. De nieuwe volgorde geldt meteen.',
     up: 'Omhoog', down: 'Omlaag', drag: 'Sleep om te verplaatsen', k_heating: 'Verwarming', k_cooling: 'Airco', k_hot_water: 'Warm water', k_switched: 'Geschakeld apparaat',
@@ -112,7 +116,7 @@ class HomeEMSSettings extends HTMLElement {
     return s && !s.startsWith('component.') ? s : '';
   }
   get dirty() {
-    if (this._sel === 'order' && this._order) return this._order.keys.join(',') !== this._order.start;
+    if ((this._sel === 'order' || this._sel === 'gorder') && this._order) return this._order.keys.join(',') !== this._order.start;
     return !!(this._flow && this._flow.schema && JSON.stringify(this._flow.data) !== this._flow.start);
   }
 
@@ -164,7 +168,7 @@ class HomeEMSSettings extends HTMLElement {
     this._abort();
     this._sel = sel;
     if (sel === 'add') { this._render(); return; }
-    if (sel === 'order') { await this._openOrder(); return; }
+    if (sel === 'order' || sel === 'gorder') { await this._openOrder(); return; }
     const [kind, arg, extra] = sel.split(':');
     const flow = kind === 'g' ? { kind: 'options', target: arg } : kind === 'new' ? { kind: 'sub', type: arg } : { kind: 'sub', sub: arg, type: extra };
     this._flow = flow;
@@ -287,14 +291,14 @@ class HomeEMSSettings extends HTMLElement {
   }
   async _openOrder() {
     this._order = null; this._busy = true; this._render();
-    try { this._setOrder(await this._ws('surplus_order')); } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
+    try { this._setOrder(await this._ws(this._sel === 'gorder' ? 'grid_order' : 'surplus_order')); } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
     this._busy = false; this._render();
   }
   async _saveOrder(reset) {
     if (!this._order || this._busy) return;
     this._busy = true; this._msg = null; this._render();
     try {
-      this._setOrder(await this._ws('surplus_order_set', { order: reset ? null : this._order.keys }));
+      this._setOrder(await this._ws(this._sel === 'gorder' ? 'grid_order_set' : 'surplus_order_set', { order: reset ? null : this._order.keys }));
       this._msg = { text: this.t('order_saved') };
     } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
     this._busy = false; this._render();
@@ -309,7 +313,9 @@ class HomeEMSSettings extends HTMLElement {
   }
   _orderPane() {
     const o = this._order;
-    if (!o) return `<h2>${esc(this.t('order'))}</h2><p class="desc">${esc(this.t('loading'))}</p>`;
+    // the same list for both orders: the solar surplus ('order') and the full connection ('gorder')
+    const T = k => this.t((this._sel === 'gorder' ? 'g' : '') + k);
+    if (!o) return `<h2>${esc(T('order'))}</h2><p class="desc">${esc(this.t('loading'))}</p>`;
     const by = Object.fromEntries(o.items.map(i => [i.key, i]));
     const kind = i => i.kind === 'battery' ? this.t('t_battery') : i.kind === 'ev_charger' ? this.t('t_ev_charger') : this.t('k_' + i.kind);
     const icon = i => ICON[i.kind] || (i.kind === 'battery' ? ICON.battery : ICON.appliance);
@@ -321,9 +327,10 @@ class HomeEMSSettings extends HTMLElement {
         <button class="mv" data-mv="-1" aria-label="${esc(this.t('up') + ': ' + i.name)}"${idx === 0 ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg></button>
         <button class="mv" data-mv="1" aria-label="${esc(this.t('down') + ': ' + i.name)}"${idx === n - 1 ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
       </li>`; }).join('');
-    return `<h2>${esc(this.t('order'))}</h2><p class="desc">${esc(this.t('order_hint'))}</p>
-      ${n ? `<ol class="ord">${rows}</ol>${o.custom ? '' : `<p class="desc sm">${esc(this.t('order_auto'))}</p>`}` : `<p class="desc">${esc(this.t('order_none'))}</p>`}
-      ${n ? `<div class="acts"><button class="btn ghost" data-act="odefault"${o.custom ? '' : ' disabled'}>${esc(this.t('order_default'))}</button><span class="sp"></span>
+    const none = this._sel === 'gorder' ? n < 2 : !n;
+    return `<h2>${esc(T('order'))}</h2><p class="desc">${esc(T('order_hint'))}</p>
+      ${!none ? `<ol class="ord">${rows}</ol>${o.custom ? '' : `<p class="desc sm">${esc(T('order_auto'))}</p>`}` : `<p class="desc">${esc(T('order_none'))}</p>`}
+      ${!none ? `<div class="acts"><button class="btn ghost" data-act="odefault"${o.custom ? '' : ' disabled'}>${esc(this.t('order_default'))}</button><span class="sp"></span>
         <button class="btn ghost" data-act="oreset"${this.dirty ? '' : ' disabled'}>${esc(this.t('reset'))}</button>
         <button class="btn pri" data-act="osave"${this.dirty && !this._busy ? '' : ' disabled'}>${esc(this.t('save'))}</button></div>` : ''}`;
   }
@@ -363,13 +370,13 @@ class HomeEMSSettings extends HTMLElement {
   _nav() {
     const item = (sel, icon, label, sub) => `<button class="it${this._sel === sel || (sel !== 'add' && this._sel.startsWith(sel + ':')) ? ' on' : ''}" data-sel="${esc(sel)}">
       <span class="ic">${svg(ICON[icon] || ICON.appliance)}</span><span class="nm">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
-    const gen = GENERAL.map(s => item('g:' + s, s, this._generalName(s))).join('') + item('order', 'order', this.t('order'));
+    const gen = GENERAL.map(s => item('g:' + s, s, this._generalName(s))).join('') + item('order', 'order', this.t('order')) + item('gorder', 'order', this.t('gorder'));
     const devs = this._subs.map(s => item(`s:${s.subentry_id}:${s.subentry_type}`, s.subentry_type, s.title, this._typeName(s.subentry_type))).join('');
     return `<nav class="side"><div class="grp">${esc(this.t('general'))}</div>${gen}
       <div class="grp">${esc(this.t('devices'))}</div>${devs}${item('add', 'add', this.t('add'))}</nav>`;
   }
   _pane() {
-    if (this._sel === 'order') return this._orderPane();
+    if (this._sel === 'order' || this._sel === 'gorder') return this._orderPane();
     if (this._sel === 'add') {
       // one of each kind for solar and battery: not offered again once there
       const one = new Set(['solar', 'battery']), have = new Set(this._subs.map(s => s.subentry_type));

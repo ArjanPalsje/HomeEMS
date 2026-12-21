@@ -48,7 +48,7 @@ from .const import (
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
     CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS,
-    CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
+    CONF_HVAC_ON_MODE, HVAC_ON_MODES, CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASE_ESTIMATE, PHASE_ESTIMATES, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
     CONF_PRICE_VALUE_KEY, CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_READY_ENTITY, CONF_READY_STATES,
@@ -190,6 +190,7 @@ def meters_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_GRID_FAST_DELAY_S, c): _num(0, 30, 0.1, "s"),
         _opt(CONF_PHASE_CURRENTS, c): _ent(["sensor"], True, "current"),
         _opt(CONF_PHASE_CURRENTS_FAST, c): _ent(["sensor"], True, "current"),
+        _req(CONF_PHASE_ESTIMATE, c): _choice(PHASE_ESTIMATES, "phase_estimate"),
         _opt(CONF_VOLTAGE_ENTITY, c): _ent(["sensor"], device_class="voltage"),
     })
 
@@ -1179,6 +1180,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 vol.Required(CONF_NAME, default=name): TEXT,
                 _req(CONF_FLEX_CONTROL, c): _choice([FLEX_THERMOSTAT, FLEX_SWITCH], "flex_control"),
                 _opt(CONF_CONTROL_ENTITY, c): _ent(["climate", "water_heater", "number", "input_number", "switch", "input_boolean"]),
+                _opt(CONF_HVAC_ON_MODE, c): _choice(HVAC_ON_MODES, "hvac_on_mode"),
                 _opt(CONF_TEMP_ENTITY, c): _ent(["sensor"], device_class="temperature"),
                 _req(CONF_COMFORT_TEMP, c): _num(0, top, 0.5, u),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 50, "W"),
@@ -1208,6 +1210,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             {
                 vol.Required(CONF_NAME, default=name): TEXT,
                 _opt(CONF_CONTROL_ENTITY, c): _ent(["switch", "input_boolean", "light", "fan", "climate", "water_heater"]),
+                _opt(CONF_HVAC_ON_MODE, c): _choice(HVAC_ON_MODES, "hvac_on_mode"),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 10, "W"),
                 _opt(CONF_POWER_ENTITY, c): POWER,
                 _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),

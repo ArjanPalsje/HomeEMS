@@ -43,6 +43,9 @@ CONF_BATTERY_FIRST = "battery_first"  # on a full connection the battery charges
 # who gets the solar surplus first: keys in order ("battery", or a charger's or device's subentry id); empty: the
 # default (cars with solar priority, the home battery, the other cars, then devices on surplus)
 CONF_SURPLUS_ORDER = "surplus_order"
+# on a full connection: who gets the room of the connection first, the home battery or each car (keys as in the
+# surplus order); unset: as the order of the solar surplus
+CONF_GRID_ORDER = "grid_order"
 SURPLUS_BATTERY = "battery"
 CONF_GRID_POWER = "grid_power_entity"
 CONF_GRID_POWER_INVERT = "grid_power_invert"
@@ -59,6 +62,18 @@ CONF_SOLAR_FAST_POWER = "solar_fast_power_entity"
 CONF_SOLAR_FAST_DELAY_S = "solar_fast_delay_s"
 CONF_PHASE_CURRENTS = "phase_current_entities"
 CONF_PHASE_CURRENTS_FAST = "phase_current_fast_entities"
+# without phase meters on a multi-phase connection: how the house use is put on the phases. "worst_case" (the
+# default): the unknown part of it may all be on one phase; "even": spread evenly (only when the loads are known to
+# be balanced). Devices with a known phase (chargers, the battery) are on their own phases either way.
+# a climate entity turned on by HomeEMS: the mode it is put in ("auto": heat for heating and hot water, cool for
+# cooling; a switched load: the one heating or cooling mode it has, else the device's own last mode via turn_on)
+CONF_HVAC_ON_MODE = "hvac_on_mode"
+HVAC_ON_AUTO = "auto"
+HVAC_ON_MODES = [HVAC_ON_AUTO, "heat", "cool", "dry", "fan_only", "heat_cool"]
+CONF_PHASE_ESTIMATE = "phase_estimate"
+PHASE_WORST = "worst_case"
+PHASE_EVEN = "even"
+PHASE_ESTIMATES = [PHASE_WORST, PHASE_EVEN]
 CONF_VOLTAGE_ENTITY = "voltage_entity"
 
 # ---------------------------------------------------------------- tariff
@@ -498,6 +513,7 @@ DEFAULTS: dict[str, object] = {
     CONF_SOLAR_SCALE: 1.0,
     CONF_SOLAR_LEARN: True,
     CONF_SOLAR_VALUE: SOLAR_CHEAP,
+    CONF_PHASE_ESTIMATE: PHASE_WORST,
     CONF_HOUSE_STYLE: HOUSE_DETACHED,
     CONF_CONTROL_INTERVAL_S: 1.0,
     CONF_PLAN_INTERVAL_S: 300.0,

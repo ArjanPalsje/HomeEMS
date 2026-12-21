@@ -8,6 +8,7 @@ from freezegun.api import FrozenDateTimeFactory
 import time
 
 import pytest
+from dataclasses import replace
 
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.core import HomeAssistant
@@ -1394,10 +1395,19 @@ async def test_three_phases_battery_and_charger_room(hass: HomeAssistant, freeze
     try:
         rt.grid_w = 7680.0
         rt.phases_measured = False
+        rt.conf["phase_estimate"] = "even"  # chosen: the loads are known to be balanced
         free = rt._free_for_charger(time.time(), ch, rt.grid.phase_currents_from_power(7680.0, 230))
+        assert free == pytest.approx(24 - 4000 / (3 * 230), abs=0.2)  # was 24 - (11.1 - 16) = 28.9 A
+        # the default, safe: the 4 kW of the house may all be on L1 with the car
+        rt.conf["phase_estimate"] = "worst_case"
+        from unittest.mock import patch
+        with patch.object(ch.adapter, "power_w", return_value=3680.0), \
+                patch.object(rt.battery.adapter, "reading", return_value=replace(rt.battery.adapter.reading(), power_w=0.0)):
+            now = time.time()
+            free = rt._free_for_charger(now, ch, rt._phase_currents(now, 7680.0))
+        assert free == pytest.approx(24 - 4000 / 230, abs=0.2)
     finally:
         ch.power_buffer = buf
-    assert free == pytest.approx(24 - 4000 / (3 * 230), abs=0.2)  # was 24 - (11.1 - 16) = 28.9 A
 
 
 async def test_charging_paused_by_hand(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
@@ -1647,6 +1657,16 @@ async def test_battery_charges_first_the_car_gets_the_rest(hass: HomeAssistant, 
     assert not rt.battery_first() and rt._free_for_charger(now, ch, phase_i) == room
     rt.conf["surplus_order"] = ["battery", ch.subentry_id]
     assert rt.battery_first()
+    # the order of a full connection set apart: the sun to the battery first, the grid room to the car first
+    assert rt.grid_order() == ["battery", ch.subentry_id]  # unset: as the solar surplus
+    rt.set_grid_order([ch.subentry_id, "battery", "gone"])
+    assert entry.options["grid_order"] == [ch.subentry_id, "battery"] and rt.surplus_order()[0] == "battery"
+    assert rt._grid_before_battery(ch.subentry_id) and not rt.battery_first()
+    assert rt._free_for_charger(now, ch, phase_i) == room
+    assert rt.grid_order_info()["custom"] and [i["kind"] for i in rt.grid_order_info()["order"]] == ["ev_charger", "battery"]
+    rt.set_grid_order(None)  # back to following the solar surplus
+    assert "grid_order" not in entry.options and rt.battery_first()
+    assert abs(rt._free_for_charger(now, ch, phase_i) - (room - 2000 / 230)) < 0.01
 
 
 async def test_charging_on_past_an_estimated_target(hass: HomeAssistant, entry: MockConfigEntry,
@@ -2151,3 +2171,138 @@ async def test_a_climate_turned_on_and_off_and_a_set_temperature_number(hass: Ho
     assert boiler.device_setpoint() == 50.0
     await boiler.async_set_temperature(70.4)
     assert value[-1].data == {"entity_id": "number.boiler_setpoint", "value": 65}
+
+
+def _soc(ch, soc: float) -> None:
+    """The car's state of charge, as an anchor with nothing charged since."""
+    est = ch.soc
+    est.anchor_soc, est.anchor_t, est.integrated_kwh, est.gap_kwh = soc, time.time(), 0.0, 0.0
+    est.anchor_meter_kwh = est.last_meter_kwh
+
+
+async def test_the_sun_goes_past_a_full_car_and_a_disabled_device(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                  freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-3: a smart car at its 80 % target (16 A, one phase) claimed 3680 W of sun, and a device switched off
+    for HomeEMS claimed its 1000 W: both claim nothing now, and the next one in the order gets the surplus. A
+    discharging battery is no sun to hand out."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    car = next(iter(rt.chargers))
+    ch = rt.chargers[car]
+    rt.loads["heater"] = _sun_load("heater", 1000)
+    rt.loads["freezer"] = _sun_load("freezer", 300)
+    rt._battery_sun_room = lambda now, w: 0.0
+    rt.set_surplus_order([car, "heater", "freezer", "battery"])
+    await hass.async_block_till_done()
+    ch.connected, ch.paused, ch.mode, ch.charge_on = True, False, "smart", False
+    ch.target_soc, ch.goal_source = 80.0, "fixed"
+    _soc(ch, 80.0)
+    now = time.time()
+    assert rt._sun_claim(now, car, 5000.0, 0.0) == 0.0  # at its target: nothing
+    rt.loads["heater"].enabled = False
+    assert rt._sun_claim(now, "heater", 5000.0, 0.0) == 0.0  # switched off for HomeEMS: nothing
+    avail = rt._share_sun(now, -1500.0, 0.0)
+    assert avail[car] == 1500.0 and avail["heater"] == 1500.0 and avail["freezer"] == 1500.0
+    # below its target it claims again, and charging on by hand overrides the target
+    _soc(ch, 60.0)
+    assert rt._sun_claim(now, car, 5000.0, 0.0) > 0
+    _soc(ch, 80.0)
+    ch.charge_on = True
+    assert rt._sun_claim(now, car, 5000.0, 0.0) > 0
+    ch.charge_on = False
+    # an unavailable device (or charger) claims nothing either
+    rt.loads["heater"].enabled = True
+    rt.loads["heater"].adapter.available.return_value = False
+    assert rt._sun_claim(now, "heater", 5000.0, 0.0) == 0.0
+    # the battery discharging 2 kW into the grid: that export is not sun
+    avail = rt._share_sun(now, -1500.0, -2000.0)
+    assert avail[car] == 0.0 or avail[car] < 0
+
+
+async def test_a_charging_smart_car_is_counted_once(hass: HomeAssistant, entry: MockConfigEntry,
+                                                    freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-3: a smart car already charging 2.3 kW (max 10 A, one phase) with 3 kW exported: the pool is 5.3 kW,
+    the car takes its 2.3 kW of it, and the device after it still finds the 3 kW."""
+    from unittest.mock import patch
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    car = next(iter(rt.chargers))
+    ch = rt.chargers[car]
+    rt.loads["heater"] = _sun_load("heater", 1000)
+    rt.set_surplus_order([car, "heater"])
+    await hass.async_block_till_done()
+    ch.connected, ch.paused, ch.mode, ch.charge_on = True, False, "smart", False
+    ch.target_soc, ch.goal_source = 80.0, "fixed"
+    _soc(ch, 50.0)
+    ch.controller.limits.max_current_a = 10.0
+    with patch.object(ch.adapter, "power_w", return_value=2300.0), patch.object(rt, "charger_ratio", return_value=1.0):
+        avail = rt._share_sun(time.time(), -3000.0, 0.0)
+    assert car in rt._sun_counted
+    assert avail[car] == 5300.0 and avail["heater"] == pytest.approx(5300.0 - 10 * rt._voltage())
+
+
+async def test_the_handover_gives_back_only_what_homeems_changed(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                  freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-4: HomeEMS stops: a thermostat it changed goes back to the setpoint it had before (not to a comfort
+    value of HomeEMS'); one set by hand since is left alone; one HomeEMS never wrote is not touched."""
+    from unittest.mock import AsyncMock, MagicMock
+    from custom_components.homeems.runtime import FlexRuntime
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+
+    def thermo(key, device_setpoint, written, before, restored=False):
+        a = MagicMock()
+        a.is_switch = False
+        a.available.return_value = True
+        a.device_setpoint.return_value = device_setpoint
+        a.comfort_from_entity.return_value = None
+        a.async_set_temperature = AsyncMock()
+        load = FlexRuntime(key, key, {"comfort_temperature": 20.0, "boost_offset": 1.0, "eco_offset": 1.0,
+                                      "hysteresis": 0.5}, a, "heating", comfort=20.0)
+        load.written_target, load.before_target, load.restored = written, before, restored
+        return load
+
+    ours = thermo("ours", 21.0, 21.0, 19.0)
+    by_hand = thermo("hand", 23.0, 21.0, 19.0)
+    never = thermo("never", 22.0, None, None, restored=True)
+    rt.loads.update({"ours": ours, "hand": by_hand, "never": never})
+    await rt._restore_thermostats()
+    ours.adapter.async_set_temperature.assert_awaited_once()
+    assert ours.adapter.async_set_temperature.await_args.args[0] == 19.0
+    by_hand.adapter.async_set_temperature.assert_not_awaited()
+    never.adapter.async_set_temperature.assert_not_awaited()
+    assert ours.restored and by_hand.restored and ours.before_target is None
+
+
+async def test_a_higher_setpoint_that_would_start_the_device_needs_room(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                         freezer: FrozenDateTimeFactory) -> None:
+    """TODO P1-4: a boost setpoint above the room temperature starts the heat pump: without room on the connection
+    for its power it is not written ("no_room"); with room, or when it already runs, it is."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from custom_components.homeems.core.flexload import LEVEL_BOOST, ThermalSettings
+    from custom_components.homeems.runtime import FlexRuntime
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    a = MagicMock()
+    a.is_switch = False
+    a.available.return_value = True
+    a.is_on.return_value = False
+    a.device_setpoint.return_value = 20.0
+    a.setpoint_for.side_effect = lambda v, lo, hi: v
+    a.async_set_temperature = AsyncMock()
+    load = FlexRuntime("hp", "hp", {"setpoint_interval_min": 0}, a, "heating", comfort=20.0)
+    load.level, load.enabled, load.restored = LEVEL_BOOST, True, True
+    settings = ThermalSettings("heating", 20.0, boost_offset=1.5)
+    rt.active = True
+    now = time.time()
+    with patch.object(rt, "_load_fits", return_value=False):
+        await rt._control_thermostat(now, load, settings)
+    assert load.reason == "no_room" and not a.async_set_temperature.await_count
+    a.is_on.return_value = True  # already running: the higher setpoint starts nothing
+    with patch.object(rt, "_load_fits", return_value=False):
+        await rt._control_thermostat(now, load, settings)
+    assert a.async_set_temperature.await_args.args[0] == 21.5 and load.before_target == 20.0

@@ -126,7 +126,7 @@ const I18N = {
     l_on: 'Running: a planned cheap moment.', l_surplus: 'Running on solar surplus.', l_off: 'Off until the next planned moment.',
     lr_min_on_time: 'Stays on for its minimum on time.', lr_min_off_time: 'Stays off for its minimum off time.',
     lr_below_min: 'On: below the lower limit.', lr_above_max: 'Off: above the upper limit.',
-    lr_waiting_interval: 'Waiting a moment before changing the setting again.', lr_no_comfort_temperature: 'No comfort temperature set.',
+    lr_waiting_interval: 'Waiting a moment before changing the setting again.', lr_hvac_mode_unsupported: 'Not switched on: the device has not got the chosen mode (see its settings).', lr_no_comfort_temperature: 'No comfort temperature set.',
     l_not_controlled: 'Not controlled by HomeEMS.',
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
@@ -142,7 +142,7 @@ const I18N = {
     t_cons_hl: ', older days count less', t_cons_live: ', follows the use of the last quarter',
     t_reserve: 'Planning reserve', t_reserve_v: '{f}× expected use (covers {q} of the time blocks)', t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand', en_dev: 'devices (part of use)', en_price: 'price',
     no_device: 'Device not found. Check "device" in the card settings.', am_no_feasible_start: 'No start possible before the ready-by time.', am_not_ready_in_time: 'Could not be ready in time.', am_start_not_confirmed: 'The start was not confirmed: check the appliance.', am_started_externally: 'Started on the appliance itself.', am_waiting_for_ready: 'Waiting until the appliance is ready to start.', am_shadow_mode_not_started: 'Not started: HomeEMS is in shadow mode.', k_charger: 'EV charger', k_appliance: 'Appliance',
-    connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', cc_ready: 'Ready {t}', cc_target: 'Target', planned_e: 'Planned', from_t: 'from {t}',
+    connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', cc_ready: 'Ready {t}', cc_target: 'Target', cc_no_appt: 'No appointment: the fixed target applies', planned_e: 'Planned', from_t: 'from {t}',
     exp_cost: 'Expected cost', next_hours: 'Next {h} hours', until_v: 'until {t}', charging: 'charging', discharging: 'discharging', min_soc: 'Minimum',
     next_up: 'Next', saves_plan: 'Saves in this plan', stored_cost: 'Stored energy (bought at)', bar_is_soc: 'height = charge',
     price_title: 'Electricity price', no_prices: 'No prices yet.', per_kwh_now: 'per kWh now', export_short: 'export',
@@ -250,7 +250,7 @@ const I18N = {
     l_on: 'Draait: een gepland goedkoop moment.', l_surplus: 'Draait op zonne-overschot.', l_off: 'Uit tot het volgende geplande moment.',
     lr_min_on_time: 'Blijft aan voor de minimale aan-tijd.', lr_min_off_time: 'Blijft uit voor de minimale uit-tijd.',
     lr_below_min: 'Aan: onder de ondergrens.', lr_above_max: 'Uit: boven de bovengrens.',
-    lr_waiting_interval: 'Wacht even voordat de instelling weer verandert.', lr_no_comfort_temperature: 'Geen comforttemperatuur ingesteld.',
+    lr_waiting_interval: 'Wacht even voordat de instelling weer verandert.', lr_hvac_mode_unsupported: 'Niet aangezet: het apparaat heeft de gekozen modus niet (zie zijn instellingen).', lr_no_comfort_temperature: 'Geen comforttemperatuur ingesteld.',
     l_not_controlled: 'Niet gestuurd door HomeEMS.',
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
@@ -266,7 +266,7 @@ const I18N = {
     t_reserve: 'Planningsreserve', t_reserve_v: '{f}× verwacht verbruik (dekt {q} van de tijdblokken)', t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht', en_dev: 'apparaten (deel van verbruik)', en_price: 'prijs',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
     no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', am_no_feasible_start: 'Geen start mogelijk vóór de klaar-tijd.', am_not_ready_in_time: 'Kon niet op tijd klaar zijn.', am_start_not_confirmed: 'De start is niet bevestigd: controleer het apparaat.', am_started_externally: 'Op het apparaat zelf gestart.', am_waiting_for_ready: 'Wacht tot het apparaat klaar is om te starten.', am_shadow_mode_not_started: 'Niet gestart: HomeEMS staat in schaduwmodus.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
-    connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', cc_ready: 'Klaar {t}', cc_target: 'Doel', planned_e: 'Gepland', from_t: 'vanaf {t}',
+    connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', cc_ready: 'Klaar {t}', cc_target: 'Doel', cc_no_appt: 'Geen afspraak: het vaste laaddoel geldt', planned_e: 'Gepland', from_t: 'vanaf {t}',
     exp_cost: 'Verwachte kosten', next_hours: 'Komende {h} uur', until_v: 'tot {t}', charging: 'laadt', discharging: 'ontlaadt', min_soc: 'Minimaal',
     next_up: 'Hierna', saves_plan: 'Bespaart in deze planning', stored_cost: 'Opgeslagen energie (inkoop)', bar_is_soc: 'hoogte = lading',
     price_title: 'Stroomprijs', no_prices: 'Nog geen prijzen.', per_kwh_now: 'per kWh nu', export_short: 'teruglevering',
@@ -3234,7 +3234,7 @@ const CC_CSS = `
   .cc .step button{height:40px;width:40px!important;font-size:1.2em}
   .cc .step span{min-width:50px;color:var(--a-ink);font-variant-numeric:tabular-nums}
   .cc .ctl input[type=time]{height:40px;box-sizing:border-box;font-size:1.28em;padding:4px 10px;border:none;background:var(--a-fill);border-radius:9px;color:var(--a-ink)}
-  .cc .tv{color:var(--a-ink);font-weight:600}
+  .cc .ctl .grp>.tv{color:var(--a-ink);font-weight:600;font-size:1.05em;line-height:40px;white-space:nowrap}
   .cc .ib{width:40px;height:40px;margin:-6px 0;border-radius:50%;border:none;background:var(--a-fill);color:var(--a-ink);display:grid;place-items:center;cursor:pointer;flex:none}
   .cc .ib.on{background:var(--a-orange);color:#fff}
   .cc .seg button{padding:10px 4px!important;font-size:.85em}
@@ -3263,7 +3263,8 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
     const unit = kmOn ? Optim.pick(e.ev_target_unit, c.target_unit || 'percent') : 'percent';
     const src = c.has_calendar && e.ev_goal_source ? Optim.pick(e.ev_goal_source, c.goal_source || 'calendar') : 'fixed';
     const trip = src === 'calendar' && c.has_calendar ? c.trip : null;
-    const tgtPct = unit === 'percent' && e.ev_target_soc ? Optim.pick(e.ev_target_soc, c.target_soc) : (c.goal_soc ?? c.target_soc);
+    const byTrip = !!(trip && trip.km && c.goal_soc != null);  // the appointment sets the goal (its trip there and back)
+    const tgtPct = byTrip ? c.goal_soc : unit === 'percent' && e.ev_target_soc ? Optim.pick(e.ev_target_soc, c.target_soc) : (c.goal_soc ?? c.target_soc);
     let target = '';
     if (unit === 'km' && kmOn) target = this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`);
     else if (c.soc == null && e.ev_energy_target) target = this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`);
@@ -3288,9 +3289,16 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
     const day = Optim.pick(e.ev_departure_day, c.departure_day || 'next');
     const dep = trip && trip.at ? `<span class="grp">${esc(f.s('dep'))} <span class="tv">${esc(f.when(trip.at, d.now))}</span></span>`
       : e.ev_departure ? `<label>${esc(f.s('dep'))}<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}></label>` : '';
-    const ctl = target || dep ? `<div class="ctl">${target ? `<span class="grp">${esc(f.s('cc_target'))}${target}</span>` : ''}${dep}</div>` : '';
+    const ctl = target || dep ? `<div class="ctl">${target ? `<span class="grp">${esc(f.s(src === 'calendar' && c.has_calendar ? 'appt_fixed_l' : 'cc_target'))}${target}</span>` : ''}${dep}</div>` : '';
     const modes = e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : '';
-    return `<div class="cc">${head}${big}${modes}${ctl}</div>`;
+    // follow the calendar or a fixed target (only with a calendar set for this charger); with the calendar the
+    // appointment the car charges for is shown, and the fixed target stays as the fallback
+    const goalSeg = c.has_calendar && e.ev_goal_source
+      ? this._seg([['calendar', f.s('goal_src_cal')], ['fixed', f.s('goal_src_fixed')]], src, `select|${e.ev_goal_source}`) : '';
+    const appt = src === 'calendar' && c.has_calendar ? `<div class="inf">${esc(trip
+      ? f.s('trip_v', { t: f.when(trip.start || trip.at, d.now), v: trip.title || '' }) + (c.goal_soc != null && trip.km ? ' · ' + f.pct(c.goal_soc) : '')
+      : f.s('cc_no_appt'))}</div>` : '';
+    return `<div class="cc">${head}${big}${modes}${goalSeg}${appt}${ctl}</div>`;
   }
   getCardSize() { return 3; }
 }

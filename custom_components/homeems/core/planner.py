@@ -37,6 +37,7 @@ class EVInput:
     request: EVPlanRequest
     protected: bool = True
     solar_priority: bool = False  # the sun goes to this car before the home battery
+    grid_priority: bool = False  # on a full connection this car before the home battery's grid charging
 
 
 @dataclass(slots=True)
@@ -179,7 +180,8 @@ def make_plan(
     ev_top = sum(ev.request.max_power_w for ev in evs)
     tight = any(s.load_w + s.fixed_load_w + ev_top + (battery.max_charge_w if battery else 0.0) > max_import + s.solar_w
                 for s in slots)
-    grid_first = cfg.battery_first and tight  # only when they do not both fit anyway
+    # only when they do not both fit anyway, and only for a car after the battery in the order of the connection
+    grid_first = cfg.battery_first and tight and any(not ev.grid_priority for ev in evs)
     sunny = any(s.solar_w > s.load_w + s.fixed_load_w + 50 for s in slots)
     sun_first = sunny and any(not ev.solar_priority for ev in evs)
     if battery is not None and evs and (grid_first or sun_first):
@@ -190,15 +192,18 @@ def make_plan(
                 reserve = [max(0.0, by_start[s.start].grid_charge_w) if s.start in by_start else 0.0 for s in slots]
             if sun_first:
                 sun_reserve = [max(0.0, by_start[s.start].solar_charge_w) if s.start in by_start else 0.0 for s in slots]
-    for s, r in zip(slots, reserve):
-        s.fixed_load_w += r
     for ev in evs:
         held = [0.0 if ev.solar_priority else r for r in sun_reserve]
+        room = [0.0 if ev.grid_priority else r for r in reserve]  # the battery's grid charging comes first
         for s, r in zip(slots, held):
             s.solar_w -= r
+        for s, r in zip(slots, room):
+            s.fixed_load_w += r
         plan = plan_ev(every, ev.request, max_import)
         for s, r in zip(slots, held):
             s.solar_w += r
+        for s, r in zip(slots, room):
+            s.fixed_load_w -= r
         result.ev[ev.key] = plan
         for k, s in enumerate(every[:len(plan.power_by_slot)]):
             # the slot's mean: in the slot with the departure the car charges only until it leaves
@@ -210,8 +215,6 @@ def make_plan(
             else:
                 s.load_w += w
             s.loads[ev.key] = s.loads.get(ev.key, 0.0) + w
-    for s, r in zip(slots, reserve):
-        s.fixed_load_w -= r
     # 4. waiting appliance jobs, earliest deadline first
     for a in sorted((a for a in appliances if not a.locked), key=lambda x: x.job.finish_by):
         earliest = max(now, a.job.earliest_start)

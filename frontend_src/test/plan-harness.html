@@ -330,6 +330,9 @@ if (location.search.includes('set')) {
     const sunInfo = () => ({ order: (window.sunOrder || ['c1', 'battery', 'k1', 'f1', 'b2']).map(k => sunItems[k]), custom: !!window.sunCustom });
     if (msg.type === 'homeems/surplus_order') return sunInfo();
     if (msg.type === 'homeems/surplus_order_set') { window.sunCustom = !!(msg.order && msg.order.length); window.sunOrder = window.sunCustom ? msg.order : null; return sunInfo(); }
+    const gridInfo = () => ({ order: (window.gridOrder || ['battery', 'c1']).map(k => sunItems[k]), custom: !!window.gridCustom });
+    if (msg.type === 'homeems/grid_order') return gridInfo();
+    if (msg.type === 'homeems/grid_order_set') { window.gridCustom = !!(msg.order && msg.order.length); window.gridOrder = window.gridCustom ? msg.order : null; return gridInfo(); }
     if (msg.type === 'config_entries/subentries/list') return subs.map(x => Object.assign({}, x));
     if (msg.type === 'config_entries/subentries/delete') { subs.splice(subs.findIndex(x => x.subentry_id === msg.subentry_id), 1); return null; }
     return ws0(msg);
@@ -405,6 +408,11 @@ s.onload = () => {
     return;
   }
   if (location.search.includes('compact')) {
+    // with a calendar: the goal source and the appointment it charges for
+    const ch = plan.chargers[0];
+    Object.assign(ch, { has_calendar: true, goal_source: 'calendar', goal_soc: 72,
+      trip: { at: Date.now() + 18 * 3600e3, start: Date.now() + 18.5 * 3600e3, title: 'Klant Utrecht', km: 120, soc: 72 } });
+    plan.entities.ev1.ev_goal_source = 'select.car_goal_source';
     // the compact charger card at wall-panel widths
     for (const w of [280, 360, 460]) {
       const box = document.createElement('div'); box.id = 'cc' + w; box.style.cssText = `width:${w}px;display:inline-block;vertical-align:top;margin:8px`;

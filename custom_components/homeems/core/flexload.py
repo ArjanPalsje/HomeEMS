@@ -226,11 +226,16 @@ def target_temperature(level: str, st: ThermalSettings) -> float:
         t += sign * st.boost_offset
     elif level == LEVEL_ECO:
         t -= sign * st.eco_offset
-    if st.min_temp is not None:
-        t = max(st.min_temp, t)
-    if st.max_temp is not None:
-        t = min(st.max_temp, t)
-    return round(t * 2) / 2 if st.kind != KIND_HOT_WATER else round(t)
+    step = 1.0 if st.kind == KIND_HOT_WATER else 0.5
+    t = round(t / step) * step
+    # within the minimum and maximum also after the rounding (a 51.5 °C maximum for hot water is 51, never 52)
+    if st.max_temp is not None and t > st.max_temp:
+        t = math.floor(st.max_temp / step) * step
+    if st.min_temp is not None and t < st.min_temp:
+        t = math.ceil(st.min_temp / step) * step
+        if st.max_temp is not None and t > st.max_temp:
+            t = st.max_temp  # no step fits between them: the maximum itself
+    return t
 
 
 @dataclass(slots=True)

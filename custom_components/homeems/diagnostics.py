@@ -1,7 +1,18 @@
-"""Diagnostics: configuration (entity ids only) and the live runtime state."""
+"""Diagnostics: the configuration and the live runtime state, without personal data.
+
+What goes out is decided by an allowlist, not by hoping a list of secrets is complete:
+
+* settings keep a value only when it is a number, a yes/no, an entity id, a short code (a mode, a preset) or a
+  time of day, and its key is not one that holds personal data (calendar addresses and filters, tags, people,
+  addresses, notification targets, names); everything else is replaced by ``REDACTED``, also in nested sections;
+* of the stored state only the technical parts are kept (what was learned, the checks, the battery's tests), and
+  even those go through the same filter; histories, the ledger, notifications, notices, the address cache and the
+  plans are reduced to how many entries they hold.
+"""
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -9,25 +20,88 @@ from homeassistant.core import HomeAssistant
 
 from . import HomeEMSConfigEntry
 
+REDACTED = "**REDACTED**"
+
+# keys whose values are personal whatever they look like: one of these words in the key (split at "_"), or one of
+# the fragments anywhere in it
+_PRIVATE_WORDS = {"tag", "tags", "people", "person", "persons", "phone", "phones", "email", "name", "names", "title",
+                  "lat", "latitude", "lon", "longitude", "plate", "vin", "user", "users", "tracker", "trackers", "me"}
+_PRIVATE_PARTS = ("url", "token", "secret", "password", "api_key", "calendar", "filter", "address", "location",
+                  "geo", "notify", "notif", "mobile_app", "ical", "webcal")
+
+
+def _private(key: str) -> bool:
+    k = key.lower()
+    return any(p in k for p in _PRIVATE_PARTS) or any(w in _PRIVATE_WORDS for w in re.split(r"[^a-z0-9]+", k))
+
+
+_ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+_CODE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_CLOCK = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
+
+# the parts of the stored state that are technical (kept, filtered); the rest is only counted
+_STORED_KEEP = ("active", "step_s", "pv_peak_w", "pv_limited", "tuning", "autoconf", "battery", "response_results",
+                "savings_total", "savings_battery", "savings_solar")
+
+
+def _safe_value(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        v = value.strip()
+        if _ENTITY_ID.match(v) or _CODE.match(v) or _CLOCK.match(v):
+            return value
+        return REDACTED
+    return REDACTED
+
+
+def redact(data: Any, key: str = "") -> Any:
+    """``data`` with every value that is not known to be safe replaced (recursively)."""
+    if key and _private(key):
+        if isinstance(data, (dict, list, tuple)) and not data:
+            return data
+        return REDACTED
+    if isinstance(data, dict):
+        return {str(k): redact(v, str(k)) for k, v in data.items()}
+    if isinstance(data, (list, tuple)):
+        return [redact(v, key) for v in data]
+    return _safe_value(data)
+
+
+def _size(value: Any) -> Any:
+    if isinstance(value, (dict, list, tuple, set)):
+        return {"entries": len(value)}
+    return {"present": value is not None}
+
+
+def stored_summary(stored: dict[str, Any]) -> dict[str, Any]:
+    return {k: (redact(v, "") if k in _STORED_KEEP else _size(v)) for k, v in stored.items()}
+
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> dict[str, Any]:
     rt = entry.runtime_data
     plan = rt.plan
     return {
-        "options": dict(entry.options),
+        "options": redact(dict(entry.options)),
         "subentries": [
-            {"type": s.subentry_type, "title": s.title, "data": dict(s.data)} for s in entry.subentries.values()
+            # the type and a number, not the title (a car or a person's name)
+            {"type": s.subentry_type, "index": i, "data": redact(dict(s.data))}
+            for i, s in enumerate(entry.subentries.values())
         ],
         "state": {
             "status": rt.status,
             "active": rt.active,
             "grid_w": rt.grid_w,
             "free_current_a": rt.free_current_a,
+            "phase_quality": list(rt.phase_quality),
             "import_price": rt.import_price,
             "export_price": rt.export_price,
+            "price_quality": rt.price_quality,
             "plan_error": rt.plan_error,
             "plan_valid": bool(plan and plan.valid),
             "tariff_horizon_end": rt.tariff.horizon_end(time.time()) if rt.tariff else None,
+            "writes": redact({k: dict(v) for k, v in rt.write_state.items()}),
+            "held": sorted(rt._write_hold),  # noqa: SLF001 - actuators held at their safe state
         },
-        "stored": rt._data(),  # noqa: SLF001
+        "stored": stored_summary(rt._data()),  # noqa: SLF001
     }

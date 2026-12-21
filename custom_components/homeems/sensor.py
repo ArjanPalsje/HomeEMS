@@ -107,6 +107,8 @@ MAIN_SENSORS: tuple[EMSSensorDescription, ...] = (
                          entity_category=EntityCategory.DIAGNOSTIC,
                          attrs_fn=lambda rt, _: {k: v for k, v in rt.tuning_info().items() if k not in ("state", "enabled")}),
     EMSSensorDescription(key="import_price", value_fn=lambda rt, _: _round(rt.import_price, 5),
+                         # known / predicted / unknown: only a known price now is acted on
+                         attrs_fn=lambda rt, _: {"price_quality": rt.price_quality},
                          state_class=SensorStateClass.MEASUREMENT, price=True, suggested_display_precision=3),
     EMSSensorDescription(key="export_price", value_fn=lambda rt, _: _round(rt.export_price, 5),
                          state_class=SensorStateClass.MEASUREMENT, price=True, suggested_display_precision=3),
@@ -114,6 +116,9 @@ MAIN_SENSORS: tuple[EMSSensorDescription, ...] = (
                          device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.WATT,
                          state_class=SensorStateClass.MEASUREMENT, entity_registry_enabled_default=False),
     EMSSensorDescription(key="free_current", value_fn=lambda rt, _: _round(rt.free_current_a, 1),
+                         # how each phase is known (measured / unknown / worst_case / estimated) and the writes'
+                         # state: the room shown is only as good as these
+                         attrs_fn=lambda rt, _: rt.phase_info(),
                          device_class=SensorDeviceClass.CURRENT,
                          native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
                          state_class=SensorStateClass.MEASUREMENT, entity_registry_enabled_default=False),

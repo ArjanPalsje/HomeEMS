@@ -159,7 +159,8 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   static getConfigForm() {
     return { schema: [{ name: 'entity', selector: { entity: { domain: 'calendar' } } },
-      { name: 'view', selector: { select: { mode: 'dropdown', options: [{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month / Maand' }] } } }] };
+      { name: 'view', selector: { select: { mode: 'dropdown', options: [{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month / Maand' }] } } },
+      { name: 'open', selector: { boolean: {} } }] };
   }
   setConfig(config) {
     this._config = Object.assign({}, config || {});
@@ -167,7 +168,23 @@ class HomeEMSCalendarCard extends HTMLElement {
     this._range = '';
     if (this._hass) this._load();
   }
-  getCardSize() { return 9; }
+  getCardSize() { return this.open ? 9 : 1; }
+  // folded by default (config open: true unfolds it); a click on the title opens or closes it, remembered
+  get open() {
+    if (this._isOpen === undefined) {
+      let saved = null;
+      try { saved = localStorage.getItem('homeems-calendar-open'); } catch (e) { /* private mode */ }
+      this._isOpen = saved != null ? saved === '1' : !!(this._config && this._config.open);
+    }
+    return this._isOpen;
+  }
+  _toggle() {
+    this._isOpen = !this.open;
+    try { localStorage.setItem('homeems-calendar-open', this._isOpen ? '1' : '0'); } catch (e) { /* private mode */ }
+    this._scrolled = false;
+    if (this._isOpen) { this._range = ''; this._load(); }
+    this._render();
+  }
   set entity(v) { if (v !== (this._config || {}).entity) { this._config = Object.assign({}, this._config, { entity: v }); this._range = ''; if (this._hass) this._load(); } }
   get entity() { return (this._config || {}).entity || ''; }
   set hass(h) {
@@ -218,7 +235,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   async _load(quiet) {
     const ent = this.entity;
-    if (!this._hass || !ent || !this._hass.states[ent]) { this._render(); return; }
+    if (!this._hass || !ent || !this._hass.states[ent] || !this.open) { this._render(); return; }
     const [a, b] = this.span, key = `${ent}|${a.getTime()}|${b.getTime()}`;
     if (key === this._range && !quiet) return;
     this._range = key;
@@ -288,10 +305,10 @@ class HomeEMSCalendarCard extends HTMLElement {
     const scrollTop = root.querySelector('.hours') ? root.querySelector('.hours').scrollTop : null;
     root.innerHTML = `<style>${CSS}</style><ha-card>
       <div class="hdr">
-        <div class="nm"><span class="cal-ic" aria-hidden="true">${ICON_CAL}</span><span>${esc(this._config.title || name)}</span></div>
-        ${ent && st && this.can('create') ? `<button class="add" data-act="new" title="${esc(this.t('add'))}"><span aria-hidden="true">+</span><span class="lbl">${esc(this.t('add'))}</span></button>` : ''}
+        <button class="nm" data-act="toggle" aria-expanded="${this.open}"><span class="cal-ic" aria-hidden="true">${ICON_CAL}</span><span class="nmt">${esc(this._config.title || name)}</span><span class="chev${this.open ? ' up' : ''}" aria-hidden="true">${CHEV_R}</span></button>
+        ${this.open && ent && st && this.can('create') ? `<button class="add" data-act="new" title="${esc(this.t('add'))}"><span aria-hidden="true">+</span><span class="lbl">${esc(this.t('add'))}</span></button>` : ''}
       </div>
-      ${ent && st ? `<div class="bar">
+      ${!this.open ? '' : `${ent && st ? `<div class="bar">
         <div class="nav">
           <button class="ic" data-act="prev" aria-label="${esc(this.t('prev'))}" title="${esc(this.t('prev'))}">${CHEV_L}</button>
           <button class="ic" data-act="next" aria-label="${esc(this.t('next'))}" title="${esc(this.t('next'))}">${CHEV_R}</button>
@@ -305,7 +322,7 @@ class HomeEMSCalendarCard extends HTMLElement {
       </div>` : ''}
       ${this._err ? `<div class="err">${esc(this._err)}</div>` : ''}
       ${ent && st && !this.can('create') && !this.can('update') ? `<div class="note">${esc(this.t('readonly'))}</div>` : ''}
-      <div class="body">${body}</div>
+      <div class="body">${body}</div>`}
     </ha-card>`;
     this._wire();
     // the hours keep where they were scrolled to (once laid out: the new content has no size yet)
@@ -419,7 +436,8 @@ class HomeEMSCalendarCard extends HTMLElement {
     root.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', ev => {
       ev.stopPropagation();
       const [act, arg] = b.dataset.act.split('|');
-      if (act === 'prev') this._go(-1);
+      if (act === 'toggle') this._toggle();
+      else if (act === 'prev') this._go(-1);
       else if (act === 'next') this._go(1);
       else if (act === 'today') this._go(0);
       else if (act === 'view') this._setView(arg);
@@ -496,8 +514,11 @@ const CSS = `
   button{font:inherit;color:inherit;cursor:pointer}
   button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
   .hdr{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-  .nm{flex:1;display:flex;align-items:center;gap:8px;font-size:1.05em;font-weight:600;color:var(--primary-text-color);min-width:0}
-  .nm span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nm{flex:1;display:flex;align-items:center;gap:8px;font-size:1.05em;font-weight:600;color:var(--primary-text-color);min-width:0;border:0;background:none;padding:4px 0;text-align:left}
+  .nmt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chev{display:flex;color:var(--secondary-text-color);transition:transform .2s} .chev.up{transform:rotate(90deg)}
+  ha-card:has(.nm[aria-expanded=false]) .hdr{margin-bottom:0}
+  @media (prefers-reduced-motion:reduce){.chev{transition:none}}
   .cal-ic{color:var(--primary-color);display:flex}
   .add{display:flex;align-items:center;gap:6px;border:0;background:var(--primary-color);color:var(--text-primary-color,#fff);border-radius:999px;padding:7px 14px;font-weight:600;font-size:.9em}
   .add span:first-child{font-size:1.25em;line-height:1;margin-top:-1px}

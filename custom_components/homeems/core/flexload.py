@@ -80,7 +80,7 @@ def _effective_price(s: Slot, power_w: float) -> float:
     if power_w <= 0:
         return s.import_price
     from_sun = max(0.0, min(power_w, _surplus(s))) / power_w
-    return from_sun * s.export_price + (1 - from_sun) * s.import_price
+    return from_sun * s.solar_price + (1 - from_sun) * s.import_price
 
 
 def thermal_levels(slots: Sequence[Slot], spec: FlexSpec, now: float) -> list[str]:

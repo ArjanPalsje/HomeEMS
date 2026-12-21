@@ -435,3 +435,57 @@ def test_planner_counts_the_departure_slot_load_until_the_departure():
     plan = make_plan(0.0, tariff, cons, SolarForecast(), grid, None, [ev])
     assert abs(plan.ev["ev1"].power_by_slot[0] - 3000) < 1e-6
     assert abs(plan.slots[0].loads["ev1"] - 2000) < 1e-6  # 3 kW for 10 of the 15 minutes
+
+
+# --- what own solar power is worth: self-consumption (free) or cheap (the export price) -------------------------------
+
+
+def test_solar_mode_self_consumption_charges_the_car_on_the_sun():
+    """The sun earns 0.30 exported, the grid costs 0.20 later: cheap exports and charges from the grid, self-consumption
+    charges on the sun."""
+    from core.ev import plan_ev
+
+    def run(free):
+        slots = [Slot(0, H, 0.35, 0.30, load_w=500, solar_w=4500, solar_free=free),
+                 Slot(H, 2 * H, 0.20, 0.05, load_w=500, solar_free=free)]
+        plan = plan_ev(slots, EVPlanRequest(energy_kwh=3.5, deadline=2 * H, min_power_w=1400, max_power_w=3700), 10000)
+        return plan.power_by_slot
+
+    sun, grid = run(True)
+    assert sun > 3000 and grid < 600
+    sun, grid = run(False)
+    assert sun < 1 and grid >= 3500 - 1
+
+
+def test_solar_mode_self_consumption_stores_the_sun_and_shows_the_real_cost():
+    """Exporting the sun at 0.30 pays more than using it in the evening at 0.25: cheap exports, self-consumption keeps
+    it in the battery. The costs shown stay what is really paid."""
+    from core.battery_plan import optimise
+
+    def run(free):
+        slots = [Slot(0, H, 0.30, 0.30, load_w=500, solar_w=2500, solar_free=free),
+                 Slot(H, 2 * H, 0.25, 0.05, load_w=2000, solar_free=free)]
+        bat = BatterySpec(capacity_kwh=5, soc=0, max_charge_w=2000, max_discharge_w=2000, charge_efficiency=1.0,
+                          discharge_efficiency=((0, 1.0),), energy_step_kwh=0.1, terminal_factor=0.0)
+        return optimise(slots, bat, 10000, 10000)
+
+    cheap, own = run(False), run(True)
+    assert cheap.dispatch[0].solar_charge_w < 1 and cheap.dispatch[0].grid_w < -1900
+    assert own.dispatch[0].solar_charge_w > 1900 and own.dispatch[1].battery_w < -1900
+    # real money: exporting 2 kWh at 0.30 and buying 2 at 0.25, or neither
+    assert abs(cheap.cost - (-2 * 0.30 + 2 * 0.25)) < 0.01
+    assert abs(own.cost - 0.0) < 0.01
+    assert abs(own.cost_without_battery - cheap.cost_without_battery) < 1e-9
+
+
+def test_solar_mode_reaches_every_slot_of_the_plan():
+    from core.planner import PlannerConfig
+    tariff = DynamicTariff(import_blocks=[(i * H, (i + 1) * H, 0.2) for i in range(4)])
+    cons = ConsumptionForecast(timezone="UTC", extra_pct=0, fallback_w=500)
+    grid = GridConnection(phases=1, fuse_a=25, voltage=230, safety_margin_a=0)
+    for free in (True, False):
+        plan = make_plan(0.0, tariff, cons, SolarForecast(), grid, None, config=PlannerConfig(solar_free=free))
+        assert plan.valid and all(s.solar_free is free for s in plan.slots)
+    s = Slot(0, H, 0.3, -0.05, solar_free=True)
+    assert s.solar_price == -0.05  # a negative export price still counts: using the sun saves paying to export
+    assert replace(s, export_price=0.1).solar_price == 0.0

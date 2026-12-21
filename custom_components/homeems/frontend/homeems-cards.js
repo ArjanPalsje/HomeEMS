@@ -277,7 +277,7 @@ const I18N = {
 };
 // notices (the bell), the target in km, a trip from the calendar and smart charging in the report
 Object.assign(I18N.en, {
-  tab_notices: 'Notifications', nb_bell: 'Notifications', nb_empty: 'No notifications. HomeEMS shows here what you should know: prices below zero, a car to plug in, a trip from the calendar, sensor problems.',
+  tab_notices: 'Notifications', tab_settings: 'Settings', gear_t: 'Settings', nb_bell: 'Notifications', nb_empty: 'No notifications. HomeEMS shows here what you should know: prices below zero, a car to plug in, a trip from the calendar, sensor problems.',
   nb_dismiss: 'Dismiss', nb_issue: 'Repair notice', nb_open: 'Open in Settings',
   nb_negative_now: 'Price below zero now', nb_negative_now_b: 'Import {i} · export {e}.',
   nb_neg_pv: 'The solar panels are limited.', nb_neg_cars: 'Charging on: {v}.', nb_neg_loads: 'Controlled devices run on it.',
@@ -318,7 +318,7 @@ Object.assign(I18N.en, {
   rp_ev: 'Smart charging', rp_ev_n: '{n} sessions · {k} · against charging at once',
 });
 Object.assign(I18N.nl, {
-  tab_notices: 'Meldingen', nb_bell: 'Meldingen', nb_empty: 'Geen meldingen. HomeEMS laat hier zien wat je moet weten: prijzen onder nul, een auto die aan de stekker moet, een rit uit de agenda, sensorproblemen.',
+  tab_notices: 'Meldingen', tab_settings: 'Instellingen', gear_t: 'Instellingen', nb_bell: 'Meldingen', nb_empty: 'Geen meldingen. HomeEMS laat hier zien wat je moet weten: prijzen onder nul, een auto die aan de stekker moet, een rit uit de agenda, sensorproblemen.',
   nb_dismiss: 'Wegdoen', nb_issue: 'Reparatiemelding', nb_open: 'Openen in Instellingen',
   nb_negative_now: 'Prijs nu onder nul', nb_negative_now_b: 'Afname {i} · teruglevering {e}.',
   nb_neg_pv: 'De zonnepanelen zijn beperkt.', nb_neg_cars: 'Doorladen: {v}.', nb_neg_loads: 'Gestuurde apparaten draaien erop.',
@@ -4974,7 +4974,7 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
   }
 }
 
-const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advanced', 'debug', 'notices'];
+const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advanced', 'debug', 'notices', 'settings'];
 class HomeEMSPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
@@ -5070,6 +5070,7 @@ class HomeEMSPanel extends HTMLElement {
       .advsec h2 small{font-size:13px;font-weight:400;color:var(--secondary-text-color)}
       .advsec .none{color:var(--secondary-text-color);font-size:14px;margin:0 2px 6px}
       .bell svg{width:18px;height:18px;fill:currentColor}
+      .gear[hidden]{display:none} .gear{padding:8px 10px} .gear svg{width:20px;height:20px;fill:currentColor} .gear.on{box-shadow:0 0 0 2px var(--primary-color) inset}
       .bell.has{color:#ff9f0a;background:rgba(255,159,10,.2)} .bell.on{box-shadow:0 0 0 2px var(--primary-color) inset}
       .bell .cnt{font-variant-numeric:tabular-nums;font-weight:700} .bell .cnt:empty{display:none}
       .nb{display:flex;flex-direction:column;gap:10px;max-width:900px}
@@ -5090,7 +5091,8 @@ class HomeEMSPanel extends HTMLElement {
       <div class="tt"><h1 id="ttl">HomeEMS</h1><div class="st" id="sub"></div></div>
       <button class="live bell" id="bell" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span class="cnt" id="bell-n"></span></button>
       <button class="live" id="ctl" title=""><span class="dt"></span><span class="lb" id="ctl-l"></span></button>
-      <button class="live rp" id="replan" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="lb" id="replan-l"></span></button><span class="clock" id="clock"></span></div>
+      <button class="live rp" id="replan" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="lb" id="replan-l"></span></button><span class="clock" id="clock"></span>
+      <button class="live gear" id="gear" title="" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button></div>
       <nav><div class="pl" id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</div></nav>
       <div class="busy" id="busy" hidden><div class="trk"><i id="busy-i"></i></div><span id="busy-t"></span></div></header>
     <main>
@@ -5106,6 +5108,7 @@ class HomeEMSPanel extends HTMLElement {
       <section class="pane one" id="p-history"></section>
       <section class="pane one" id="p-debug"></section>
       <section class="pane one" id="p-notices"><div class="nb" id="nb"></div></section>
+      <section class="pane one" id="p-settings"></section>
       <section class="pane one" id="p-advanced">
         <div class="insec"><h2 id="h-review"></h2><div class="duo" id="ins-review"></div></div>
         <div class="insec"><h2 id="h-learn"></h2><div class="duo" id="ins-learn"></div></div>
@@ -5144,6 +5147,11 @@ class HomeEMSPanel extends HTMLElement {
     this._advEff = add('homeems-efficiency-card', { hide_missing: true, details: true }, 'ins-devs');
     this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => this._go(b.dataset.tab)));
     this.shadowRoot.getElementById('bell').addEventListener('click', () => this._go(this._tab === 'notices' ? 'overview' : 'notices'));
+    this.shadowRoot.getElementById('gear').addEventListener('click', () => {
+      if (this._tab !== 'settings') { this._go('settings'); return; }
+      if (this._set && this._set.dirty && !window.confirm(this._set.t('leave_q'))) return;
+      this._go('overview');
+    });
     this.shadowRoot.getElementById('nb').addEventListener('click', ev => {
       const x = ev.target.closest('[data-dismiss]'), link = ev.target.closest('[data-repairs]');
       if (link) {
@@ -5283,14 +5291,29 @@ class HomeEMSPanel extends HTMLElement {
     } else if (!dbg && this._dbgCard && ok) {
       this._dbgCard.remove(); this._cards = this._cards.filter(x => x !== this._dbgCard); this._dbgCard = null;
     }
+    // the settings (behind the gear): for an administrator, made when first opened (its own script may load later)
+    const admin = !!(this._hass.user && this._hass.user.is_admin);
+    const gear = this.shadowRoot.getElementById('gear');
+    gear.hidden = !admin; gear.title = f.s('gear_t'); gear.setAttribute('aria-label', f.s('gear_t'));
+    gear.classList.toggle('on', this._tab === 'settings');
+    if (admin && this._tab === 'settings' && !this._set) {
+      if (customElements.get('homeems-settings')) {
+        const el = document.createElement('homeems-settings');
+        el.entryId = this._entry;
+        this.shadowRoot.getElementById('p-settings').appendChild(el); this._cards.push(el); el.hass = this._hass; this._set = el;
+      } else if (!this._setWait && window.customElements.whenDefined) {
+        this._setWait = true;
+        customElements.whenDefined('homeems-settings').then(() => this._update());
+      }
+    }
     let tab = this._tab;
-    if ((tab === 'charging' && !this._ev) || (tab === 'debug' && !this._dbgCard)) tab = 'overview';
+    if ((tab === 'charging' && !this._ev) || (tab === 'debug' && !this._dbgCard) || (tab === 'settings' && !admin)) tab = 'overview';
     this.shadowRoot.getElementById('ttl').textContent = f.s('tab_' + tab);
     for (const t of TABS) {
       const b = this.shadowRoot.getElementById('t-' + t);
       b.textContent = f.s('tab_' + t);
       b.classList.toggle('on', t === tab);
-      b.style.display = (t === 'charging' && !this._ev) || (t === 'debug' && !this._dbgCard) || t === 'notices' ? 'none' : '';
+      b.style.display = (t === 'charging' && !this._ev) || (t === 'debug' && !this._dbgCard) || t === 'notices' || t === 'settings' ? 'none' : '';
       this.shadowRoot.getElementById('p-' + t).classList.toggle('on', t === tab);
     }
     if (this._shown !== tab) { this._shown = tab; for (const c of this._cards) if (c.rerender) c.rerender(); }

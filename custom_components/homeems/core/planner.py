@@ -86,6 +86,7 @@ class PlannerConfig:
     appliance_step_s: float = 300.0
     battery_first: bool = False  # the battery's grid charging gets the room of the connection before the cars
     ahead_s: float = 0.0  # how far the cars may plan with predicted prices (0: only known prices)
+    solar_free: bool = False  # self-consumption: own solar power is free in the plan; off (cheap): worth the export price
 
 
 def _add_run(slots: Sequence[Slot], key: str, profile: RunProfile, start: float, protected: bool) -> None:
@@ -131,7 +132,7 @@ def make_plan(
             predicted = fc_from is not None and s0 >= fc_from - 1
             every.append(Slot(s0, s1, imp + margin if predicted else imp, exp, load_w=house, solar_w=sun,
                               loads={"house": house}, expected_w=consumption.mean_power(s0, s1, margin=False),
-                              predicted=imp if predicted else None))
+                              predicted=imp if predicted else None, solar_free=cfg.solar_free))
     if not every:
         return PlanResult(False, "no_prices", now)
     # continuity check: the battery optimiser needs contiguous slots

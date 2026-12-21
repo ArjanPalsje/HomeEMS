@@ -1211,9 +1211,12 @@
           "title": "Zonnepanelen",
           "data": {
             "name": "Naam",
-            "solar_power_entity": "Zonnevermogen"
+            "solar_power_entity": "Zonnevermogen",
+            "solar_value": "Zonnestroom in de planning"
           },
-          "data_description": {},
+          "data_description": {
+            "solar_value": "Zelfconsumptie: je eigen zonnestroom telt als gratis (€ 0,00), dus de planning gebruikt er zoveel mogelijk van in huis (auto, accu, apparaten) en levert weinig terug. Goedkoop: zonnestroom is waard wat je ervoor krijgt bij terugleveren, dus de planning levert terug als dat meer oplevert en laadt uit het net als dat goedkoper is."
+          },
           "sections": {
             "solar_forecast": {
               "name": "Zonneverwachting",
@@ -1493,6 +1496,12 @@
         "power": "Vermogen, trage meter",
         "fast": "Vermogen, snelle meter",
         "counter": "Teller van het apparaat zelf (kWh)"
+      }
+    },
+    "solar_value": {
+      "options": {
+        "self_consumption": "Zelfconsumptie",
+        "cheap": "Goedkoop"
       }
     }
   },

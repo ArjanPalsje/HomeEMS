@@ -135,14 +135,17 @@ class BatteryPlan:
         return out
 
 
-def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float) -> float:
+def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False) -> float:
+    """What the grid exchange costs; with self-consumption (``s.solar_free``) the plan counts the sun exported at its
+    solar price (nothing), so it keeps the sun at home; ``real``: what it really costs, for the totals shown."""
     if grid_w >= 0:
         cost = grid_w * h / 1000 * s.import_price
         if grid_w > max_import:
             cost += (grid_w - max_import) * h / 1000 * OVERLOAD_PENALTY
         return cost
     exp = -grid_w
-    cost = -exp * h / 1000 * s.export_price
+    sun = 0.0 if real or not s.solar_free else min(exp, max(0.0, s.solar_w - s.load_w - s.fixed_load_w))
+    cost = -((exp - sun) * s.export_price + sun * s.solar_price) * h / 1000
     if exp > max_export:
         cost += (exp - max_export) * h / 1000 * OVERLOAD_PENALTY
     return cost
@@ -151,7 +154,7 @@ def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: 
 def baseline_cost(slots: Sequence[Slot], max_import: float, max_export: float) -> float:
     total = 0.0
     for s in slots:
-        total += _grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import, max_export)
+        total += _grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import, max_export, real=True)
     return total
 
 
@@ -188,7 +191,7 @@ def gated_slots(slots: Sequence[Slot], plan: BatteryPlan, b: BatterySpec) -> fro
             out.add(k)
         h = s.hours
         if d.battery_w > 0:
-            cost += (d.solar_charge_w * max(0.0, s.export_price) + d.grid_charge_w * max(0.0, s.import_price)) * h / 1000
+            cost += (d.solar_charge_w * max(0.0, s.solar_price) + d.grid_charge_w * max(0.0, s.import_price)) * h / 1000
             energy += d.battery_w * h / 1000
         elif d.battery_w < 0 and energy > 0:
             take = min(energy, -d.battery_w * h / 1000)
@@ -441,7 +444,7 @@ def _optimise(
         s, h, net, *_ = stage
         _, end, bw, sold = stage_cost(energy, stage, values[k + 1], sold)
         grid = net + bw
-        total += _grid_cost(grid, h, s, max_import_w, max_export_w)
+        total += _grid_cost(grid, h, s, max_import_w, max_export_w, real=True)
         surplus = max(0.0, -net)
         solar_charge = min(max(0.0, bw), surplus)
         grid_charge = max(0.0, bw - solar_charge)

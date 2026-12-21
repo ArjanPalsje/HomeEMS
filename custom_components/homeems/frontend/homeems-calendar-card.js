@@ -12,7 +12,7 @@
 const TEXT = {
   en: {
     title: 'Calendar', today: 'Today', week: 'Week', month: 'Month', prev: 'Previous', next: 'Next', add: 'New event',
-    more: '+{n} more', all_day: 'All day', none: 'No events', loading: 'Loading…', err_load: 'The calendar could not be read: {e}',
+    more: '+{n} more', all_day: 'All day', none: 'No events', next_none: 'Nothing planned', today_l: 'today', tomorrow_l: 'tomorrow', now_l: 'now', loading: 'Loading…', err_load: 'The calendar could not be read: {e}',
     no_cal: 'No calendar chosen: set one in the card (entity), or under the charger settings (Departures from a calendar).',
     gone: 'Calendar {e} does not exist (any more).', readonly: 'This calendar cannot be changed from Home Assistant (only read).',
     week_n: 'week {n}', add_on: 'Add an event on {d}', trip: 'HomeEMS charges the car for this event',
@@ -31,7 +31,7 @@ const TEXT = {
   },
   nl: {
     title: 'Agenda', today: 'Vandaag', week: 'Week', month: 'Maand', prev: 'Vorige', next: 'Volgende', add: 'Nieuwe afspraak',
-    more: '+{n} meer', all_day: 'Hele dag', none: 'Geen afspraken', loading: 'Laden…', err_load: 'De agenda kon niet worden gelezen: {e}',
+    more: '+{n} meer', all_day: 'Hele dag', none: 'Geen afspraken', next_none: 'Niets gepland', today_l: 'vandaag', tomorrow_l: 'morgen', now_l: 'nu', loading: 'Laden…', err_load: 'De agenda kon niet worden gelezen: {e}',
     no_cal: 'Geen agenda gekozen: stel er een in bij de kaart (entity) of bij de instellingen van de laadpaal (Vertrektijden uit een agenda).',
     gone: 'Agenda {e} bestaat niet (meer).', readonly: 'Deze agenda kan niet vanuit Home Assistant worden gewijzigd (alleen lezen).',
     week_n: 'week {n}', add_on: 'Afspraak toevoegen op {d}', trip: 'HomeEMS laadt de auto voor deze afspraak',
@@ -183,6 +183,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     try { localStorage.setItem('homeems-calendar-open', this._isOpen ? '1' : '0'); } catch (e) { /* private mode */ }
     this._scrolled = false;
     if (this._isOpen) { this._range = ''; this._load(); }
+    else this._loadNext();
     this._render();
   }
   set entity(v) { if (v !== (this._config || {}).entity) { this._config = Object.assign({}, this._config, { entity: v }); this._range = ''; if (this._hass) this._load(); } }
@@ -233,9 +234,33 @@ class HomeEMSCalendarCard extends HTMLElement {
     const weeks = Math.ceil((Math.round((dayStart(last) - a) / DAY_MS) + 1) / 7);
     return [a, addDays(a, weeks * 7)];
   }
+  // the first event not yet over, for the folded line (8 weeks ahead)
+  async _loadNext() {
+    const ent = this.entity;
+    if (!this._hass || !ent || !this._hass.states[ent]) return;
+    const now = new Date(), end = addDays(now, 56);
+    try {
+      const raw = await this._hass.callApi('GET', `calendars/${ent}?start=${encodeURIComponent(now.toISOString())}&end=${encodeURIComponent(end.toISOString())}`);
+      const evs = (raw || []).map(normalize).filter(e => e.e > now).sort((x, y) => x.s - y.s);
+      // an all-day event of today is no news once the day has begun: a timed one that is still coming goes first
+      this._next = evs.find(e => !(e.allDay && e.s <= now)) || evs[0] || null;
+    } catch (err) { this._next = undefined; }
+    if (!this.open) this._render();
+  }
+  _nextText(e) {
+    const now = new Date(), today = dayStart(now);
+    let day;
+    if (e.s <= now) day = this.t('now_l');
+    else if (sameDay(e.s, today)) day = this.t('today_l');
+    else if (sameDay(e.s, addDays(today, 1))) day = this.t('tomorrow_l');
+    else day = this._fmt(e.s, { weekday: 'short', day: 'numeric', month: 'short' });
+    const at = e.allDay || e.s <= now ? '' : ' ' + this._time(e.s);
+    return `${day}${at}`;
+  }
   async _load(quiet) {
     const ent = this.entity;
-    if (!this._hass || !ent || !this._hass.states[ent] || !this.open) { this._render(); return; }
+    if (!this.open) { this._loadNext(); this._render(); return; }
+    if (!this._hass || !ent || !this._hass.states[ent]) { this._render(); return; }
     const [a, b] = this.span, key = `${ent}|${a.getTime()}|${b.getTime()}`;
     if (key === this._range && !quiet) return;
     this._range = key;
@@ -306,6 +331,9 @@ class HomeEMSCalendarCard extends HTMLElement {
     root.innerHTML = `<style>${CSS}</style><ha-card>
       <div class="hdr">
         <button class="nm" data-act="toggle" aria-expanded="${this.open}"><span class="cal-ic" aria-hidden="true">${ICON_CAL}</span><span class="nmt">${esc(this._config.title || name)}</span><span class="chev${this.open ? ' up' : ''}" aria-hidden="true">${CHEV_R}</span></button>
+        ${!this.open && ent && st && this._next !== undefined ? (this._next
+          ? `<button class="nxt" data-act="nextev" title="${esc(this._tip(this._next))}"><span class="nxw">${esc(this._nextText(this._next))}</span>${this._isTrip(this._next) ? CAR : ''}<span class="nxs">${esc(this._next.summary)}</span></button>`
+          : `<span class="nxt none">${esc(this.t('next_none'))}</span>`) : ''}
         ${this.open && ent && st && this.can('create') ? `<button class="add" data-act="new" title="${esc(this.t('add'))}"><span aria-hidden="true">+</span><span class="lbl">${esc(this.t('add'))}</span></button>` : ''}
       </div>
       ${!this.open ? '' : `${ent && st ? `<div class="bar">
@@ -437,6 +465,7 @@ class HomeEMSCalendarCard extends HTMLElement {
       ev.stopPropagation();
       const [act, arg] = b.dataset.act.split('|');
       if (act === 'toggle') this._toggle();
+      else if (act === 'nextev') { if (this._next) this._open(this._next); }
       else if (act === 'prev') this._go(-1);
       else if (act === 'next') this._go(1);
       else if (act === 'today') this._go(0);
@@ -498,6 +527,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   async _changed() {
     this._range = '';
+    if (!this.open) this._loadNext();
     await this._load(true);
     try { await this._hass.callWS(Object.assign({ type: 'homeems/trips_refresh', calendar: this.entity }, this._config.entry_id ? { entry_id: this._config.entry_id } : {})); } catch (e) { /* HomeEMS reads it at its next round */ }
   }
@@ -516,6 +546,11 @@ const CSS = `
   .hdr{display:flex;align-items:center;gap:10px;margin-bottom:10px}
   .nm{flex:1;display:flex;align-items:center;gap:8px;font-size:1.05em;font-weight:600;color:var(--primary-text-color);min-width:0;border:0;background:none;padding:4px 0;text-align:left}
   .nmt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nxt{display:flex;align-items:center;gap:6px;min-width:0;max-width:60%;border:0;background:var(--secondary-background-color,rgba(127,127,127,.12));color:var(--primary-text-color);border-radius:999px;padding:4px 12px;font:inherit;font-size:.88em;cursor:pointer}
+  .nxt.none{background:none;color:var(--secondary-text-color);cursor:default}
+  .nxw{color:var(--secondary-text-color);white-space:nowrap;flex:none}
+  .nxs{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nxt svg{width:14px;height:14px;flex:none}
   .chev{display:flex;color:var(--secondary-text-color);transition:transform .2s} .chev.up{transform:rotate(90deg)}
   ha-card:has(.nm[aria-expanded=false]) .hdr{margin-bottom:0}
   @media (prefers-reduced-motion:reduce){.chev{transition:none}}

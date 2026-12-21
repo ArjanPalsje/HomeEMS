@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from ..const import DOMAIN
 
 URL_BASE = f"/{DOMAIN}_frontend"
-CARDS = ["homeems-ev-report-card.js", "homeems-calendar-card.js", "homeems-cards.js"]
+CARDS = ["homeems-ev-report-card.js", "homeems-calendar-card.js", "homeems-settings.js", "homeems-cards.js"]
 LOGO = "homeems-logo.png"  # shown in the dashboard header
 _REGISTERED = f"{DOMAIN}_frontend_registered"
 PANEL_URL = DOMAIN

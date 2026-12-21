@@ -414,8 +414,8 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
     """Cheapest slots before the deadline that deliver ``energy_kwh``.
 
     Per slot the charger can use what the connection leaves after the other
-    loads. Expected solar surplus is used first (valued at the export price
-    it would otherwise earn), then the cheapest grid slots; the last slot is
+    loads. Expected solar surplus is used first (valued at its solar price:
+    the export price it would otherwise earn, or free with self-consumption), then the cheapest grid slots; the last slot is
     filled partially. A charger cannot run below ``min_power_w``.
 
     The energy counted is what the commands deliver: the power (rounded to the
@@ -477,7 +477,7 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         other = s.load_w + s.fixed_load_w
         surplus = max(0.0, s.solar_w - other)
         if surplus >= req.min_power_w:
-            options.append((s.export_price, k, min(cap, surplus)))
+            options.append((s.solar_price, k, min(cap, surplus)))
             if not req.solar_only and cap > surplus and _under_cap(s, req):
                 options.append((s.import_price, k, cap - surplus))
         elif not req.solar_only and _under_cap(s, req):

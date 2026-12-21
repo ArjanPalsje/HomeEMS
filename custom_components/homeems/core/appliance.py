@@ -4,7 +4,7 @@ An appliance has a run profile (duration and energy, optionally a learned
 power curve). A *job* asks: finish before ``finish_by``, not before
 ``earliest_start``. :func:`best_start` evaluates candidate starts every
 ``step_s`` seconds (and on price-slot boundaries) and picks the lowest cost:
-energy covered by expected solar surplus is valued at the export price, the
+energy covered by expected solar surplus is valued at its solar price (the export price, or free), the
 rest at the import price. Starts that would exceed the grid connection are
 skipped.
 
@@ -93,7 +93,7 @@ def run_cost(slots: Sequence[Slot], profile: RunProfile, start: float, max_impor
         other = s.load_w + s.fixed_load_w
         surplus_w = max(0.0, s.solar_w - other)
         solar_kwh = min(kwh, surplus_w * ov / 3_600_000)
-        cost += solar_kwh * s.export_price + (kwh - solar_kwh) * s.import_price
+        cost += solar_kwh * s.solar_price + (kwh - solar_kwh) * s.import_price
         if other + p - s.solar_w > max_import_w + 1e-6:
             feasible = False
     if covered < profile.duration_s - 1:

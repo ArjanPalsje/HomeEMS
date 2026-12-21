@@ -28,10 +28,17 @@ class Slot:
     loads: dict[str, float] = field(default_factory=dict)
     expected_w: float | None = None  # the house use expected, without planning margin (for display)
     predicted: float | None = None  # a predicted import price (no known price yet); ``import_price`` adds caution
+    solar_free: bool = False  # self-consumption: own solar power counts as free in the plan (not as export missed)
 
     @property
     def hours(self) -> float:
         return (self.end - self.start) / HOUR
+
+    @property
+    def solar_price(self) -> float:
+        """What a kWh of own solar power costs a load in the plan: the export price it does not earn, or nothing
+        with self-consumption (a negative export price still counts: using the sun then saves paying to export)."""
+        return min(self.export_price, 0.0) if self.solar_free else self.export_price
 
 
 def floor_to(ts: float, step: float) -> float:

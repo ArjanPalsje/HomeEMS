@@ -1,0 +1,447 @@
+/*!
+ * homeems-settings — part of the HomeEMS integration for Home Assistant
+ * The settings of HomeEMS in its own app: the same forms as Settings › Devices & services › HomeEMS (the
+ * integration's own options and its devices), run through Home Assistant's own flows and drawn with its own
+ * form fields, so every check, entity picker and translation is the integration's. One tab per part.
+ * Opened from the gear in the HomeEMS panel; needs an administrator (Home Assistant's rule for settings).
+ */
+(() => {
+'use strict';
+
+const TEXT = {
+  en: {
+    title: 'Settings', general: 'General', devices: 'Devices', add: 'Add', add_t: 'Add a device', add_hint: 'Choose what to add. You can change everything later.',
+    save: 'Save', next: 'Next', reset: 'Undo changes', del: 'Remove', del_q: 'Remove {n}? Its settings are removed too; this cannot be undone.',
+    saved: 'Saved. HomeEMS goes on with the new settings.', added: 'Added.', removed: 'Removed.', loading: 'Loading…',
+    err: 'Something went wrong: {e}', leave_q: 'Your changes are not saved. Go on without saving?', admin: 'Only an administrator can change the settings.',
+    nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}', close: 'Back to HomeEMS',
+    t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels',
+  },
+  nl: {
+    title: 'Instellingen', general: 'Algemeen', devices: 'Apparaten', add: 'Toevoegen', add_t: 'Een apparaat toevoegen', add_hint: 'Kies wat je wilt toevoegen. Alles is later nog aan te passen.',
+    save: 'Opslaan', next: 'Volgende', reset: 'Wijzigingen ongedaan maken', del: 'Verwijderen', del_q: '{n} verwijderen? De instellingen ervan gaan ook weg; dit kan niet ongedaan worden gemaakt.',
+    saved: 'Opgeslagen. HomeEMS gaat verder met de nieuwe instellingen.', added: 'Toegevoegd.', removed: 'Verwijderd.', loading: 'Laden…',
+    err: 'Er ging iets mis: {e}', leave_q: 'Je wijzigingen zijn niet opgeslagen. Doorgaan zonder op te slaan?', admin: 'Alleen een beheerder kan de instellingen wijzigen.',
+    nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}', close: 'Terug naar HomeEMS',
+    t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen',
+  },
+};
+const DOMAIN = 'homeems';
+// the integration's own options, in the order of its menu
+const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'control', 'display'];
+const TYPES = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance'];
+// steps after which more follow (the button says Next)
+const MORE = new Set(['user', 'tariff_type', 'tariff_current', 'tariff_blocks']);
+const ICON = {
+  grid: 'M11 2h2v3h3l-1 4h-2v3h4l1 4h-5v6h-2v-6H6l1-4h4V9H9L8 5h3z',
+  meters: 'M12 4a9 9 0 0 0-9 9c0 2.4.9 4.6 2.5 6.2l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.7-2 5l1.4 1.4A9 9 0 0 0 12 4zm4.2 4.4-5 5a1.5 1.5 0 1 0 2.1 2.1l3.6-6.4z',
+  tariff_type: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15.9V19h-2v-1.1c-1.6-.3-3-1.3-3.1-3.1h1.9c.1 1 .8 1.7 2.2 1.7 1.5 0 1.9-.8 1.9-1.3 0-.7-.4-1.3-2.2-1.7-2.1-.5-3.5-1.4-3.5-3.1 0-1.5 1.2-2.5 2.8-2.8V6h2v1.1c1.7.4 2.5 1.7 2.6 3h-1.9c-.1-1-.6-1.6-2-1.6-1.3 0-2.1.6-2.1 1.4 0 .7.6 1.2 2.2 1.6 1.6.4 3.5 1.1 3.5 3.2 0 1.6-1.2 2.5-2.7 2.8z',
+  forecast: 'M3 17h2v-4H3zm4 0h2V9H7zm4 0h2v-6h-2zm4 0h2V5h-2zm4 0h2v-9h-2zM3 19h18v2H3z',
+  control: 'M3 17v2h6v-2zm0-12v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z',
+  display: 'M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18z',
+  solar: 'M3.5 13h17l-2 8h-13zm2.3 2-.8 4h3.2l.4-4zm4.8 0-.3 4h3.4l-.3-4zm4.8 0 .4 4H19l-.8-4zM11 1h2v3h-2zm7.4 2.2 1.4 1.4-2.1 2.1-1.4-1.4zM5.6 3.2 7.7 5.3 6.3 6.7 4.2 4.6zM12 6a4 4 0 0 1 4 4v1H8v-1a4 4 0 0 1 4-4z',
+  battery: 'M16 4h-2V2h-4v2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-3 14h-2v-3H9l4-7v4h2z',
+  ev_charger: 'M5 3h8a2 2 0 0 1 2 2v6h1a2 2 0 0 1 2 2v4a1 1 0 0 0 2 0V9l-2-2 1.4-1.4L22 8.2V17a3 3 0 0 1-6 0v-4h-1v8H3V5a2 2 0 0 1 2-2zm1 3v5h6V6zm3 7-2 4h2v3l2-4H9z',
+  vehicle: 'M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11a2 2 0 0 1 1.5 2v3.5a1 1 0 0 1-1 1H19a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0h-.5a1 1 0 0 1-1-1V13A2 2 0 0 1 5 11zm2.2-.2h9.6l-1.1-3a.8.8 0 0 0-.7-.5H9a.8.8 0 0 0-.7.5z',
+  appliance: 'M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM8 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4 16a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm-2.8-3.2a4 4 0 0 0 5.6 0z',
+  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
+
+// what the form starts with: the values the flow suggests or defaults (sections nested, as Home Assistant sends them back)
+function initialData(schema) {
+  const out = {};
+  for (const f of schema || []) {
+    if (f.type === 'expandable') { out[f.name] = initialData(f.schema); continue; }
+    const sv = f.description && f.description.suggested_value;
+    if (sv !== undefined && sv !== null) out[f.name] = sv;
+    else if (f.default !== undefined) out[f.name] = f.default;
+  }
+  return out;
+}
+// which section each field sits in (field names are unique within a form)
+function sectionsOf(schema) {
+  const m = {};
+  for (const f of schema || []) if (f.type === 'expandable') for (const g of f.schema || []) m[g.name] = f.name;
+  return m;
+}
+
+class HomeEMSSettings extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._subs = [];
+    this._sel = 'g:grid';
+    this._flow = null; // {kind: 'options'|'sub', type, sub, id, step, schema, data, start, errors, placeholders, last}
+    this._msg = null;
+  }
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    if (this._form) this._form.hass = h;
+    if (first) this._start();
+    else if (this._lang !== this.lang) { this._lang = this.lang; this._loc = null; this._loadText().then(() => this._render()); }
+  }
+  get hass() { return this._hass; }
+  set entryId(v) { this._entryId = v; }
+  connectedCallback() { if (this._hass && !this._busy && !this._flow) this._open(this._sel); }
+  disconnectedCallback() { this._abort(); }
+  get lang() {
+    const h = this._hass || {}, l = (h.locale && h.locale.language) || h.language || 'en';
+    return String(l).toLowerCase().startsWith('nl') ? 'nl' : 'en';
+  }
+  t(k, v) {
+    let s = (TEXT[this.lang] || TEXT.en)[k] ?? TEXT.en[k] ?? k;
+    if (v) for (const [a, b] of Object.entries(v)) s = s.split(`{${a}}`).join(String(b));
+    return s;
+  }
+  // a text of the integration (its translations), or '' when it has none
+  L(key, ph) {
+    if (!this._loc) return '';
+    const s = this._loc(`component.${DOMAIN}.${key}`, ph || {});
+    return s && !s.startsWith('component.') ? s : '';
+  }
+  get dirty() { return !!(this._flow && this._flow.schema && JSON.stringify(this._flow.data) !== this._flow.start); }
+
+  async _loadText() {
+    const h = this._hass;
+    if (!h || !h.loadBackendTranslation) { this._loc = h && h.localize; return; }
+    let loc = h.localize;
+    for (const cat of ['options', 'config_subentries', 'selector', 'config']) {
+      try { loc = (await h.loadBackendTranslation(cat, DOMAIN)) || loc; } catch (e) { /* the names show instead */ }
+    }
+    this._loc = loc;
+  }
+  async _start() {
+    this._lang = this.lang;
+    if (!this._hass.user || !this._hass.user.is_admin) { this._fatal = this.t('admin'); this._render(); return; }
+    this._busy = true; this._render();
+    try {
+      if (!this._entryId) {
+        const entries = await this._hass.callWS({ type: 'config_entries/get', domain: DOMAIN });
+        this._entryId = entries && entries[0] && entries[0].entry_id;
+      }
+      if (!this._entryId) { this._fatal = this.t('nohub'); this._busy = false; this._render(); return; }
+      await Promise.all([this._loadText(), this._loadSubs()]);
+    } catch (e) { this._fatal = this.t('err', { e: this._why(e) }); this._busy = false; this._render(); return; }
+    this._busy = false;
+    await this._open(this._sel);
+  }
+  async _loadSubs() {
+    const list = await this._hass.callWS({ type: 'config_entries/subentries/list', entry_id: this._entryId });
+    this._subs = (list || []).slice().sort((a, b) => TYPES.indexOf(a.subentry_type) - TYPES.indexOf(b.subentry_type) || String(a.title).localeCompare(String(b.title)));
+  }
+  _why(e) { return (e && (e.body && (e.body.message || e.body.error) || e.message || e.error)) || String(e); }
+  _api(method, path, body) { return this._hass.callApi(method, path, body); }
+  _base(f) { return f.kind === 'options' ? 'config/config_entries/options/flow' : 'config/config_entries/subentries/flow'; }
+
+  // leave the flow that is open (Home Assistant keeps it until it is finished or stopped)
+  _abort() {
+    const f = this._flow;
+    this._flow = null; this._form = null;
+    if (f && f.id && this._hass) this._api('DELETE', `${this._base(f)}/${f.id}`).catch(() => {});
+  }
+  _pick(sel) {
+    if (sel === this._sel && this._flow) return;
+    if (this.dirty && !window.confirm(this.t('leave_q'))) return;
+    this._msg = null;
+    this._open(sel);
+  }
+  async _open(sel) {
+    this._abort();
+    this._sel = sel;
+    if (sel === 'add') { this._render(); return; }
+    const [kind, arg, extra] = sel.split(':');
+    const flow = kind === 'g' ? { kind: 'options', target: arg } : kind === 'new' ? { kind: 'sub', type: arg } : { kind: 'sub', sub: arg, type: extra };
+    this._flow = flow;
+    this._busy = true; this._render();
+    try {
+      let r;
+      if (flow.kind === 'options') {
+        r = await this._api('POST', this._base(flow), { handler: this._entryId, show_advanced_options: true });
+        if (r.type === 'menu' && flow.target) { flow.id = r.flow_id; r = await this._api('POST', `${this._base(flow)}/${r.flow_id}`, { next_step_id: flow.target }); }
+      } else {
+        const body = { handler: [this._entryId, flow.type], show_advanced_options: true };
+        if (flow.sub) body.subentry_id = flow.sub;
+        r = await this._api('POST', this._base(flow), body);
+      }
+      if (this._flow !== flow) { this._api('DELETE', `${this._base(flow)}/${r.flow_id}`).catch(() => {}); return; } // picked another meanwhile
+      this._result(r);
+    } catch (e) {
+      if (this._flow !== flow) return;
+      this._flow = null;
+      this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) };
+    }
+    this._busy = false;
+    this._render();
+  }
+  _result(r) {
+    const f = this._flow;
+    f.id = r.flow_id || f.id;
+    if (r.type === 'form') {
+      Object.assign(f, { step: r.step_id, schema: r.data_schema || [], errors: r.errors || {}, placeholders: r.description_placeholders || {}, last: r.last_step });
+      if (!f.keep) { f.data = initialData(f.schema); f.start = JSON.stringify(f.data); }
+      f.keep = false;
+      this._form = null;
+      return;
+    }
+    if (r.type === 'menu') {
+      Object.assign(f, { step: r.step_id, schema: null, menu: r.menu_options || [], placeholders: r.description_placeholders || {} });
+      return;
+    }
+    // finished: saved (create_entry, or the update-and-abort of a device), or stopped
+    f.id = null;
+    const done = r.type === 'create_entry' || (r.type === 'abort' && /successful$/.test(r.reason || ''));
+    if (done) {
+      this._msg = { text: f.kind === 'sub' && !f.sub ? this.t('added') : this.t('saved') };
+      this._after(f);
+    } else {
+      const why = this.L(f.kind === 'options' ? `options.abort.${r.reason}` : `config_subentries.${f.type}.abort.${r.reason}`, r.description_placeholders) || r.reason;
+      this._msg = { bad: true, text: this.t('aborted', { r: why }) };
+      this._flow = null;
+    }
+  }
+  // after saving: the list of devices read again, and the same part opened again with what is saved now
+  async _after(f) {
+    const before = new Set(this._subs.map(s => s.subentry_id));
+    try { await this._loadSubs(); } catch (e) { /* the old list stays */ }
+    let sel = this._sel;
+    if (f.kind === 'sub' && !f.sub) {
+      const added = this._subs.find(s => !before.has(s.subentry_id));
+      sel = added ? `s:${added.subentry_id}:${added.subentry_type}` : 'add';
+    }
+    const msg = this._msg;
+    // the integration reloads with the new settings: a moment before the form is read again
+    setTimeout(async () => { if (this._sel === this._selAtSave) { await this._open(sel); this._msg = msg; this._render(); } }, 900);
+    this._selAtSave = this._sel;
+    this._flow = null;
+    this._render();
+  }
+  async _submit() {
+    const f = this._flow;
+    if (!f || !f.id || this._busy) return;
+    this._busy = true; this._msg = null; this._render();
+    try {
+      const r = await this._api('POST', `${this._base(f)}/${f.id}`, f.data || {});
+      if (this._flow !== f) return;
+      const same = r.type === 'form' && r.step_id === f.step;
+      f.keep = same; // errors on the same step: keep what was typed
+      this._result(r);
+      if (same && Object.keys(f.errors || {}).length) this._msg = null;
+    } catch (e) {
+      this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) };
+    }
+    this._busy = false;
+    this._render();
+    if (this._flow && this._flow.errors && Object.keys(this._flow.errors).length) {
+      const err = this.shadowRoot.querySelector('.form');
+      if (err) err.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  }
+  async _menu(step) {
+    const f = this._flow;
+    if (!f || !f.id) return;
+    this._busy = true; this._render();
+    try { this._result(await this._api('POST', `${this._base(f)}/${f.id}`, { next_step_id: step })); } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
+    this._busy = false; this._render();
+  }
+  async _delete() {
+    const f = this._flow, s = f && this._subs.find(x => x.subentry_id === f.sub);
+    if (!s || !window.confirm(this.t('del_q', { n: s.title }))) return;
+    this._busy = true; this._render();
+    try {
+      this._abort();
+      await this._hass.callWS({ type: 'config_entries/subentries/delete', entry_id: this._entryId, subentry_id: s.subentry_id });
+      await this._loadSubs();
+      this._busy = false;
+      await this._open('g:grid');
+      this._msg = { text: this.t('removed') };
+    } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; this._busy = false; }
+    this._render();
+  }
+
+  // the integration's texts for the open step
+  _prefix(f) { return f.kind === 'options' ? `options.step.${f.step}` : `config_subentries.${f.type}.step.${f.step}`; }
+  _typeName(type) { return this.L(`config_subentries.${type}.entry_type`) || this.t('t_' + type); }
+  _generalName(step) { return this.L(`options.step.init.menu_options.${step}`) || this.L(`options.step.${step}.title`) || step; }
+
+  _nav() {
+    const item = (sel, icon, label, sub) => `<button class="it${this._sel === sel || (sel !== 'add' && this._sel.startsWith(sel + ':')) ? ' on' : ''}" data-sel="${esc(sel)}">
+      <span class="ic">${svg(ICON[icon] || ICON.appliance)}</span><span class="nm">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+    const gen = GENERAL.map(s => item('g:' + s, s, this._generalName(s))).join('');
+    const devs = this._subs.map(s => item(`s:${s.subentry_id}:${s.subentry_type}`, s.subentry_type, s.title, this._typeName(s.subentry_type))).join('');
+    return `<nav class="side"><div class="grp">${esc(this.t('general'))}</div>${gen}
+      <div class="grp">${esc(this.t('devices'))}</div>${devs}${item('add', 'add', this.t('add'))}</nav>`;
+  }
+  _pane() {
+    if (this._sel === 'add') {
+      // one of each kind for solar and battery: not offered again once there
+      const one = new Set(['solar', 'battery']), have = new Set(this._subs.map(s => s.subentry_type));
+      return `<h2>${esc(this.t('add_t'))}</h2><p class="desc">${esc(this.t('add_hint'))}</p>
+        <div class="types">${TYPES.filter(t => !(one.has(t) && have.has(t))).map(t => `<button class="ty" data-sel="new:${t}"><span class="ic">${svg(ICON[t])}</span>${esc(this._typeName(t))}</button>`).join('')}</div>`;
+    }
+    const f = this._flow;
+    if (!f) return this._msg ? '' : `<p class="desc">${esc(this.t('loading'))}</p>`;
+    if (!f.step) return `<p class="desc">${esc(this.t('loading'))}</p>`;
+    const p = this._prefix(f), ph = f.placeholders;
+    const sub = f.sub && this._subs.find(s => s.subentry_id === f.sub);
+    const title = sub ? sub.title : (f.kind === 'options' ? (this.L(`${p}.title`) || this._generalName(f.step)) : (this.L(`${p}.title`) || this._typeName(f.type)));
+    const desc = this.L(`${p}.description`, ph);
+    let body;
+    if (f.menu && !f.schema) {
+      body = `<div class="types">${f.menu.map(o => `<button class="ty" data-menu="${esc(o)}">${esc(this.L(`${p}.menu_options.${o}`) || o)}</button>`).join('')}</div>`;
+    } else {
+      const next = f.last === false || (f.last == null && MORE.has(f.step));
+      body = `<div class="form"></div>
+        <div class="acts">
+          ${sub ? `<button class="btn del" data-act="del">${esc(this.t('del'))}</button>` : ''}
+          <span class="sp"></span>
+          <button class="btn ghost" data-act="reset"${this.dirty ? '' : ' disabled'}>${esc(this.t('reset'))}</button>
+          <button class="btn pri" data-act="save"${this._busy ? ' disabled' : ''}>${esc(this.t(next ? 'next' : 'save'))}</button>
+        </div>`;
+    }
+    return `<h2>${sub ? `<span class="ic">${svg(ICON[f.type] || ICON.appliance)}</span>` : ''}${esc(title)}${sub ? `<small>${esc(this._typeName(f.type))}</small>` : ''}</h2>
+      ${f.kind === 'options' && f.step !== f.target && f.step !== 'init' ? `<div class="stp">${esc(this.L(`${p}.title`) || f.step)}</div>` : ''}
+      ${desc ? `<div class="desc md"></div>` : ''}${body}`;
+  }
+  _render() {
+    const root = this.shadowRoot;
+    const keepScroll = root.querySelector('.pane') ? root.querySelector('.pane').scrollTop : 0;
+    const keepSide = root.querySelector('.side') ? root.querySelector('.side').scrollLeft : 0;
+    if (this._fatal) {
+      root.innerHTML = `<style>${CSS}</style><div class="wrap"><div class="card msg bad">${esc(this._fatal)}</div></div>`;
+      return;
+    }
+    root.innerHTML = `<style>${CSS}</style><div class="wrap">
+      <div class="lay">${this._nav()}<section class="card pane">
+        ${this._msg ? `<div class="msg${this._msg.bad ? ' bad' : ' ok'}" role="status">${esc(this._msg.text)}</div>` : ''}
+        ${this._busy ? '<div class="prog"><i></i></div>' : ''}
+        ${this._pane()}
+      </section></div></div>`;
+    root.querySelectorAll('[data-sel]').forEach(b => b.addEventListener('click', () => this._pick(b.dataset.sel)));
+    root.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', () => this._menu(b.dataset.menu)));
+    root.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+      const a = b.dataset.act;
+      if (a === 'save') this._submit();
+      else if (a === 'del') this._delete();
+      else if (a === 'reset') { const f = this._flow; if (f) { f.data = JSON.parse(f.start); this._form = null; this._render(); } }
+    }));
+    const f = this._flow;
+    const md = root.querySelector('.desc.md');
+    if (md && f) {
+      const text = this.L(`${this._prefix(f)}.description`, f.placeholders);
+      if (customElements.get('ha-markdown')) { const m = document.createElement('ha-markdown'); m.breaks = true; m.content = text; md.appendChild(m); }
+      else md.textContent = text;
+    }
+    const host = root.querySelector('.form');
+    if (host && f && f.schema) host.appendChild(this._makeForm(f));
+    const pane = root.querySelector('.pane');
+    if (pane) pane.scrollTop = keepScroll;
+    // narrow: the tabs scroll sideways; the chosen one stays in view
+    const side = root.querySelector('.side'), on = root.querySelector('.it.on');
+    if (side) {
+      side.scrollLeft = keepSide;
+      if (on && side.scrollWidth > side.clientWidth + 1) {
+        const l = on.offsetLeft - side.offsetLeft, r = l + on.offsetWidth;
+        if (l < side.scrollLeft || r > side.scrollLeft + side.clientWidth) side.scrollLeft = Math.max(0, l - (side.clientWidth - on.offsetWidth) / 2);
+      }
+    }
+  }
+  _makeForm(f) {
+    if (this._form && this._form._flow === f) { this._form.data = f.data; this._form.error = f.errors; return this._form; }
+    const form = document.createElement('ha-form');
+    const p = this._prefix(f), secs = sectionsOf(f.schema);
+    const errBase = f.kind === 'options' ? 'options.error' : `config_subentries.${f.type}.error`;
+    form._flow = f;
+    form.hass = this._hass;
+    form.schema = f.schema;
+    form.data = f.data;
+    form.error = f.errors;
+    form.disabled = false;
+    form.computeLabel = (s) => {
+      if (s.type === 'expandable') return this.L(`${p}.sections.${s.name}.name`) || s.name;
+      const sec = secs[s.name];
+      return (sec && this.L(`${p}.sections.${sec}.data.${s.name}`)) || this.L(`${p}.data.${s.name}`) || s.name;
+    };
+    form.computeHelper = (s) => {
+      if (s.type === 'expandable') return this.L(`${p}.sections.${s.name}.description`);
+      const sec = secs[s.name];
+      return (sec && this.L(`${p}.sections.${sec}.data_description.${s.name}`)) || this.L(`${p}.data_description.${s.name}`);
+    };
+    form.computeError = (err) => this.L(`${errBase}.${err}`, f.placeholders) || err;
+    form.localizeValue = (key) => this.L(`selector.${key}`);
+    form.addEventListener('value-changed', ev => {
+      f.data = ev.detail.value;
+      form.data = f.data;
+      const reset = this.shadowRoot.querySelector('[data-act=reset]');
+      if (reset) reset.disabled = !this.dirty;
+    });
+    this._form = form;
+    return form;
+  }
+}
+
+const CSS = `
+  :host{display:block}
+  .wrap{max-width:1200px;margin:0 auto}
+  .lay{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+  .card{background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,16px);
+    border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,rgba(127,127,127,.2)));box-shadow:var(--ha-card-box-shadow,none)}
+  .side{position:sticky;top:12px;display:flex;flex-direction:column;gap:2px;padding:8px;
+    background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,16px);
+    border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,rgba(127,127,127,.2)))}
+  .grp{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--secondary-text-color);padding:12px 10px 4px}
+  .grp:first-child{padding-top:4px}
+  .it{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:var(--primary-text-color);font:inherit;font-size:14.5px;
+    text-align:left;padding:8px 10px;border-radius:10px;cursor:pointer;min-height:40px}
+  .it:hover{background:var(--secondary-background-color,rgba(127,127,127,.1))}
+  .it.on{background:rgba(var(--rgb-primary-color,3,169,244),.14);color:var(--primary-color);font-weight:600}
+  .it .nm{display:flex;flex-direction:column;min-width:0}
+  .it .nm small{font-size:12px;font-weight:400;color:var(--secondary-text-color)}
+  .it .nm,.it .nm small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ic{display:inline-flex;flex:none}
+  .ic svg{width:20px;height:20px;fill:currentColor}
+  .it .ic{width:32px;height:32px;border-radius:9px;align-items:center;justify-content:center;background:var(--secondary-background-color,rgba(127,127,127,.12))}
+  .it.on .ic{background:rgba(var(--rgb-primary-color,3,169,244),.18)}
+  .pane{padding:20px 24px 24px;min-height:300px;position:relative}
+  h2{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:20px;font-weight:600;color:var(--primary-text-color);flex-wrap:wrap}
+  h2 small{font-size:13px;font-weight:500;color:var(--secondary-text-color);background:var(--secondary-background-color,rgba(127,127,127,.12));padding:2px 9px;border-radius:999px}
+  .stp{font-size:13px;font-weight:600;color:var(--primary-color);margin:-2px 0 6px}
+  .desc{color:var(--secondary-text-color);font-size:14px;line-height:1.5;margin:0 0 14px}
+  .form{margin-top:8px}
+  .acts{display:flex;align-items:center;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--divider-color,rgba(127,127,127,.2));flex-wrap:wrap}
+  .acts .sp{flex:1}
+  .btn{font:inherit;font-size:14px;font-weight:600;border-radius:999px;padding:9px 18px;cursor:pointer;border:0}
+  .btn.pri{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+  .btn.ghost{background:none;color:var(--primary-color)} .btn.ghost[disabled]{color:var(--disabled-text-color,#999);cursor:default}
+  .btn.del{background:none;color:var(--error-color,#db4437);padding-left:4px}
+  .btn[disabled]{opacity:.6;cursor:default}
+  .types{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:8px}
+  .ty{display:flex;align-items:center;gap:10px;font:inherit;font-size:14.5px;font-weight:600;color:var(--primary-text-color);text-align:left;
+    background:var(--secondary-background-color,rgba(127,127,127,.1));border:1px solid transparent;border-radius:12px;padding:14px;cursor:pointer}
+  .ty:hover{border-color:var(--primary-color)}
+  .ty .ic{color:var(--primary-color)}
+  .msg{border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:14px}
+  .msg.ok{background:rgba(52,199,89,.14);color:var(--primary-text-color)}
+  .msg.bad{background:rgba(219,68,55,.14);color:var(--primary-text-color)}
+  .wrap>.msg{margin:0}
+  .prog{position:absolute;left:0;right:0;top:0;height:3px;overflow:hidden;border-radius:16px 16px 0 0}
+  .prog i{position:absolute;inset:0;width:40%;background:var(--primary-color);animation:prog 1.1s ease-in-out infinite}
+  @keyframes prog{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+  @media (prefers-reduced-motion:reduce){.prog i{animation:none;width:100%;opacity:.5}}
+  @media (max-width:860px){
+    .lay{grid-template-columns:minmax(0,1fr);gap:12px}
+    .side{position:relative;top:0;flex-direction:row;overflow-x:auto;gap:6px;padding:6px;scrollbar-width:none}
+    .side::-webkit-scrollbar{display:none}
+    .grp{display:none}
+    .it{width:auto;flex:none;padding:6px 12px 6px 6px;min-height:36px;border-radius:999px}
+    .it .ic{width:26px;height:26px;border-radius:999px} .it .ic svg{width:16px;height:16px}
+    .it .nm small{display:none}
+    .pane{padding:16px}
+  }
+`;
+
+if (!customElements.get('homeems-settings')) customElements.define('homeems-settings', HomeEMSSettings);
+window.__homeemsSettings = { initialData, sectionsOf };
+})();

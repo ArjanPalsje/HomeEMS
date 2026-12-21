@@ -1211,9 +1211,12 @@
           "title": "Solar panels",
           "data": {
             "name": "Name",
-            "solar_power_entity": "Solar power"
+            "solar_power_entity": "Solar power",
+            "solar_value": "Solar power in the plan"
           },
-          "data_description": {},
+          "data_description": {
+            "solar_value": "Self-consumption: your own solar power counts as free, so the plan uses as much of it as it can at home (car, battery, appliances) and sends little to the grid. Cheap: solar power is worth what the grid pays for it, so the plan exports it when that pays more than using it and charges from the grid when the grid is cheaper."
+          },
           "sections": {
             "solar_forecast": {
               "name": "Solar forecast",
@@ -1493,6 +1496,12 @@
         "power": "Power, slow meter",
         "fast": "Power, fast meter",
         "counter": "The device's own counter (kWh)"
+      }
+    },
+    "solar_value": {
+      "options": {
+        "self_consumption": "Self-consumption",
+        "cheap": "Cheap"
       }
     }
   },

@@ -553,6 +553,19 @@ def ws_charger_trips(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     connection.send_result(msg["id"], {"saved": True})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/trips_refresh", vol.Optional("entry_id"): str,
+                                  vol.Optional("calendar"): str})
+@websocket_api.async_response
+async def ws_trips_refresh(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """An event changed in the calendar on the dashboard: read the chargers' calendars again now."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "HomeEMS is not loaded")
+        return
+    n = await rt.async_refresh_trips(msg.get("calendar"))
+    connection.send_result(msg["id"], {"chargers": n})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ev_notify", vol.Optional("entry_id"): str})
 @callback
 def ws_ev_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -624,5 +637,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ev_notify)
     websocket_api.async_register_command(hass, ws_notice_dismiss)
     websocket_api.async_register_command(hass, ws_charger_trips)
+    websocket_api.async_register_command(hass, ws_trips_refresh)
     websocket_api.async_register_command(hass, ws_ev_tag_people)
     websocket_api.async_register_command(hass, ws_ev_notify_prefs)

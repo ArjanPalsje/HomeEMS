@@ -4611,6 +4611,19 @@ class HomeEMSRuntime:
             "net": tot.get("cost", 0.0) - tot.get("rev", 0.0)}, until=end)
         self._schedule_save()
 
+    async def async_refresh_trips(self, calendar: str | None = None) -> int:
+        """Read the calendars again now (an event added, changed or removed on the dashboard): the plan follows at
+        once instead of at the next quarter-hour read. ``calendar``: only the chargers that follow it. The number
+        of chargers read again."""
+        n = 0
+        for ch in self.chargers.values():
+            if calendar is None or ch.conf.get(CONF_EV_CALENDAR) == calendar:
+                ch.trip_checked = 0.0
+                n += 1
+        if n:
+            await self._refresh_trips(time.time())
+        return n
+
     async def _refresh_trips(self, now: float) -> None:
         """Read the next departure from each charger's calendar (every 15 minutes, and when the last one passed)."""
         try:

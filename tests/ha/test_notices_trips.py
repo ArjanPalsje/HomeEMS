@@ -437,3 +437,34 @@ async def test_just_plugged_in_waits_for_the_tag_before_planning(hass: HomeAssis
     # no cars with a tag: nothing to wait for
     tesla.tag_entity = None
     assert not rt.identifying_car(ch, now)
+
+
+async def test_an_event_changed_on_the_dashboard_is_read_at_once(hass: HomeAssistant, freezer: FrozenDateTimeFactory,
+                                                                 hass_ws_client) -> None:
+    """The calendar card added or changed an event: homeems/trips_refresh reads the calendar now, not at the next
+    quarter-hour read; only the chargers that follow that calendar."""
+    from homeassistant.setup import async_setup_component
+
+    from test_init import _set_states
+
+    assert await async_setup_component(hass, "http", {})
+    e = _entry(hass, ev_calendar="calendar.trips", ev_calendar_lead_min=30)
+    # the sign-in tokens are made at the real time: keep the clock there
+    _set_states(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    start = dt_util.now() + timedelta(hours=5)
+    calls = async_mock_service(hass, "calendar", "get_events", supports_response=SupportsResponse.ONLY, response={
+        "calendar.trips": {"events": [{"start": start.isoformat(), "end": (start + timedelta(hours=1)).isoformat(),
+                                       "summary": "New from the card"}]}})
+    ch.trip_checked = time.time()  # read just now: the regular read would wait
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "homeems/trips_refresh", "calendar": "calendar.other"})
+    msg = await client.receive_json()
+    assert msg["success"] and msg["result"]["chargers"] == 0 and not calls
+    await client.send_json({"id": 2, "type": "homeems/trips_refresh", "calendar": "calendar.trips"})
+    msg = await client.receive_json()
+    assert msg["success"] and msg["result"]["chargers"] == 1
+    assert len(calls) == 1 and ch.trip and ch.trip["title"] == "New from the card"

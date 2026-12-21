@@ -3552,6 +3552,9 @@ const FLOW_CSS = `
   @keyframes breathe{0%,100%{opacity:.32}50%{opacity:.72}}
   @keyframes smoke{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.5}100%{transform:translate(9px,-26px) scale(2.4);opacity:0}}
   .smoke{animation:smoke 6s linear infinite;transform-box:fill-box;transform-origin:center}
+  .fogrow{animation:fogdrift 40s ease-in-out infinite alternate}
+  @keyframes fogdrift{from{transform:translateX(-18px)}to{transform:translateX(18px)}}
+  @media (prefers-reduced-motion:reduce){.fogrow{animation:none}}
   @media (prefers-reduced-motion:reduce){.smoke{animation:none;opacity:.3}}
   @media (prefers-reduced-motion:reduce){.breathe{animation:none;opacity:.5}}
   .flow .scene{border-radius:14px;overflow:hidden;background:#22262e} .flow .scene.day{background:#d3e8f8}
@@ -3685,9 +3688,26 @@ function weatherFront(wx, VB) {
     out.push(tracks(45, 0.05, 0, 5, 'stroke="#f2f5f9" stroke-width="1.1" opacity=".6"'));
   }
   if (i.fog) {
-    const c = wx.night ? '150,158,170' : '205,210,218';
-    for (const [y, hgt, a] of [[-118, 26, 0.18], [-74, 30, 0.26], [-34, 34, 0.32], [8, 36, 0.3], [48, 30, 0.22]])
-      out.push(`<rect x="${VB[0]}" y="${y}" width="${VB[2]}" height="${hgt}" fill="rgba(${c},${a})" style="filter:blur(6px)"/>`);
+    // low clouds: banks of soft puffs at a few heights, thicker near the ground, drifting slowly to and fro
+    // by day a little stronger (it lies over a light house) with a soft grey underside, so it reads as cloud
+    const c = wx.night ? '150,158,170' : '236,239,244', boost = wx.night ? 1 : 1.6;
+    const puff = (cx, cy, s, a) => {
+      let g = wx.night ? '' : `<ellipse cx="${cx.toFixed(1)}" cy="${(cy + 5 * s).toFixed(1)}" rx="${(32 * s).toFixed(1)}" ry="${(6 * s).toFixed(1)}" fill="rgba(110,120,135,${(a * 0.45).toFixed(2)})"/>`;
+      g += `<ellipse cx="${cx.toFixed(1)}" cy="${(cy + 2 * s).toFixed(1)}" rx="${(30 * s).toFixed(1)}" ry="${(7 * s).toFixed(1)}"/>`;
+      for (let n = 0; n < 4; n++) {
+        const dx = (n - 1.5) * 13 * s + (rnd() - 0.5) * 6 * s, r = (8 + rnd() * 6) * s * (n === 1 || n === 2 ? 1.25 : 1);
+        g += `<ellipse cx="${(cx + dx).toFixed(1)}" cy="${(cy - r * 0.35).toFixed(1)}" rx="${(r * 1.35).toFixed(1)}" ry="${r.toFixed(1)}"/>`;
+      }
+      return `<g fill="rgba(${c},${Math.min(0.6, a * boost).toFixed(2)})">${g}</g>`;
+    };
+    // [height, size, opacity, how many]: from high and thin to low and thick
+    const rows = [[-128, 0.8, 0.16, 4], [-86, 1.0, 0.2, 5], [-44, 1.15, 0.25, 5], [-2, 1.3, 0.3, 6], [42, 1.45, 0.32, 6]];
+    rows.forEach(([y, s, a, n], r) => {
+      const step = (VB[2] + 120) / n;
+      let row = '';
+      for (let k = 0; k < n; k++) row += puff(VB[0] - 60 + (k + 0.2 + rnd() * 0.6) * step, y + (rnd() - 0.5) * 14, s * (0.8 + rnd() * 0.4), a);
+      out.push(`<g class="fogrow" style="filter:blur(${(3 + r * 0.6).toFixed(1)}px);animation-duration:${36 + r * 9}s;animation-delay:-${(r * 7) % 30}s${r % 2 ? ';animation-direction:alternate-reverse' : ''}">${row}</g>`);
+    });
   }
   return out.join('');
 }
@@ -5200,7 +5220,7 @@ class HomeEMSPanel extends HTMLElement {
     if (this._ev && evIds !== this._evIds) { // a charger added or removed: build the cards again
       for (const el of this._ev) { el.remove(); this._cards = this._cards.filter(x => x !== el); }
       if (this._evReport) { this._evReport.remove(); this._cards = this._cards.filter(x => x !== this._evReport); }
-      this._ev = null; this._evReport = undefined; this._evWait = false;
+      this._ev = null; this._evReport = undefined; this._evWait = false; this._calKey = undefined; // the calendars again under them
     }
     this._evIds = evIds;
     if (hasEV && !this._ev) {
@@ -5213,6 +5233,24 @@ class HomeEMSPanel extends HTMLElement {
         pane.appendChild(el); this._cards.push(el); el.hass = this._hass; this._ev.push(el);
       }
     }
+    // the calendars the chargers follow: to look at and edit (week and month), above the reports
+    const cals = hasEV ? [...new Set(d.chargers.map(c => (c.trips_conf || {}).ev_calendar).filter(Boolean))] : [];
+    if (ok && cals.join(',') !== this._calKey && customElements.get('homeems-calendar-card')) {
+      for (const el of this._cals || []) { el.remove(); this._cards = this._cards.filter(x => x !== el); }
+      const pane = this.shadowRoot.getElementById('p-charging');
+      this._cals = cals.map(ent => {
+        const el = document.createElement('homeems-calendar-card');
+        el.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { entity: ent }));
+        pane.insertBefore(el, this._evReport || null); this._cards.push(el); el.hass = this._hass;
+        return el;
+      });
+      this._calKey = cals.join(',');
+    } else if (cals.length && !customElements.get('homeems-calendar-card') && !this._calWait && window.customElements.whenDefined) {
+      this._calWait = true;
+      customElements.whenDefined('homeems-calendar-card').then(() => this._update());
+    }
+    // the departure HomeEMS follows is marked in the calendar
+    for (const el of this._cals || []) el.trips = d.chargers.map(c => c.trip).filter(Boolean);
     // the charging reports under the chargers, also when their script loads later
     if (this._ev && !this._evReport && customElements.get('homeems-ev-report-card')) {
       const rep = document.createElement('homeems-ev-report-card');

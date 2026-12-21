@@ -148,11 +148,72 @@ function reportMock(period) {
   return { period, periods: ['2026-12', '2026-11', '2026'], data, has_solar: true, has_battery: true,
     net_metering: { end: '2027-01-01', days: 21, active: true, export_after: 0.07, export_cost: 0.0, by_law: true } };
 }
+// a calendar to edit (?cal): events in memory, repeating ones (daily / weekly with BYDAY) unfolded per range
+const cal = { events: [], uid: 1, exdates: {} };
+(() => {
+  const t = new Date(), d = (n, h, m) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + n, h, m);
+  cal.events.push({ uid: 'u' + cal.uid++, summary: 'Naar kantoor', location: 'Utrecht', description: '', s: d(1, 8, 0), e: d(1, 17, 0), rrule: 'FREQ=WEEKLY;BYDAY=MO,WE,TH' });
+  cal.events.push({ uid: 'u' + cal.uid++, summary: 'Tandarts', location: 'Amersfoort', description: 'Controle', s: d(2, 10, 30), e: d(2, 11, 15), rrule: '' });
+  cal.events.push({ uid: 'u' + cal.uid++, summary: 'Lunch', location: '', description: '', s: d(2, 11, 0), e: d(2, 12, 30), rrule: '' });
+  cal.events.push({ uid: 'u' + cal.uid++, summary: 'Weekend weg', location: 'Texel', description: '', s: d(4, 0, 0), e: d(6, 0, 0), allDay: true, rrule: '' });
+  cal.events.push({ uid: 'u' + cal.uid++, summary: 'Sport', location: 'Zwembad', description: '', s: d(0, 19, 0), e: d(0, 20, 0), rrule: 'FREQ=DAILY;COUNT=20' });
+})();
+const ymdL = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+function calRange(a, b) {
+  const out = [], days = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const api = (ev, s, e, rid) => ({ uid: ev.uid, recurrence_id: rid, rrule: ev.rrule || undefined, summary: ev.summary, description: ev.description, location: ev.location,
+    start: ev.allDay ? { date: ymdL(s) } : { dateTime: s.toISOString() }, end: ev.allDay ? { date: ymdL(e) } : { dateTime: e.toISOString() } });
+  for (const ev of cal.events) {
+    const len = ev.e - ev.s;
+    if (!ev.rrule) { if (ev.s < b && ev.e > a) out.push(api(ev, ev.s, ev.e, undefined)); continue; }
+    const by = (ev.rrule.match(/BYDAY=([A-Z,]+)/) || [])[1], cnt = Number((ev.rrule.match(/COUNT=(\d+)/) || [])[1]) || 1e9;
+    const un = (ev.rrule.match(/UNTIL=(\d{8})/) || [])[1], until = un ? new Date(+un.slice(0, 4), +un.slice(4, 6) - 1, +un.slice(6, 8), 23, 59) : null;
+    let n = 0;
+    for (let k = 0; k < 800 && n < cnt; k++) {
+      const s = new Date(ev.s.getFullYear(), ev.s.getMonth(), ev.s.getDate() + k, ev.s.getHours(), ev.s.getMinutes());
+      if (until && s > until) break;
+      const weekly = /WEEKLY/.test(ev.rrule), ok = !weekly || (by ? by.split(',').includes(days[s.getDay()]) : s.getDay() === ev.s.getDay());
+      if (!ok) continue;
+      n++;
+      const rid = ymdL(s).replace(/-/g, '');
+      if ((cal.exdates[ev.uid] || []).includes(rid)) continue;
+      const e = new Date(s.getTime() + len);
+      if (s < b && e > a) out.push(api(ev, s, e, rid));
+    }
+  }
+  return out;
+}
+function calWS(msg) {
+  window.calCalls = (window.calCalls || []).concat([msg]);
+  const ev = msg.event, parse = (v, all) => all ? new Date(v + 'T00:00') : new Date(v);
+  const mk = e => ({ summary: e.summary, description: e.description || '', location: e.location || '', allDay: e.dtstart.length === 10,
+    s: parse(e.dtstart, e.dtstart.length === 10), e: parse(e.dtend, e.dtend.length === 10), rrule: e.rrule || '' });
+  if (msg.type === 'calendar/event/create') { cal.events.push(Object.assign({ uid: 'u' + cal.uid++ }, mk(ev))); return null; }
+  const i = cal.events.findIndex(x => x.uid === msg.uid);
+  if (i < 0) throw { code: 'not_found', message: 'No such event' };
+  if (msg.type === 'calendar/event/delete') {
+    if (msg.recurrence_id && !msg.recurrence_range) (cal.exdates[msg.uid] = cal.exdates[msg.uid] || []).push(msg.recurrence_id);
+    else cal.events.splice(i, 1);
+    return null;
+  }
+  if (msg.type === 'calendar/event/update') {
+    if (msg.recurrence_id && !msg.recurrence_range) { (cal.exdates[msg.uid] = cal.exdates[msg.uid] || []).push(msg.recurrence_id); cal.events.push(Object.assign({ uid: 'u' + cal.uid++ }, mk(Object.assign({}, ev, { rrule: '' })))); }
+    else cal.events[i] = Object.assign({ uid: msg.uid }, mk(ev));
+    return null;
+  }
+}
 const hass = {
+  callApi: async (method, path) => {
+    const m = path.match(/^calendars\/([^?]+)\?start=([^&]+)&end=(.+)$/);
+    if (!m) throw new Error('unknown api ' + path);
+    return calRange(new Date(decodeURIComponent(m[2])), new Date(decodeURIComponent(m[3])));
+  },
   language: 'en', locale: { language: 'en' }, config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: 'EUR' },
   themes: { darkMode: false }, states: {}, entities: {},
   fetchWithAuth: async url => { window.lastDownload = url; return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' })); },
   callWS: async msg => { if (msg.type === 'homeems/report') return reportMock(msg.period);
+    if (msg.type.startsWith('calendar/event/')) return calWS(msg);
+    if (msg.type === 'homeems/trips_refresh') { window.tripsRefresh = (window.tripsRefresh || 0) + 1; return { chargers: 1 }; }
     if (msg.type === 'homeems/response_test') {
       const x = plan.response[msg.device];
       if (msg.action === 'start') { if (msg.device === 'ev1') { const e = new Error('not_connected'); e.code = 'not_connected'; throw e; } x.running = { state: 'running', step: 1, steps: 4, label: 'charge', results: [], summary: {} }; }
@@ -198,6 +259,11 @@ const hass = {
 };
 const cards = [];
 const add = (tag, cfg, where) => { const el = document.createElement(tag); el.setConfig(cfg); document.getElementById(where).appendChild(el); el.hass = hass; cards.push(el); };
+if (location.search.includes('cal')) {
+  hass.states['calendar.trips'] = { entity_id: 'calendar.trips', state: 'off', attributes: { friendly_name: 'Laadplanning auto', supported_features: location.search.includes('calro') ? 0 : 7 } };
+  plan.chargers[0].trips_conf = Object.assign({}, plan.chargers[0].trips_conf, { ev_calendar: 'calendar.trips' });
+  const c = document.createElement('script'); c.src = '../../custom_components/homeems/frontend/homeems-calendar-card.js?v=' + Date.now(); document.head.appendChild(c);
+}
 const s = document.createElement('script');
 s.src = '../../custom_components/homeems/frontend/homeems-cards.js';
 s.onload = () => {

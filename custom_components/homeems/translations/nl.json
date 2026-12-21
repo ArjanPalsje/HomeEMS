@@ -718,6 +718,7 @@
                 "ev_calendar_filter": "Alleen afspraken met dit woord",
                 "ev_calendar_lead_min": "Vertrekken voor de afspraak",
                 "ev_calendar_distance": "Laden voor de afstand naar de locatie",
+                "ev_calendar_route": "Alle afspraken van die dag als één rit",
                 "ev_calendar_geocode": "Ik geef toestemming: adressen opzoeken bij OpenStreetMap",
                 "ev_trip_reserve_km": "Reserve bij terugkomst",
                 "ev_consumption": "Verbruik (tot het geleerd is)"
@@ -730,6 +731,7 @@
                 "ev_calendar_filter": "Optioneel. Alleen afspraken met dit woord in de titel of omschrijving (bijvoorbeeld \"auto\"). Leeg: elke afspraak met een tijd.",
                 "ev_calendar_lead_min": "Het vertrek is zoveel eerder dan het begin van de afspraak.",
                 "ev_calendar_distance": "Uit (standaard): geladen tot het doel. Aan: heeft de afspraak een locatie, dan berekent HomeEMS de afstand heen en terug (hemelsbreed × 1,3) en laadt minstens wat daarvoor nodig is plus de reserve. Een locatie is de naam van een zone, coördinaten (52.1, 5.1) of een adres (alleen met het opzoeken hieronder).",
+                "ev_calendar_route": "Uit (standaard): alleen de eerstvolgende afspraak telt, heen en terug. Aan: staan er die dag meer afspraken met een tijd, dan rekent HomeEMS de rit thuis → eerste afspraak → volgende afspraak → … → thuis, en laadt voor die hele afstand. De afstand tussen de afspraken staat op het tabblad Laadpaal. Een afspraak zonder bekende locatie wordt overgeslagen: de auto blijft waar hij was.",
                 "ev_calendar_geocode": "Uit (standaard). Aanvinken is je toestemming: om de locatie van een afspraak die geen zone en geen coördinaten is om te zetten naar een plaats, stuurt HomeEMS die locatietekst (bijv. 'Stationsplein 1, Utrecht') naar OpenStreetMap (nominatim.openstreetmap.org), één keer per adres. Verder gaat er niets heen: niet je thuisadres, niet de titel of tijd van de afspraak. De gevonden plaatsen blijven in Home Assistant; vink uit om de toestemming in te trekken, dan worden ze gewist. Zonder toestemming worden alleen zones uit Home Assistant en coördinaten herkend; de afstand wordt altijd in Home Assistant zelf berekend.",
                 "ev_trip_reserve_km": "Wat er na de rit nog in de accu moet zitten.",
                 "ev_consumption": "Gebruikt voor de afstand zolang de actieradius van de auto HomeEMS nog niet geleerd heeft hoe ver een procent komt."

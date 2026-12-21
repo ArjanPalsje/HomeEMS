@@ -30,6 +30,7 @@ const TEXT = {
     repeats: 'Repeats', where: 'Location', what: 'Description',
     clip: 'Copying “{s}”: click a day or time to put a copy there.', clip_day: 'Copying “{s}”: tap a day (+) to put a copy there.', clip_x: 'Stop', copied: 'Copied to {d}',
     copy_how: 'Drag to move · double-click: a copy 2 hours later · Alt-drag: copy · right-click or hold: copy to other days',
+    leg: '{km} km from the place before', leg_s: '{km} km', leg_home: '{km} km back home',
     copy: 'Copy', copy_t: 'Copy this event to another day', t_copy: 'Copy event', copy_hint: 'A copy: pick the new date (and time), then save. The original stays as it is.',
   },
   nl: {
@@ -52,6 +53,7 @@ const TEXT = {
     repeats: 'Herhaalt', where: 'Locatie', what: 'Beschrijving',
     clip: 'Kopie van “{s}”: klik op een dag of tijd om er een kopie te zetten.', clip_day: 'Kopie van “{s}”: tik op een dag (+) om er een kopie te zetten.', clip_x: 'Stoppen', copied: 'Gekopieerd naar {d}',
     copy_how: 'Slepen: verplaatsen · dubbelklik: kopie 2 uur later · Alt+slepen: kopiëren · rechtsklik of vasthouden: kopiëren naar andere dagen',
+    leg: '{km} km vanaf de vorige plek', leg_s: '{km} km', leg_home: '{km} km terug naar huis',
     copy: 'Kopiëren', copy_t: 'Deze afspraak naar een andere dag kopiëren', t_copy: 'Afspraak kopiëren', copy_hint: 'Een kopie: kies de nieuwe datum (en tijd) en sla op. Het origineel blijft zoals het is.',
   },
 };
@@ -307,7 +309,24 @@ class HomeEMSCalendarCard extends HTMLElement {
   _on(day) { const a = dayStart(day), b = addDays(a, 1); return this._events.filter(e => e.s < b && e.e > a); }
   _isTrip(e) {
     return (this.trips || []).some(t => t && (t.start || t.at) && Math.abs(new Date(t.start || t.at).getTime() - e.s.getTime()) < 60000
-      && (!t.title || t.title === e.summary));
+      && (!t.title || t.title === e.summary)) || !!this._leg(e);
+  }
+  // an event in the trip of that day (all events as one trip): its distance from the place before, and for the last
+  // one the way back home
+  _leg(e) {
+    for (const t of this.trips || []) {
+      const st = t && t.stops;
+      if (!st || st.length < 2) continue;
+      const i = st.findIndex(x => x.start && Math.abs(new Date(x.start).getTime() - e.s.getTime()) < 60000 && (!x.title || x.title === e.summary));
+      if (i >= 0) return { km: st[i].km, back: i === st.length - 1 ? t.back_km : null };
+    }
+    return null;
+  }
+  _legText(e, short) {
+    const l = this._leg(e);
+    if (!l || (l.km == null && l.back == null)) return '';
+    const n = v => new Intl.NumberFormat(this.lang === 'nl' ? 'nl-NL' : 'en', { maximumFractionDigits: 1 }).format(v);
+    return [l.km != null ? this.t(short ? 'leg_s' : 'leg', { km: n(l.km) }) : '', l.back != null ? this.t('leg_home', { km: n(l.back) }) : ''].filter(Boolean).join(' · ');
   }
   _fmt(d, o) { return new Intl.DateTimeFormat(this.lang === 'nl' ? 'nl-NL' : (this._hass && this._hass.locale && this._hass.locale.language) || 'en', o).format(d); }
   _time(d) { return this._fmt(d, { hour: '2-digit', minute: '2-digit' }); }
@@ -386,7 +405,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   _tip(e, how) {
     const when = e.allDay ? this.t('all_day') : `${this._time(e.s)} – ${this._time(e.e)}`;
-    return [e.summary, when, e.location].filter(Boolean).join(' · ') + (how && (this.can('create') || this.can('update')) ? '\n' + this.t('copy_how') : '');
+    return [e.summary, when, e.location, this._legText(e)].filter(Boolean).join(' · ') + (how && (this.can('create') || this.can('update')) ? '\n' + this.t('copy_how') : '');
   }
   _clipOf(e) {
     return { summary: e.summary, description: e.description || '', location: e.location || '', s: new Date(e.s), e: new Date(e.e), allDay: !!e.allDay };
@@ -473,7 +492,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   _row(e, day) {
     const when = e.allDay ? this.t('all_day') : `${sameDay(e.s, day) || e.s >= dayStart(day) ? this._time(e.s) : '…'} – ${sameDay(e.e, day) ? this._time(e.e) : '…'}`;
     return `<button class="row" data-ev="${this._events.indexOf(e)}"><span class="bar1${this._isTrip(e) ? ' tr' : ''}"></span>
-      <span class="rw"><span class="rt">${esc(when)}</span><span class="rs">${this._isTrip(e) ? CAR : ''}${esc(e.summary)}</span>${e.location ? `<span class="rl">${esc(e.location)}</span>` : ''}</span></button>`;
+      <span class="rw"><span class="rt">${esc(when)}</span><span class="rs">${this._isTrip(e) ? CAR : ''}${esc(e.summary)}</span>${e.location ? `<span class="rl">${esc(e.location)}</span>` : ''}${this._legText(e) ? `<span class="rl km">${CAR}${esc(this._legText(e))}</span>` : ''}</span></button>`;
   }
   _weekList() {
     const [a] = this.span, today = new Date();
@@ -517,7 +536,7 @@ class HomeEMSCalendarCard extends HTMLElement {
         const w = 100 / gr.n, short = hgt < HOUR_H * 0.9;
         return `<button class="blk${this._isTrip(g.e) ? ' tr' : ''}${short ? ' short' : ''}" data-ev="${this._events.indexOf(g.e)}" title="${esc(this._tip(g.e, true))}"
           style="top:${top.toFixed(1)}px;height:${hgt.toFixed(1)}px;left:calc(${(g.lane * w).toFixed(3)}% + 2px);width:calc(${(w * span).toFixed(3)}% - 4px)">
-          <span class="bs">${this._isTrip(g.e) ? CAR : ''}${esc(g.e.summary)}</span><span class="bt">${esc(this._time(g.e.s))}${short ? '' : ' – ' + esc(this._time(g.e.e))}</span>${!short && g.e.location ? `<span class="bt">${esc(g.e.location)}</span>` : ''}</button>`;
+          <span class="bs">${this._isTrip(g.e) ? CAR : ''}${esc(g.e.summary)}</span><span class="bt">${esc(this._time(g.e.s))}${short ? '' : ' – ' + esc(this._time(g.e.e))}</span>${!short && g.e.location ? `<span class="bt">${esc(g.e.location)}</span>` : ''}${!short && this._legText(g.e, true) ? `<span class="bt km">${CAR}${esc(this._legText(g.e, true))}</span>` : ''}</button>`;
       })).join('');
       const nowLine = sameDay(d, today) ? `<div class="nowl" style="top:${((today - ds) / 3600000 * HOUR_H).toFixed(1)}px"></div>` : '';
       return `<div class="col${sameDay(d, today) ? ' now' : ''}" data-slot="${ymd(d)}">${blocks}${nowLine}</div>`;
@@ -794,6 +813,8 @@ const CSS = `
   .blk.short{flex-direction:row;gap:5px;align-items:center}
   .bs{font-weight:600;display:flex;align-items:center;gap:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .bt{color:var(--secondary-text-color);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bt.km,.rl.km{display:flex;align-items:center;gap:4px;color:var(--success-color,#2e7d32);font-weight:500}
+  .bt.km svg,.rl.km svg{flex:none}
   .blk.ghost{opacity:.8;z-index:4;pointer-events:none;outline:2px dashed var(--primary-color);outline-offset:-1px}
   .blk.moving{opacity:.35} .blk.picked{box-shadow:0 0 0 2px var(--primary-color),0 4px 14px rgba(0,0,0,.25);z-index:3}
   .blk{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

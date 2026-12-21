@@ -365,6 +365,8 @@ CONF_EV_CALENDAR_URL = "ev_calendar_url"
 CONF_EV_CALENDAR_LEAD_MIN = "ev_calendar_lead_min"
 # the event's location: the distance (a zone, coordinates, or an address looked up) sets how much charge the trip needs
 CONF_EV_CALENDAR_DISTANCE = "ev_calendar_distance"
+# the distance of all the events of that day as one trip: home, each event in turn, home again
+CONF_EV_CALENDAR_ROUTE = "ev_calendar_route"
 CONF_EV_CALENDAR_GEOCODE = "ev_calendar_geocode"  # look an address up at OpenStreetMap (sends the location there)
 # when the user gave that consent on the dashboard (ISO time); switching the lookup on there needs it, off removes it
 CONF_EV_CALENDAR_GEOCODE_CONSENT = "ev_calendar_geocode_consent"
@@ -373,7 +375,8 @@ CONF_EV_CONSUMPTION = "ev_consumption"  # kWh per 100 km, while the car's range 
 # the charger's settings that can also be changed on the charger tab of the dashboard (reminders and trips)
 TRIP_KEYS = (CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
              CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN,
-             CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION)
+             CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM,
+             CONF_EV_CONSUMPTION)
 
 # ---------------------------------------------------------------- appliance subentry
 CONF_ACTUATOR = "actuator"
@@ -590,6 +593,7 @@ DEFAULTS: dict[str, object] = {
     CONF_EV_PLUG_REMINDER_TIME: "21:00:00",
     CONF_EV_CALENDAR_LEAD_MIN: 15.0,
     CONF_EV_CALENDAR_DISTANCE: False,
+    CONF_EV_CALENDAR_ROUTE: False,
     CONF_EV_CALENDAR_GEOCODE: False,
     CONF_EV_TRIP_RESERVE_KM: 30.0,
     CONF_EV_CONSUMPTION: 18.0,

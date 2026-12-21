@@ -105,3 +105,31 @@ def test_notices_come_go_and_stay_dismissed() -> None:
     again.restore(b.to_dict())
     assert [n["id"] for n in again.active(1000.0)] == [n["id"] for n in b.active(1000.0)]
     assert again.items["negative_now"]["dismissed"]
+
+
+def test_the_events_of_one_day_as_one_trip():
+    """Home → each event of that day in turn → home: the distance of each part; an event without a known place is
+    skipped (the car stays where it was); a whole-day event, one of another day and one without the word are no stop."""
+    from core.trips import day_stops, route_km
+
+    day0 = 1_800_000_000.0
+    ev = lambda h, title, loc="", desc="": {"start": _iso(day0 + h * 3600), "summary": title, "location": loc, "description": desc}
+    events = [ev(13, "Client B", "52.5, 5.0"), ev(9, "Client A", "52.2, 5.0"), ev(11, "Lunch"),
+              {"start": "2027-01-15", "summary": "Holiday"}, ev(30, "Tomorrow", "53, 5"), ev(15, "Private", "52.1, 5.0")]
+    stops = day_stops(events, day0 + 9 * 3600, day0 + 24 * 3600)
+    assert [s["title"] for s in stops] == ["Client A", "Lunch", "Client B", "Private"]
+    assert [s["title"] for s in day_stops(events, day0 + 9 * 3600, day0 + 24 * 3600, "client")] == ["Client A", "Client B"]
+    home = (52.0, 5.0)
+    legs, back, total = route_km(home, [(52.2, 5.0), None, (52.5, 5.0)])
+    assert legs[0] == pytest.approx(road_km(home, (52.2, 5.0))) and legs[1] is None
+    assert legs[2] == pytest.approx(road_km((52.2, 5.0), (52.5, 5.0)))  # from client A, not from home
+    assert back == pytest.approx(road_km((52.5, 5.0), home))
+    assert total == pytest.approx(legs[0] + legs[2] + back)
+    # one event: there and back, as before
+    _, back1, total1 = route_km(home, [(52.5, 5.0)])
+    assert total1 == pytest.approx(2 * road_km(home, (52.5, 5.0)))
+
+
+def _iso(ts: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat()

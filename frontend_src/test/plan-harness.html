@@ -134,6 +134,36 @@ const plan = {
 };
 // ?lag=1: the plan started a while ago and the last measurements are not in yet (as in Home Assistant)
 if (location.search.includes("lag")) plan.now += 40 * 60000;
+// ?notices: a few notifications for the bell
+if (location.search.includes('notices')) {
+  const t0 = Date.now();
+  plan.notices = [
+    { id: 'n1', kind: 'negative_soon', level: 'info', since: t0 - 25 * 60000, params: { start: new Date(t0 + 20 * 3600e3).toISOString(), end: new Date(t0 + 23 * 3600e3).toISOString(), import: -0.03, export: -0.12, limit: true, cars: ['Car'] } },
+    { id: 'n2', kind: 'plug', level: 'warning', since: t0 - 70 * 60000, params: { charger: 'Driveway', at: Math.round(t0 / 1000) + 15 * 3600, kwh: 25.2, trip: 'Client visit Utrecht' } },
+    { id: 'n3', kind: 'trip', level: 'info', since: t0 - 3 * 3600e3, params: { charger: 'Driveway', title: 'Client visit Utrecht', at: Math.round(t0 / 1000) + 18 * 3600, km: 120, soc: 72 } },
+    { id: 'n4', kind: 'month', level: 'info', since: t0 - 20 * 86400e3, params: { period: '2026-11', tsav: 31.4, sav: 18.2, ssav: 9.9, evsav: 3.3, net: 41.7 } },
+  ];
+}
+// the day in review (History): totals, per hour and per device, made up
+function dayMock(day) {
+  const h24 = f => Array.from({ length: 24 }, (_, h) => Math.max(0, +f(h).toFixed(3)));
+  const sol = h24(h => h > 7 && h < 17 ? 1.9 * Math.sin((h - 7) / 10 * Math.PI) : 0);
+  const car = h24(h => h >= 1 && h < 5 ? 7.2 : 0);
+  const use = h24((h) => 0.35 + (h >= 7 && h < 9 ? 0.6 : 0) + (h >= 17 && h < 21 ? 0.9 : 0) + (h === 12 ? 1.2 : 0) + car[h]);
+  const bin = h24(h => (h >= 2 && h < 5 ? 2.2 : 0) + (h > 10 && h < 14 ? 0.5 : 0));
+  const bout = h24(h => h >= 17 && h < 21 ? 0.85 : 0);
+  const imp = h24(h => use[h] + bin[h] - sol[h] - bout[h]);
+  const exp = h24(h => sol[h] + bout[h] - use[h] - bin[h]);
+  const sum = a => +a.reduce((x, y) => x + y, 0).toFixed(2);
+  const hp = h24(h => h < 7 || h > 21 ? 0.25 : 0.15), wm = h24(h => h === 12 ? 1.1 : 0);
+  const S = sum(sol), U = sum(use), I = sum(imp), E = sum(exp);
+  return { source: 'history', has_solar: true, has_battery: true,
+    devices: [{ id: 'ev1', kind: 'charger', name: 'Car' }, { id: 'hp1', kind: 'heating', name: 'Heat pump' }, { id: 'app2', kind: 'appliance', name: 'Washing machine' }, { id: 'mon1', kind: 'monitor', name: 'Fridge' }],
+    data: { t: 86400, sol: S, use: U, imp: I, exp: E, bin: sum(bin), bout: sum(bout), cost: +(I * 0.27).toFixed(2), rev: +(E * 0.07).toFixed(2),
+      net_cost: +(I * 0.27 - E * 0.07).toFixed(2), avg_imp: 0.27, tsav: 2.41, sav: 1.36, ssav: 1.05, self_use: 0.81, self_suff: 0.46,
+      dev: { ev1: sum(car), hp1: sum(hp), app2: sum(wm), mon1: 1.1 }, coverage: { measured: 1 },
+      hours: { sol, use, imp, exp, bin, bout, dev: { ev1: car, hp1: hp, app2: wm } } } };
+}
 function reportMock(period) {
   period = period || '2026-12';
   const month = period.length === 7, y = +period.slice(0, 4), m = month ? +period.slice(5) : 0;
@@ -212,6 +242,7 @@ const hass = {
   themes: { darkMode: false }, states: {}, entities: {},
   fetchWithAuth: async url => { window.lastDownload = url; return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' })); },
   callWS: async msg => { if (msg.type === 'homeems/report') return reportMock(msg.period);
+    if (msg.type === 'homeems/day') return dayMock(msg.day);
     if (msg.type.startsWith('calendar/event/')) return calWS(msg);
     if (msg.type === 'homeems/trips_refresh') { window.tripsRefresh = (window.tripsRefresh || 0) + 1; return { chargers: 1 }; }
     if (msg.type === 'homeems/response_test') {
@@ -261,7 +292,16 @@ const cards = [];
 const add = (tag, cfg, where) => { const el = document.createElement(tag); el.setConfig(cfg); document.getElementById(where).appendChild(el); el.hass = hass; cards.push(el); };
 if (location.search.includes('cal')) {
   hass.states['calendar.trips'] = { entity_id: 'calendar.trips', state: 'off', attributes: { friendly_name: 'Laadplanning auto', supported_features: location.search.includes('calro') ? 0 : 7 } };
-  plan.chargers[0].trips_conf = Object.assign({}, plan.chargers[0].trips_conf, { ev_calendar: 'calendar.trips' });
+  plan.chargers[0].trips_conf = Object.assign({}, plan.chargers[0].trips_conf, { ev_calendar: 'calendar.trips', ev_calendar_distance: true, ev_calendar_route: true, ev_calendar_lead_min: 30, ev_trip_reserve_km: 20 });
+  // the events of the day after tomorrow as one trip (?cal): home → office → dentist → lunch (no place) → pool → home
+  const t2 = new Date(), dd = (h, m) => new Date(t2.getFullYear(), t2.getMonth(), t2.getDate() + 2, h, m).getTime();
+  Object.assign(plan.chargers[0], { has_calendar: true, goal_source: 'calendar', goal_soc: 74, trip: { at: dd(7, 30), start: dd(8, 0), title: 'Naar kantoor',
+    location: 'Utrecht', km: 131.4, found: true, applies: true, soc: 74, back_km: 21.6, stops: [
+      { title: 'Naar kantoor', start: dd(8, 0), location: 'Utrecht', km: 48.2, found: true },
+      { title: 'Tandarts', start: dd(10, 30), location: 'Amersfoort', km: 29.5, found: true },
+      { title: 'Lunch', start: dd(11, 0), location: '', km: null, found: false },
+      { title: 'Sport', start: dd(19, 0), location: 'Zwembad', km: 32.1, found: true }] } });
+  plan.entities.ev1.ev_goal_source = 'select.car_goal_source';
   const c = document.createElement('script'); c.src = '../../custom_components/homeems/frontend/homeems-calendar-card.js?v=' + Date.now(); document.head.appendChild(c);
 }
 if (location.search.includes('set')) {

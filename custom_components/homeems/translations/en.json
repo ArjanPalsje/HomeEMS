@@ -718,6 +718,7 @@
                 "ev_calendar_filter": "Only events with this word",
                 "ev_calendar_lead_min": "Leave before the event",
                 "ev_calendar_distance": "Charge for the distance to the location",
+                "ev_calendar_route": "Plan all events of that day as one trip",
                 "ev_calendar_geocode": "I consent: look addresses up at OpenStreetMap",
                 "ev_trip_reserve_km": "Reserve on return",
                 "ev_consumption": "Consumption (until learned)"
@@ -730,6 +731,7 @@
                 "ev_calendar_filter": "Optional. Only events whose title or description contains this word (for example \"car\"). Empty: every event with a time.",
                 "ev_calendar_lead_min": "The departure is this long before the start of the event.",
                 "ev_calendar_distance": "Off (default): charged to the target. On: when the event has a location HomeEMS works out the distance there and back (as the crow flies × 1.3) and charges at least what that needs plus the reserve. A location is the name of a zone, coordinates (52.1, 5.1), or an address (only with the lookup below).",
+                "ev_calendar_route": "Off (default): only the next event counts, there and back. On: when there are more events with a time that day, HomeEMS counts the trip home → first event → next event → … → home, and charges for that whole distance. The distance between the events shows on the charger tab. An event without a known location is skipped: the car stays where it was.",
                 "ev_calendar_geocode": "Off (default). Ticking this is your consent: to turn the location of an event that is no zone and no coordinates into a place, HomeEMS sends that location text (for example 'Main Street 1, Springfield') to OpenStreetMap (nominatim.openstreetmap.org), once per address. Nothing else is sent: not your home, not the title or time of the event. The places found are kept in Home Assistant; untick it to withdraw the consent and they are removed. Without it only zones of Home Assistant and coordinates are recognised, and the distance is always computed in Home Assistant itself.",
                 "ev_trip_reserve_km": "What should be left in the battery after the trip.",
                 "ev_consumption": "Used for the distance until the car's range sensor has taught HomeEMS how far a percent goes."

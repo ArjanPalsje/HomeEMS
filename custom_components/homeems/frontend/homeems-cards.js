@@ -313,6 +313,8 @@ Object.assign(I18N.en, {
   nb_trip_km_est: 'Departure {t} · about {km} km there and back · the percentage follows once the car is known.',
   appt_no_loc: 'The event has no location: charges to the fixed target ({s}) before departure.',
   appt_nf: 'Location “{l}” not found: charges to the fixed target ({s}) before departure.',
+  appt_route_l: 'Trip that day', appt_route_v: '{n} events · about {km} km', rt_home: 'Home', rt_km: '{km} km', rt_nf: 'location not found: skipped', rt_noloc: 'no location: skipped',
+  appt_note_route: 'Charges to {s} before {t}: {km} km for the whole trip of that day plus {r} km reserve.', tr_route: 'All events of that day as one trip',
   appt_no_dist: 'Charging for the distance is off (Settings): charges to the fixed target ({s}) before departure.',
   appt_none: 'No event in the next 14 days: the fixed target ({s}) and the departure time apply.', appt_fixed_l: 'Fixed target',
   rp_ev: 'Smart charging', rp_ev_n: '{n} sessions · {k} · against charging at once',
@@ -354,6 +356,8 @@ Object.assign(I18N.nl, {
   nb_trip_km_est: 'Vertrek {t} · ca. {km} km heen en terug · het percentage volgt als de auto bekend is.',
   appt_no_loc: 'De afspraak heeft geen locatie: laadt tot het vaste doel ({s}) vóór vertrek.',
   appt_nf: 'Locatie “{l}” niet gevonden: laadt tot het vaste doel ({s}) vóór vertrek.',
+  appt_route_l: 'Rit die dag', appt_route_v: '{n} afspraken · ca. {km} km', rt_home: 'Thuis', rt_km: '{km} km', rt_nf: 'locatie niet gevonden: overgeslagen', rt_noloc: 'geen locatie: overgeslagen',
+  appt_note_route: 'Laadt tot {s} vóór {t}: {km} km voor de hele rit van die dag plus {r} km reserve.', tr_route: 'Alle afspraken van die dag als één rit',
   appt_no_dist: 'Laden voor de afstand staat uit (Instellingen): laadt tot het vaste doel ({s}) vóór vertrek.',
   appt_none: 'Geen afspraak in de komende 14 dagen: het vaste laaddoel ({s}) en de vertrektijd gelden.', appt_fixed_l: 'Vast doel',
   rp_ev: 'Slim laden', rp_ev_n: '{n} sessies · {k} · t.o.v. direct laden',
@@ -2491,6 +2495,15 @@ const EV_CSS = `
   .ev .grp .row .l{color:var(--ev-ink)}
   .ev .grp .row > span:last-child{color:var(--ev-label);font-variant-numeric:tabular-nums}
   .ev .note{font-size:.8em;color:var(--ev-label);line-height:1.4;margin:0 4px}
+  .ev .grp .row.route{display:block;padding:8px 0 10px}
+  .ev .route .rp{display:flex;align-items:flex-start;gap:10px;min-height:22px;color:var(--ev-ink)}
+  .ev .route .rp.off{opacity:.55}
+  .ev .route .rw{display:flex;flex-direction:column;min-width:0}
+  .ev .route .rw small{color:var(--ev-label);font-size:.86em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .route .rt{font-variant-numeric:tabular-nums;color:var(--ev-label)}
+  .ev .route .dot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--success-color,#34c759)}
+  .ev .route .dot.home{background:var(--ev-label)}
+  .ev .route .rl{margin:1px 0 1px 4px;padding:3px 0 3px 15px;border-left:2px dashed var(--ev-sep);color:var(--ev-label);font-size:.86em;font-variant-numeric:tabular-nums}
   .ev .seg{background:var(--ev-fill);border-radius:9px;padding:2px;gap:0;flex-wrap:nowrap}
   .ev .seg button{border-radius:7px;font-size:.8em;font-weight:500;padding:6px 4px;color:var(--ev-ink);transition:background .2s,box-shadow .2s;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .ev .seg button.on{background:var(--ev-knob);box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);font-weight:600}
@@ -2938,11 +2951,21 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     let appt = '';
     if (byCal && trip) {
       const fixedS = f.pct(c.target_unit === 'km' && kmOn && c.target_km && c.km_per_pct ? Math.min(100, c.target_km / c.km_per_pct) : c.target_soc);
-      appt = row(f.s('appt_l'), esc(f.s('trip_v', { t: f.when(trip.start || trip.at, d.now), v: trip.title || '' })))
-        + (trip.location ? row(f.s('appt_loc_l'), esc(trip.location)) : '')
-        + (tripKm ? row(f.s('appt_ret_l'), esc(f.s('appt_ret_v', { km: f._n0.format(trip.km) }))) + row(f.s('appt_dep_l'), c.car_known === false ? esc(f.s('appt_dep_unknown')) : `<b>${esc(f.pct(c.goal_soc))}</b>`) : '')
+      // more events that day as one trip: home, each event with the distance from the place before, home again
+      const stops = trip.stops && trip.stops.length > 1 ? trip.stops : null;
+      const km = v => v != null ? f.s('rt_km', { km: f._n1.format(v) }) : '';
+      const route = stops ? `<div class="row route">${[`<div class="rp"><i class="dot home"></i><b>${esc(f.s('rt_home'))}</b></div>`,
+        ...stops.map(x => `${x.km != null ? `<div class="rl">${esc(km(x.km))}</div>` : ''}<div class="rp${x.km == null ? ' off' : ''}"><i class="dot"></i>
+          <span class="rw"><span><span class="rt">${esc(f.time ? f.time(x.start) : f.when(x.start, d.now))}</span> ${esc(x.title || '')}</span>
+          <small>${esc(x.location ? (x.km == null ? x.location + ' · ' + f.s(x.found === false ? 'rt_nf' : 'rt_noloc') : x.location) : f.s('rt_noloc'))}</small></span></div>`),
+        `<div class="rl">${esc(km(trip.back_km))}</div><div class="rp"><i class="dot home"></i><b>${esc(f.s('rt_home'))}</b></div>`].join('')}</div>` : '';
+      appt = (stops
+        ? row(f.s('appt_route_l'), esc(trip.km != null ? f.s('appt_route_v', { n: stops.length, km: f._n0.format(trip.km) }) : f.s('trip_v', { t: f.when(trip.start || trip.at, d.now), v: trip.title || '' }))) + route
+        : row(f.s('appt_l'), esc(f.s('trip_v', { t: f.when(trip.start || trip.at, d.now), v: trip.title || '' })))
+          + (trip.location ? row(f.s('appt_loc_l'), esc(trip.location)) : ''))
+        + (tripKm ? (stops ? '' : row(f.s('appt_ret_l'), esc(f.s('appt_ret_v', { km: f._n0.format(trip.km) })))) + row(f.s('appt_dep_l'), c.car_known === false ? esc(f.s('appt_dep_unknown')) : `<b>${esc(f.pct(c.goal_soc))}</b>`) : '')
         + row(f.s('appt_leave_l'), esc(f.s('appt_leave_v', { t: f.when(trip.at, d.now), m: f._n0.format(tc.ev_calendar_lead_min ?? 0) })))
-        + `<div class="note">${esc(tripKm ? f.s(c.car_known === false ? 'appt_note_est' : 'appt_note', { s: f.pct(c.goal_soc), t: f.when(trip.at, d.now), km: f._n0.format(trip.km), r: f._n0.format(tc.ev_trip_reserve_km ?? 0),
+        + `<div class="note">${esc(tripKm ? f.s(c.car_known === false ? 'appt_note_est' : stops ? 'appt_note_route' : 'appt_note', { s: f.pct(c.goal_soc), t: f.when(trip.at, d.now), km: f._n0.format(trip.km), r: f._n0.format(tc.ev_trip_reserve_km ?? 0),
             e: c.estimate_car ? f.s('appt_est_car', { s: f.pct(c.goal_soc), c: c.estimate_car }) : f.s('appt_est_own', { s: f.pct(c.goal_soc) }) })
           : !tc.ev_calendar_distance ? f.s('appt_no_dist', { s: fixedS }) : !trip.location ? f.s('appt_no_loc', { s: fixedS }) : f.s('appt_nf', { l: trip.location, s: fixedS }))}</div>`;
     } else if (byCal) appt = `<div class="note">${esc(f.s('appt_none', { s: f.pct(c.target_unit === 'km' && kmOn && c.target_km && c.km_per_pct ? Math.min(100, c.target_km / c.km_per_pct) : c.target_soc) }))}</div>`;
@@ -3155,6 +3178,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       ${cal || urlOn ? this._row(f.s('tr_filter'), `<input type="text" data-trip="ev_calendar_filter" value="${esc(t.ev_calendar_filter || '')}" placeholder="${esc(f.s('tr_filter_ph'))}"${dis}>`)
         + num('ev_calendar_lead_min', f.s('tr_lead'), 0, 240, 5, 'min')
         + chk('ev_calendar_distance', f.s('tr_distance'))
+        + (t.ev_calendar_distance ? chk('ev_calendar_route', f.s('tr_route')) : '')
         + (t.ev_calendar_distance ? this._geoHtml(c, t, f, admin) + num('ev_trip_reserve_km', f.s('tr_reserve'), 0, 500, 5, 'km')
           + num('ev_consumption', f.s('tr_consumption'), 5, 50, 0.5, 'kWh/100 km') : '') : ''}
       ${admin ? `<div class="tr-a"><button class="btn" data-trips-save="${esc(c.id)}"${this._tripBusy ? ' disabled' : ''}>${esc(f.s(this._tripBusy ? 'tr_saving' : 'tr_save'))}</button>${msg ? `<span class="note">${esc(msg)}</span>` : ''}</div>`

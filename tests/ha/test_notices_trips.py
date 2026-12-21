@@ -468,3 +468,45 @@ async def test_an_event_changed_on_the_dashboard_is_read_at_once(hass: HomeAssis
     msg = await client.receive_json()
     assert msg["success"] and msg["result"]["chargers"] == 1
     assert len(calls) == 1 and ch.trip and ch.trip["title"] == "New from the card"
+
+
+async def test_all_events_of_a_day_as_one_trip(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """With "all events of that day as one trip" on: home → office → client → home, each part from the place before,
+    and the charge for the whole of it; off (the default): only the first event there and back."""
+    e = _entry(hass, ev_calendar="calendar.trips", ev_calendar_distance=True, ev_calendar_lead_min=30,
+               ev_trip_reserve_km=20, ev_consumption=20.0)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    home = (hass.config.latitude, hass.config.longitude)
+    hass.states.async_set("zone.office", "0", {"friendly_name": "Office", "latitude": home[0] + 0.5, "longitude": home[1]})
+    day = dt_util.start_of_local_day(dt_util.now() + timedelta(days=1))
+    at = lambda h: (day + timedelta(hours=h)).isoformat()
+    async_mock_service(hass, "calendar", "get_events", supports_response=SupportsResponse.ONLY, response={
+        "calendar.trips": {"events": [
+            {"start": at(9), "end": at(10), "summary": "Office day", "location": "Office"},
+            {"start": at(12), "end": at(13), "summary": "Lunch"},
+            {"start": at(14), "end": at(15), "summary": "Client", "location": f"{home[0] + 0.5}, {home[1] + 0.5}"},
+            {"start": at(33), "end": at(34), "summary": "Next day", "location": "Office"}]}})
+    ch.trip_checked = 0.0
+    await rt._refresh_trips(time.time())
+    one = ch.trip["km"]
+    assert one == pytest.approx(2 * 55.6 * 1.3, abs=0.5) and "stops" not in ch.trip
+    # switched on: the day as one trip
+    ch.conf["ev_calendar_route"] = True
+    ch.trip_checked = 0.0
+    await rt._refresh_trips(time.time())
+    stops = ch.trip["stops"]
+    assert [s["title"] for s in stops] == ["Office day", "Lunch", "Client"]
+    assert stops[0]["km"] == pytest.approx(55.6 * 1.3, abs=0.5) and stops[1]["km"] is None
+    from custom_components.homeems.core.trips import road_km
+    office = (home[0] + 0.5, home[1])
+    assert stops[2]["km"] == pytest.approx(road_km(office, (home[0] + 0.5, home[1] + 0.5)), abs=0.1)  # from the office
+    assert ch.trip["km"] == pytest.approx(stops[0]["km"] + stops[2]["km"] + ch.trip["back_km"], abs=0.2)
+    assert ch.trip["km"] > one and ch.trip["title"] == "Office day"
+    ch.target_soc = 50
+    assert ch.goal_soc == pytest.approx(min(100, (ch.trip["km"] + 20) / 2.5), abs=0.1)
+    from custom_components.homeems.websocket import plan_payload
+    p = plan_payload(rt)["chargers"][0]["trip"]
+    assert [s["km"] for s in p["stops"]] == [s["km"] for s in stops] and p["back_km"] == ch.trip["back_km"]
+    assert p["stops"][2]["start"] == int((day + timedelta(hours=14)).timestamp() * 1000)

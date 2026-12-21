@@ -2,181 +2,208 @@
 
 # HomeEMS
 
-Home energy management for Home Assistant. HomeEMS plans a **home battery**, **EV chargers** and **deferrable appliances** (washing machine, dishwasher, …) against the electricity price, the solar forecast and the expected house consumption. It also keeps the grid connection within its fuse limit.
+**Home energy management for Home Assistant.** HomeEMS plans your **home battery**, **EV chargers**, **appliances**, **heating** and **switched loads** against the electricity price, the solar forecast and the expected house use, and keeps the grid connection within its fuse limit.
 
-Everything is set up from the UI. Nothing in the integration is tied to one brand or one country: any battery, charger or appliance that Home Assistant can control can be used. For a few integrations the entities are filled in automatically.
+Everything is set up from the UI. Nothing is tied to one brand or one country: any battery, charger or appliance that Home Assistant can control can be used. For a few integrations the entities are filled in automatically.
+
+![The HomeEMS page: what happens now, the house as a live picture, prices and the plan](docs/images/overview.png)
+
+<p align="center"><sub>All screenshots come from the test harness in this repository (simulated data), not from a real home.</sub></p>
+
+## Highlights
+
+- 🔋 **Battery that plans ahead.** An optimiser looks at the whole price horizon and picks when to charge, store solar, hold or discharge. Between plans a PI loop keeps the meter at zero. Optional **trading** sells to the grid when that pays.
+- 🚗 **Smart EV charging.** The car is ready by the departure time in the cheapest hours, never above the fuse limit. The departure can **follow a calendar**, with the distance to each appointment worked out.
+- 🧺 **Appliances, heating, hot water, pumps.** HomeEMS gives each a start time or setpoint. It uses the cheapest hours and solar surplus, and stays within your limits.
+- ☀️ **Solar surplus in your order.** You drag your devices into the order you want. The same can be set for a **full grid connection**.
+- 🧠 **Self-tuning.** HomeEMS learns its control loop, the battery efficiency, the real power of each device and the house use pattern. It shows what it learned.
+- 🛡️ **Shadow mode first.** After setup HomeEMS calculates everything but writes nothing until you turn on **Control devices**.
+- 📊 **A complete dashboard with nothing to set up.** A sidebar page with tabs and notifications, plus more than 20 cards for your own dashboards.
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/flow-day.png" alt="Flow card on a sunny day"></td>
+<td width="33%"><img src="docs/images/flow-night.png" alt="Flow card at night, dark mode"></td>
+<td width="33%"><img src="docs/images/flow-rain.png" alt="Flow card in the rain, a terraced house"></td>
+</tr>
+<tr>
+<td align="center"><sub>Sunny, detached house</sub></td>
+<td align="center"><sub>Night, semi-detached, dark mode</sub></td>
+<td align="center"><sub>Rain, terraced house, car charging</sub></td>
+</tr>
+</table>
+
+---
+
+## Contents
+
+[What it does](#what-it-does) · [Screens](#screens) · [Cards](#cards) · [Installation](#installation) · [Setup](#setup) · [Shadow mode](#shadow-mode-start-here) · [Entities](#entities) · [Services](#services) · [Trading](#trading-and-negative-export-prices) · [Self-tuning](#self-tuning) · [Development](#development)
 
 ## What it does
 
 | Area | What HomeEMS does |
 |---|---|
-| **Prices** | Four ways to enter the price: **current price** (one sensor with the price now; the rest of the horizon is learned from that sensor's history, or kept flat), **price blocks** (24 or 96 values for today in a sensor attribute, optionally a second sensor or attribute for tomorrow; also lists of `start`/`value` objects such as Nord Pool and ENTSO-e), **one fixed price**, and **day/night tariff**. Taxes, markup and VAT can be added. Export compensation can be fixed, **a number of cents below the import price**, the market price, the import price or read from a sensor. **Net metering** can be switched on, with an end date: after that date the export compensation applies. |
-| **Forecasts** | House consumption is learned from the recorder history and **tunes itself**: every day HomeEMS checks which weighting (how many days back, same weekday or workday/weekend, older days less) would have predicted the household's own recent days best, and whether following the use of the last quarter improves the next hours. It also compares every quarter with what it expected beforehand and shows both on the dashboard. Solar forecast can come from **several sources at once**: integrations that feed the Energy dashboard (Forecast.Solar, Open-Meteo Solar, …) and sensors with forecast attributes (e.g. Solcast). They are combined by mean, median, min, max or first available. |
-| **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. Optionally the battery **trades**: it sells to the grid when that pays (see below). It never feeds in at a negative export price. |
-| **EV charging** | Modes: *off*, *solar*, *minimum + solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The charging current always stays within the free capacity of the grid connection. |
-| **Appliances** | Plans the cheapest start so the run is finished by a chosen time, starts the appliance remotely, and learns the power profile from earlier runs. Appliances can be added by hand, as many as you like. |
-| **Heating, cooling, hot water** | Thermostats (climate / water heater) get a higher setpoint when power is cheap or the sun shines and a lower one when it is expensive, always within your limits. Devices on a plain switch are switched with hysteresis, minimum on/off times and hard temperature limits. |
-| **Switched loads** | Pumps, dehumidifiers and the like run a set number of hours per day in the cheapest hours before a "ready by" time, and on solar surplus. |
-| **Self-tuning** | HomeEMS learns how fast the battery and the meter respond and tunes its control loop itself, with a guard that damps swinging at once. It also learns the real battery efficiency, the real power of each device and the real charging power per ampere (e.g. a car that charges on one phase), and plans with those values. |
-| **Dashboard** | A **HomeEMS** page in the sidebar with tabs *Overview*, *Planning*, *Devices* and *Charging sessions*. Nothing to set up. |
+| **Prices** | You can enter the price in four ways. **Current price** is one sensor with the price now; the rest of the horizon is learned from that sensor's history, or kept flat. **Price blocks** are 24 or 96 values for today in a sensor attribute, optionally with a second sensor or attribute for tomorrow; lists of `start`/`value` objects such as Nord Pool and ENTSO-e also work. The other two are **one fixed price** and a **day/night tariff**. Taxes, markup and VAT can be added. Export compensation can be fixed, **a number of cents below the import price**, the market price, the import price or read from a sensor. **Net metering** can be switched on with an end date; after that date the export compensation applies. A price predicted beyond the known prices is fine for planning, but HomeEMS never acts on it now, for example by selling or charging at a negative price. The import price sensor shows this in its attribute `price_quality`: `known`, `predicted` or `unknown`. |
+| **Forecasts** | House use is learned from the recorder history and **tunes itself**. Every day HomeEMS checks which weighting would have predicted your own recent days best: how many days back, same weekday or workday/weekend, and older days counting less. It also checks whether following the use of the last quarter improves the next hours. Solar forecasts can come from **several sources at once**: integrations that feed the Energy dashboard (Forecast.Solar, Open-Meteo Solar, …) and sensors with forecast attributes (e.g. Solcast). They are combined by mean, median, min, max or first available. |
+| **Solar in the plan** | You choose per solar installation. **Self-consumption** counts your own solar power as free, so the plan uses as much of it at home as it can. With **Cheap**, solar is worth what the grid pays for it, so the plan exports when that pays more and charges from the grid when the grid is cheaper. |
+| **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. Optionally the battery **trades**: it sells to the grid when that pays (see [below](#trading-and-negative-export-prices)). It never feeds in at a negative export price. |
+| **EV charging** | Modes: *off*, *solar*, *minimum + solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The goal is a **fixed target** or it **follows a calendar**: the next appointment sets the departure and, from its location, the charge needed for the trip there and back. The charging current always stays within the free capacity of the grid connection. |
+| **Phases** | On a multi-phase connection without phase meters, HomeEMS by default assumes the house use it cannot place may all be on one phase (*Safe*, `worst_case`). A charger or battery then never takes room on a phase that may be full. *Evenly spread* is only right when your loads are known to be balanced. |
+| **Appliances** | HomeEMS plans the cheapest start so the run is finished by a chosen time, and starts the appliance remotely. It learns the power profile from earlier runs. You can add as many appliances as you like. |
+| **Heating, cooling, hot water** | Thermostats (climate / water heater) get a higher setpoint when power is cheap or the sun shines, and a lower one when it is expensive, always within your limits. Devices on a plain switch use hysteresis, minimum on/off times and hard temperature limits. |
+| **Switched loads** | Pumps, dehumidifiers and the like run a set number of hours per day, in the cheapest hours before a "ready by" time, and on solar surplus. |
+| **Self-tuning** | HomeEMS learns how fast the battery and the meter respond and tunes its own control loop; a guard damps any swinging at once. It also learns the real battery efficiency, the real power of each device and the real charging power per ampere (e.g. a car that charges on one phase), and plans with those values. |
+| **Dashboard** | A **HomeEMS** page in the sidebar with tabs, notifications and settings. Nothing to set up. |
 | **Report card** | A Lovelace card for EV charging reimbursement reports (PDF / Excel) is included and loaded automatically. |
 
-### Charging without following every peak
+<details>
+<summary><b>Charging without following every peak</b></summary>
 
 Turning an induction hob on and off makes the free current jump up and down. HomeEMS does not let the charger follow that:
 
 - **Decreases are immediate.** When the free current drops, the charging current drops at once.
-- **Increases wait for calm.** The current only goes up after *Calm time before increasing* has passed without the margin being smaller than the *Safety band*. The highest recent load is also kept in mind (peak hold).
-- **Steps are limited.** Each increase is at most *Maximum increase per step*, and the next change waits until the charger has had time to respond (*Response time* + *Measurement delay*).
+- **Increases wait for calm.** The current only goes up after *Calm time before increasing* has passed without the margin getting smaller than the *Safety band*. The highest recent load is also kept in mind (peak hold).
+- **Steps are limited.** Each increase is at most *Maximum increase per step*. The next change waits until the charger has had time to respond (*Response time* + *Measurement delay*).
 
-### Two meters on one channel
+</details>
 
-Many homes have a calibrated but slow meter (e.g. the P1 smart meter) next to a fast one (a CT clamp, an energy monitor that reports 10× per second). HomeEMS can use both:
+<details>
+<summary><b>Two meters on one channel</b></summary>
+
+Many homes have a calibrated but slow meter (e.g. the P1 smart meter) next to a fast one (a CT clamp, or an energy monitor that reports 10× per second). HomeEMS can use both:
 
 ```
 estimate = accurate value + (fast value now − fast value at the moment of the accurate reading)
 ```
 
-The fast meter detects changes quickly; the accurate meter stays the reference, so the result does not drift. Each meter has its own delay setting, so readings are aligned in time and the control does not oscillate. The same works for per-phase currents.
+The fast meter detects changes quickly, and the accurate meter stays the reference, so the result does not drift. Each meter has its own delay setting, so readings line up in time and the control does not oscillate. The same works for per-phase currents.
 
-### State of charge of the car
+</details>
 
-Many cars do not report their state of charge (SOC) while charging, or not at all. HomeEMS keeps its own estimate. It starts from the last real SOC value and adds the energy delivered since then, using the charger's energy meter (or its power, as a fallback), the charging efficiency and the car's battery capacity. When a new real value arrives, the estimate starts again from there. Without any SOC sensor, you enter the SOC yourself with a number entity or a service call.
+<details>
+<summary><b>State of charge of the car</b></summary>
 
-## Installation
+Many cars do not report their state of charge (SOC) while charging, or not at all, so HomeEMS keeps its own estimate. It starts from the last real SOC value and adds the energy delivered since then. For that it uses the charger's energy meter (or its power, as a fallback), the charging efficiency and the car's battery capacity. When a new real value arrives, the estimate starts again from there. Without any SOC sensor, you enter the SOC yourself with a number entity or a service call.
 
-### HACS (custom repository)
+</details>
 
-1. HACS → ⋮ → *Custom repositories* → add the URL of this repository, type **Integration**.
-2. Install **HomeEMS** and restart Home Assistant.
+---
 
-### Manual
+## Screens
 
-Copy `custom_components/homeems` to `<config>/custom_components/homeems` and restart Home Assistant.
+The integration adds a **HomeEMS** page to the sidebar; there is no YAML and no resource to add. The tabs follow your setup; for example, *EV charger* only shows when you have a charger. The bell opens the notifications, and the gear opens the settings. The header shows whether HomeEMS is in **shadow mode** or controls the devices, and has a button to plan again.
 
-## Setup
+### Now
 
-*Settings → Devices & services → Add integration → HomeEMS*
+What HomeEMS does now and why, in plain language. It shows the house as a live picture, the electricity price, the battery budget and what comes next. In dark mode the page follows Home Assistant's theme.
 
-1. **Grid connection**: number of phases, main fuse, safety margin, and the grid power sensor (positive = import).
-2. **Electricity price**: current price, price blocks (today and optionally tomorrow), one fixed price or day/night tariff; then the export compensation, net metering and its end date. The wizard checks that the sensor delivers prices and, if not, shows which attributes contain lists.
-3. **Consumption and solar forecast**: how the house consumption is determined, and the solar forecast sources.
+<img src="docs/images/overview-dark.png" alt="The Now tab in dark mode">
 
-Then add devices on the integration page with **Add home battery**, **Add EV charger** and **Add appliance**. Pick a known device to have the entities filled in, or choose *Other / manual*. An appliance can be:
+### Plan
 
-| Type | Examples | How HomeEMS controls it |
-|---|---|---|
-| Appliance with a program | dishwasher, washing machine, dryer | plans the cheapest start before a "ready by" time |
-| Heating | heat pump, electric heating, thermostat | comfort temperature, extra when cheap or sunny, a bit cooler when expensive |
-| Cooling | air conditioning | the same, the other way round |
-| Hot water | boiler, heat-pump water heater | heats further when cheap or sunny, optionally a number of hours per day |
-| Switched load | pool pump, dehumidifier, heating element | a number of hours per day, cheapest first, and on solar surplus |
+The **energy plan** over the coming hours. The import price runs from green (cheap) to red (expensive). Power is shown per flow (house, car and appliances, solar, battery, grid), with the battery's charge below. The left part is **measured**, as solid lines; the right part is **planned**, as dashed lines. Below the plan is the **schedule**: one row per device over a price strip. A table view, time zoom (3 h – 72 h) and peak/mean modes are at the top.
 
-The forms are split into sections; the advanced settings are folded away and have sensible defaults.
+<img src="docs/images/planning.png" alt="The Plan tab: energy plan and schedule">
 
-| Preset | Integration | Notes |
-|---|---|---|
-| Anker SOLIX | `anker_solix_official` | Setpoint + direction select; keeps the battery in third-party-control mode, and selects that mode again when the battery stands still. |
-| go-e Charger | `goecharger_api2` | Mapped by entity suffix (`_amp`, `_frc`, `_car_value`, `_nrg_11`, `_eto`). **Not yet verified on a real charger**: check the suggested entities before saving. |
-| Miele | `miele_lan` | Remote start button, "ready" and "running" states; heating-first power profile. |
-| Marstek Venus | `marstek_modbus` | Separate charge and discharge power plus the force-mode select; keeps *RS485 control mode* switched on. Its controls are disabled by default in that integration: enable them first. |
-| Sessy | `sessy` | One power setpoint (positive = discharging) and the `api` strategy. |
-| Zendure | `zendure_ha` | `manual_power` (positive = discharging) and the `manual` operation, found on the integration's manager device. |
-| SolarEdge | `solaredge_modbus_multi` | Needs *storage control* enabled in that integration. Charge/discharge limits with the storage command mode, in `Remote Control`; mind its command timeout. |
-| Wallbox, Zaptec, Peblar, OCPP | `wallbox`, `zaptec`, `peblar`, `ocpp` | Charging current, on/off switch, plug status (with the states that mean a car is connected), power and session energy. |
+### Devices
 
-The new presets were mapped from each integration's source code, not tested on the devices: check the suggested entities and the sign settings before saving. Not covered, because their integrations have no power setting HomeEMS can write: Growatt (only percentage limits and time slots), Huawei (forced charging only through services), Easee (current only through services), EcoFlow.
+Every device with its controls. For the battery that is the mode and trading; for a charger the mode, target and departure; for heating the comfort temperature; for a switched load its hours per day; for an appliance *plan* and *cancel*.
 
-Everything can be changed later under **Configure** (grid & meters, tariff, forecasts, control tuning) or **Reconfigure** on each device.
+<img src="docs/images/devices.png" alt="The Devices tab">
 
-### Shadow mode (start here)
+### EV charger
 
-**Battery that stands still.** Some batteries accept a new setpoint but keep standing at 0 W until their control mode is selected again. Under **Reconfigure** on the battery, section *Control details*, set *Kick option when the battery stands still* (Anker SOLIX: `custom_mode`, filled in by the preset). When HomeEMS asks for at least 200 W and the battery stays near 0 W for the *stand-still time* (default 90 s), while it is not full or empty, HomeEMS selects that option for 2 seconds, then the control mode again, and repeats the setpoint. If that does not help, it waits longer before each next try (5 minutes, doubling up to 30 minutes). Each kick is logged and fires a `homeems_event` of type `battery_stall_kick`. Leave the option empty to switch this off.
+The charger as a large live display: state, charge and target, charging speed, ready time, cost of this session, and the plan for the next 24 hours with the car's charge and charging power over the price.
 
-After setup the switch **Control devices** is **off**. HomeEMS then calculates everything and shows its decisions in the sensors, but writes nothing to any device. Compare its plan with your current setup. When you are happy with it, turn the switch on. When the grid measurement goes stale, the battery goes to 0 W and chargers go to their minimum current.
+The **charging calendar** sits below it and is folded by default. The folded line shows the next appointment. Open it to see the week or the month:
 
-### Replacing an existing automation (e.g. Node-RED)
+- **Drag** an appointment to move it.
+- **Double-click** an appointment to put a copy **2 hours later**, which you can then drag.
+- **Alt-drag** copies instead of moves.
+- **Right-click** or **press and hold** to copy it to the clipboard, then paste it on another day.
 
-1. Install HomeEMS and leave it in shadow mode next to the existing flow for a few days.
-2. Compare *Plan*, *Setpoint*, *Reason* and the charging current with what your flow does.
-3. Disable the flow, then turn on **Control devices**. Do it the other way round to go back.
+An appointment with a **location** makes HomeEMS charge for the distance there and back.
 
-Only one system should write to a device at a time.
+<img src="docs/images/charging.png" alt="The EV charger tab with the charging calendar">
 
-## Entities
+<table>
+<tr>
+<td width="68%"><img src="docs/images/calendar.png" alt="The charging calendar, week view"></td>
+<td width="32%"><img src="docs/images/calendar-event.png" alt="Editing an appointment with a location"></td>
+</tr>
+<tr>
+<td align="center"><sub>Week view: recurring and all-day appointments, the "now" line</sub></td>
+<td align="center"><sub>Edit, copy or delete an appointment</sub></td>
+</tr>
+</table>
 
-| Device | Entities |
-|---|---|
-| HomeEMS | status, plan, import/export price, savings, expected consumption today, next charge window, *control devices*, *plan now*, *self-tuning* (switch, status, *reset what was learned*); disabled by default: grid power, free current |
-| Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), *trading*, trading: minimum profit and reserve, setpoint, reason, cost of stored energy |
-| EV charger | mode, target SOC, minimum SOC, departure, energy to charge, car SOC (estimated), charging current setpoint, energy needed / planned, next charge, car connected |
-| Appliance | status, ready by, planned start, expected energy, *plan run*, *cancel*, *plan automatically* |
-| Heating / cooling / hot water / switched load | status (*extra*, *normal*, *saving*, *on*, *off*), target temperature, running time, comfort temperature, hours per day, *controlled by HomeEMS* |
+### History
 
-## Services
+**Day in review** for any day. It shows solar, house use (with the car apart), what went into the car, import and export with their cost, battery charge with the part from the sun, net cost and savings. The day is drawn per hour (energy) or per minute (power), and every device gets its share.
 
-| Service | Purpose |
-|---|---|
-| `homeems.schedule_appliance` | Plan a run (optionally: ready by, earliest start, duration, energy). Returns the job. |
-| `homeems.cancel_appliance` | Cancel the planned run. |
-| `homeems.set_ev_target` | Set target SOC, departure and/or mode of a charger. |
-| `homeems.set_ev_soc` | Enter the car's current SOC. |
-| `homeems.replan` | Recalculate now. |
+<img src="docs/images/history.png" alt="The History tab: day in review">
 
-Events are fired as `homeems_event` (for example appliance status changes), so you can build notifications on them.
+### Insights
 
-## Trading and negative export prices
+**Looking back:** the plan against what really happened, and use per device. **Self-learning and sensors:** what self-tuning has learned (control loop, round-trip efficiency, forecast accuracy, planning reserve, real device power) and a check of every sensor. Below that comes one section per device with its technical details.
 
-The switch **Trading (sell to the grid)** on the battery device, also on the *Devices* tab, is off by default. The settings are under **Reconfigure** on the battery, section *Trading*:
+<img src="docs/images/insight.png" alt="The Insights tab">
 
-| Setting | What it does |
-|---|---|
-| Trading | on/off (also a switch on the dashboard) |
-| Minimum profit per kWh sold | selling must earn at least this much per kWh on top of what the energy cost (charging, losses, wear); higher = only at real peaks (default 2 ct) |
-| Buffer on top of house use | a buffer (state of charge) kept on top of the expected house use until the next charge (default 30 %) |
-| Maximum power to the grid | most power delivered to the grid while selling; 0 = the battery's maximum |
+### Notifications
 
-How much can be sold: the stored energy, minus the expected house use until the next charge, minus the buffer. Example: a 10 kWh battery that is full, 5 kWh expected house use until the next charge and a 20 % buffer: 3 kWh can be sold. After a sale the house does not use the buffer until the battery is charged again. When the house has used more than forecast in the last 3 hours, HomeEMS adds extra buffer on its own (the extra use times the forecast until the next charge, at most half the battery).
+The bell in the header turns orange and shows how many notifications are waiting. They include:
 
-The *battery budget* card (`custom:homeems-battery-budget-card`, also on the *Overview* tab) draws the battery as a picture with this split: the discharge limit, the house until the next charge, the buffer, the tradable part and the zone above the charge limit. Each part shows its share in % and kWh. The picture shows how the battery is divided; the current charge level is the tick below it. Under the picture the card lists what is planned for the coming hours (`hours`, default 24): selling to the grid (energy, when, earnings), supplying the house, and charging with the share of solar and grid. Hatched means not used: the tradable part while trading is off, and the zone above the charge limit.
+- a negative price now or soon;
+- a car to plug in before a trip;
+- the charge planned for a calendar trip;
+- a calendar that cannot be read;
+- the monthly savings;
+- Home Assistant repair notices from HomeEMS.
 
-The minimum profit and the reserve are also number entities on the battery, and can be changed on the *Devices* tab while trading is on. A change made there stays until you change the same setting in the form.
+<img src="docs/images/notifications.png" alt="The notifications page">
 
-* **Off:** the battery discharges only to cover the house.
-* **On:** the optimiser may also discharge to the grid when the house needs little and the export price is high enough to pay for charging, conversion losses and battery wear. The plan shows those hours as *sell* (€).
+### Settings
 
-When the export price is **zero or negative**, HomeEMS never sells, even with trading on. The battery then only covers the house and stores solar surplus instead of exporting it. If the export price turns negative while a sale is running, the controller drops back to "zero on the meter" at once.
+The gear opens the settings: grid connection, meters, tariff, forecast, control and display, plus every device. You can also add devices there. Two pages set **who goes first**:
 
-HomeEMS cannot curtail the solar inverter. When the battery is full and the export price is negative, surplus solar is still exported.
+- **Solar surplus order:** drag the devices that use solar surplus (cars, the home battery, switched devices) into order. The top one takes what it can use, and the rest goes to the next.
+- **Full connection order:** set apart which device gets room first when the grid connection is full.
 
-The price chart's scale follows the import price (not from zero), so cheap and expensive hours stand out. The import price line is coloured from green (cheap) to red (expensive), the same scale as the schedule. An export price far below the import price (e.g. a fixed 0) is not drawn but named in the legend, so it does not flatten the chart. In the power and battery charts, measured values are solid lines and expected values dashed.
+<img src="docs/images/settings-order.png" alt="Settings: the solar surplus order">
 
-## Self-tuning
+---
 
-The switch **Self-tuning** is on by default. HomeEMS then learns, from normal operation and without test steps:
+## Cards
 
-* **The control loop of the battery.** It fits how the grid meter follows a change of the battery setpoint (gain, dead time, time constant) and derives the PI settings from that (SIMC rules). New settings are adopted gradually, every five minutes at most. When the grid power starts to swing around zero, the settings are lowered at once.
-* **The battery efficiency.** Energy in and out per percent of charge, measured over at least 8 % of charge; used after three runs.
-* **The real power of devices.** A heat pump or pump is planned with the power it really draws while it runs, and a charger with the power it really delivers per ampere (a car that charges on one phase of a three-phase charger is recognised).
+All cards are loaded automatically and have their own settings form in the dashboard editor. Every card takes an optional `title` and, with more than one HomeEMS entry, `entry_id`. Cards for one device take `device` (its name or id); without it they show the first device of that kind. Hover a chart for the details of a time slot. The cards follow Home Assistant's language (English/Dutch), currency, time zone and dark mode.
 
-The values you entered under **Configure** are the starting point and stay as a fallback: switch self-tuning off and HomeEMS uses them again. **Reset what was learned** starts over (e.g. after replacing the battery or the meter). Everything learned is shown on the *Devices* tab and in the attributes of the *Self-tuning* sensor. Learning only happens while **Control devices** is on, because only then are the setpoints HomeEMS's own.
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/status-card.png" alt="Status card"><br><code>custom:homeems-status-card</code><br><sub>What HomeEMS does now, in plain language, with prices and what comes next.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/charger-card.png" alt="Charger card"><br><code>custom:homeems-charger-card</code><br><sub>One EV charger: the car's charge and target, why it charges or waits, the energy still needed, planned energy and cost, the coming hours, mode, target, minimum and departure.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/compact-card.png" alt="Compact charger card"><br><code>custom:homeems-charger-compact-card</code><br><sub>The same charger, compact for a wall panel: state, charge against the target, ready time and cost. Large buttons for mode, <b>follow calendar / fixed target</b>, target, departure and pause.</sub></td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/battery-card.png" alt="Battery card"><br><code>custom:homeems-battery-card</code><br><sub>The home battery: charge, power, why, what it does next, savings, the cost of the stored energy, the coming hours, mode and trading.</sub></td>
+<td valign="top"><img src="docs/images/battery-budget.png" alt="Battery budget card"><br><code>custom:homeems-battery-budget-card</code><br><sub>The battery as a picture, split into discharge limit, house until the next charge, buffer, tradable part and charge limit. Below it, what is planned: selling, supplying the house, charging (% solar).</sub></td>
+<td valign="top"><img src="docs/images/flow-day.png" alt="Flow card"><br><code>custom:homeems-flow-card</code><br><sub>Right now as a picture: house, solar panels, battery, charger and car. The cables light up where power flows; the weather is in the sky.</sub></td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/price-card.png" alt="Price card"><br><code>custom:homeems-price-card</code><br><sub>The price now, the coming hours from green to red, the cheapest and most expensive hour, the average, and the cheapest block of <code>window</code> hours.</sub></td>
+<td valign="top"><img src="docs/images/price-heatmap.png" alt="Price heatmap card"><br><code>custom:homeems-price-heatmap-card</code><br><sub>The price per hour for today and tomorrow as a heatmap.</sub></td>
+<td valign="top"><img src="docs/images/usage-card.png" alt="Usage card"><br><code>custom:homeems-usage-card</code><br><sub>Use per device today or yesterday, with the rest of the house.</sub></td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/plan-card.png" alt="Plan card"><br><code>custom:homeems-plan-card</code><br><sub>Price, power and battery charge over the horizon.</sub></td>
+<td valign="top"><img src="docs/images/schedule-card.png" alt="Schedule card"><br><code>custom:homeems-schedule-card</code><br><sub>One row per device over a price strip.</sub></td>
+<td valign="top"><img src="docs/images/appliance-card.png" alt="Appliance card"><br><code>custom:homeems-appliance-card</code><br><sub>One appliance: planned start, ready-by time (editable), duration, energy, cost now against planned, plan / cancel, plan automatically.</sub></td>
+</tr>
+</table>
 
-## Dashboard
+Also available: `homeems-devices-card` (every device with its controls), `homeems-stats-card` (one tile per part, power now and today), `homeems-energy-card` (energy today or tomorrow), `homeems-day-card` (day in review), `homeems-calendar-card` (the charging calendar) and `homeems-ev-report-card` (see [below](#ev-charging-report-card)).
 
-The integration adds a **HomeEMS** page to the sidebar (no YAML, no resources):
-
-| Tab | Shows |
-|---|---|
-| Overview | what HomeEMS does now and why, the electricity price for the next 24 hours, coming up; the energy plan for the next 12 hours |
-| Planning | the energy plan and the schedule per device over the next 24 hours |
-| Devices | every device with its controls: battery mode and trading, charging mode, target and departure, comfort temperature, hours per day, plan / cancel; and what self-tuning has learned |
-| Charging sessions | the EV charging report (only with a charger) |
-
-The switch in the header turns **Control devices** on and off. In the charts the left part shows what was **measured** (kept for 48 hours) and the right part the **plan**. The time window follows the data: it ends where the plan ends (often midnight, until the prices for tomorrow are known) and looks back half as far, as far as there are measurements.
-
-## Planning cards
-
-The same cards can be put on any dashboard. They are loaded automatically:
+<details>
+<summary><b>Card YAML</b></summary>
 
 ```yaml
 type: custom:homeems-status-card      # what HomeEMS does now, in plain language, with prices and what comes next
@@ -192,9 +219,6 @@ hours: 12
 ```yaml
 type: custom:homeems-devices-card     # every device with its controls
 ```
-
-### Cards for one device
-
 ```yaml
 type: custom:homeems-charger-card     # one EV charger: car charge and target, why it charges or waits, energy still needed,
 device: Driveway                      #   planned energy and expected cost, the coming hours over a price strip, mode, target,
@@ -203,7 +227,8 @@ hours: 12                             #   minimum and departure. device = the ch
 ```yaml
 type: custom:homeems-charger-compact-card  # the same charger, compact for a wall panel: state (with power while charging),
 device: Driveway                           #   state of charge against the target, when it is ready and what it costs, and
-                                           #   large buttons for mode, target, departure and pause
+                                           #   large buttons for mode, goal (follow calendar / fixed target), target,
+                                           #   departure and pause
 ```
 ```yaml
 type: custom:homeems-battery-card     # the home battery: charge, power, why, what it does next, savings, cost of the stored
@@ -246,21 +271,165 @@ window: 3
 type: custom:homeems-appliance-card   # one appliance: planned start, ready-by time (editable), duration, energy, cost now vs
 device: Dishwasher                    #   planned, the planned run over a price strip, plan / cancel, plan automatically
 ```
+```yaml
+type: custom:homeems-calendar-card    # the charging calendar: week or month, drag to move, double-click to copy 2 h later,
+entity: calendar.trips                #   Alt-drag to copy, right-click / hold to copy to the clipboard
+view: week                            #   optional: week (default) or month
+open: false                           #   optional: unfolded at first (default folded; a click on the title is remembered)
+```
 
-In the dashboard editor these cards have their own settings form. Without `device` they show the first device of that kind.
+The plan card also has a table view. The data comes from the websocket command `homeems/plan` (optional `entry_id`), which you can also use in your own cards.
 
-All take an optional `title` and, with more than one HomeEMS entry, `entry_id`. Hover a chart for the details of a time slot; the plan card also has a table view. They follow the Home Assistant language (English/Dutch), currency, time zone and dark mode. The data comes from the websocket command `homeems/plan` (optional `entry_id`), which you can also use in your own cards.
+</details>
+
+---
+
+## Installation
+
+### HACS (custom repository)
+
+1. In HACS, open ⋮ → *Custom repositories* and add the URL of this repository with type **Integration**.
+2. Install **HomeEMS** and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/homeems` to `<config>/custom_components/homeems` and restart Home Assistant.
+
+## Setup
+
+Go to *Settings → Devices & services → Add integration → HomeEMS*.
+
+1. **Grid connection**: the number of phases, the main fuse, a safety margin, and the grid power sensor (positive = import).
+2. **Electricity price**: current price, price blocks (today and optionally tomorrow), one fixed price or a day/night tariff; then the export compensation, net metering and its end date. The wizard checks that the sensor delivers prices. If not, it shows which attributes contain lists.
+3. **Consumption and solar forecast**: how house use is determined, and the solar forecast sources.
+
+Then add devices on the integration page, or from the **Settings** page of the dashboard, with **Add home battery**, **Add EV charger** and **Add appliance**. Pick a known device to have the entities filled in, or choose *Other / manual*. An appliance can be:
+
+| Type | Examples | How HomeEMS controls it |
+|---|---|---|
+| Appliance with a program | dishwasher, washing machine, dryer | plans the cheapest start before a "ready by" time |
+| Heating | heat pump, electric heating, thermostat | comfort temperature, extra when cheap or sunny, a bit cooler when expensive |
+| Cooling | air conditioning | the same, the other way round |
+| Hot water | boiler, heat-pump water heater | heats further when cheap or sunny, optionally a number of hours per day |
+| Switched load | pool pump, dehumidifier, heating element | a number of hours per day, cheapest first, and on solar surplus |
+
+The forms are split into sections. The advanced settings are folded away and have sensible defaults.
+
+<details>
+<summary><b>Presets for known integrations</b></summary>
+
+| Preset | Integration | Notes |
+|---|---|---|
+| Anker SOLIX | `anker_solix_official` | Setpoint + direction select; keeps the battery in third-party-control mode, and selects that mode again when the battery stands still. |
+| go-e Charger | `goecharger_api2` | Mapped by entity suffix (`_amp`, `_frc`, `_car_value`, `_nrg_11`, `_eto`). **Not yet verified on a real charger**: check the suggested entities before saving. |
+| Miele | `miele_lan` | Remote start button, "ready" and "running" states; heating-first power profile. |
+| Marstek Venus | `marstek_modbus` | Separate charge and discharge power plus the force-mode select; keeps *RS485 control mode* switched on. Its controls are disabled by default in that integration: enable them first. |
+| Sessy | `sessy` | One power setpoint (positive = discharging) and the `api` strategy. |
+| Zendure | `zendure_ha` | `manual_power` (positive = discharging) and the `manual` operation, found on the integration's manager device. |
+| SolarEdge | `solaredge_modbus_multi` | Needs *storage control* enabled in that integration. Charge/discharge limits with the storage command mode, in `Remote Control`; mind its command timeout. |
+| Wallbox, Zaptec, Peblar, OCPP | `wallbox`, `zaptec`, `peblar`, `ocpp` | Charging current, on/off switch, plug status (with the states that mean a car is connected), power and session energy. |
+
+The newer presets were mapped from each integration's source code and not tested on the devices, so check the suggested entities and the sign settings before saving. These are not covered, because their integrations have no power setting HomeEMS can write: Growatt (only percentage limits and time slots), Huawei (forced charging only through services), Easee (current only through services) and EcoFlow.
+
+</details>
+
+Everything can be changed later on the dashboard's **Settings** page, under **Configure** (grid & meters, tariff, forecasts, control tuning), or under **Reconfigure** on each device.
+
+### Shadow mode (start here)
+
+After setup the switch **Control devices** is **off**. HomeEMS then calculates everything and shows its decisions in the sensors, but writes nothing to any device. Compare its plan with your current setup, and turn the switch on when you are happy with it. When the grid measurement goes stale, the battery goes to 0 W and chargers go to their minimum current.
+
+<details>
+<summary><b>Battery that stands still</b></summary>
+
+Some batteries accept a new setpoint but stay at 0 W until their control mode is selected again. To handle this, open **Reconfigure** on the battery, section *Control details*, and set *Kick option when the battery stands still* (Anker SOLIX: `custom_mode`, filled in by the preset). This kicks in when HomeEMS asks for at least 200 W and the battery stays near 0 W for the *stand-still time* (default 90 s) while it is not full or empty. HomeEMS then selects that option for 2 seconds, selects the control mode again, and repeats the setpoint. If that does not help, it waits longer before each next try (5 minutes, doubling up to 30 minutes). Each kick is logged and fires a `homeems_event` of type `battery_stall_kick`. Leave the option empty to switch this off.
+
+</details>
+
+### Replacing an existing automation (e.g. Node-RED)
+
+1. Install HomeEMS and leave it in shadow mode next to the existing flow for a few days.
+2. Compare *Plan*, *Setpoint*, *Reason* and the charging current with what your flow does.
+3. Disable the flow, then turn on **Control devices**. To go back, do it the other way round.
+
+Only one system should write to a device at a time.
+
+## Entities
+
+| Device | Entities |
+|---|---|
+| HomeEMS | status, plan, import/export price (the import price has the attribute `price_quality`), savings, expected consumption today, next charge window, *control devices*, *plan now*, *self-tuning* (switch, status, *reset what was learned*); disabled by default: grid power, free current |
+| Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), *trading*, trading: minimum profit and reserve, setpoint, reason, cost of stored energy |
+| EV charger | mode, target SOC, minimum SOC, departure, energy to charge, car SOC (estimated), charging current setpoint, energy needed / planned, next charge, car connected |
+| Appliance | status, ready by, planned start, expected energy, *plan run*, *cancel*, *plan automatically* |
+| Heating / cooling / hot water / switched load | status (*extra*, *normal*, *saving*, *on*, *off*), target temperature, running time, comfort temperature, hours per day, *controlled by HomeEMS* |
+
+## Services
+
+| Service | Purpose |
+|---|---|
+| `homeems.schedule_appliance` | Plan a run (optionally: ready by, earliest start, duration, energy). Returns the job. |
+| `homeems.cancel_appliance` | Cancel the planned run. |
+| `homeems.set_ev_target` | Set the target SOC, departure and/or mode of a charger. |
+| `homeems.set_ev_soc` | Enter the car's current SOC. |
+| `homeems.replan` | Recalculate now. |
+
+Events are fired as `homeems_event` (for example when an appliance's status changes), so you can build notifications on them.
+
+## Trading and negative export prices
+
+The switch **Trading (sell to the grid)** is off by default. You find it on the battery device and on the *Devices* tab. The settings are under **Reconfigure** on the battery, section *Trading*:
+
+| Setting | What it does |
+|---|---|
+| Trading | on/off (also a switch on the dashboard) |
+| Minimum profit per kWh sold | selling must earn at least this much per kWh on top of what the energy cost (charging, losses, wear); higher = only at real peaks (default 2 ct) |
+| Buffer on top of house use | a buffer (state of charge) kept on top of the expected house use until the next charge (default 30 %) |
+| Maximum power to the grid | the most power delivered to the grid while selling; 0 = the battery's maximum |
+
+The amount that can be sold is the stored energy, minus the expected house use until the next charge, minus the buffer. For example, take a full 10 kWh battery, 5 kWh of expected house use until the next charge and a 20 % buffer: 3 kWh can be sold. After a sale the house does not use the buffer until the battery is charged again. When the house has used more than forecast in the last 3 hours, HomeEMS adds extra buffer on its own: the extra use times the forecast until the next charge, at most half the battery.
+
+The [battery budget card](#cards) shows this split as a picture, with each part in % and kWh. The current charge level is the tick below the picture. Hatched means not used: the tradable part while trading is off, and the zone above the charge limit.
+
+The minimum profit and the reserve are also number entities on the battery. You can change them on the *Devices* tab while trading is on. A change made there stays until you change the same setting in the form.
+
+* **Off:** the battery discharges only to cover the house.
+* **On:** the optimiser may also discharge to the grid when the house needs little and the export price is high enough to pay for charging, conversion losses and battery wear. The plan shows those hours as *sell* (€).
+
+When the export price is **zero or negative**, HomeEMS never sells, even with trading on. The battery then only covers the house and stores solar surplus instead of exporting it. If the export price turns negative while a sale is running, the controller drops back to "zero on the meter" at once.
+
+HomeEMS cannot curtail the solar inverter. When the battery is full and the export price is negative, surplus solar is still exported.
+
+The price chart's scale follows the import price instead of starting from zero, so cheap and expensive hours stand out. The import price line runs from green (cheap) to red (expensive), on the same scale as the schedule. An export price far below the import price (e.g. a fixed 0) is not drawn, so it does not flatten the chart; the legend names it instead. In the power and battery charts, measured values are solid lines and expected values dashed.
+
+## Self-tuning
+
+The switch **Self-tuning** is on by default. HomeEMS then learns from normal operation, without test steps:
+
+* **The control loop of the battery.** It fits how the grid meter follows a change of the battery setpoint (gain, dead time, time constant) and derives the PI settings from that (SIMC rules). New settings are adopted gradually, at most every five minutes. When the grid power starts to swing around zero, the settings are lowered at once.
+* **The battery efficiency.** It measures energy in and out per percent of charge, over at least 8 % of charge, and uses the result after three runs.
+* **The real power of devices.** A heat pump or pump is planned with the power it really draws while it runs. A charger is planned with the power it really delivers per ampere, so a car that charges on one phase of a three-phase charger is recognised.
+
+The values you entered under **Configure** are the starting point and stay as a fallback: switch self-tuning off and HomeEMS uses them again. **Reset what was learned** starts over, e.g. after replacing the battery or the meter. Everything learned is shown on the *Insights* tab and in the attributes of the *Self-tuning* sensor. Learning only happens while **Control devices** is on, because only then are the setpoints HomeEMS's own.
 
 ## EV charging report card
 
-The card is loaded automatically; add it to a dashboard with:
+The card is loaded automatically. Add it to a dashboard with:
 
 ```yaml
 type: custom:homeems-ev-report-card
 title: EV Charging Reports
 ```
 
-It finds the charger's energy meter, power and status, and the import price, through HomeEMS. Time zone, language and currency follow Home Assistant. Everything else (tariff model, report details, options) can be set in the card editor or in the card itself. The card uses the recorder history, so keep those entities in the recorder.
+It finds the charger's energy meter, power and status, and the import price, through HomeEMS. Time zone, language and currency follow Home Assistant. Everything else (tariff model, report details, options) can be set in the card editor or in the card itself. The card is folded by default, like the calendar. It reads the recorder history, so keep those entities in the recorder.
+
+## Diagnostics and privacy
+
+*Download diagnostics* on the integration gives the configuration and the live state without personal data. An allowlist decides what goes out:
+
+- A setting keeps its value only when it is a number, a yes/no, an entity id, a short code or a time of day.
+- Keys that hold personal data are always replaced by `REDACTED`: calendar addresses and filters, tags, people, addresses, notification targets and names.
+- Histories, notifications, the address cache and the plans are reduced to how many entries they hold.
 
 ## Development
 
@@ -269,18 +438,27 @@ custom_components/homeems/
   core/        pure Python: tariffs, prices, measurement, planning, control (no Home Assistant imports)
   adapters/    reading and writing Home Assistant entities
   runtime.py   ties it together: sampling, control loop, planning, storage
+  frontend/    the panel and the cards
   *.py         config flow and entity platforms
-frontend_src/  source of the report card (node frontend_src/build.js)
+frontend_src/  source of the report card (node frontend_src/build.js) and the front-end tests
 scripts/       gen_strings.py builds strings.json and translations (en, nl)
 tests/core     unit tests of the core
 tests/ha       tests inside Home Assistant (pytest-homeassistant-custom-component)
+docs/images/   the screenshots in this README
 ```
 
 ```bash
 pip install pytest-homeassistant-custom-component
 python -m pytest tests                       # Linux / macOS
 PYTHONPATH="tests/ha;." python -m pytest -p fcntl_shim tests   # Windows (stubs Unix-only modules)
-node --test frontend_src/test/                # report card
+node --test frontend_src/test/                # front end
 ```
 
 Translations: edit `scripts/gen_strings.py` and run `python scripts/gen_strings.py`.
+
+**Screenshots.** The images in `docs/images/` come from the test harness `frontend_src/test/plan-harness.html`, which uses simulated data. To make them again:
+
+1. Serve the folder that contains this repository, e.g. `python -m http.server 8765 --bind 127.0.0.1` one level above `HomeEMS/`.
+2. Run `node frontend_src/test/screenshots.mjs` (Node 22+ and Chrome or Edge).
+
+Add names to remake only some shots, e.g. `node frontend_src/test/screenshots.mjs overview charging`. Set `HARNESS` to use another URL and `CHROME` to use another browser.

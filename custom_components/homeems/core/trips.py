@@ -86,6 +86,39 @@ def next_departure(events: Iterable[dict], now: float, lead_s: float, word: str 
     return best
 
 
+def day_stops(events: Iterable[dict], first_start: float, day_end: float, word: str | None = None) -> list[dict]:
+    """The departures of one day, from the first one on, in order of their start: {"start", "title", "location"}.
+    The same filter as ``next_departure``; a whole-day event is no stop."""
+    word = (word or "").strip().lower()
+    out: dict[tuple, dict] = {}
+    for ev in events or []:
+        start = _ts(ev.get("start"))
+        if start is None or start < first_start - 1 or start >= day_end:
+            continue
+        title, desc = str(ev.get("summary") or ""), str(ev.get("description") or "")
+        if word and word not in title.lower() and word not in desc.lower():
+            continue
+        loc = str(ev.get("location") or "").strip()
+        out.setdefault((start, title, loc), {"start": start, "title": title, "location": loc})
+    return sorted(out.values(), key=lambda x: x["start"])
+
+
+def route_km(home: tuple[float, float], places: list[tuple[float, float] | None]) -> tuple[list[float | None], float, float]:
+    """Home, the places in order, and home again, by road (estimated): the distance to each place from where the car
+    was before it (None for a place that is not known: the car is taken to stay where it was), the way back home,
+    and the total."""
+    legs: list[float | None] = []
+    here = home
+    for place in places:
+        if place is None:
+            legs.append(None)
+            continue
+        legs.append(road_km(here, place))
+        here = place
+    back = road_km(here, home)
+    return legs, back, sum(x for x in legs if x is not None) + back
+
+
 def trip_soc(round_trip_km: float, reserve_km: float, km_per_pct: float | None) -> float | None:
     """The state of charge (%) a trip there and back needs, with the reserve left on return."""
     if not km_per_pct or km_per_pct <= 0 or round_trip_km <= 0:

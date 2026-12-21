@@ -138,7 +138,10 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
                            "ev_calendar_geocode_consent": ch.conf.get("ev_calendar_geocode_consent")}, "km_per_pct": _r(ch.km_per_pct(), 2) if ch.km_ready else None,
             "trip": ({"at": _ms(ch.trip["at"]), "start": _ms(ch.trip.get("start")), "title": ch.trip.get("title"), "location": ch.trip.get("location"),
                       "km": ch.trip.get("km"), "found": ch.trip.get("found"), "applies": ch.trip_applies,
-                      "soc": _r(ch.trip_soc(), 1)} if ch.trip else None),
+                      "soc": _r(ch.trip_soc(), 1),
+                      # all events of that day as one trip: each part from the place before, and the way back
+                      "stops": [{**x, "start": _ms(x["start"])} for x in ch.trip["stops"]] if ch.trip.get("stops") else None,
+                      "back_km": ch.trip.get("back_km")} if ch.trip else None),
             # the car charging now, when cars are set up by their tag (None: the charger's own car)
             "car": ch.car.name if ch.car else None, "car_id": ch.car.subentry_id if ch.car else None,
             # the tag (card) that started the charging now, and the car it belongs to (None: no car has it)
@@ -522,7 +525,7 @@ def _of(domain: str):
 
 TRIP_VALUES = vol.Schema({
     vol.Optional(k): bool for k in TRIP_KEYS if k in (
-        "ev_negative_charge", "ev_plug_reminder", "ev_calendar_distance", "ev_calendar_geocode")
+        "ev_negative_charge", "ev_plug_reminder", "ev_calendar_distance", "ev_calendar_route", "ev_calendar_geocode")
 } | {
     vol.Optional(CONF_EV_PLUG_REMINDER_TIME): _clock,
     vol.Optional("ev_plug_reminder_people"): [_of("person")],

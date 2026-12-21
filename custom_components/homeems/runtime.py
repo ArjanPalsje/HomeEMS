@@ -48,7 +48,7 @@ from .const import (
     KIND_COOLING, CONF_CURRENT_ENTITY, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
     CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, CONF_SURPLUS_TEMP,
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
-    CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE,
+    CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE,
     CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
     TARGET_KM, TARGET_PERCENT, TARGET_UNITS, GOAL_CALENDAR, GOAL_SOURCES,
     DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
@@ -780,6 +780,7 @@ class HomeEMSRuntime:
         self.notices = NoticeBoard()  # short notices for the dashboard (the bell)
         self._trips_busy = False
         self._geo: dict[str, list[float] | None] = {}  # addresses looked up: [lat, lon], or None (not found)
+        self._geo_t = 0.0  # the last lookup at OpenStreetMap: at most one a second (its usage policy)
         self._ical_failing: dict[str, float] = {}  # since when a charger's calendar feed cannot be read
         self._price_sig: tuple = ()
         self._replan_requested = True
@@ -4957,18 +4958,46 @@ class HomeEMSRuntime:
                     continue
                 trip = trip_calc.next_departure(events, now, _f(ch.conf, CONF_EV_CALENDAR_LEAD_MIN) * 60,
                                                 ch.conf.get(CONF_EV_CALENDAR_FILTER))
-                if trip is not None and ch.conf.get(CONF_EV_CALENDAR_DISTANCE) and trip["location"]:
-                    there = await self._locate(trip["location"], bool(ch.conf.get(CONF_EV_CALENDAR_GEOCODE)))
-                    home = (self.hass.config.latitude, self.hass.config.longitude)
-                    trip["found"] = there is not None
-                    trip["km"] = round(2 * trip_calc.road_km(home, there), 1) if there is not None else None
+                if trip is not None and ch.conf.get(CONF_EV_CALENDAR_DISTANCE):
+                    await self._trip_distance(ch, trip, events)
                 old = ch.trip or {}
                 ch.trip = trip
-                if old.get("at") != (trip or {}).get("at") or old.get("km") != (trip or {}).get("km"):
+                if old.get("at") != (trip or {}).get("at") or old.get("km") != (trip or {}).get("km") \
+                        or old.get("stops") != (trip or {}).get("stops"):
                     self.request_replan()
                     self._notify()
         finally:
             self._trips_busy = False
+
+    async def _trip_distance(self, ch: ChargerRuntime, trip: dict, events: list[dict]) -> None:
+        """The distance of the trip: there and back for one event; with "all events of that day as one trip" on and
+        more events that day: home, each event in turn and home again, with the distance of each part in
+        ``trip["stops"]`` ({"title", "start", "location", "km" from the place before, "found"}) and ``trip["back_km"]``."""
+        lookup = bool(ch.conf.get(CONF_EV_CALENDAR_GEOCODE))
+        home = (self.hass.config.latitude, self.hass.config.longitude)
+        stops = [trip]
+        if ch.conf.get(CONF_EV_CALENDAR_ROUTE):
+            local = dt_util.as_local(dt_util.utc_from_timestamp(trip["start"]))
+            day_end = dt_util.start_of_local_day(local + timedelta(days=1)).timestamp()
+            stops = trip_calc.day_stops(events, trip["start"], day_end, ch.conf.get(CONF_EV_CALENDAR_FILTER)) or [trip]
+        if len(stops) < 2:
+            if not trip["location"]:
+                return
+            there = await self._locate(trip["location"], lookup)
+            trip["found"] = there is not None
+            trip["km"] = round(2 * trip_calc.road_km(home, there), 1) if there is not None else None
+            return
+        places = [await self._locate(s["location"], lookup) if s["location"] else None for s in stops]
+        legs, back, total = trip_calc.route_km(home, places)
+        trip["stops"] = [{"title": s["title"], "start": s["start"], "location": s["location"],
+                          "km": round(km, 1) if km is not None else None, "found": p is not None}
+                         for s, p, km in zip(stops, places, legs)]
+        trip["back_km"] = round(back, 1)
+        # the first event decides whether the distance is known (as with one event); a later one not found is
+        # skipped, the card says so
+        trip["found"] = places[0] is not None if trip["location"] else None
+        known = any(p is not None for p in places)
+        trip["km"] = round(total, 1) if known else None
 
     async def _read_ical(self, ch: ChargerRuntime, url: str, now: float) -> list[dict] | None:
         """The events of the charger's iCalendar feed for the coming days; None when it cannot be read (a notice
@@ -5028,6 +5057,10 @@ class HomeEMSRuntime:
         import aiohttp  # noqa: PLC0415
         from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
 
+        wait = self._geo_t + 1.1 - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)  # several addresses of one day: one lookup a second
+        self._geo_t = time.monotonic()
         try:
             async with async_get_clientsession(self.hass).get(
                     "https://nominatim.openstreetmap.org/search",

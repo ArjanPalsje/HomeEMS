@@ -325,6 +325,11 @@ if (location.search.includes('set')) {
   const ws0 = hass.callWS;
   hass.callWS = async msg => {
     if (msg.type === 'config_entries/get') return [{ entry_id: 'e1' }];
+    const sunItems = window.sunItems = window.sunItems || { c1: { key: 'c1', name: 'Laadpaal oprit', kind: 'ev_charger' }, battery: { key: 'battery', name: 'Thuisbatterij', kind: 'battery' },
+      k1: { key: 'k1', name: 'Kacheltje', kind: 'switched' }, f1: { key: 'f1', name: 'Vriezer SuperFreeze', kind: 'switched' }, b2: { key: 'b2', name: 'Boiler', kind: 'hot_water' } };
+    const sunInfo = () => ({ order: (window.sunOrder || ['c1', 'battery', 'k1', 'f1', 'b2']).map(k => sunItems[k]), custom: !!window.sunCustom });
+    if (msg.type === 'homeems/surplus_order') return sunInfo();
+    if (msg.type === 'homeems/surplus_order_set') { window.sunCustom = !!(msg.order && msg.order.length); window.sunOrder = window.sunCustom ? msg.order : null; return sunInfo(); }
     if (msg.type === 'config_entries/subentries/list') return subs.map(x => Object.assign({}, x));
     if (msg.type === 'config_entries/subentries/delete') { subs.splice(subs.findIndex(x => x.subentry_id === msg.subentry_id), 1); return null; }
     return ws0(msg);
@@ -357,6 +362,9 @@ if (location.search.includes('set')) {
     }
   });
   const c = document.createElement('script'); c.src = '../../custom_components/homeems/frontend/homeems-settings.js?v=' + Date.now(); document.head.appendChild(c);
+}
+if (location.search.includes('rep')) {
+  const c = document.createElement('script'); c.src = '../../custom_components/homeems/frontend/homeems-ev-report-card.js?v=' + Date.now(); document.head.appendChild(c);
 }
 const s = document.createElement('script');
 s.src = '../../custom_components/homeems/frontend/homeems-cards.js';

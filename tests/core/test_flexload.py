@@ -127,3 +127,16 @@ def test_thermal_switch_stays_off_without_its_temperature_reading():
     assert temperature_required(KIND_HOT_WATER, ThermalSettings(KIND_HOT_WATER, 55.0, needs_temperature=True), None)
     # with a reading the normal hysteresis applies
     assert switch_decision(KIND_HEATING, off, SwitchInputs(1000, LEVEL_BOOST, 19.0, target), 0, 0, st)[0]
+
+
+def test_an_own_setpoint_on_solar_surplus():
+    """With a setpoint on surplus: that one while the sun gives surplus, the comfort setpoint otherwise; without it the
+    comfort setpoint plus the boost, as before."""
+    from core.flexload import LEVEL_BOOST, LEVEL_NORMAL, LEVEL_SURPLUS, ThermalSettings, target_temperature
+    st = ThermalSettings("heating", 19.0, boost_offset=1.0, surplus_temp=23.0, max_temp=22.5)
+    assert target_temperature(LEVEL_NORMAL, st) == 19.0
+    assert target_temperature(LEVEL_SURPLUS, st) == 22.5  # within the limits
+    assert target_temperature(LEVEL_BOOST, st) == 20.0  # a cheap price keeps the boost
+    assert target_temperature(LEVEL_SURPLUS, ThermalSettings("heating", 19.0, boost_offset=1.0)) == 20.0
+    boiler = ThermalSettings("hot_water", 50.0, surplus_temp=60.0)
+    assert target_temperature(LEVEL_SURPLUS, boiler) == 60 and target_temperature(LEVEL_NORMAL, boiler) == 50

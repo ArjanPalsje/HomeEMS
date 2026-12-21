@@ -175,8 +175,8 @@
       "enable_options_required": "Vul de opties voor laden en stoppen in.",
       "start_entity_required": "Kies een entiteit om het apparaat te starten.",
       "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
-      "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
-      "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+      "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
+      "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
       "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
       "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
     }
@@ -444,8 +444,8 @@
       "enable_options_required": "Vul de opties voor laden en stoppen in.",
       "start_entity_required": "Kies een entiteit om het apparaat te starten.",
       "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
-      "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
-      "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+      "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
+      "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
       "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
       "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
     }
@@ -629,8 +629,8 @@
         "enable_options_required": "Vul de opties voor laden en stoppen in.",
         "start_entity_required": "Kies een entiteit om het apparaat te starten.",
         "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
-        "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
-        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+        "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
+        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
@@ -778,8 +778,8 @@
         "enable_options_required": "Vul de opties voor laden en stoppen in.",
         "start_entity_required": "Kies een entiteit om het apparaat te starten.",
         "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
-        "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
-        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+        "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
+        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
@@ -876,16 +876,16 @@
             "flex_control": "Aansturen via",
             "control_entity": "Thermostaat of schakelaar",
             "temperature_entity": "Temperatuursensor",
-            "comfort_temperature": "Comforttemperatuur",
+            "comfort_temperature": "Comforttemperatuur (zonder overschot)",
             "rated_power_w": "Vermogen tijdens draaien",
             "power_entity": "Vermogen",
             "energy_source": "Energie meten met",
             "energy_entity": "Energiemeter"
           },
           "data_description": {
-            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "control_entity": "Thermostaatsturing: een klimaat- of boilerentiteit, of een getal (of input_number) met de ingestelde temperatuur. Sturing via een schakelaar: een schakelaar, een boolean of een thermostaat die aan en uit wordt gezet.",
             "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
-            "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
+            "comfort_temperature": "De normale instelling, ook als er geen zonne-overschot is. Later ook aan te passen op de apparaatpagina.",
             "rated_power_w": "Schatting voor de planning.",
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
             "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
@@ -912,14 +912,16 @@
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
                 "surplus_threshold_w": "Benodigd overschot",
-                "battery_bridge_w": "Accu mag bijspringen tot"
+                "battery_bridge_w": "Accu mag bijspringen tot",
+                "surplus_temperature": "Setpoint bij zonne-overschot"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
-                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit."
+                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
+                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
               }
             },
             "advanced": {
@@ -951,16 +953,16 @@
             "flex_control": "Aansturen via",
             "control_entity": "Thermostaat of schakelaar",
             "temperature_entity": "Temperatuursensor",
-            "comfort_temperature": "Comforttemperatuur",
+            "comfort_temperature": "Comforttemperatuur (zonder overschot)",
             "rated_power_w": "Vermogen tijdens draaien",
             "power_entity": "Vermogen",
             "energy_source": "Energie meten met",
             "energy_entity": "Energiemeter"
           },
           "data_description": {
-            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "control_entity": "Thermostaatsturing: een klimaat- of boilerentiteit, of een getal (of input_number) met de ingestelde temperatuur. Sturing via een schakelaar: een schakelaar, een boolean of een thermostaat die aan en uit wordt gezet.",
             "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
-            "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
+            "comfort_temperature": "De normale instelling, ook als er geen zonne-overschot is. Later ook aan te passen op de apparaatpagina.",
             "rated_power_w": "Schatting voor de planning.",
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
             "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
@@ -987,14 +989,16 @@
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
                 "surplus_threshold_w": "Benodigd overschot",
-                "battery_bridge_w": "Accu mag bijspringen tot"
+                "battery_bridge_w": "Accu mag bijspringen tot",
+                "surplus_temperature": "Setpoint bij zonne-overschot"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
-                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit."
+                "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
+                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
               }
             },
             "advanced": {
@@ -1026,16 +1030,16 @@
             "flex_control": "Aansturen via",
             "control_entity": "Thermostaat of schakelaar",
             "temperature_entity": "Temperatuursensor",
-            "comfort_temperature": "Comforttemperatuur",
+            "comfort_temperature": "Comforttemperatuur (zonder overschot)",
             "rated_power_w": "Vermogen tijdens draaien",
             "power_entity": "Vermogen",
             "energy_source": "Energie meten met",
             "energy_entity": "Energiemeter"
           },
           "data_description": {
-            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "control_entity": "Thermostaatsturing: een klimaat- of boilerentiteit, of een getal (of input_number) met de ingestelde temperatuur. Sturing via een schakelaar: een schakelaar, een boolean of een thermostaat die aan en uit wordt gezet.",
             "temperature_entity": "Optioneel bij een thermostaat (die meet zelf); nodig bij een schakelaar.",
-            "comfort_temperature": "De normale instelling. Later ook aan te passen op de apparaatpagina.",
+            "comfort_temperature": "De normale instelling, ook als er geen zonne-overschot is. Later ook aan te passen op de apparaatpagina.",
             "rated_power_w": "Schatting voor de planning.",
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
             "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
@@ -1064,7 +1068,8 @@
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "daily_hours": "Draaitijd per dag",
-                "ready_by_time": "Klaar om"
+                "ready_by_time": "Klaar om",
+                "surplus_temperature": "Setpoint bij zonne-overschot"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
@@ -1072,7 +1077,8 @@
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
-                "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon."
+                "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon.",
+                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
               }
             },
             "advanced": {
@@ -1101,7 +1107,7 @@
           "title": "Schakelbare verbruiker",
           "data": {
             "name": "Naam",
-            "control_entity": "Thermostaat of schakelaar",
+            "control_entity": "Schakelaar",
             "rated_power_w": "Vermogen tijdens draaien",
             "power_entity": "Vermogen",
             "daily_hours": "Draaitijd per dag",
@@ -1110,7 +1116,7 @@
             "energy_entity": "Energiemeter"
           },
           "data_description": {
-            "control_entity": "Een klimaat- of boilerentiteit bij thermostaatsturing, of een schakelaar.",
+            "control_entity": "Wat HomeEMS aan- en uitzet: een schakelaar of boolean (zoals SuperFreeze van de vriezer), een lamp of ventilator, of een thermostaat (een kacheltje als climate: aan is verwarmen, uit is de uit-stand).",
             "rated_power_w": "Schatting voor de planning.",
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
             "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon.",
@@ -1178,8 +1184,8 @@
         "enable_options_required": "Vul de opties voor laden en stoppen in.",
         "start_entity_required": "Kies een entiteit om het apparaat te starten.",
         "control_entity_required": "Kies de thermostaat of schakelaar om aan te sturen.",
-        "control_needs_switch": "Kies bij sturing via een schakelaar een schakelaar (geen thermostaat).",
-        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit.",
+        "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
+        "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",

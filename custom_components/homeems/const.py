@@ -40,6 +40,10 @@ CONF_PV_LIMIT_ENTITY = "pv_limit_entity"
 CONF_PV_PEAK_W = "pv_peak_w"
 CONF_NEGATIVE_LOADS = "negative_price_loads"
 CONF_BATTERY_FIRST = "battery_first"  # on a full connection the battery charges first, the cars get the rest
+# who gets the solar surplus first: keys in order ("battery", or a charger's or device's subentry id); empty: the
+# default (cars with solar priority, the home battery, the other cars, then devices on surplus)
+CONF_SURPLUS_ORDER = "surplus_order"
+SURPLUS_BATTERY = "battery"
 CONF_GRID_POWER = "grid_power_entity"
 CONF_GRID_POWER_INVERT = "grid_power_invert"
 CONF_GRID_DELAY_S = "grid_delay_s"
@@ -416,6 +420,7 @@ CONF_ECO_OFFSET = "eco_offset"
 CONF_CHEAP_PCT = "cheap_share_pct"
 CONF_EXPENSIVE_PCT = "expensive_share_pct"
 CONF_USE_SURPLUS = "use_solar_surplus"
+CONF_SURPLUS_TEMP = "surplus_temperature"  # the setpoint while there is solar surplus (empty: comfort + boost)
 CONF_SURPLUS_W = "surplus_threshold_w"
 CONF_SURPLUS_DELAY_S = "surplus_delay_s"
 # a surplus load may run when the sun gives a little too little: the full battery supplies up to this much (W)

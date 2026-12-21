@@ -566,6 +566,32 @@ async def ws_trips_refresh(hass: HomeAssistant, connection: websocket_api.Active
     connection.send_result(msg["id"], {"chargers": n})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/surplus_order", vol.Optional("entry_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_surplus_order(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Who gets the solar surplus first (for the settings)."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "HomeEMS is not loaded")
+        return
+    connection.send_result(msg["id"], rt.surplus_order_info())
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/surplus_order_set", vol.Optional("entry_id"): str,
+                                  vol.Required("order"): vol.Any(None, [str])})
+@websocket_api.require_admin
+@callback
+def ws_surplus_order_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """A new order of the solar surplus (None or []: the default)."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "HomeEMS is not loaded")
+        return
+    rt.set_surplus_order(msg["order"])
+    connection.send_result(msg["id"], rt.surplus_order_info())
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ev_notify", vol.Optional("entry_id"): str})
 @callback
 def ws_ev_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -638,5 +664,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_notice_dismiss)
     websocket_api.async_register_command(hass, ws_charger_trips)
     websocket_api.async_register_command(hass, ws_trips_refresh)
+    websocket_api.async_register_command(hass, ws_surplus_order)
+    websocket_api.async_register_command(hass, ws_surplus_order_set)
     websocket_api.async_register_command(hass, ws_ev_tag_people)
     websocket_api.async_register_command(hass, ws_ev_notify_prefs)

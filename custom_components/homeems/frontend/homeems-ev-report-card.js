@@ -2149,7 +2149,16 @@ class MidEvChargingReportCard extends HTMLElement {
   _uiLang() { const h = this._hass; return I18n.lang((h && h.locale && h.locale.language) || (h && h.language) || (typeof navigator !== 'undefined' ? navigator.language : 'en')); }
   _L() { return I18n.make(this._uiLang()); }
   _reportLang() { const o = this._s && this._s.options && this._s.options.lang; return o ? I18n.lang(o) : this._uiLang(); }
-  getCardSize() { return 14; }
+  getCardSize() { return this._isOpen ? 14 : 1; }
+  // folded by default (config open: true unfolds it); a click on the title opens or closes it, remembered
+  get _isOpen() {
+    if (this._openState === undefined) {
+      let saved = null;
+      try { saved = localStorage.getItem('homeems-evreport-open'); } catch (e) { /* private mode */ }
+      this._openState = saved != null ? saved === '1' : !!(this._config && this._config.open);
+    }
+    return this._openState;
+  }
   // Sections view: full section width by default (24/36/48 columns in a wider
   // section), resizable down to 3 columns; height follows the content. The layout adapts to the card width.
   getGridOptions() { return { columns: 'full', min_columns: 3, rows: 'auto' }; }
@@ -2549,11 +2558,23 @@ class MidEvChargingReportCard extends HTMLElement {
       </div>`;
     }).join('');
 
+    const title = esc(this._config.title && this._config.title !== 'EV Charging Reports' ? this._config.title : L('EV Charging Reports'));
+    const chev = open => `<span class="fchev${open ? ' up' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg></span>`;
+    const ricon = '<span class="fic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9zM8 17h2v-5H8zm3 0h2V10h-2zm3 0h2v-3h-2z"/></svg></span>';
+    if (!this._isOpen) {
+      // folded: one line with the period shown and its totals; a click opens it
+      const sum = T ? `${this._periodLabel()} · ${F.kwh(T.kwh)}${T.cost !== null ? ' · ' + F.eur(T.cost) : ''}` : this._periodLabel();
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card class="folded"><div class="fold">
+        <button class="ftitle" data-act="fold" aria-expanded="false">${ricon}<span class="ft">${title}</span>${chev(false)}</button>
+        ${sum ? `<button class="fsum" data-act="fold">${esc(sum)}</button>` : ''}</div></ha-card>`;
+      this._bind();
+      return;
+    }
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
 <ha-card>
   <div class="head">
     <div>
-      <div class="title">${esc(this._config.title && this._config.title !== 'EV Charging Reports' ? this._config.title : L('EV Charging Reports'))}</div>
+      <button class="ftitle" data-act="fold" aria-expanded="true">${ricon}<span class="title">${title}</span>${chev(true)}</button>
       <div class="sub">${s.archive ? `<span class="chip arch">${L('Archive')} · ${esc(s.archive.name)}</span>` : `<span class="chip live">${L('Live')}</span>`}
         ${cfg.charger ? esc(cfg.charger.name) + ' · ' : ''}${esc(cfg.entities.energy || '—')}${Engine.requiredSeries(s.tariff.model).price ? ' · ' + esc(cfg.entities.price || '—') : ''}</div>
     </div>
@@ -2869,6 +2890,11 @@ class MidEvChargingReportCard extends HTMLElement {
   async _action(act, el) {
     const tz = this._cfg().tz, now = Engine.localParts(Date.now(), tz);
     switch (act) {
+      case 'fold':
+        this._openState = !this._isOpen;
+        try { localStorage.setItem('homeems-evreport-open', this._openState ? '1' : '0'); } catch (e) { /* private mode */ }
+        this._render();
+        break;
       case 'refresh': this._load(true); break;
       case 'this-month': Object.assign(this._s, { mode: 'month', year: now.y, month: now.mo }); this._afterChange('month'); break;
       case 'last-month': Object.assign(this._s, { mode: 'month', year: now.mo === 1 ? now.y - 1 : now.y, month: now.mo === 1 ? 12 : now.mo - 1 }); this._afterChange('month'); break;
@@ -3031,6 +3057,15 @@ ha-card{display:block;container-type:inline-size;padding:0;overflow:hidden;color
 button{font:inherit;color:inherit;cursor:pointer}
 .hidden{display:none}
 .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 16px 8px}
+.fold{display:flex;align-items:center;gap:10px;padding:12px 16px}
+.ftitle{flex:1;display:flex;align-items:center;gap:8px;border:0;background:none;padding:4px 0;text-align:left;min-width:0;color:var(--primary-text-color)}
+.ft{font-size:1.05em;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head .ftitle{flex:none}
+.fic{display:flex;color:var(--primary-color)} .fic svg{width:20px;height:20px;fill:currentColor}
+.fchev{display:flex;color:var(--secondary-text-color);transition:transform .2s} .fchev svg{width:20px;height:20px;fill:currentColor} .fchev.up{transform:rotate(90deg)}
+.fsum{border:0;background:var(--secondary-background-color,rgba(127,127,127,.12));color:var(--secondary-text-color);border-radius:999px;padding:4px 12px;font-size:.88em;
+  max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.fchev{transition:none}}
 .title{font-size:20px;font-weight:500;line-height:1.3}
 .sub{font-size:12px;color:var(--mev-mute);margin-top:4px;word-break:break-all}
 .chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;margin-right:6px}

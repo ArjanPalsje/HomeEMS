@@ -175,8 +175,8 @@
       "enable_options_required": "Enter the options for charging and stopping.",
       "start_entity_required": "Choose an entity to start the appliance.",
       "control_entity_required": "Choose the thermostat or switch to control.",
-      "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
-      "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+      "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
+      "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
       "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
       "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
     }
@@ -444,8 +444,8 @@
       "enable_options_required": "Enter the options for charging and stopping.",
       "start_entity_required": "Choose an entity to start the appliance.",
       "control_entity_required": "Choose the thermostat or switch to control.",
-      "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
-      "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+      "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
+      "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
       "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
       "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
     }
@@ -629,8 +629,8 @@
         "enable_options_required": "Enter the options for charging and stopping.",
         "start_entity_required": "Choose an entity to start the appliance.",
         "control_entity_required": "Choose the thermostat or switch to control.",
-        "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
-        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+        "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
+        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
@@ -778,8 +778,8 @@
         "enable_options_required": "Enter the options for charging and stopping.",
         "start_entity_required": "Choose an entity to start the appliance.",
         "control_entity_required": "Choose the thermostat or switch to control.",
-        "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
-        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+        "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
+        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
@@ -876,16 +876,16 @@
             "flex_control": "Control via",
             "control_entity": "Thermostat or switch",
             "temperature_entity": "Temperature sensor",
-            "comfort_temperature": "Comfort temperature",
+            "comfort_temperature": "Comfort temperature (no surplus)",
             "rated_power_w": "Power when running",
             "power_entity": "Power",
             "energy_source": "Count energy with",
             "energy_entity": "Energy meter"
           },
           "data_description": {
-            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "control_entity": "Thermostat control: a climate or water heater entity, or a number (or input_number) with the set temperature. Switch control: a switch, a boolean, or a thermostat that is turned on and off.",
             "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
-            "comfort_temperature": "The normal setting. You can also change it later on the device page.",
+            "comfort_temperature": "The normal setpoint, also when there is no solar surplus. Can be changed later on the device page too.",
             "rated_power_w": "Estimate used for the plan.",
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
             "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
@@ -912,14 +912,16 @@
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
                 "surplus_threshold_w": "Surplus needed",
-                "battery_bridge_w": "Battery may help up to"
+                "battery_bridge_w": "Battery may help up to",
+                "surplus_temperature": "Setpoint on solar surplus"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
-                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off."
+                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
+                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
               }
             },
             "advanced": {
@@ -951,16 +953,16 @@
             "flex_control": "Control via",
             "control_entity": "Thermostat or switch",
             "temperature_entity": "Temperature sensor",
-            "comfort_temperature": "Comfort temperature",
+            "comfort_temperature": "Comfort temperature (no surplus)",
             "rated_power_w": "Power when running",
             "power_entity": "Power",
             "energy_source": "Count energy with",
             "energy_entity": "Energy meter"
           },
           "data_description": {
-            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "control_entity": "Thermostat control: a climate or water heater entity, or a number (or input_number) with the set temperature. Switch control: a switch, a boolean, or a thermostat that is turned on and off.",
             "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
-            "comfort_temperature": "The normal setting. You can also change it later on the device page.",
+            "comfort_temperature": "The normal setpoint, also when there is no solar surplus. Can be changed later on the device page too.",
             "rated_power_w": "Estimate used for the plan.",
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
             "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
@@ -987,14 +989,16 @@
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
                 "surplus_threshold_w": "Surplus needed",
-                "battery_bridge_w": "Battery may help up to"
+                "battery_bridge_w": "Battery may help up to",
+                "surplus_temperature": "Setpoint on solar surplus"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
-                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off."
+                "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
+                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
               }
             },
             "advanced": {
@@ -1026,16 +1030,16 @@
             "flex_control": "Control via",
             "control_entity": "Thermostat or switch",
             "temperature_entity": "Temperature sensor",
-            "comfort_temperature": "Comfort temperature",
+            "comfort_temperature": "Comfort temperature (no surplus)",
             "rated_power_w": "Power when running",
             "power_entity": "Power",
             "energy_source": "Count energy with",
             "energy_entity": "Energy meter"
           },
           "data_description": {
-            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "control_entity": "Thermostat control: a climate or water heater entity, or a number (or input_number) with the set temperature. Switch control: a switch, a boolean, or a thermostat that is turned on and off.",
             "temperature_entity": "Optional with a thermostat (its own reading is used); needed with a switch.",
-            "comfort_temperature": "The normal setting. You can also change it later on the device page.",
+            "comfort_temperature": "The normal setpoint, also when there is no solar surplus. Can be changed later on the device page too.",
             "rated_power_w": "Estimate used for the plan.",
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
             "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
@@ -1064,7 +1068,8 @@
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "daily_hours": "Running time per day",
-                "ready_by_time": "Ready by"
+                "ready_by_time": "Ready by",
+                "surplus_temperature": "Setpoint on solar surplus"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
@@ -1072,7 +1077,8 @@
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
-                "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar."
+                "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.",
+                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
               }
             },
             "advanced": {
@@ -1101,7 +1107,7 @@
           "title": "Switchable load",
           "data": {
             "name": "Name",
-            "control_entity": "Thermostat or switch",
+            "control_entity": "Switch",
             "rated_power_w": "Power when running",
             "power_entity": "Power",
             "daily_hours": "Running time per day",
@@ -1110,7 +1116,7 @@
             "energy_entity": "Energy meter"
           },
           "data_description": {
-            "control_entity": "A climate or water heater entity for thermostat control, or a switch.",
+            "control_entity": "What HomeEMS turns on and off: a switch or a boolean (such as a freezer's SuperFreeze), a light or fan, or a thermostat (a heater as climate: on is heating, off is its off mode).",
             "rated_power_w": "Estimate used for the plan.",
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
             "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.",
@@ -1178,8 +1184,8 @@
         "enable_options_required": "Enter the options for charging and stopping.",
         "start_entity_required": "Choose an entity to start the appliance.",
         "control_entity_required": "Choose the thermostat or switch to control.",
-        "control_needs_switch": "With switch control, choose a switch (not a thermostat).",
-        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity.",
+        "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
+        "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",

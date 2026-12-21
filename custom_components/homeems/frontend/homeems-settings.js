@@ -16,6 +16,10 @@ const TEXT = {
     err: 'Something went wrong: {e}', leave_q: 'Your changes are not saved. Go on without saving?', admin: 'Only an administrator can change the settings.',
     nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}', close: 'Back to HomeEMS',
     t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels',
+    order: 'Solar surplus order', order_hint: 'Who gets the solar surplus first. Drag to change the order (or use the arrows): the top one takes what it can use, what is left goes to the next. Devices show here once "Use solar surplus" is on. The same order decides who goes first when the grid connection is full: the home battery above every car, or a car above it.',
+    order_default: 'Back to the default', order_none: 'Nothing uses the solar surplus yet: a home battery, an EV charger, or a device with "Use solar surplus" on.',
+    order_auto: 'Default order: cars with solar priority, the home battery, the other cars, then the devices.', order_saved: 'Saved. The new order counts right away.',
+    up: 'Up', down: 'Down', drag: 'Drag to move', k_heating: 'Heating', k_cooling: 'Air conditioning', k_hot_water: 'Hot water', k_switched: 'Switched device',
   },
   nl: {
     title: 'Instellingen', general: 'Algemeen', devices: 'Apparaten', add: 'Toevoegen', add_t: 'Een apparaat toevoegen', add_hint: 'Kies wat je wilt toevoegen. Alles is later nog aan te passen.',
@@ -24,6 +28,10 @@ const TEXT = {
     err: 'Er ging iets mis: {e}', leave_q: 'Je wijzigingen zijn niet opgeslagen. Doorgaan zonder op te slaan?', admin: 'Alleen een beheerder kan de instellingen wijzigen.',
     nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}', close: 'Terug naar HomeEMS',
     t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen',
+    order: 'Volgorde zonne-overschot', order_hint: 'Wie het zonne-overschot het eerst krijgt. Sleep om de volgorde te wijzigen (of gebruik de pijltjes): de bovenste neemt wat hij kan gebruiken, wat overblijft gaat naar de volgende. Apparaten staan hier zodra "Zonne-overschot gebruiken" aan staat. Dezelfde volgorde bepaalt wie voorgaat als de aansluiting vol is: de thuisaccu boven alle auto\'s, of een auto erboven.',
+    order_default: 'Standaard herstellen', order_none: 'Nog niets gebruikt het zonne-overschot: een thuisaccu, een laadpaal of een apparaat met "Zonne-overschot gebruiken" aan.',
+    order_auto: 'Standaardvolgorde: auto\'s met zonvoorrang, de thuisaccu, de andere auto\'s en dan de apparaten.', order_saved: 'Opgeslagen. De nieuwe volgorde geldt meteen.',
+    up: 'Omhoog', down: 'Omlaag', drag: 'Sleep om te verplaatsen', k_heating: 'Verwarming', k_cooling: 'Airco', k_hot_water: 'Warm water', k_switched: 'Geschakeld apparaat',
   },
 };
 const DOMAIN = 'homeems';
@@ -45,6 +53,7 @@ const ICON = {
   vehicle: 'M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11a2 2 0 0 1 1.5 2v3.5a1 1 0 0 1-1 1H19a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0h-.5a1 1 0 0 1-1-1V13A2 2 0 0 1 5 11zm2.2-.2h9.6l-1.1-3a.8.8 0 0 0-.7-.5H9a.8.8 0 0 0-.7.5z',
   appliance: 'M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM8 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4 16a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm-2.8-3.2a4 4 0 0 0 5.6 0z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+  order: 'M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z',
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
@@ -102,7 +111,10 @@ class HomeEMSSettings extends HTMLElement {
     const s = this._loc(`component.${DOMAIN}.${key}`, ph || {});
     return s && !s.startsWith('component.') ? s : '';
   }
-  get dirty() { return !!(this._flow && this._flow.schema && JSON.stringify(this._flow.data) !== this._flow.start); }
+  get dirty() {
+    if (this._sel === 'order' && this._order) return this._order.keys.join(',') !== this._order.start;
+    return !!(this._flow && this._flow.schema && JSON.stringify(this._flow.data) !== this._flow.start);
+  }
 
   async _loadText() {
     const h = this._hass;
@@ -152,6 +164,7 @@ class HomeEMSSettings extends HTMLElement {
     this._abort();
     this._sel = sel;
     if (sel === 'add') { this._render(); return; }
+    if (sel === 'order') { await this._openOrder(); return; }
     const [kind, arg, extra] = sel.split(':');
     const flow = kind === 'g' ? { kind: 'options', target: arg } : kind === 'new' ? { kind: 'sub', type: arg } : { kind: 'sub', sub: arg, type: extra };
     this._flow = flow;
@@ -266,15 +279,97 @@ class HomeEMSSettings extends HTMLElement {
   _typeName(type) { return this.L(`config_subentries.${type}.entry_type`) || this.t('t_' + type); }
   _generalName(step) { return this.L(`options.step.init.menu_options.${step}`) || this.L(`options.step.${step}.title`) || step; }
 
+  // the order of the solar surplus: read from HomeEMS, saved with its own command (no reload needed)
+  _ws(type, extra) { return this._hass.callWS(Object.assign({ type: `${DOMAIN}/${type}` }, this._entryId ? { entry_id: this._entryId } : {}, extra || {})); }
+  _setOrder(info) {
+    const items = info.order || [];
+    this._order = { items, keys: items.map(i => i.key), start: items.map(i => i.key).join(','), custom: !!info.custom };
+  }
+  async _openOrder() {
+    this._order = null; this._busy = true; this._render();
+    try { this._setOrder(await this._ws('surplus_order')); } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
+    this._busy = false; this._render();
+  }
+  async _saveOrder(reset) {
+    if (!this._order || this._busy) return;
+    this._busy = true; this._msg = null; this._render();
+    try {
+      this._setOrder(await this._ws('surplus_order_set', { order: reset ? null : this._order.keys }));
+      this._msg = { text: this.t('order_saved') };
+    } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
+    this._busy = false; this._render();
+  }
+  _move(key, by) {
+    const k = this._order.keys, i = k.indexOf(key), j = i + by;
+    if (i < 0 || j < 0 || j >= k.length) return;
+    [k[i], k[j]] = [k[j], k[i]];
+    this._render();
+    const b = this.shadowRoot.querySelector(`.row[data-key="${key}"] [data-mv="${by}"]`);
+    if (b && !b.disabled) b.focus();
+  }
+  _orderPane() {
+    const o = this._order;
+    if (!o) return `<h2>${esc(this.t('order'))}</h2><p class="desc">${esc(this.t('loading'))}</p>`;
+    const by = Object.fromEntries(o.items.map(i => [i.key, i]));
+    const kind = i => i.kind === 'battery' ? this.t('t_battery') : i.kind === 'ev_charger' ? this.t('t_ev_charger') : this.t('k_' + i.kind);
+    const icon = i => ICON[i.kind] || (i.kind === 'battery' ? ICON.battery : ICON.appliance);
+    const n = o.keys.length;
+    const rows = o.keys.map((k, idx) => { const i = by[k] || { key: k, name: k, kind: '' }; return `<li class="row" data-key="${esc(k)}">
+        <span class="hd" title="${esc(this.t('drag'))}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></span>
+        <span class="no">${idx + 1}</span><span class="ic">${svg(icon(i))}</span>
+        <span class="nm"><b>${esc(i.name)}</b><small>${esc(kind(i))}</small></span>
+        <button class="mv" data-mv="-1" aria-label="${esc(this.t('up') + ': ' + i.name)}"${idx === 0 ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg></button>
+        <button class="mv" data-mv="1" aria-label="${esc(this.t('down') + ': ' + i.name)}"${idx === n - 1 ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
+      </li>`; }).join('');
+    return `<h2>${esc(this.t('order'))}</h2><p class="desc">${esc(this.t('order_hint'))}</p>
+      ${n ? `<ol class="ord">${rows}</ol>${o.custom ? '' : `<p class="desc sm">${esc(this.t('order_auto'))}</p>`}` : `<p class="desc">${esc(this.t('order_none'))}</p>`}
+      ${n ? `<div class="acts"><button class="btn ghost" data-act="odefault"${o.custom ? '' : ' disabled'}>${esc(this.t('order_default'))}</button><span class="sp"></span>
+        <button class="btn ghost" data-act="oreset"${this.dirty ? '' : ' disabled'}>${esc(this.t('reset'))}</button>
+        <button class="btn pri" data-act="osave"${this.dirty && !this._busy ? '' : ' disabled'}>${esc(this.t('save'))}</button></div>` : ''}`;
+  }
+  // dragging a row by its handle (mouse, pen and touch alike): the row moves past the middle of its neighbours
+  _wireOrder() {
+    const list = this.shadowRoot.querySelector('.ord');
+    if (!list) return;
+    list.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', () => this._move(b.closest('.row').dataset.key, Number(b.dataset.mv))));
+    list.querySelectorAll('.hd').forEach(h => h.addEventListener('pointerdown', ev => {
+      if (ev.button !== undefined && ev.button > 0) return;
+      const row = h.closest('.row');
+      ev.preventDefault();
+      try { h.setPointerCapture(ev.pointerId); } catch (e) { /* the window still hears it */ }
+      row.classList.add('drag'); list.classList.add('dragging');
+      const y0 = ev.clientY, top0 = row.offsetTop;
+      const place = () => (row.style.transform = `translateY(${this._dragY - y0 - (row.offsetTop - top0)}px)`);
+      const move = e => {
+        this._dragY = e.clientY;
+        // past the middle of a neighbour: it changes places (as often as needed for a fast move)
+        for (let n = 0; n < 50; n++) {
+          const prev = row.previousElementSibling, next = row.nextElementSibling;
+          if (prev && e.clientY < prev.getBoundingClientRect().top + prev.offsetHeight / 2) list.insertBefore(row, prev);
+          else if (next && e.clientY > next.getBoundingClientRect().top + next.offsetHeight / 2) list.insertBefore(next, row);
+          else break;
+        }
+        place();
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        this._order.keys = [...list.querySelectorAll('.row')].map(r => r.dataset.key);
+        this._render();
+      };
+      this._dragY = ev.clientY;
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    }));
+  }
   _nav() {
     const item = (sel, icon, label, sub) => `<button class="it${this._sel === sel || (sel !== 'add' && this._sel.startsWith(sel + ':')) ? ' on' : ''}" data-sel="${esc(sel)}">
       <span class="ic">${svg(ICON[icon] || ICON.appliance)}</span><span class="nm">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
-    const gen = GENERAL.map(s => item('g:' + s, s, this._generalName(s))).join('');
+    const gen = GENERAL.map(s => item('g:' + s, s, this._generalName(s))).join('') + item('order', 'order', this.t('order'));
     const devs = this._subs.map(s => item(`s:${s.subentry_id}:${s.subentry_type}`, s.subentry_type, s.title, this._typeName(s.subentry_type))).join('');
     return `<nav class="side"><div class="grp">${esc(this.t('general'))}</div>${gen}
       <div class="grp">${esc(this.t('devices'))}</div>${devs}${item('add', 'add', this.t('add'))}</nav>`;
   }
   _pane() {
+    if (this._sel === 'order') return this._orderPane();
     if (this._sel === 'add') {
       // one of each kind for solar and battery: not offered again once there
       const one = new Set(['solar', 'battery']), have = new Set(this._subs.map(s => s.subentry_type));
@@ -326,7 +421,11 @@ class HomeEMSSettings extends HTMLElement {
       if (a === 'save') this._submit();
       else if (a === 'del') this._delete();
       else if (a === 'reset') { const f = this._flow; if (f) { f.data = JSON.parse(f.start); this._form = null; this._render(); } }
+      else if (a === 'osave') this._saveOrder(false);
+      else if (a === 'odefault') this._saveOrder(true);
+      else if (a === 'oreset') { this._order.keys = this._order.start.split(','); this._render(); }
     }));
+    this._wireOrder();
     const f = this._flow;
     const md = root.querySelector('.desc.md');
     if (md && f) {
@@ -417,6 +516,24 @@ const CSS = `
   .btn.ghost{background:none;color:var(--primary-color)} .btn.ghost[disabled]{color:var(--disabled-text-color,#999);cursor:default}
   .btn.del{background:none;color:var(--error-color,#db4437);padding-left:4px}
   .btn[disabled]{opacity:.6;cursor:default}
+  .ord{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 4px;border-radius:12px;background:var(--secondary-background-color,rgba(127,127,127,.1));
+    border:1px solid transparent;position:relative}
+  .row.drag{z-index:2;border-color:var(--primary-color);box-shadow:0 6px 20px rgba(0,0,0,.25);background:var(--ha-card-background,var(--card-background-color,#fff))}
+  .ord.dragging .row:not(.drag){transition:transform .12s}
+  .hd{display:flex;align-items:center;justify-content:center;width:32px;height:40px;cursor:grab;touch-action:none;color:var(--secondary-text-color);flex:none}
+  .row.drag .hd{cursor:grabbing}
+  .hd svg{width:20px;height:20px;fill:currentColor}
+  .row .no{width:22px;height:22px;border-radius:999px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-size:12px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;flex:none}
+  .row .ic{color:var(--primary-color)}
+  .row .nm{flex:1;min-width:0;display:flex;flex-direction:column}
+  .row .nm b{font-weight:600;color:var(--primary-text-color);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .nm small{font-size:12.5px;color:var(--secondary-text-color)}
+  .mv{border:0;background:none;color:var(--primary-text-color);width:36px;height:36px;border-radius:999px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none}
+  .mv:hover:not([disabled]){background:rgba(127,127,127,.15)} .mv[disabled]{opacity:.3;cursor:default}
+  .mv svg{width:22px;height:22px;fill:currentColor}
+  .desc.sm{font-size:13px;margin-top:10px}
   .types{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:8px}
   .ty{display:flex;align-items:center;gap:10px;font:inherit;font-size:14.5px;font-weight:600;color:var(--primary-text-color);text-align:left;
     background:var(--secondary-background-color,rgba(127,127,127,.1));border:1px solid transparent;border-radius:12px;padding:14px;cursor:pointer}

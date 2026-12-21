@@ -247,7 +247,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> b
 
 
 async def _async_reload(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
-    """Options or subentries changed: rebuild everything."""
+    """Options or subentries changed: rebuild everything (not for an option HomeEMS saved and uses already)."""
+    rt = getattr(entry, "runtime_data", None)
+    quiet = getattr(rt, "quiet_options", None)
+    if quiet is not None:
+        rt.quiet_options = None
+        if dict(entry.options) == quiet:
+            return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

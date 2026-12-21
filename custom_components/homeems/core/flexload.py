@@ -213,13 +213,16 @@ class ThermalSettings:
     # temperature (a target is given), since its limits are then unknown. False: the device has its own protection
     # (a thermostat or cut-out of its own), so the plan's level may switch it. True: never without a reading
     needs_temperature: bool | None = None
+    surplus_temp: float | None = None  # the setpoint on solar surplus (None: the comfort setpoint plus the boost)
 
 
 def target_temperature(level: str, st: ThermalSettings) -> float:
     """Setpoint for ``level``; cooling works the other way round."""
     sign = -1.0 if st.kind == KIND_COOLING else 1.0
     t = st.comfort
-    if level in (LEVEL_BOOST, LEVEL_SURPLUS):
+    if level == LEVEL_SURPLUS and st.surplus_temp is not None:
+        t = st.surplus_temp
+    elif level in (LEVEL_BOOST, LEVEL_SURPLUS):
         t += sign * st.boost_offset
     elif level == LEVEL_ECO:
         t -= sign * st.eco_offset

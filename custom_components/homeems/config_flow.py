@@ -47,14 +47,14 @@ from .const import (
     CONF_HOUSE_EXCLUDE_PLANNED, CONF_HOUSE_SOURCE, CONF_LEARN, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY, CONF_PRICE_PREDICT_H,
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
-    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST,
+    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS,
     CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
     CONF_PRICE_VALUE_KEY, CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_READY_ENTITY, CONF_READY_STATES,
     CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_RUNNING_STATES, CONF_RUNNING_THRESHOLD_W, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SETTLE_S, CONF_SLOT_MINUTES,
-    CONF_SOC_ENTITY, CONF_SOLAR_VALUE, SOLAR_VALUES, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER,
+    CONF_SOC_ENTITY, CONF_SURPLUS_TEMP, CONF_SOLAR_VALUE, SOLAR_VALUES, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER,
     CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_WEATHER_ENTITY, CONF_HOUSE_STYLE, CONF_COVERS, HOUSE_STYLES, CONF_START_DELAY_S, CONF_START_ENTITY, CONF_STATE_ENTITY, CONF_STOP_DELAY_S,
     CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, CONF_TARIFF_TYPE, CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S,
     CONF_VAT_PCT, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES, CONF_WEEKDAY_WEIGHT, CONF_WEEKEND_LOW,
@@ -177,8 +177,7 @@ def grid_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_GRID_POWER_INVERT, c): BOOL,
         _opt(CONF_EXPORT_LIMIT_W, c): _num(0, 100000, 10, "W"),
         _req(CONF_NEGATIVE_LOADS, c): BOOL,
-        _req(CONF_BATTERY_FIRST, c): BOOL,
-    })
+    })  # who goes first (battery or cars): the order in HomeEMS' settings, no longer a switch here
 
 
 def meters_schema(c: dict[str, Any]) -> vol.Schema:
@@ -604,6 +603,7 @@ async def _default_name(hass: HomeAssistant, key: str, fallback: str) -> str:
 
 
 class _DeviceSubentryFlow(ConfigSubentryFlow):
+    keep_keys: tuple[str, ...] = ()  # saved values no longer in the form, kept as they are
     def _hub_phases(self) -> int:
         """The number of phases coming in (the grid connection of the HomeEMS entry)."""
         try:
@@ -656,7 +656,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         name = self._data.get(CONF_NAME) or await _default_name(self.hass, self.name_key, self.name_fallback)
         schema = self._schema(c, name)
         if user_input is not None:
-            data = {**{k: v for k, v in self._data.items() if k in (CONF_PRESET, CONF_KIND)},
+            data = {**{k: v for k, v in self._data.items() if k in (CONF_PRESET, CONF_KIND, *self.keep_keys)},
                     **_clean(_normalise(_flatten(user_input)))}
             data[CONF_NAME] = str(data.get(CONF_NAME) or "").strip() or name  # an emptied name: the default
             found = self._validate(data)
@@ -874,6 +874,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
 
 class ChargerSubentryFlow(_DeviceSubentryFlow):
     presets = [PRESET_GENERIC, PRESET_GOE, PRESET_WALLBOX, PRESET_ZAPTEC, PRESET_PEBLAR, PRESET_OCPP]
+    keep_keys = (CONF_EV_SOLAR_PRIORITY,)  # the sun before the battery: now set in the order of the solar surplus
     name_key = "ev_charger"
     name_fallback = "EV charger"
 
@@ -903,7 +904,6 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_DEFAULT_TARGET_SOC, c): _num(10, 100, 1, "%"),
                 _req(CONF_DEFAULT_DEPARTURE, c): TIME,
                 **({} if self._has_cars() else {_req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01)}),
-                _req(CONF_EV_SOLAR_PRIORITY, c): BOOL,
                 _req(CONF_EV_NEGATIVE_CHARGE, c): BOOL,
             }, False),
             ("trips", {
@@ -1167,6 +1167,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             _req(CONF_EXPENSIVE_PCT, c): _num(0, 100, 5, "%"),
             _req(CONF_ECO_OFFSET, c): _num(0, span, 0.5, u),
             _req(CONF_USE_SURPLUS, c): BOOL,
+            _opt(CONF_SURPLUS_TEMP, c): _num(0, top, 0.5, u),
             _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
             _opt(CONF_BRIDGE_W, c): _num(0, 50000, 50, "W"),
         }
@@ -1177,7 +1178,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             {
                 vol.Required(CONF_NAME, default=name): TEXT,
                 _req(CONF_FLEX_CONTROL, c): _choice([FLEX_THERMOSTAT, FLEX_SWITCH], "flex_control"),
-                _opt(CONF_CONTROL_ENTITY, c): _ent(["climate", "water_heater", "switch", "input_boolean"]),
+                _opt(CONF_CONTROL_ENTITY, c): _ent(["climate", "water_heater", "number", "input_number", "switch", "input_boolean"]),
                 _opt(CONF_TEMP_ENTITY, c): _ent(["sensor"], device_class="temperature"),
                 _req(CONF_COMFORT_TEMP, c): _num(0, top, 0.5, u),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 50, "W"),
@@ -1206,7 +1207,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         return _layout(
             {
                 vol.Required(CONF_NAME, default=name): TEXT,
-                _opt(CONF_CONTROL_ENTITY, c): _ent(["switch", "input_boolean", "light", "fan"]),
+                _opt(CONF_CONTROL_ENTITY, c): _ent(["switch", "input_boolean", "light", "fan", "climate", "water_heater"]),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 10, "W"),
                 _opt(CONF_POWER_ENTITY, c): POWER,
                 _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
@@ -1246,9 +1247,9 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         switch = kind == KIND_SWITCHED or data.get(CONF_FLEX_CONTROL) == FLEX_SWITCH
         if not entity:
             errors[CONF_CONTROL_ENTITY] = "control_entity_required"
-        elif switch and domain in ("climate", "water_heater"):
-            errors[CONF_CONTROL_ENTITY] = "control_needs_switch"
-        elif not switch and domain not in ("climate", "water_heater"):
+        elif switch and domain in ("number", "input_number"):
+            errors[CONF_CONTROL_ENTITY] = "control_needs_switch"  # a number has no on and off
+        elif not switch and domain not in ("climate", "water_heater", "number", "input_number"):
             errors[CONF_CONTROL_ENTITY] = "control_needs_thermostat"
         if kind != KIND_SWITCHED:
             if switch and not data.get(CONF_TEMP_ENTITY) and not (kind == KIND_HOT_WATER and float(data.get(CONF_DAILY_HOURS) or 0) > 0):

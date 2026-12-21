@@ -1641,6 +1641,12 @@ async def test_battery_charges_first_the_car_gets_the_rest(hass: HomeAssistant, 
     ch.mode = "normal"
     rt.conf["battery_first"] = False
     assert rt._free_for_charger(now, ch, phase_i) == room
+    # with an order set, the battery above every car is the battery first; a car above it goes first
+    rt.conf["battery_first"] = True
+    rt.conf["surplus_order"] = [ch.subentry_id, "battery"]
+    assert not rt.battery_first() and rt._free_for_charger(now, ch, phase_i) == room
+    rt.conf["surplus_order"] = ["battery", ch.subentry_id]
+    assert rt.battery_first()
 
 
 async def test_charging_on_past_an_estimated_target(hass: HomeAssistant, entry: MockConfigEntry,
@@ -2066,3 +2072,82 @@ async def test_a_car_starting_again_by_itself_is_not_another_load(hass: HomeAssi
         assert rt._free_for_charger(later, ch, [19.0]) == pytest.approx(lim - 19)
     finally:
         ch.power_buffer = buf
+
+
+def _sun_load(key: str, watts: float, on: bool = False):
+    """A device on the solar surplus, like a heater on a switch."""
+    from unittest.mock import MagicMock
+    from custom_components.homeems.runtime import FlexRuntime
+    adapter = MagicMock()
+    adapter.power_w.return_value = watts if on else 0.0
+    adapter.is_on.return_value = on
+    adapter.is_switch = True
+    return FlexRuntime(key, key.title(), {"use_solar_surplus": True, "rated_power_w": watts, "surplus_delay_s": 60,
+                                          "battery_bridge_w": 0}, adapter, "switched")
+
+
+async def test_the_order_of_the_solar_surplus(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """Without an order the old way (cars with solar priority, the battery, devices); with one the surplus is handed
+    out in that order, saved without a reload, and a device added later finds its place."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    car = next(iter(rt.chargers))
+    rt.loads["heater"] = _sun_load("heater", 700)
+    rt.loads["freezer"] = _sun_load("freezer", 300)
+    assert rt.surplus_order() == [car, "battery", "heater", "freezer"]
+    assert rt._share_sun(time.time(), -1500.0, 1000.0) is None  # no order: each goes by the meter
+    rt._battery_sun_room = lambda now, w: 1500.0  # the battery could take 1.5 kW more
+    # the freezer first, then the battery, the heater last; the car (left out) keeps its default place
+    rt.set_surplus_order(["freezer", "battery", "heater", "gone"])
+    await hass.async_block_till_done()
+    assert entry.runtime_data is rt and entry.state is ConfigEntryState.LOADED  # no reload
+    assert entry.options["surplus_order"] == ["freezer", "battery", "heater"]
+    assert rt.surplus_order() == [car, "freezer", "battery", "heater"]
+    info = rt.surplus_order_info()
+    assert info["custom"] and [i["kind"] for i in info["order"]] == ["ev_charger", "switched", "battery", "switched"]
+    # 1.5 kW to the grid and 1 kW into the battery: 2.5 kW of sun to share (the car is not plugged in)
+    rt.chargers[car].connected = False
+    avail = rt._share_sun(time.time(), -1500.0, 1000.0)
+    assert avail["freezer"] == 2500.0  # first: all of it
+    assert avail["battery"] == 2200.0  # the freezer takes its 300 W
+    assert avail["heater"] == 0.0  # the battery takes what it charges (1 kW) and its room (1.5 kW): nothing left
+    # the heater before the battery: it gets the sun the battery would take
+    rt.set_surplus_order(["heater", "freezer", "battery"])
+    await hass.async_block_till_done()
+    avail = rt._share_sun(time.time(), -1500.0, 1000.0)
+    assert avail["heater"] == 2500.0 and avail["freezer"] == 1800.0 and avail["battery"] == 1500.0
+    rt._battery_w = 1000.0
+    load = rt.loads["heater"]
+    rt._sun_avail = avail
+    assert not rt._surplus_state(time.time(), load, -1500.0)  # enough, but waits its delay
+    assert rt._surplus_state(time.time() + 61, load, -1500.0)
+    # back to the default
+    rt.set_surplus_order(None)
+    await hass.async_block_till_done()
+    assert "surplus_order" not in entry.options and not rt.surplus_order_info()["custom"]
+    # the plan: a car after the battery has no solar priority any more, a device before every car is planned first
+    rt.set_surplus_order(["heater", "battery", car])
+    await hass.async_block_till_done()
+    assert rt.surplus_order() == ["heater", "freezer", "battery", car]  # the freezer (not placed) after the heater
+    assert not rt._sun_before_battery(car) and rt._sun_before_cars("heater") and rt._sun_before_cars("freezer")
+
+
+async def test_a_climate_turned_on_and_off_and_a_set_temperature_number(hass: HomeAssistant) -> None:
+    """A heater as a climate entity switched on (heat) and off; a set temperature as a number entity."""
+    from pytest_homeassistant_custom_component.common import async_mock_service
+    from custom_components.homeems.adapters.flexload import FlexLoadAdapter
+    hvac = async_mock_service(hass, "climate", "set_hvac_mode")
+    hass.states.async_set("climate.heater", "off", {"hvac_modes": ["off", "heat"]})
+    heater = FlexLoadAdapter(hass, {"control_entity": "climate.heater", "flex_control": "switch"})
+    assert heater.is_on() is False
+    await heater.async_switch(True)
+    await heater.async_switch(False)
+    assert [c.data["hvac_mode"] for c in hvac] == ["heat", "off"]
+    hass.states.async_set("climate.heater", "heat", {"hvac_modes": ["off", "heat"]})
+    assert heater.is_on() is True
+    value = async_mock_service(hass, "number", "set_value")
+    hass.states.async_set("number.boiler_setpoint", "50", {"min": 30, "max": 65, "step": 1})
+    boiler = FlexLoadAdapter(hass, {"control_entity": "number.boiler_setpoint", "flex_control": "thermostat"})
+    assert boiler.device_setpoint() == 50.0
+    await boiler.async_set_temperature(70.4)
+    assert value[-1].data == {"entity_id": "number.boiler_setpoint", "value": 65}

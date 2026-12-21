@@ -194,7 +194,6 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
         "response_s": 5, "measure_delay_s": 2, "start_delay_s": 60, "stop_delay_s": 300,
         "current_write_interval_s": 5, "ev_capacity_kwh": 58, "ev_charge_efficiency": 0.9,
         "default_target_soc": 80, "default_departure": "07:30:00", "battery_may_supply": False,
-        "ev_solar_priority": True,
     }
     bad = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, {**charger, "min_current_a": 20}))
     assert bad["errors"] == {"min_current_a": "min_above_max"}
@@ -423,7 +422,7 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
         assert "ev_capacity_kwh" not in car_keys and "ev_soc_entity" not in car_keys and "default_target_soc" in car_keys
         result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
             "name": "Driveway", "current_entity": "number.c", "charger_phases": "1", "min_current_a": 6, "max_current_a": 16,
-            "car": {"default_target_soc": 80, "default_departure": "07:00", "ev_solar_priority": False},
+            "car": {"default_target_soc": 80, "default_departure": "07:00"},
             "trips": {}, "switching": {}, "control": {}})
     assert result["type"] == "abort", result
     assert entry.subentries[charger.subentry_id].data["ev_capacity_kwh"] == 77

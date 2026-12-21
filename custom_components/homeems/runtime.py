@@ -45,6 +45,7 @@ from .adapters.sources import (
     tariff_type,
 )
 from .const import (
+    CONF_SURPLUS_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, CONF_SURPLUS_TEMP,
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE,
     CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
@@ -576,6 +577,7 @@ class FlexRuntime:
             min_temp=float(c[CONF_MIN_TEMP]) if c.get(CONF_MIN_TEMP) is not None else None,
             max_temp=float(c[CONF_MAX_TEMP]) if c.get(CONF_MAX_TEMP) is not None else None,
             hysteresis=_f(c, CONF_HYSTERESIS),
+            surplus_temp=float(c[CONF_SURPLUS_TEMP]) if c.get(CONF_SURPLUS_TEMP) is not None else None,
         )
 
     def planned_level(self, now: float) -> str:
@@ -728,6 +730,10 @@ class HomeEMSRuntime:
         self.response_results: dict[str, dict] = {}  # what the last reaction test of each device measured
         self._battery_w = 0.0  # the battery's power in this control step (+ charging)
         self._surplus_est: tuple[float, float] | None = None  # (time, smoothed solar surplus W)
+        # with an order set: the surplus each one may use this control step (what those before it left)
+        self._sun_avail: dict[str, float] | None = None
+        self._sun_counted: set[str] = set()
+        self.quiet_options: dict | None = None  # options saved by HomeEMS itself that need no reload
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
         self.ledger = EnergyLedger()  # energy and money per day, for the month and year reports
         self.last_tick = 0.0
@@ -1232,6 +1238,11 @@ class HomeEMSRuntime:
             self._log_failure("battery", "Battery control failed")
             battery_w = self.battery.adapter.reading().power_w or 0.0 if self.battery is not None else 0.0
         self._battery_w = battery_w
+        try:
+            self._sun_avail = self._share_sun(now, grid_w, battery_w)
+        except Exception:  # noqa: BLE001 - each goes by the meter as without an order
+            _LOGGER.exception("Sharing the solar surplus failed")
+            self._sun_avail = None
         try:
             await self._control_solar(now, grid_w, battery_w)
         except Exception:  # noqa: BLE001 - the inverter must not stop the rest
@@ -2612,7 +2623,11 @@ class HomeEMSRuntime:
         # solar surplus available to the car (+ what the battery is absorbing, if the car has priority)
         grid_without_car = grid_w - charger_w
         surplus = -grid_without_car
-        if ch.conf.get(CONF_EV_SOLAR_PRIORITY):
+        shared = self._sun_avail.get(ch.subentry_id) if self._sun_avail is not None else None
+        if shared is not None:
+            # the order set: what those before it left (the car's own power counted in when it runs on the sun)
+            surplus = shared + (0.0 if ch.subentry_id in self._sun_counted else charger_w)
+        elif ch.conf.get(CONF_EV_SOLAR_PRIORITY):
             surplus += max(0.0, battery_w)
         else:
             surplus -= self._battery_sun_room(now, battery_w)  # the home battery takes the sun first
@@ -2904,7 +2919,7 @@ class HomeEMSRuntime:
         the charger's phase. The charger goes down first, then the battery takes the room. Not in fast mode: then the
         car comes first, as asked."""
         bat = self.battery
-        if bat is None or not bat.want_w or not self.conf.get(CONF_BATTERY_FIRST, True) or ch.mode == EV_MODE_FAST:
+        if bat is None or not bat.want_w or not self.battery_first() or ch.mode == EV_MODE_FAST:
             return 0.0
         doing = max(0.0, bat.adapter.reading().power_w or 0.0)
         missing = max(0.0, bat.want_w - doing)
@@ -3310,6 +3325,9 @@ class HomeEMSRuntime:
         # a battery that discharges is not surplus: else a load would keep running on the battery behind a cloud
         # (charging is: the battery goes first, surplus loads get what it leaves)
         available = -grid_w + own + min(0.0, self._battery_w)
+        shared = self._sun_avail.get(load.subentry_id) if self._sun_avail is not None else None
+        if shared is not None:  # the order set: what those before it left
+            available = shared + (0.0 if load.subentry_id in self._sun_counted else own) + min(0.0, self._battery_w)
         delay = _f(load.conf, CONF_SURPLUS_DELAY_S)
         bridged = self._bridge_state(now, load, available, threshold, delay)
         if available >= threshold > 0:
@@ -3324,6 +3342,71 @@ class HomeEMSRuntime:
                 if now - load.surplus_low_since >= delay:
                     load.surplus_active = False
         return load.surplus_active or bridged
+
+    def surplus_order(self) -> list[str]:
+        """Who gets the solar surplus first: the order set, with a device not in it (added later) where it goes by
+        default. The default is the behaviour without an order: cars with solar priority, the home battery, the other
+        cars, then the devices that run on surplus."""
+        default = [c.subentry_id for c in self.chargers.values() if c.conf.get(CONF_EV_SOLAR_PRIORITY)]
+        default += [SURPLUS_BATTERY] if self.battery is not None else []
+        default += [c.subentry_id for c in self.chargers.values() if not c.conf.get(CONF_EV_SOLAR_PRIORITY)]
+        default += [x.subentry_id for x in self.loads.values() if x.conf.get(CONF_USE_SURPLUS)]
+        saved = [k for k in self.conf.get(CONF_SURPLUS_ORDER) or [] if k in default]
+        out = list(dict.fromkeys(saved))
+        for i, key in enumerate(default):
+            if key in out:
+                continue
+            before = next((k for k in reversed(default[:i]) if k in out), None)
+            out.insert(out.index(before) + 1 if before is not None else 0, key)
+        return out
+
+    def _share_sun(self, now: float, grid_w: float, battery_w: float) -> dict[str, float] | None:
+        """With an order set: the solar surplus handed out in that order. The pool is what goes to the grid plus what
+        the sun-takers use now (a charging battery, a car on the sun, a device switched on by the surplus); each
+        takes what it can use, the next one sees the rest. Without an order: None (each goes by the meter)."""
+        if not self.conf.get(CONF_SURPLUS_ORDER):
+            self._sun_counted = set()
+            return None
+        pool = -grid_w + max(0.0, battery_w)
+        counted: set[str] = set()
+        for ch in self.chargers.values():
+            if ch.connected and ch.mode == EV_MODE_SOLAR and not ch.paused:
+                pool += max(0.0, ch.adapter.power_w() or 0.0)
+                counted.add(ch.subentry_id)
+        for load in self.loads.values():
+            if load.conf.get(CONF_USE_SURPLUS) and load.surplus_active and load.adapter.is_on():
+                pool += load.adapter.power_w() or self.load_power(load)
+                counted.add(load.subentry_id)
+        self._sun_counted = counted
+        out: dict[str, float] = {}
+        for key in self.surplus_order():
+            out[key] = pool
+            take = self._sun_claim(now, key, pool, battery_w)
+            pool -= max(0.0, min(take, max(0.0, pool)))
+        return out
+
+    def _sun_claim(self, now: float, key: str, pool: float, battery_w: float) -> float:
+        """What one sun-taker in the order would take from ``pool`` (W)."""
+        if key == SURPLUS_BATTERY:
+            return max(0.0, battery_w) + self._battery_sun_room(now, battery_w)
+        ch = self.chargers.get(key)
+        if ch is not None:
+            if not ch.connected or ch.paused or ch.mode not in (EV_MODE_SOLAR, EV_MODE_SMART):
+                return 0.0
+            if ch.mode == EV_MODE_SOLAR and ch.soc.soc is not None and ch.soc.soc >= 99.5:
+                return 0.0
+            lim = ch.controller.limits
+            per_amp_w = self._voltage() * ch.phases * self.charger_ratio(ch)
+            charging = (ch.adapter.power_w() or 0.0) > CHARGING_W
+            # a car that charges keeps its room; one that does not yet only claims when its minimum fits
+            return lim.max_current_a * per_amp_w if charging or pool >= lim.min_current_a * per_amp_w else 0.0
+        load = self.loads.get(key)
+        if load is not None:
+            threshold = float(load.conf.get(CONF_SURPLUS_W) or load.conf.get(CONF_RATED_POWER_W) or 0)
+            if load.surplus_active:
+                return load.adapter.power_w() or self.load_power(load) or threshold
+            return threshold if threshold > 0 and pool >= threshold else 0.0
+        return 0.0
 
     def _measured_surplus(self, now: float, battery_w: float | None, grid_w: float | None) -> float | None:
         """Solar surplus measured now: battery − grid (= solar − house), with no solar sensor needed. Smoothed over
@@ -3381,7 +3464,10 @@ class HomeEMSRuntime:
         pw = load.adapter.power_w()
         load.power.observe(pw if on and pw and pw > 30 else None, 1.0, dt, settle_s=120)
         level = load.planned_level(now)
-        if (self._surplus_state(now, load, grid_w) or self._negative_for(load, grid_w)) and level not in RUN_LEVELS:
+        sun = self._surplus_state(now, load, grid_w)
+        if load.thermal and not load.daily and sun and load.conf.get(CONF_SURPLUS_TEMP) is not None and level != LEVEL_ON:
+            level = LEVEL_SURPLUS  # its own setpoint on the surplus, also over a boost planned for a cheap price
+        elif (sun or self._negative_for(load, grid_w)) and level not in RUN_LEVELS:
             level = LEVEL_BOOST if load.thermal and not load.daily else LEVEL_SURPLUS
         if load.daily and load.run_today_s >= load.daily_hours * 3600 and level == LEVEL_ON:
             level = LEVEL_OFF  # done for today
@@ -4266,7 +4352,7 @@ class HomeEMSRuntime:
                     + ch.controller.config.response_s,
                     charging=ch.current_a > 0),
                 protected=not self.battery_may_charge_car(ch),
-                solar_priority=bool(ch.conf.get(CONF_EV_SOLAR_PRIORITY)),
+                solar_priority=self._sun_before_battery(ch.subentry_id),
             ))
         return out
 
@@ -5005,8 +5091,60 @@ class HomeEMSRuntime:
                 daily_s=load.daily_hours * 3600 if load.daily else 0.0, ready_by=load.period_end,
                 done_today_s=load.run_today_s, min_block_s=_f(c, CONF_MIN_ON_MIN) * 60,
                 run_negative=bool(self.conf.get(CONF_NEGATIVE_LOADS, True)),
-            ), protected=bool(c.get(CONF_PROTECTED))))
+            ), protected=bool(c.get(CONF_PROTECTED)), before_ev=self._sun_before_cars(load.subentry_id)))
         return out
+
+    def surplus_order_info(self) -> dict:
+        """The order of the solar surplus for the settings: each sun-taker with its name and what it is."""
+        items = []
+        for key in self.surplus_order():
+            if key == SURPLUS_BATTERY and self.battery is not None:
+                items.append({"key": key, "name": self.battery.name, "kind": "battery"})
+            elif key in self.chargers:
+                items.append({"key": key, "name": self.chargers[key].name, "kind": "ev_charger"})
+            elif key in self.loads:
+                load = self.loads[key]
+                items.append({"key": key, "name": load.name, "kind": load.kind,
+                              "entity": load.conf.get(CONF_CONTROL_ENTITY)})
+        return {"order": items, "custom": bool(self.conf.get(CONF_SURPLUS_ORDER))}
+
+    def set_surplus_order(self, keys: list[str] | None) -> None:
+        """A new order (None or empty: the default); saved in the options, used from the next control step on (no
+        reload: nothing else changes)."""
+        known = set(self.surplus_order())
+        order = [k for k in dict.fromkeys(keys or []) if k in known]
+        options = {**self.entry.options, CONF_SURPLUS_ORDER: order}
+        if not order:
+            options.pop(CONF_SURPLUS_ORDER, None)
+        self.conf[CONF_SURPLUS_ORDER] = order
+        self.quiet_options = options
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self.request_replan()
+
+    def battery_first(self) -> bool:
+        """On a full connection the home battery's grid charging before the cars: with an order set, when the battery
+        stands above every car in it; without one, the old setting (on by default)."""
+        if not self.conf.get(CONF_SURPLUS_ORDER):
+            return bool(self.conf.get(CONF_BATTERY_FIRST, True))
+        order = self.surplus_order()
+        cars = [order.index(k) for k in self.chargers if k in order]
+        return SURPLUS_BATTERY in order and (not cars or order.index(SURPLUS_BATTERY) < min(cars))
+
+    def _sun_before_battery(self, key: str) -> bool:
+        """In the order set (or by the charger's own setting without one): before the home battery."""
+        ch = self.chargers.get(key)
+        if not self.conf.get(CONF_SURPLUS_ORDER):
+            return bool(ch.conf.get(CONF_EV_SOLAR_PRIORITY)) if ch is not None else False
+        order = self.surplus_order()
+        return key in order and (SURPLUS_BATTERY not in order or order.index(key) < order.index(SURPLUS_BATTERY))
+
+    def _sun_before_cars(self, key: str) -> bool:
+        """A device placed before every car in the order set: the plan gives it the sun before the cars."""
+        if not self.conf.get(CONF_SURPLUS_ORDER):
+            return False
+        order = self.surplus_order()
+        cars = [order.index(k) for k in self.chargers if k in order]
+        return key in order and bool(cars) and order.index(key) < min(cars)
 
     async def async_plan(self) -> None:
         if self._planning:
@@ -5040,7 +5178,7 @@ class HomeEMSRuntime:
                 ch.connected = ch.adapter.connected()
             cfg = PlannerConfig(
                 slot_s=_f(self.conf, CONF_SLOT_MINUTES) * 60, max_horizon_s=_f(self.conf, CONF_HORIZON_H) * 3600,
-                battery_first=bool(self.conf.get(CONF_BATTERY_FIRST, True)),
+                battery_first=self.battery_first(),
                 solar_free=self.conf.get(CONF_SOLAR_VALUE) == SOLAR_SELF,
                 ahead_s=_f(self.conf, CONF_PRICE_PREDICT_H) * 3600 if getattr(self.tariff, "forecast_from", None) else 0.0,
             )

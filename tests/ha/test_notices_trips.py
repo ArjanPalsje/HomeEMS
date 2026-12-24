@@ -510,3 +510,55 @@ async def test_all_events_of_a_day_as_one_trip(hass: HomeAssistant, freezer: Fro
     p = plan_payload(rt)["chargers"][0]["trip"]
     assert [s["km"] for s in p["stops"]] == [s["km"] for s in stops] and p["back_km"] == ch.trip["back_km"]
     assert p["stops"][2]["start"] == int((day + timedelta(hours=14)).timestamp() * 1000)
+
+
+async def test_solar_to_spare_with_the_car_not_plugged_in(hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch) -> None:
+    """The home battery full, much delivered to the grid and no car plugged in: one message a day, to who is at home,
+    and only while the sun still has enough for the car today."""
+    from custom_components.homeems.core.solar import SolarForecast
+
+    hass.states.async_set("person.me", "not_home", {})
+    hass.states.async_set("person.you", "home", {})
+    e = _entry(hass, ev_surplus_notify=True, ev_plug_reminder_people=["person.me", "person.you"])
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    rt.conf["solar_power_entity"] = "sensor.sun"
+    monkeypatch.setattr(rt, "solar_w", lambda: 3500.0)
+    monkeypatch.setattr(rt.notifier, "phones", lambda p: [f"phone_{p.split('.')[1]}"])
+    now = time.time()
+    ch.connected, rt.grid_w = False, -2500.0
+
+    def sun(hours):
+        rt._solar_now = SolarForecast([[(now - 3600, now + hours * 3600, 3500.0)]])
+
+    def run(minutes=10):
+        ch.surplus_w.clear()
+        for k in range(minutes):
+            rt._surplus_notices(now + k * 60)
+        return [n for n in rt.notice_list() if n["kind"] == "surplus"]
+
+    sun(3)
+    hass.states.async_set("sensor.bat_soc", "60")
+    assert not run()  # the battery still has room
+    hass.states.async_set("sensor.bat_soc", "100")
+    assert not run(9)  # not ten minutes yet
+    rt.grid_w = -800.0
+    assert not run()  # too little to charge with
+    rt.grid_w = -2500.0
+    sun(0.1)
+    assert not run()  # about half an hour of it left: not worth it
+    sun(3)
+    hass.states.async_set("person.you", "not_home", {})
+    assert not run()  # nobody there to plug it in
+    hass.states.async_set("person.you", "home", {})
+    got = run()
+    assert len(got) == 1 and got[0]["params"]["kwh"] > 5 and got[0]["params"]["w"] == 2500
+    assert [s[0] for s in rt.notifier.sent] == ["phone_you"]
+    ch.connected = True
+    assert not run(1)  # plugged in: gone
+    ch.connected = False
+    assert not run() and len(rt.notifier.sent) == 1  # once a day
+    ch.surplus_day = None
+    ch.conf = {**ch.conf, "ev_surplus_notify": False}
+    assert not run()

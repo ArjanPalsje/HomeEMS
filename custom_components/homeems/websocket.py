@@ -525,9 +525,11 @@ def _of(domain: str):
 
 TRIP_VALUES = vol.Schema({
     vol.Optional(k): bool for k in TRIP_KEYS if k in (
-        "ev_negative_charge", "ev_plug_reminder", "ev_calendar_distance", "ev_calendar_route", "ev_calendar_geocode")
+        "ev_negative_charge", "ev_plug_reminder", "ev_surplus_notify", "ev_calendar_distance", "ev_calendar_route", "ev_calendar_geocode")
 } | {
     vol.Optional(CONF_EV_PLUG_REMINDER_TIME): _clock,
+    vol.Optional("ev_surplus_notify_w"): vol.All(vol.Coerce(float), vol.Range(min=100, max=20000)),
+    vol.Optional("ev_surplus_notify_kwh"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=50)),
     vol.Optional("ev_plug_reminder_people"): [_of("person")],
     vol.Optional("ev_calendar"): vol.Any(None, "", _of("calendar")),
     vol.Optional("ev_calendar_url"): vol.Any(None, "", vol.All(str, vol.Length(max=2000), _feed_url)),

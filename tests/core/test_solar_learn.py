@@ -101,3 +101,43 @@ def test_ledger_counts_what_the_panels_saved():
     assert abs(d["ssav"] - (0.5 * 0.30 + 1.5 * 0.05)) < 1e-9
     tot = led.period(date(2026, 6, 1), date(2026, 6, 2))
     assert abs(tot["tsav"] - (d["sav"] + d["ssav"])) < 1e-9
+
+
+def _day(k):
+    return (date(2026, 12, 1) + timedelta(days=k)).isoformat()
+
+
+def test_the_closest_solar_source_is_found_and_used():
+    """A source that says the same every day is further off than one that follows the weather but reads a third low:
+    that one is easy to correct. The combination "best" uses it, with its own correction; the mean until then."""
+    from core.solar import SourceTracker
+
+    tr = SourceTracker()
+    made = [5.0, 0.6, 3.0, 0.8, 4.0, 1.5, 2.5, 0.5]
+    for k, m in enumerate(made):
+        if k == 2:
+            assert all(r["error_kwh"] is None for r in tr.rank(["flat", "low"]))  # two days: too early to tell
+        tr.forecast(_day(k), "flat", 1.6)
+        tr.forecast(_day(k), "low", m / 1.5)
+        tr.measured(_day(k), m, 24)
+    # a day HomeEMS limited the inverter, a half measured one and today say nothing
+    for k, (hours, cut) in enumerate([(24, True), (10, False)], 8):
+        tr.forecast(_day(k), "low", 9)
+        tr.forecast(_day(k), "flat", 1)
+        tr.measured(_day(k), 1, hours, cut)
+    tr.measured(_day(10), 1, 24)
+    tr.forecast(_day(10), "low", 9)
+    rank = tr.rank(["flat", "low", "new"], today=_day(10))
+    assert [r["name"] for r in rank] == ["low", "flat", "new"] and rank[0]["days"] == 8
+    assert rank[0]["error_kwh"] < 0.2 < 1 < rank[1]["error_kwh"] and rank[2]["error_kwh"] is None
+    assert abs(rank[0]["factor"] - 1.5) < 0.01
+    again = SourceTracker()
+    again.restore(tr.to_dict())
+    assert again.rank(["flat", "low"], _day(10)) == tr.rank(["flat", "low"], _day(10))
+
+    fc = SolarForecast([[(0, H, 1600)], [(0, H, 1000), (H, 2 * H, 1000)]], "best", 1.0, ["flat", "low"])
+    assert fc.mean_power(0, H) == 1300  # nothing known yet: the mean
+    fc.ranking = [("low", 1.5), ("flat", 1.0)]
+    assert fc.mean_power(0, H) == 1500 and fc.raw().mean_power(0, H) == 1500
+    fc.ranking = [("flat", 1.0), ("low", 1.5)]
+    assert fc.mean_power(H, 2 * H) == 1500  # the closest one does not cover this hour: the next

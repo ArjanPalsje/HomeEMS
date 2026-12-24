@@ -112,7 +112,9 @@ const plan = {
   monitors: [{ id: 'mon1', name: 'Fridge', power_w: 92, today_kwh: 1.1, apart: false }, { id: 'mon2', name: 'Cooker', power_w: 0, today_kwh: 1.9, apart: true }],
   temperature_unit: '°C',
   solar_limit: location.search.includes('curtail') ? { state: 'limit', reason: 'export_negative', limit_w: 1240, peak_w: 4200 } : null,
-  tuning: { enabled: true, state: 'tuned', checks: [{ check: 'grid', name: null, state: 'ok', delay_s: 5 }, { check: 'battery_power', name: 'Home battery', state: 'ok' }, { check: 'setpoint', name: 'Home battery', state: 'battery_slow', delay_s: 34 }, { check: 'health', name: 'Home battery', state: 'ok' }, { check: 'charger', name: 'Car', state: null }],
+  tuning: { enabled: true, state: 'tuned', solar: { factor: 1, nowcast: 1.3, days: 9, forecast_kwh: 20, measured_kwh: 24, learning: true, dropped: [], method: 'best', sources: [], ranking: [
+    { name: 'Open-Meteo ECMWF', days: 9, error_kwh: 0.42, error_pct: 16 }, { name: 'Open-Meteo KNMI', days: 9, error_kwh: 0.8, error_pct: 31 },
+    { name: 'Forecast.Solar', days: 9, error_kwh: 1.35, error_pct: 52 }, { name: 'Open-Meteo DWD ICON', days: 1, error_kwh: null }] }, checks: [{ check: 'grid', name: null, state: 'ok', delay_s: 5 }, { check: 'battery_power', name: 'Home battery', state: 'ok' }, { check: 'setpoint', name: 'Home battery', state: 'battery_slow', delay_s: 34 }, { check: 'health', name: 'Home battery', state: 'ok' }, { check: 'charger', name: 'Car', state: null }],
     battery: { kp: 0.22, ki: 0.13, settle_s: 4.8, fits: 6, oscillations: 1, gain: 0.97, dead_time_s: 2.9, time_constant_s: 1.8,
       roundtrip_efficiency: 0.79, charge_runs: 4, discharge_runs: 3,
       roundtrip_curve: [[265, 0.734], [1516, 0.793], [3391, 0.8]] },
@@ -139,6 +141,7 @@ if (location.search.includes('notices')) {
   const t0 = Date.now();
   plan.notices = [
     { id: 'n1', kind: 'negative_soon', level: 'info', since: t0 - 25 * 60000, params: { start: new Date(t0 + 20 * 3600e3).toISOString(), end: new Date(t0 + 23 * 3600e3).toISOString(), import: -0.03, export: -0.12, limit: true, cars: ['Car'] } },
+    { id: 'n9', kind: 'surplus', level: 'info', since: t0 - 5 * 60000, params: { charger: 'Driveway', w: 2350, kwh: 4.2, battery: true } },
     { id: 'n2', kind: 'plug', level: 'warning', since: t0 - 70 * 60000, params: { charger: 'Driveway', at: Math.round(t0 / 1000) + 15 * 3600, kwh: 25.2, trip: 'Client visit Utrecht' } },
     { id: 'n3', kind: 'trip', level: 'info', since: t0 - 3 * 3600e3, params: { charger: 'Driveway', title: 'Client visit Utrecht', at: Math.round(t0 / 1000) + 18 * 3600, km: 120, soc: 72 } },
     { id: 'n4', kind: 'month', level: 'info', since: t0 - 20 * 86400e3, params: { period: '2026-11', tsav: 31.4, sav: 18.2, ssav: 9.9, evsav: 3.3, net: 41.7 } },
@@ -292,7 +295,7 @@ const cards = [];
 const add = (tag, cfg, where) => { const el = document.createElement(tag); el.setConfig(cfg); document.getElementById(where).appendChild(el); el.hass = hass; cards.push(el); };
 if (location.search.includes('cal')) {
   hass.states['calendar.trips'] = { entity_id: 'calendar.trips', state: 'off', attributes: { friendly_name: 'Laadplanning auto', supported_features: location.search.includes('calro') ? 0 : 7 } };
-  plan.chargers[0].trips_conf = Object.assign({}, plan.chargers[0].trips_conf, { ev_calendar: 'calendar.trips', ev_calendar_distance: true, ev_calendar_route: true, ev_calendar_lead_min: 30, ev_trip_reserve_km: 20 });
+  plan.chargers[0].trips_conf = Object.assign({}, plan.chargers[0].trips_conf, { ev_surplus_notify: true, ev_surplus_notify_w: 1500, ev_surplus_notify_kwh: 1.5, ev_calendar: 'calendar.trips', ev_calendar_distance: true, ev_calendar_route: true, ev_calendar_lead_min: 30, ev_trip_reserve_km: 20 });
   // the events of the day after tomorrow as one trip (?cal): home → office → dentist → lunch (no place) → pool → home
   const t2 = new Date(), dd = (h, m) => new Date(t2.getFullYear(), t2.getMonth(), t2.getDate() + 2, h, m).getTime();
   Object.assign(plan.chargers[0], { has_calendar: true, goal_source: 'calendar', goal_soc: 74, trip: { at: dd(7, 30), start: dd(8, 0), title: 'Naar kantoor',

@@ -32,7 +32,7 @@ from .const import (
     CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_START_ENTITY,
     CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONTROL_DIRECTION, CONTROL_SIGNED, PRESET_ANKER, PRESET_GOE, PRESET_MARSTEK,
     PRESET_MIELE, PRESET_OCPP, PRESET_PEBLAR, PRESET_SESSY, PRESET_SOLAREDGE, PRESET_WALLBOX, PRESET_ZAPTEC,
-    PRESET_ZENDURE, CONF_SOLAR_POWER, CONF_PV_LIMIT_ENTITY, PRESET_GOODWE, PRESET_ENPHASE, PRESET_SOLAREDGE_CLOUD,
+    PRESET_ZENDURE, CONF_SOLAR_POWER, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_SWITCH, PRESET_GOODWE, PRESET_ENPHASE, PRESET_SOLAREDGE_CLOUD,
     PRESET_SMA, PRESET_FRONIUS, PRESET_APSYSTEMS, PRESET_HUAWEI, PRESET_GROWATT,
 )
 
@@ -141,7 +141,9 @@ _MAPS: dict[str, dict[str, tuple[str, ...]]] = {
 # solar inverters: the solar power now (PV, not the battery) and, where there is one, a limit on the output.
 # Checked against the integrations' source; an export limit (GoodWe) is not offered: it works differently.
 _SOLAR_MAPS: dict[str, dict[str, tuple[str, ...]]] = {
-    PRESET_GOODWE: {CONF_SOLAR_POWER: ("sensor:~goodwe-ppv-", "sensor:_ppv", "sensor:-ppv")},
+    PRESET_GOODWE: {CONF_SOLAR_POWER: ("sensor:~goodwe-ppv-", "sensor:_ppv", "sensor:-ppv"),
+                    CONF_PV_LIMIT_ENTITY: ("number:~goodwe-grid_export_limit-",),
+                    CONF_PV_LIMIT_SWITCH: ("switch:~goodwe-grid_export_limit_switch-",)},
     PRESET_ENPHASE: {CONF_SOLAR_POWER: ("sensor:current_power_production", "sensor:_production")},
     PRESET_SOLAREDGE_CLOUD: {CONF_SOLAR_POWER: ("sensor:current_power", "sensor:solar_power")},
     PRESET_SOLAREDGE: {CONF_SOLAR_POWER: ("sensor:_dc_power", "sensor:_ac_power"),

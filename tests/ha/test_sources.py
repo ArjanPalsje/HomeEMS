@@ -222,3 +222,63 @@ async def test_solar_forecast_entries_skips_a_hanging_integration(hass: HomeAssi
     found = await asyncio.wait_for(sources.solar_forecast_entries(hass, timeout=0.2), 5)
     assert list(found.values()) == ["fast_dom (fast_dom)"]
     never.set()
+
+
+async def test_weather_models_as_solar_sources(hass: HomeAssistant, monkeypatch) -> None:
+    """Every model chosen is a source; radiation is the mean of the quarter before its time; only a rounded location
+    is sent; asked once an hour, and the last answer is used when the service fails."""
+    from custom_components.homeems.adapters import open_meteo, sources
+
+    asked = []
+    t0 = 1_800_000_000
+
+    async def fetch(hass, params):
+        asked.append(params)
+        if len(asked) > 1:
+            raise ValueError("HTTP 500")
+        return {"minutely_15": {"time": [t0, t0 + 900, t0 + 1800],
+                                "global_tilted_irradiance_ecmwf_ifs025": [100, 200, None],
+                                "global_tilted_irradiance_icon_seamless": [50, 50, 50]}}
+
+    monkeypatch.setattr(open_meteo, "_fetch", fetch)
+    hass.config.latitude, hass.config.longitude = 52.123456, 5.987654
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(open_meteo.time, "time", lambda: clock[0])
+    assert not (await sources.build_solar(hass, {})).available and not asked  # off by default: nothing is sent
+    conf = {"solar_models": ["ecmwf_ifs025", "icon_seamless"], "solar_kwp": 4.0, "solar_tilt": 30, "solar_azimuth": 270}
+    fc = await sources.build_solar(hass, conf)
+    assert fc.names == ["Open-Meteo ECMWF", "Open-Meteo DWD ICON"]
+    assert fc.sources[0] == [(t0 - 900, t0, pytest.approx(360)), (t0, t0 + 900, pytest.approx(720))]
+    assert asked[0]["latitude"] == "52.12" and asked[0]["longitude"] == "5.99" and asked[0]["azimuth"] == "90"
+    await sources.build_solar(hass, conf)
+    assert len(asked) == 1
+    clock[0] += 3700
+    assert (await sources.build_solar(hass, conf)).available and len(asked) == 2  # failed: the last answer
+    clock[0] += 13 * 3600
+    fc = await sources.build_solar(hass, conf)
+    assert not fc.available and fc.failed == ["Open-Meteo"] and "500" in fc.failed_reasons["Open-Meteo"]
+
+
+async def test_the_runtime_keeps_track_of_every_solar_source(hass: HomeAssistant, freezer) -> None:
+    from datetime import timedelta
+    from custom_components.homeems.core.solar import SolarForecast
+    from test_init import _setup
+    from test_notices_trips import _entry
+
+    e = _entry(hass)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    rt.conf.update(solar_power_entity="sensor.sun", solar_combine="best")
+    noon = dt_util.start_of_local_day(dt_util.now() + timedelta(days=1)).timestamp() + 12 * 3600
+    fc = lambda: SolarForecast([[(noon, noon + 3600, 2000.0)], [(noon, noon + 3600, 500.0)]], "best", 1.0, ["A", "B"])
+    rt._prepare_solar(fc(), dt_util.utcnow().timestamp())
+    tomorrow = dt_util.as_local(dt_util.utc_from_timestamp(noon)).date().isoformat()
+    assert rt.solar_sources.days[tomorrow]["f"] == {"A": 2.0, "B": 0.5}
+    for k in range(1, 6):
+        day = (dt_util.now() - timedelta(days=k)).date().isoformat()
+        rt.solar_sources.forecast(day, "A", 1.0 + k % 2)
+        rt.solar_sources.forecast(day, "B", 0.5)
+        rt.solar_sources.measured(day, 1.0 + k % 2, 24)
+    out = rt._prepare_solar(fc(), dt_util.utcnow().timestamp())
+    assert out.ranking[0][0] == "A" and out.mean_power(noon, noon + 3600) == pytest.approx(2000, rel=0.02)
+    assert rt.solar_info()["ranking"][0]["name"] == "A"

@@ -37,6 +37,9 @@ CONF_SAFETY_MARGIN_A = "safety_margin_a"
 CONF_EXPORT_LIMIT_W = "export_limit_w"
 # at prices below zero: limit the solar inverter (a number: W, kW or %; or a switch), run flexible loads extra
 CONF_PV_LIMIT_ENTITY = "pv_limit_entity"
+CONF_PV_LIMIT_ON = "pv_limit_on"  # whether HomeEMS limits the inverter at all
+# some inverters (GoodWe) only follow the number while a separate switch is on: on with a limit of ours, off after it
+CONF_PV_LIMIT_SWITCH = "pv_limit_switch_entity"
 CONF_PV_PEAK_W = "pv_peak_w"
 CONF_NEGATIVE_LOADS = "negative_price_loads"
 CONF_BATTERY_FIRST = "battery_first"  # on a full connection the battery charges first, the cars get the rest
@@ -140,6 +143,15 @@ CONF_SOLAR_POWER = "solar_power_entity"
 CONF_SOLAR_ENTRIES = "solar_forecast_entries"
 CONF_SOLAR_ENTITIES = "solar_forecast_entities"
 CONF_SOLAR_COMBINE = "solar_combine"
+# forecasts straight from weather models (Open-Meteo), each a source of its own; empty: off (nothing is sent)
+CONF_SOLAR_MODELS = "solar_models"
+CONF_SOLAR_KWP = "solar_kwp"  # peak power of the panels (kWp); unset: pv_peak_w
+CONF_SOLAR_TILT = "solar_tilt"  # 0 flat, 90 upright
+CONF_SOLAR_AZIMUTH = "solar_azimuth"  # compass: 90 east, 180 south, 270 west
+SOLAR_MODELS = {
+    "ecmwf_ifs025": "ECMWF", "meteofrance_seamless": "Météo-France", "icon_seamless": "DWD ICON",
+    "ukmo_seamless": "UK Met Office", "knmi_seamless": "KNMI", "dmi_seamless": "DMI", "gfs_seamless": "NOAA GFS",
+}
 CONF_SOLAR_SCALE = "solar_scale"
 CONF_SOLAR_LEARN = "solar_learn"  # correct the forecast by what the panels produced
 # what own solar power is worth to the plan: self-consumption (free: keep it at home) or cheap (the export price it
@@ -354,6 +366,11 @@ CONF_EV_NEGATIVE_CHARGE = "ev_negative_charge"
 # a reminder to plug the car in: at this time, when it is not plugged in and the next departure needs a charge
 CONF_EV_PLUG_REMINDER = "ev_plug_reminder"
 CONF_EV_PLUG_REMINDER_TIME = "ev_plug_reminder_time"
+# the home battery is full and much solar power goes to the grid while the car is not plugged in: tell the same people,
+# when at least this much is delivered (W) and this much more is expected today that the car could take (kWh)
+CONF_EV_SURPLUS_NOTIFY = "ev_surplus_notify"
+CONF_EV_SURPLUS_NOTIFY_W = "ev_surplus_notify_w"
+CONF_EV_SURPLUS_NOTIFY_KWH = "ev_surplus_notify_kwh"
 CONF_EV_PLUG_REMINDER_PEOPLE = "ev_plug_reminder_people"  # persons whose phones get it (none: only in HomeEMS)
 # departures from a calendar: an event (with the word, when set) is a departure this many minutes before its start
 CONF_EV_CALENDAR = "ev_calendar"
@@ -373,7 +390,8 @@ CONF_EV_CALENDAR_GEOCODE_CONSENT = "ev_calendar_geocode_consent"
 CONF_EV_TRIP_RESERVE_KM = "ev_trip_reserve_km"  # left in the battery on return
 CONF_EV_CONSUMPTION = "ev_consumption"  # kWh per 100 km, while the car's range has taught nothing
 # the charger's settings that can also be changed on the charger tab of the dashboard (reminders and trips)
-TRIP_KEYS = (CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
+TRIP_KEYS = (CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH,
+             CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
              CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN,
              CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM,
              CONF_EV_CONSUMPTION)
@@ -513,6 +531,9 @@ DEFAULTS: dict[str, object] = {
     CONF_EXTRA_PCT: 10.0,
     CONF_FALLBACK_W: 400.0,
     CONF_SOLAR_COMBINE: "mean",
+    CONF_PV_LIMIT_ON: True,
+    CONF_SOLAR_TILT: 35.0,
+    CONF_SOLAR_AZIMUTH: 180.0,
     CONF_SOLAR_SCALE: 1.0,
     CONF_SOLAR_LEARN: True,
     CONF_SOLAR_VALUE: SOLAR_CHEAP,
@@ -590,6 +611,9 @@ DEFAULTS: dict[str, object] = {
     CONF_EV_SOLAR_PRIORITY: True,
     CONF_EV_NEGATIVE_CHARGE: True,
     CONF_EV_PLUG_REMINDER: False,
+    CONF_EV_SURPLUS_NOTIFY: False,
+    CONF_EV_SURPLUS_NOTIFY_W: 1500.0,
+    CONF_EV_SURPLUS_NOTIFY_KWH: 1.5,
     CONF_EV_PLUG_REMINDER_TIME: "21:00:00",
     CONF_EV_CALENDAR_LEAD_MIN: 15.0,
     CONF_EV_CALENDAR_DISTANCE: False,
@@ -675,5 +699,7 @@ def roundtrip_setting(conf: dict) -> dict:
 # the settings of the solar panels (their own subentry; older versions kept them in the hub's options)
 SOLAR_KEYS = (
     CONF_SOLAR_POWER, CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_ENTRIES,
-    CONF_SOLAR_ENTITIES, CONF_SOLAR_COMBINE, CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_SOLAR_VALUE,
+    CONF_SOLAR_ENTITIES, CONF_SOLAR_MODELS, CONF_SOLAR_KWP, CONF_SOLAR_TILT, CONF_SOLAR_AZIMUTH, CONF_SOLAR_COMBINE,
+    CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH,
+    CONF_PV_PEAK_W, CONF_SOLAR_VALUE,
 )

@@ -337,6 +337,13 @@ async def test_solar_panels_subentry(recorder_mock, hass: HomeAssistant) -> None
     assert {"goodwe", "enphase_envoy", "sma", "fronius", "huawei_solar"} <= set(presets)
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
     assert result["step_id"] == "details"
+    # weather models need the size of the panels
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+        "name": "Roof", "solar_power_entity": "sensor.solar",
+        "solar_forecast": {"solar_combine": "best", "solar_models": ["ecmwf_ifs025"]},
+        "solar_limit": {}, "measurement": {"solar_delay_s": 5, "solar_fast_delay_s": 0.5},
+    })
+    assert result["errors"] == {"base": "solar_kwp_required"}
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
         "name": "Roof", "solar_power_entity": "sensor.solar",
         "solar_forecast": {"solar_combine": "mean", "solar_scale": 0.9},

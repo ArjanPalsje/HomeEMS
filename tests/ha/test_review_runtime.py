@@ -1015,3 +1015,53 @@ async def test_only_an_administrator_reads_the_debug_view(hass: HomeAssistant, e
     ws_debug(hass, conn, {"id": 2, "type": "homeems/debug"})
     assert conn.send_result.called or conn.send_error.called
     assert ReportView.requires_auth is True
+
+
+async def test_solar_limit_with_a_switch_that_makes_it_count(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """GoodWe follows the limit (in %) only while its own switch is on: on after our number, off again with the
+    limit given back; one that was on already stays on; and the whole limiting can be turned off."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    calls = []
+
+    async def note(call):
+        calls.append((call.service, call.data["entity_id"], call.data.get("value")))
+        if call.service == "set_value" and call.data["entity_id"] == "number.pv":
+            hass.states.async_set("number.pv", str(call.data["value"]), attrs)
+        elif call.service != "set_value":
+            hass.states.async_set(call.data["entity_id"], call.service[5:])
+
+    attrs = {"unit_of_measurement": "%", "min": 0, "max": 200, "step": 1}
+    for domain, name in (("number", "set_value"), ("switch", "turn_on"), ("switch", "turn_off")):
+        hass.services.async_register(domain, name, note)
+    hass.states.async_set("number.pv", "200", attrs)
+    hass.states.async_set("switch.pv_limit", "off")
+    rt.conf = {**rt.conf, "pv_limit_entity": "number.pv", "pv_limit_switch_entity": "switch.pv_limit", "pv_peak_w": 4000}
+    rt.active = True
+    now = time.time()
+
+    async def run(t, ip, grid=300.0):
+        calls.clear()
+        rt.import_price, rt.export_price = ip, 0.05
+        rt._pv_release_t = rt._pv_switch_t = -1e9
+        await rt._control_solar(now + t, grid, 0.0)
+        await hass.async_block_till_done()
+        return [c for c in calls if "pv" in c[1]]
+
+    assert await run(0, 0.25) == []  # delivering pays: nothing touched
+    assert await run(20, -0.01) == [("set_value", "number.pv", 0), ("turn_on", "switch.pv_limit", None)]
+    assert await run(40, 0.25) == [("set_value", "number.pv", 200), ("turn_off", "switch.pv_limit", None)]
+    await run(60, 0.25)
+    assert not rt.pv_limited
+    # the switch was on before: not ours to turn off
+    hass.states.async_set("switch.pv_limit", "on")
+    assert await run(80, -0.01) == [("set_value", "number.pv", 0)]
+    assert await run(100, 0.25) == [("set_value", "number.pv", 200)]
+    await run(120, 0.25)
+    # turned off while it limits: the inverter gets its power back, and is left alone
+    hass.states.async_set("switch.pv_limit", "off")
+    await run(140, -0.01)
+    rt.conf = {**rt.conf, "pv_limit_on": False}
+    assert await run(160, -0.01) == [("set_value", "number.pv", 200), ("turn_off", "switch.pv_limit", None)]
+    await run(180, -0.01)
+    assert not rt.pv_limited and await run(200, -0.01) == [] and rt.solar_limit_info() is None

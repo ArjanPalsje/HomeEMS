@@ -711,6 +711,9 @@
               "name": "Reminders and trips",
               "data": {
                 "ev_plug_reminder": "Reminder to plug in",
+                "ev_surplus_notify": "Tell me when solar power is left over",
+                "ev_surplus_notify_w": "From this much to the grid",
+                "ev_surplus_notify_kwh": "Only when it can still take",
                 "ev_plug_reminder_time": "Reminder time",
                 "ev_plug_reminder_people": "Send the reminder to",
                 "ev_calendar": "Departures from calendar",
@@ -725,6 +728,9 @@
               },
               "data_description": {
                 "ev_plug_reminder": "At the reminder time HomeEMS reminds you when the car is not plugged in while the next departure needs a charge. It shows in HomeEMS and, when people are chosen below, on their phones (Companion app).",
+                "ev_surplus_notify": "The home battery is full, much solar power goes to the grid and the car is not plugged in: a notice, at most once a day and only while plugging in is still worth it. On the phones of the people below who are at home.",
+                "ev_surplus_notify_w": "Averaged over ten minutes; never less than the charger needs to charge.",
+                "ev_surplus_notify_kwh": "What the car could still charge from the sun today, by the solar forecast.",
                 "ev_plug_reminder_people": "Optional. Without anyone the reminder only shows in HomeEMS.",
                 "ev_calendar": "Optional. An event in this calendar is a departure: the car is charged by then (the earliest of this and the departure set on the charger). All-day events are left out.",
                 "ev_calendar_url": "Optional, next to or instead of the calendar above. The address of an .ics feed (https:// or webcal://), for example the secret address of a Google, Outlook or iCloud calendar. HomeEMS reads it itself every 15 minutes; recurring events count too. Keep the address private: it gives access to the calendar.",
@@ -1241,6 +1247,10 @@
               "data": {
                 "solar_forecast_entries": "Solar forecast integrations",
                 "solar_forecast_entities": "Solar forecast sensors",
+                "solar_models": "Weather models (Open-Meteo)",
+                "solar_kwp": "Peak power of the panels",
+                "solar_tilt": "Tilt of the panels",
+                "solar_azimuth": "Direction of the panels",
                 "solar_combine": "Combine sources",
                 "solar_scale": "Solar correction factor",
                 "solar_learn": "Learn from the measured production"
@@ -1248,17 +1258,26 @@
               "data_description": {
                 "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
                 "solar_forecast_entities": "Sensors with a forecast in their attributes (e.g. Solcast).",
+                "solar_models": "Optional. Each model chosen is a forecast source of its own. Choosing one is your consent: HomeEMS then sends the location of Home Assistant, rounded to about a kilometre, and the direction of the panels to api.open-meteo.com once an hour. In a test over 62 days in the Netherlands ECMWF came closest a day ahead. Choose several and HomeEMS learns which is best for your roof.",
+                "solar_kwp": "For the weather models. Empty: the peak power under the inverter limit.",
+                "solar_tilt": "For the weather models: 0 is flat, 90 is upright.",
+                "solar_azimuth": "For the weather models, as a compass: 90 east, 180 south, 270 west.",
+                "solar_combine": "Best source: HomeEMS keeps what every source forecast on the evening before against what the panels gave, and plans with the source that came closest (the average for the first days).",
                 "solar_learn": "Compares the forecast with what the panels produce: per day (a lasting difference) and over the last hours (today's weather), and corrects the plan accordingly. Needs the solar power sensor."
               }
             },
             "solar_limit": {
               "name": "Inverter limit",
               "data": {
+                "pv_limit_on": "Limit the panels when delivering costs money",
                 "pv_limit_entity": "Solar inverter limit",
+                "pv_limit_switch_entity": "Switch that makes the limit count",
                 "pv_peak_w": "Solar peak power"
               },
               "data_description": {
+                "pv_limit_on": "Off: HomeEMS never limits or turns off the panels.",
                 "pv_limit_entity": "Optional. A number (power limit in W, kW or %) or a switch of your solar inverter. HomeEMS uses it only when control is on and delivering costs money: at an export price below zero it limits the panels to what the house and the battery take; at an import price below zero it turns them off (you are then paid for what you take). Without it nothing is limited.",
+                "pv_limit_switch_entity": "Optional. Some inverters only follow the number above while a separate switch is on (GoodWe: Grid export limit switch). HomeEMS turns it on together with its own limit and off again afterwards; one that was on already stays on.",
                 "pv_peak_w": "Optional. The most your inverter delivers, to turn a limit in % into watts. Empty: learned from the solar power sensor."
               }
             },
@@ -1284,7 +1303,8 @@
       },
       "error": {
         "solar_power_required": "Choose the solar power sensor: the forecast and the inverter limit work against what the panels give now.",
-        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
+        "solar_kwp_required": "Enter the peak power of the panels (kWp): the weather models need it."
       }
     },
     "vehicle": {
@@ -1391,7 +1411,8 @@
         "median": "Median",
         "min": "Lowest (cautious)",
         "max": "Highest",
-        "first": "First available"
+        "first": "First available",
+        "best": "Best source (learned)"
       }
     },
     "control_type": {

@@ -136,6 +136,7 @@ const I18N = {
     t_fast_paused: 'Fast step paused: the control was swinging with it. It is tried again after 6 hours of calm.',
     t_fast_off: 'Fast step off: the control swung with it 3 times. Reset the tuning to try it again.',
     t_reset: 'Forget', t_wait: 'Still learning: needs a few hours of control.',
+    t_src: 'Solar source: {n}', t_src_v: '{e} kWh off per day on average ({p}, {d} days)', t_src_wait: 'comparing: {d} of 3 days', t_src_best: 'closest', t_src_used: 'closest, used for the plan',
     t_sun: 'Solar forecast', t_sun_v: 'measured {p} of the forecast ({d} days)', t_sun_now: 'today so far {p} of the forecast', t_sun_off: 'not corrected (learning is off)', t_sun_drop: '{n} left out: it forecasts no sun',
     t_cons: 'Consumption forecast', t_cons_v: '{p} more accurate than standard ({d} days)', t_cons_same: 'standard settings fit best ({d} days)',
     t_cons_how: 'Learned: {g}, {w} days of history{h}{y}{c}.', t_cons_year: ', the same season in earlier years counts too', t_g_weekday: 'same weekday counts most', t_g_kind: 'workdays and weekends apart', t_g_none: 'every day alike',
@@ -259,6 +260,7 @@ const I18N = {
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_fast_paused: 'Snel bijregelen gepauzeerd: de regeling slingerde ermee. Na 6 uur rust wordt het opnieuw geprobeerd.',
     t_fast_off: 'Snel bijregelen uit: de regeling slingerde er 3× mee. Reset de zelf-tuning om het opnieuw te proberen.',
+    t_src: 'Zonbron: {n}', t_src_v: 'zit er gemiddeld {e} kWh per dag naast ({p}, {d} dagen)', t_src_wait: 'vergelijken: {d} van 3 dagen', t_src_best: 'dichtst bij', t_src_used: 'dichtst bij, gebruikt voor het plan',
     t_sun: 'Zonvoorspelling', t_sun_v: 'gemeten {p} van de voorspelling ({d} dagen)', t_sun_now: 'vandaag tot nu {p} van de voorspelling', t_sun_off: 'niet bijgesteld (leren staat uit)', t_sun_drop: '{n} weggelaten: voorspelt geen zon',
     t_cons: 'Verbruiksverwachting', t_cons_v: '{p} nauwkeuriger dan standaard ({d} dagen)', t_cons_same: 'standaardinstelling past het best ({d} dagen)',
     t_cons_how: 'Geleerd: {g}, {w} dagen historie{h}{y}{c}.', t_cons_year: ', dezelfde tijd van het jaar telt ook mee', t_g_weekday: 'zelfde weekdag telt het zwaarst', t_g_kind: 'werkdagen en weekend apart', t_g_none: 'elke dag gelijk',
@@ -283,6 +285,8 @@ Object.assign(I18N.en, {
   nb_neg_pv: 'The solar panels are limited.', nb_neg_cars: 'Charging on: {v}.', nb_neg_loads: 'Controlled devices run on it.',
   nb_negative_soon: 'Price below zero {a} – {b}', nb_negative_soon_b: 'Lowest import {i}, export {e}.',
   nb_soon_pv: 'The solar panels will be limited then.', nb_soon_cars: 'Charges on then: {v}.',
+  nb_surplus: '{c}: solar power to spare', nb_surplus_b: '{b}{w} goes to the grid. The car could still take about {k} kWh today: plug it in.', nb_surplus_bat: 'The home battery is full. ',
+  tr_surplus: 'Solar power to spare', tr_surplus_on: 'Tell me when the home battery is full, much solar power goes to the grid and the car is not plugged in', tr_surplus_w: 'From this much to the grid', tr_surplus_kwh: 'Only when it can still take', tr_surplus_about: 'At most once a day, on the phones of those who are at home.',
   nb_plug: '{c}: plug the car in', nb_plug_b: 'Departure {t}: {k} kWh still needed{x}.', nb_plug_trip: ' for {v}',
   nb_trip: '{c}: trip {v}', nb_trip_km: 'Departure {t} · about {km} km there and back · charges to {s}.',
   nb_trip_nf: 'Departure {t} · location “{l}” not found: charges to the target ({s}).', nb_trip_plain: 'Departure {t} · charges to {s}.',
@@ -326,6 +330,8 @@ Object.assign(I18N.nl, {
   nb_neg_pv: 'De zonnepanelen zijn beperkt.', nb_neg_cars: 'Doorladen: {v}.', nb_neg_loads: 'Gestuurde apparaten draaien erop.',
   nb_negative_soon: 'Prijs onder nul {a} – {b}', nb_negative_soon_b: 'Laagste afname {i}, teruglevering {e}.',
   nb_soon_pv: 'De zonnepanelen worden dan beperkt.', nb_soon_cars: 'Laadt dan door: {v}.',
+  nb_surplus: '{c}: zonne-energie over', nb_surplus_b: '{b}Er gaat {w} naar het net. De auto kan vandaag nog zo\'n {k} kWh laden: steek de stekker erin.', nb_surplus_bat: 'De thuisbatterij is vol. ',
+  tr_surplus: 'Zonne-energie over', tr_surplus_on: 'Meld het als de thuisbatterij vol is, er veel zonne-energie naar het net gaat en de auto niet is aangesloten', tr_surplus_w: 'Vanaf zoveel naar het net', tr_surplus_kwh: 'Alleen als er nog bij kan', tr_surplus_about: 'Hoogstens één keer per dag, op de telefoons van wie thuis is.',
   nb_plug: '{c}: stekker erin', nb_plug_b: 'Vertrek {t}: nog {k} kWh nodig{x}.', nb_plug_trip: ' voor {v}',
   nb_trip: '{c}: rit {v}', nb_trip_km: 'Vertrek {t} · ca. {km} km heen en terug · laadt tot {s}.',
   nb_trip_nf: 'Vertrek {t} · locatie “{l}” niet gevonden: laadt tot het doel ({s}).', nb_trip_plain: 'Vertrek {t} · laadt tot {s}.',
@@ -2080,6 +2086,9 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     // the solar forecast against what the panels produced
     const sn = t.solar;
     if (sn && sn.days >= 2) rows.push([f.s('t_sun'), f.s('t_sun_v', { p: pc(sn.measured_kwh / Math.max(0.1, sn.forecast_kwh)), d: sn.days })]);
+    // every source against what the panels gave, the closest first
+    ((sn && sn.ranking) || []).forEach((r, i, a) => rows.push([f.s('t_src', { n: r.name }), r.error_kwh == null ? f.s('t_src_wait', { d: r.days })
+      : f.s('t_src_v', { e: f.n1(r.error_kwh), p: r.error_pct + '%', d: r.days }) + (i === 0 && a.length > 1 ? ' · ' + f.s(sn.method === 'best' ? 't_src_used' : 't_src_best') : '')]));
     if (sn && sn.nowcast != null) notes.push(f.s('t_sun_now', { p: pc(sn.nowcast) }));
     if (sn && !sn.learning && sn.days >= 2) notes.push(f.s('t_sun_off'));
     for (const n of (sn && sn.dropped) || []) notes.push(f.s('t_sun_drop', { n }));
@@ -3169,8 +3178,11 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       ${chk('ev_negative_charge', f.s('tr_negative'))}
       <div class="tr-h">${esc(f.s('tr_reminder'))}</div>
       ${chk('ev_plug_reminder', f.s('tr_reminder_on'))}
-      ${t.ev_plug_reminder ? this._row(f.s('tr_time'), `<input type="time" data-trip="ev_plug_reminder_time" value="${esc(String(t.ev_plug_reminder_time || '21:00').slice(0, 5))}"${dis}>`)
-        + (people.length ? `<div class="tr-p"><small>${esc(f.s('tr_people'))}</small>${people.map(id => `<label class="tr-c"><input type="checkbox" data-trip-person="${esc(id)}"${chosen.includes(id) ? ' checked' : ''}${dis}> ${esc(name(id))}</label>`).join('')}</div>` : '') : ''}
+      ${t.ev_plug_reminder ? this._row(f.s('tr_time'), `<input type="time" data-trip="ev_plug_reminder_time" value="${esc(String(t.ev_plug_reminder_time || '21:00').slice(0, 5))}"${dis}>`) : ''}
+      <div class="tr-h">${esc(f.s('tr_surplus'))}</div>
+      ${chk('ev_surplus_notify', f.s('tr_surplus_on'))}
+      ${t.ev_surplus_notify ? num('ev_surplus_notify_w', f.s('tr_surplus_w'), 100, 20000, 100, 'W') + num('ev_surplus_notify_kwh', f.s('tr_surplus_kwh'), 0.5, 50, 0.5, 'kWh') + `<div class="tr-p"><small>${esc(f.s('tr_surplus_about'))}</small></div>` : ''}
+      ${t.ev_plug_reminder || t.ev_surplus_notify ? (people.length ? `<div class="tr-p"><small>${esc(f.s('tr_people'))}</small>${people.map(id => `<label class="tr-c"><input type="checkbox" data-trip-person="${esc(id)}"${chosen.includes(id) ? ' checked' : ''}${dis}> ${esc(name(id))}</label>`).join('')}</div>` : '') : ''}
       <div class="tr-h">${esc(f.s('tr_calendar'))}</div>
       ${cals.length ? this._row(f.s('tr_cal'), calSel) : `<div class="note">${esc(f.s('tr_no_cal'))}</div>`}
       ${this._row(f.s('tr_url'), `<input type="url" data-trip="ev_calendar_url" value="${esc(dr.ev_calendar_url || '')}" placeholder="${esc(urlSet ? f.s('tr_url_set', { h: urlHost }) : f.s('tr_url_ph'))}"${dis}>`)}
@@ -5465,6 +5477,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
       case 'negative_soon': return [f.s('nb_negative_soon', { a: f.when(Date.parse(x.start), now), b: x.end ? f.time(Date.parse(x.end)) : '' }),
         [f.s('nb_negative_soon_b', { i: cur(x.import), e: cur(x.export) }), x.limit ? f.s('nb_soon_pv') : '',
           x.cars && x.cars.length ? f.s('nb_soon_cars', { v: names(x.cars) }) : ''].filter(Boolean).join(' ')];
+      case 'surplus': return [f.s('nb_surplus', { c: x.charger || '' }), f.s('nb_surplus_b', { b: x.battery ? f.s('nb_surplus_bat') : '', w: f.kw(x.w), k: f.n1(x.kwh) })];
       case 'plug': return [f.s('nb_plug', { c: x.charger || '' }), f.s('nb_plug_b', { t: f.when(x.at * 1000, now), k: f.n1(x.kwh),
         x: x.trip ? f.s('nb_plug_trip', { v: x.trip }) : '' })];
       case 'ical': return [f.s('nb_ical', { c: x.charger || '' }), f.s('nb_ical_b', { e: x.error || '?' })];

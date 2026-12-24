@@ -54,7 +54,8 @@ from .const import (
     CONF_PRICE_VALUE_KEY, CONF_PROFILE_SHAPE, CONF_PROTECTED, CONF_READY_ENTITY, CONF_READY_STATES,
     CONF_RECENT_WEIGHT, CONF_RESPONSE_S, CONF_RUNNING_STATES, CONF_RUNNING_THRESHOLD_W, CONF_SAFETY_BAND_A,
     CONF_SAFETY_MARGIN_A, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SETTLE_S, CONF_SLOT_MINUTES,
-    CONF_SOC_ENTITY, CONF_SURPLUS_TEMP, CONF_SOLAR_VALUE, SOLAR_VALUES, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER,
+    CONF_SOC_ENTITY, CONF_SURPLUS_TEMP, CONF_SOLAR_VALUE, SOLAR_VALUES, CONF_SOLAR_COMBINE, CONF_SOLAR_MODELS, CONF_SOLAR_KWP, CONF_SOLAR_TILT, CONF_SOLAR_AZIMUTH, SOLAR_MODELS,
+    CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH, CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER,
     CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_WEATHER_ENTITY, CONF_HOUSE_STYLE, CONF_COVERS, HOUSE_STYLES, CONF_START_DELAY_S, CONF_START_ENTITY, CONF_STATE_ENTITY, CONF_STOP_DELAY_S,
     CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, CONF_TARIFF_TYPE, CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S,
     CONF_VAT_PCT, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES, CONF_WEEKDAY_WEIGHT, CONF_WEEKEND_LOW,
@@ -723,9 +724,11 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         # a forecast or a limit works against the measured solar power: without it the plan cannot use them
-        uses = (CONF_SOLAR_ENTRIES, CONF_SOLAR_ENTITIES, CONF_PV_LIMIT_ENTITY)
+        uses = (CONF_SOLAR_ENTRIES, CONF_SOLAR_ENTITIES, CONF_SOLAR_MODELS, CONF_PV_LIMIT_ENTITY)
         if not data.get(CONF_SOLAR_POWER) and any(data.get(k) for k in uses):
             return {CONF_SOLAR_POWER: "solar_power_required"}
+        if data.get(CONF_SOLAR_MODELS) and not (data.get(CONF_SOLAR_KWP) or data.get(CONF_PV_PEAK_W)):
+            return {"base": "solar_kwp_required"}
         return {}
 
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
@@ -740,12 +743,19 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
             ("solar_forecast", {
                 _opt(CONF_SOLAR_ENTRIES, c): entry_selector,
                 _opt(CONF_SOLAR_ENTITIES, c): _ent(["sensor"], True),
+                _opt(CONF_SOLAR_MODELS, c): sel.SelectSelector(sel.SelectSelectorConfig(
+                    options=[sel.SelectOptionDict(value=k, label=v) for k, v in SOLAR_MODELS.items()], multiple=True)),
+                _opt(CONF_SOLAR_KWP, c): _num(0, 100, 0.01, "kWp"),
+                _req(CONF_SOLAR_TILT, c): _num(0, 90, 1, "°"),
+                _req(CONF_SOLAR_AZIMUTH, c): _num(0, 360, 1, "°"),
                 _req(CONF_SOLAR_COMBINE, c): _choice(COMBINE_METHODS, "solar_combine"),
                 _req(CONF_SOLAR_SCALE, c): _num(0, 2, 0.05),
                 _req(CONF_SOLAR_LEARN, c): BOOL,
             }, False),
             ("solar_limit", {
+                _req(CONF_PV_LIMIT_ON, c): BOOL,
                 _opt(CONF_PV_LIMIT_ENTITY, c): _ent(["number", "input_number", "switch"]),
+                _opt(CONF_PV_LIMIT_SWITCH, c): _ent(["switch", "input_boolean"]),
                 _opt(CONF_PV_PEAK_W, c): _num(0, 100000, 10, "W"),
             }, True),
             ("measurement", {
@@ -910,6 +920,9 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
             ("trips", {
                 _req(CONF_EV_PLUG_REMINDER, c): BOOL,
                 _req(CONF_EV_PLUG_REMINDER_TIME, c): TIME,
+                _req(CONF_EV_SURPLUS_NOTIFY, c): BOOL,
+                _req(CONF_EV_SURPLUS_NOTIFY_W, c): _num(100, 20000, 100, "W"),
+                _req(CONF_EV_SURPLUS_NOTIFY_KWH, c): _num(0.5, 50, 0.5, "kWh"),
                 _opt(CONF_EV_PLUG_REMINDER_PEOPLE, c): _ent(["person"], multiple=True),
                 _opt(CONF_EV_CALENDAR, c): _ent(["calendar"]),
                 _opt(CONF_EV_CALENDAR_URL, c): sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.URL)),

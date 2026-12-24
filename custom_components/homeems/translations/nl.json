@@ -711,6 +711,9 @@
               "name": "Herinneringen en ritten",
               "data": {
                 "ev_plug_reminder": "Herinnering om de stekker in te steken",
+                "ev_surplus_notify": "Meld het als er zonne-energie over is",
+                "ev_surplus_notify_w": "Vanaf zoveel naar het net",
+                "ev_surplus_notify_kwh": "Alleen als er nog bij kan",
                 "ev_plug_reminder_time": "Tijd van de herinnering",
                 "ev_plug_reminder_people": "Herinnering sturen naar",
                 "ev_calendar": "Vertrektijden uit agenda",
@@ -725,6 +728,9 @@
               },
               "data_description": {
                 "ev_plug_reminder": "Op de tijd van de herinnering meldt HomeEMS het als de auto niet aangesloten is terwijl het volgende vertrek lading nodig heeft. Dit staat in HomeEMS en, als hieronder personen gekozen zijn, op hun telefoon (Companion-app).",
+                "ev_surplus_notify": "De thuisbatterij is vol, er gaat veel zonne-energie naar het net en de auto is niet aangesloten: een melding, hoogstens één keer per dag en alleen als aansluiten nog de moeite is. Op de telefoons van de personen hieronder die thuis zijn.",
+                "ev_surplus_notify_w": "Gemiddeld over tien minuten; nooit minder dan de laadpaal nodig heeft om te laden.",
+                "ev_surplus_notify_kwh": "Wat de auto vandaag nog van de zon kan laden, volgens de zonvoorspelling.",
                 "ev_plug_reminder_people": "Optioneel. Zonder personen staat de herinnering alleen in HomeEMS.",
                 "ev_calendar": "Optioneel. Een afspraak in deze agenda is een vertrek: de auto is dan geladen (het vroegste van dit en de vertrektijd van de laadpaal). Afspraken die de hele dag duren tellen niet mee.",
                 "ev_calendar_url": "Optioneel, naast of in plaats van de agenda hierboven. Het adres van een .ics-agenda (https:// of webcal://), bijvoorbeeld het geheime adres van een Google-, Outlook- of iCloud-agenda. HomeEMS leest hem zelf elke 15 minuten; herhalende afspraken tellen ook mee. Houd het adres privé: het geeft toegang tot de agenda.",
@@ -1241,6 +1247,10 @@
               "data": {
                 "solar_forecast_entries": "Integraties zonnevoorspelling",
                 "solar_forecast_entities": "Sensoren zonnevoorspelling",
+                "solar_models": "Weermodellen (Open-Meteo)",
+                "solar_kwp": "Piekvermogen van de panelen",
+                "solar_tilt": "Hellingshoek van de panelen",
+                "solar_azimuth": "Richting van de panelen",
                 "solar_combine": "Bronnen combineren",
                 "solar_scale": "Correctiefactor zon",
                 "solar_learn": "Leren van de gemeten opbrengst"
@@ -1248,17 +1258,26 @@
               "data_description": {
                 "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
                 "solar_forecast_entities": "Sensoren met een voorspelling in hun attributen (bijv. Solcast).",
+                "solar_models": "Optioneel. Elk gekozen model is een eigen bron voor de voorspelling. Een model kiezen is je toestemming: HomeEMS stuurt dan één keer per uur de locatie van Home Assistant, afgerond op ongeveer een kilometer, en de richting van de panelen naar api.open-meteo.com. In een test over 62 dagen in Nederland zat ECMWF er een dag vooruit het dichtst bij. Kies er meer en HomeEMS leert welke voor jouw dak het beste is.",
+                "solar_kwp": "Voor de weermodellen. Leeg: het piekvermogen bij de begrenzing van de omvormer.",
+                "solar_tilt": "Voor de weermodellen: 0 is plat, 90 is rechtop.",
+                "solar_azimuth": "Voor de weermodellen, als kompas: 90 oost, 180 zuid, 270 west.",
+                "solar_combine": "Beste bron: HomeEMS houdt per bron bij wat die de avond ervoor voorspelde en wat de panelen leverden, en plant met de bron die er het dichtst bij zat (de eerste dagen het gemiddelde).",
                 "solar_learn": "Vergelijkt de voorspelling met wat de panelen leveren: per dag (een blijvend verschil) en over de afgelopen uren (het weer van vandaag), en stelt de planning daarop bij. Vraagt de zonnevermogensensor."
               }
             },
             "solar_limit": {
               "name": "Begrenzing omvormer",
               "data": {
+                "pv_limit_on": "Panelen begrenzen als terugleveren geld kost",
                 "pv_limit_entity": "Begrenzing omvormer",
+                "pv_limit_switch_entity": "Schakelaar waarmee de begrenzing geldt",
                 "pv_peak_w": "Piekvermogen zonnepanelen"
               },
               "data_description": {
+                "pv_limit_on": "Uit: HomeEMS begrenst de panelen nooit en zet ze nooit uit.",
                 "pv_limit_entity": "Optioneel. Een getal (vermogensgrens in W, kW of %) of een schakelaar van je omvormer. HomeEMS gebruikt dit alleen als de sturing aan staat en terugleveren geld kost: bij een terugleverprijs onder nul beperkt hij de panelen tot wat huis en accu opnemen; bij een afnameprijs onder nul zet hij ze uit (je krijgt dan betaald voor wat je afneemt). Zonder dit wordt niets beperkt.",
+                "pv_limit_switch_entity": "Optioneel. Sommige omvormers volgen het getal hierboven alleen als een aparte schakelaar aan staat (GoodWe: Grid export limit switch). HomeEMS zet die aan bij een eigen begrenzing en daarna weer uit; stond hij al aan, dan blijft hij aan.",
                 "pv_peak_w": "Optioneel. Het meeste dat je omvormer levert, om een grens in % om te rekenen naar watt. Leeg: geleerd uit de zonnevermogen-sensor."
               }
             },
@@ -1284,7 +1303,8 @@
       },
       "error": {
         "solar_power_required": "Kies de sensor voor het zonnevermogen: de voorspelling en de omvormerbegrenzing werken met wat de panelen nu leveren.",
-        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
+        "solar_kwp_required": "Vul het piekvermogen van de panelen in (kWp): de weermodellen hebben dat nodig."
       }
     },
     "vehicle": {
@@ -1391,7 +1411,8 @@
         "median": "Mediaan",
         "min": "Laagste (voorzichtig)",
         "max": "Hoogste",
-        "first": "Eerste beschikbare"
+        "first": "Eerste beschikbare",
+        "best": "Beste bron (geleerd)"
       }
     },
     "control_type": {

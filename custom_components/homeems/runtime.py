@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from functools import partial
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time as dtime, timedelta
@@ -47,6 +48,7 @@ from .adapters.sources import (
 from .const import (
     KIND_COOLING, CONF_CURRENT_ENTITY, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
     CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, CONF_SURPLUS_TEMP,
+    CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH,
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE,
     CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
@@ -65,7 +67,7 @@ from .const import (
     CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
-    CONF_EV_SOLAR_PRIORITY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
+    CONF_EV_SOLAR_PRIORITY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
     CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S, CONF_GRID_POWER,
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
@@ -90,7 +92,7 @@ from .core.battery_control import (
 )
 from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_health import BatteryHealth
-from .core.solar import SolarForecast, SolarLearner
+from .core.solar import SolarForecast, SolarLearner, SourceTracker
 from .debug import DebugMonitor
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.grid_guard import GridGuard
@@ -336,6 +338,8 @@ class ChargerRuntime:
     goal_source: str = GOAL_CALENDAR  # follow the calendar (when there is one) or the fixed target
     trip_checked: float = 0.0  # when the calendar was last read
     session_prices: list = field(default_factory=list)  # [(moment, import price)] while plugged in: the savings
+    surplus_day: str | None = None  # the day the notice of solar surplus was given (once a day)
+    surplus_w: deque = field(default_factory=lambda: deque(maxlen=10))  # delivered to the grid, a sample a minute
     remind_day: str | None = None  # the day the reminder to plug in was given (once a day)
 
     def __post_init__(self) -> None:
@@ -732,6 +736,7 @@ class HomeEMSRuntime:
         self.pv_restore: float | None = None  # the limit's value before HomeEMS limited it
         # which actuator that value belongs to (entity and unit): it is never written to another one
         self.pv_restore_for: dict | None = None
+        self._pv_switch_t = -1e9  # when the switch that makes the limit count was last turned on
         self._pv_release_t = 0.0  # when the give-back was last sent (resent until the inverter confirms it)
         self.response_tests: dict[str, ResponseTest] = {}  # reaction tests per device ("battery", "solar", charger id)
         self.response_results: dict[str, dict] = {}  # what the last reaction test of each device measured
@@ -796,6 +801,8 @@ class HomeEMSRuntime:
         self._stopping = False  # unloading: no control step may write to a device any more
         self.history: list[dict] = []  # measured values per quarter hour (last 48 h)
         self.solar_learner = SolarLearner()  # the solar forecast against what the panels produced
+        self.solar_sources = SourceTracker()  # every forecast source against what the panels produced
+        self._solar_now: SolarForecast | None = None  # the forecast of the last plan, corrected
         self._solar_raw: SolarForecast | None = None  # the forecast of the last plan, without the learned correction
         self._solar_dropped: list[str] = []
         self.debug: DebugMonitor | None = DebugMonitor(self) if self.conf.get(CONF_DEBUG_TAB) else None
@@ -1361,7 +1368,7 @@ class HomeEMSRuntime:
             self._track_health(now)
             self._update_issues()
             self._net_metering_issue()
-            for step in (self._price_notices, self._plug_reminders, self._month_notice):
+            for step in (self._price_notices, self._plug_reminders, self._surplus_notices, self._month_notice):
                 try:
                     step(now)
                 except Exception:  # noqa: BLE001 - a notice must never stop the control
@@ -3327,6 +3334,11 @@ class HomeEMSRuntime:
         ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
         if not ent:
             return
+        testing = (t := self.response_tests.get("solar")) is not None and t.running
+        if not self.conf.get(CONF_PV_LIMIT_ON, True) and not testing:
+            if self.active and self.pv_limited:
+                await self._release_solar()  # switched off while limited: the inverter gets its power back
+            return
         state = self.hass.states.get(ent)
         if state is None or state.state in ("unavailable", "unknown"):
             return
@@ -3397,7 +3409,11 @@ class HomeEMSRuntime:
         test = self.response_tests.get("solar") if test_cmd is not None else None
         if test is not None and test.unsent and now_v is not None and abs(now_v - value) < max(step or 0.0, 1e-6):
             test.sent(time.time())  # the inverter has this limit already
-        if not self.active or (now_v is not None and abs(now_v - value) < max(step or 0.0, 1e-6)):
+        if not self.active:
+            return
+        same = now_v is not None and abs(now_v - value) < max(step or 0.0, 1e-6)
+        if same:
+            await self._pv_limit_counts(ent, unit, now_v)
             return
         if not self.pv_limited:
             # the value before our first limit (one the user or the grid operator set): given back on release
@@ -3410,6 +3426,22 @@ class HomeEMSRuntime:
         if not self.pv_limited:
             self.pv_limited = True
             self._schedule_save()
+        await self._pv_limit_counts(ent, unit, now_v)
+
+    async def _pv_limit_counts(self, ent: str, unit: str, before: float | None) -> None:
+        """Turn on the switch an inverter needs before it follows the limit (after the number, so never a wrong one).
+
+        One that was on already is not ours: it stays on afterwards."""
+        sw = self.conf.get(CONF_PV_LIMIT_SWITCH)
+        st = self.hass.states.get(sw or "")
+        if st is None or st.state != "off" or time.monotonic() - self._pv_switch_t < 30:
+            return
+        self._pv_switch_t = time.monotonic()
+        if not self.pv_limited:  # the number stood right already: only the switch makes it a limit of ours
+            self.pv_limited, self.pv_restore, self.pv_restore_for = True, before, {"entity": ent, "unit": unit}
+        self.pv_restore_for = {**(self.pv_restore_for or {}), "switch": sw}
+        self._schedule_save()
+        await self.hass.services.async_call(sw.split(".", 1)[0], "turn_on", {"entity_id": sw})
 
     async def _release_solar(self, entity: str | None = None, force: bool = False) -> None:
         """Give the inverter its full power back after a limit of our own (also when control stops)."""
@@ -3437,7 +3469,10 @@ class HomeEMSRuntime:
                 done = abs(float(state.state) - target) < max(float(attrs.get("step") or 0), 1e-6)
             except ValueError:
                 done = False
-        if done:  # the inverter shows it: only now is the limit given back
+        sw = (self.pv_restore_for or {}).get("switch")  # the switch we turned on for our limit
+        sw_state = self.hass.states.get(sw or "")
+        sw_on = sw_state is not None and sw_state.state == "on"
+        if done and not sw_on:  # the inverter shows it: only now is the limit given back
             self.pv_limited = False
             self.pv_restore = self.pv_restore_for = None
             self.limiter = SolarLimiter()
@@ -3448,8 +3483,10 @@ class HomeEMSRuntime:
         try:
             if domain == "switch":
                 await self.hass.services.async_call("switch", "turn_on", {"entity_id": ent})
-            else:
+            elif not done:
                 await call_service(self.hass, domain, "set_value", {"entity_id": ent, "value": target}, blocking=False)
+            if sw_on:
+                await self.hass.services.async_call(sw.split(".", 1)[0], "turn_off", {"entity_id": sw})
         except Exception as err:  # noqa: BLE001 - try again next time
             _LOGGER.warning("Giving the solar inverter its power back failed: %s", err)
             return
@@ -3457,7 +3494,7 @@ class HomeEMSRuntime:
 
     def solar_limit_info(self) -> dict | None:
         """For the dashboard: is the inverter limited now, why, and to how much."""
-        if not self.conf.get(CONF_PV_LIMIT_ENTITY):
+        if not self.conf.get(CONF_PV_LIMIT_ENTITY) or not self.conf.get(CONF_PV_LIMIT_ON, True):
             return None
         lim = self.limiter
         return {"state": lim.state, "reason": lim.reason, "limit_w": round(lim.limit_w) if lim.limit_w is not None else None,
@@ -3994,6 +4031,10 @@ class HomeEMSRuntime:
             sun_fc = self._solar_raw.mean_power(h["s"], h["s"] + 900)
             day = dt_util.as_local(dt_util.utc_from_timestamp(h["s"])).date().isoformat()
             self.solar_learner.observe(day, h["s"], sun_fc, solar, t / 3600 if t < 900 else 0.25)
+        if self.conf.get(CONF_SOLAR_POWER):
+            day = dt_util.as_local(dt_util.utc_from_timestamp(h["s"])).date().isoformat()
+            hours = min(t, 900) / 3600
+            self.solar_sources.measured(day, solar * hours / 1000, hours, bool(h.get("cut")))
         self.history.append({
             "s": h["s"], "e": h["s"] + 900, "ip": h["ip"], "ep": h["ep"], "grid": round(grid), "bat": round(bat),
             "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat - sum(loads.values()))),
@@ -4715,6 +4756,7 @@ class HomeEMSRuntime:
         from homeassistant.helpers import issue_registry as ir
 
         start = dt_util.start_of_local_day().timestamp()
+        self._track_sources(solar)  # before one is left out: that one is compared too
         dropped = solar.drop_empty(start, start + 2 * 86400)
         iid = f"{self.entry.entry_id}_solar_source_empty"
         if dropped:
@@ -4725,13 +4767,39 @@ class HomeEMSRuntime:
         else:
             ir.async_delete_issue(self.hass, DOMAIN, iid)
         self._solar_dropped = dropped
+        learn = bool(self.conf.get(CONF_SOLAR_LEARN, True) and self.conf.get(CONF_SOLAR_POWER))
+        if solar.method == "best":
+            solar.ranking = [(r["name"], r["factor"] if learn else 1.0) for r in self.source_ranking(solar.names)
+                             if r["error_kwh"] is not None]
         self._solar_raw = solar.raw()
+        self._solar_now = solar
         if self.conf.get(CONF_SOLAR_LEARN, True) and self.conf.get(CONF_SOLAR_POWER):
             today = dt_util.now().date().isoformat()
             factor, nowcast = self.solar_learner.factor(today), self.solar_learner.nowcast(now)
             learner = self.solar_learner
+            if solar.ranking:
+                factor = 1.0  # the source used has its own lasting correction already
             solar.correction = lambda t: learner.scale_at(t, now, factor, nowcast)
         return solar
+
+    def _track_sources(self, solar: SolarForecast) -> None:
+        """Keep what each source says of tomorrow (until midnight), and early in the morning of today when missing."""
+        if not self.conf.get(CONF_SOLAR_POWER):
+            return
+        today = dt_util.start_of_local_day()
+        days = [dt_util.start_of_local_day(today + timedelta(days=k, hours=12)) for k in (0, 1, 2)]
+        for name, blocks in zip(solar.names, solar.sources):
+            for k in (0, 1):
+                if k == 0 and dt_util.now().hour >= 6:
+                    continue
+                a, b = days[k].timestamp(), days[k + 1].timestamp()
+                inside = [(max(s, a), min(e, b), w) for s, e, w in blocks if e > a and s < b]
+                if inside:
+                    self.solar_sources.forecast(days[k].date().isoformat(), name,
+                                                sum((e - s) * w for s, e, w in inside) / 3_600_000, replace=k == 1)
+
+    def source_ranking(self, names: list[str]) -> list[dict]:
+        return self.solar_sources.rank(names, dt_util.now().date().isoformat())
 
     def solar_info(self) -> dict | None:
         """How the solar forecast compares with what the panels produced, and how it is corrected."""
@@ -4739,7 +4807,8 @@ class HomeEMSRuntime:
             return None
         return {**self.solar_learner.info(time.time(), dt_util.now().date().isoformat()),
                 "learning": bool(self.conf.get(CONF_SOLAR_LEARN, True)), "dropped": self._solar_dropped,
-                "sources": self._solar_raw.names}
+                "sources": self._solar_raw.names, "method": self._solar_raw.method,
+                "ranking": self.source_ranking([*self._solar_raw.names, *self._solar_dropped])}
 
     def _usable_solar(self, solar: SolarForecast) -> SolarForecast:
         """The solar forecast the plan may use.
@@ -4838,7 +4907,7 @@ class HomeEMSRuntime:
         if start is not None and start.timestamp() > now:
             self.notices.post("negative_soon", "negative_soon", now, "info", {
                 "start": info["next_start"], "end": info.get("next_end"), "import": info.get("lowest_import_price"),
-                "export": info.get("lowest_export_price"), "limit": bool(self.conf.get(CONF_PV_LIMIT_ENTITY)),
+                "export": info.get("lowest_export_price"), "limit": self.solar_limit_info() is not None,
                 "cars": [ch.name for ch in self.chargers.values() if ch.conf.get(CONF_EV_NEGATIVE_CHARGE, True)]
                 if self.conf.get(CONF_NEGATIVE_LOADS, True) else []},
                 until=start.timestamp(), key=info["next_start"])
@@ -4887,6 +4956,83 @@ class HomeEMSRuntime:
             msg = (f"De auto is niet aangesloten. Vertrek {day}{when:%H:%M}: nog {kwh} kWh nodig." if nl
                    else f"The car is not plugged in. Departure {day}{when:%H:%M}: {kwh} kWh still needed.")
             for person in ch.conf.get(CONF_EV_PLUG_REMINDER_PEOPLE) or []:
+                for service in self.notifier.phones(person):
+                    self.notifier.sent.append((service, title, msg))
+                    del self.notifier.sent[:-20]
+                    self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
+
+    def _surplus_expected(self, now: float, min_w: float, max_w: float, seen_w: float) -> float:
+        """What a car could still take of the solar surplus today (kWh): the quarters with enough of it to charge."""
+        fc = self._solar_now
+        if fc is None or not fc.available:
+            return seen_w / 1000  # no forecast: as if it holds for one hour more
+        end = dt_util.start_of_local_day(dt_util.now() + timedelta(days=1)).timestamp()
+        total, t = 0.0, now
+        while t < end:
+            e = min(end, t + 900)
+            w = fc.mean_power(t, e) - self.consumption.base_power_at((t + e) / 2)
+            if t < now + 1800:
+                w = max(w, seen_w)  # the first half hour: what is measured now counts, not only the forecast
+            if w >= min_w:
+                total += min(w, max_w) * (e - t) / 3_600_000
+            t = e
+        return total
+
+    def _surplus_notices(self, now: float) -> None:
+        """The home battery is full, much solar power goes to the grid and the car is not plugged in: say so, once a
+        day, when plugging in is still worth it and to the people who are at home."""
+        nl = (self.hass.config.language or "").lower().startswith("nl")
+        today = dt_util.now().date().isoformat()
+        r = self.battery.adapter.reading() if self.battery is not None else None
+        full = r is None or (r.soc is not None and r.soc >= r.max_soc - 1)
+        for sid, ch in self.chargers.items():
+            nid = f"surplus_{sid}"
+            if not ch.conf.get(CONF_EV_SURPLUS_NOTIFY) or not self.conf.get(CONF_SOLAR_POWER) or ch.connected:
+                ch.surplus_w.clear()
+                self.notices.clear(nid)
+                continue
+            # only what the panels give: a battery that sells is no solar surplus
+            out = min(max(0.0, -(self.grid_w or 0.0)), max(0.0, self.solar_w() or 0.0)) if full else 0.0
+            ch.surplus_w.append(out)
+            seen = sum(ch.surplus_w) / len(ch.surplus_w)
+            if nid in self.notices.items:
+                if len(ch.surplus_w) == ch.surplus_w.maxlen and seen < 200:
+                    self.notices.clear(nid)  # the sun is gone
+                continue
+            if ch.surplus_day == today or not full or len(ch.surplus_w) < ch.surplus_w.maxlen:
+                continue
+            lim = ch.controller.limits
+            used = ch.power_ratio.value if ch.power_ratio.ready and ch.power_ratio.value else 1.0  # a one-phase car
+            per_a = self._voltage() * ch.phases * min(1.0, used)
+            min_w = 0.9 * lim.min_current_a * per_a
+            if seen < max(_f(ch.conf, CONF_EV_SURPLUS_NOTIFY_W), min_w):
+                continue
+            kwh = self._surplus_expected(now, min_w, lim.max_current_a * per_a, seen)
+            if ch.soc.soc is not None and ch.soc.capacity_kwh > 0:
+                kwh = min(kwh, ch.soc.capacity_kwh * max(0.0, 100 - ch.soc.soc) / 100)  # what still fits in the car
+            if kwh < _f(ch.conf, CONF_EV_SURPLUS_NOTIFY_KWH):
+                continue
+            people = ch.conf.get(CONF_EV_PLUG_REMINDER_PEOPLE) or []
+            home = [p for p in people if (st := self.hass.states.get(p)) is not None
+                    and st.state in ("home", "unknown", "unavailable")]
+            if people and not home:
+                continue  # nobody there to plug it in; later today perhaps
+            ch.surplus_day = today
+            midnight = dt_util.start_of_local_day(dt_util.now() + timedelta(days=1)).timestamp()
+            self.notices.post(nid, "surplus", now, "info", {
+                "charger": ch.name, "w": round(seen), "kwh": round(kwh, 1), "battery": r is not None}, until=midnight, key=today)
+            self._schedule_save()
+            kw, e = f"{seen / 1000:.1f}", f"{kwh:.1f}"
+            if nl:
+                kw, e = kw.replace(".", ","), e.replace(".", ",")
+                title = f"{ch.name}: zon over, stekker erin?"
+                msg = (("De thuisbatterij is vol en er" if r is not None else "Er") + f" gaat {kw} kW zonne-energie naar het net. "
+                       f"De auto is niet aangesloten; er kan vandaag nog zo'n {e} kWh in.")
+            else:
+                title = f"{ch.name}: solar to spare, plug in?"
+                msg = (("The home battery is full and " if r is not None else "") + f"{kw} kW of solar power goes to the grid. "
+                       f"The car is not plugged in; it could still take about {e} kWh today.")
+            for person in home:
                 for service in self.notifier.phones(person):
                     self.notifier.sent.append((service, title, msg))
                     del self.notifier.sent[:-20]
@@ -5682,6 +5828,7 @@ class HomeEMSRuntime:
             led = b.get("ledger") or {}
             self.battery.ledger = ChargeCostLedger(led.get("energy_kwh", 0.0), led.get("cost", 0.0))
         self.solar_learner.restore(data.get("solar_learn") or {})
+        self.solar_sources.restore(data.get("solar_sources") or {})
         for sid, v in self.vehicles.items():
             saved = (data.get("vehicles") or {}).get(sid) or {}
             v.soc.restore(saved.get("soc") or {})
@@ -5718,6 +5865,7 @@ class HomeEMSRuntime:
             ch.goal_source = c.get("goal_source") if c.get("goal_source") in GOAL_SOURCES else GOAL_CALENDAR
             ch.session_prices = [(float(t), float(p)) for t, p in (c.get("session_prices") or [])][-3000:]
             ch.remind_day = c.get("remind_day")
+            ch.surplus_day = c.get("surplus_day")
             ch.own_soc.restore(c.get("soc") or {})
             car = self.vehicles.get(c.get("car") or "")
             if car is not None and car.charger_id == sid:
@@ -5806,11 +5954,13 @@ class HomeEMSRuntime:
                       "trip": ch.trip if ch.trip and ch.trip.get("at") else None,
                       "reaction": ch.reactions.to_dict(), "target_km": ch.target_km, "target_unit": ch.target_unit,
                       "goal_source": ch.goal_source,
-                      "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day}
+                      "session_prices": [[round(t, 1), p] for t, p in ch.session_prices], "remind_day": ch.remind_day,
+                      "surplus_day": ch.surplus_day}
                 for sid, ch in self.chargers.items()
             },
             "vehicles": {sid: {"soc": v.soc.to_dict(), "range": v.range.to_dict()} for sid, v in self.vehicles.items()},
             "solar_learn": self.solar_learner.to_dict(),
+            "solar_sources": self.solar_sources.to_dict(),
             "appliances": {
                 sid: {"job": app.job.to_dict() if app.job else None, "learned": app.learned.runs,
                       "auto_schedule": app.auto_schedule,

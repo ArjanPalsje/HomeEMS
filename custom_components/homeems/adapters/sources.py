@@ -20,7 +20,7 @@ from ..const import (
     CONF_FIXED_NORMAL, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY, CONF_MARKUP_FIXED, CONF_MARKUP_PCT,
     CONF_NET_METERING, CONF_NET_METERING_END, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_ENTITIES,
     CONF_PRICE_SCALE, CONF_PRICE_VALUE_KEY, CONF_SOLAR_COMBINE, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES,
-    CONF_SOLAR_SCALE, CONF_TARIFF_TYPE, CONF_VAT_PCT, CONF_WEEKEND_LOW, EXPORT_ENTITY, EXPORT_FIXED,
+    CONF_SOLAR_MODELS, CONF_SOLAR_SCALE, CONF_TARIFF_TYPE, CONF_VAT_PCT, CONF_WEEKEND_LOW, EXPORT_ENTITY, EXPORT_FIXED,
     TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_TOMORROW_ATTRIBUTE,
     CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT,
     TARIFF_DAY_NIGHT, TARIFF_DYNAMIC,
@@ -30,7 +30,7 @@ from ..core.prices import (
 )
 from ..core.solar import SolarForecast, blocks_from_attributes, blocks_from_energy_platform
 from ..core.tariff import DynamicTariff, ExportRule, FixedTariff, NetMetering, PriceComposition, Tariff
-from . import as_float
+from . import as_float, open_meteo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -518,6 +518,15 @@ async def build_solar(
         if blocks:
             sources.append(blocks)
             names.append(state.name or entity_id)
+    if conf.get(CONF_SOLAR_MODELS):
+        try:
+            for name, blocks in (await asyncio.wait_for(open_meteo.forecasts(hass, conf), timeout)).items():
+                sources.append(blocks)
+                names.append(name)
+        except Exception as err:  # noqa: BLE001 - as with the other sources (a time limit too)
+            _LOGGER.warning("Solar forecast from Open-Meteo left out: %s", err or type(err).__name__)
+            failed.append("Open-Meteo")
+            reasons["Open-Meteo"] = str(err) or type(err).__name__
     forecast = SolarForecast(sources, conf.get(CONF_SOLAR_COMBINE) or "mean", float(conf.get(CONF_SOLAR_SCALE) or 1.0),
                              names)
     forecast.failed = failed  # sources that hung, failed or gave data that does not parse (this run)

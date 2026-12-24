@@ -14,6 +14,8 @@ by ``scale`` (for example 0.9 to plan a little pessimistically).
 
 A source that forecasts (almost) nothing while the others do is left out:
 a forecast service that stopped working would otherwise pull the mean down.
+``SourceTracker`` keeps, per source, what it forecast for a day the evening before against what the panels gave
+that day; the combination ``best`` uses the source that came closest (the mean until that is known).
 ``SolarLearner`` compares the forecast with what the panels produced: per day
 (a lasting bias, for example panels that do better than their settings say)
 and over the last hours (today's weather, which the forecast misses), and
@@ -33,7 +35,7 @@ from .timeline import average_over
 
 Block = tuple[float, float, float]
 
-COMBINE_METHODS = ["mean", "median", "min", "max", "first"]
+COMBINE_METHODS = ["mean", "median", "min", "max", "first", "best"]
 
 
 def _period_map_to_blocks(data: Mapping[str, Any], as_energy: bool) -> list[Block]:
@@ -107,6 +109,7 @@ class SolarForecast:
     names: list[str] = field(default_factory=list)  # per source, for messages
     correction: Callable[[float], float] | None = None  # learned factor at a time (None: none)
     dropped: list[str] = field(default_factory=list)  # sources left out: they forecast (almost) nothing
+    ranking: list[tuple[str, float]] = field(default_factory=list)  # for "best": (name, its own factor), closest first
 
     @property
     def available(self) -> bool:
@@ -129,11 +132,17 @@ class SolarForecast:
 
     def raw(self) -> SolarForecast:
         """The same forecast without the learned correction."""
-        return SolarForecast(self.sources, self.method, self.scale, self.names, None, self.dropped)
+        return SolarForecast(self.sources, self.method, self.scale, self.names, None, self.dropped, self.ranking)
 
     def mean_power(self, start: float, end: float) -> float:
         values: list[float] = []
-        for src in self.sources:
+        if self.method == "best":
+            for name, own in self.ranking:  # the closest source that covers this moment
+                v = average_over(self.sources[self.names.index(name)], start, end) if name in self.names else None
+                if v is not None:
+                    values.append(v * own)
+                    break
+        for src in self.sources if not values else []:
             v = average_over(src, start, end)
             if v is not None:
                 values.append(v)
@@ -221,3 +230,81 @@ class SolarLearner:
     def restore(self, data: Mapping[str, Any]) -> None:
         self.days = {str(k): [float(v[0]), float(v[1])] for k, v in (data.get("days") or {}).items() if isinstance(v, list | tuple) and len(v) == 2}
         self.recent = [[float(x) for x in r] for r in (data.get("recent") or []) if isinstance(r, list | tuple) and len(r) == 3]
+
+
+@dataclass
+class SourceTracker:
+    """How close each forecast source comes to what the panels really give.
+
+    Per day it keeps what every source forecast for it on the evening before (the forecast a night of charging is
+    planned with; without one, that of the early morning) and the energy measured. A source with a lasting
+    difference (panels set up a little differently) is easy to correct, so sources are compared by how far off
+    they are after their own correction, on the same days.
+    """
+
+    days: dict[str, dict[str, Any]] = field(default_factory=dict)  # day -> {"f": {source: kWh}, "m": kWh, "h": hours, "cut"}
+    KEEP_DAYS = 60
+    WINDOW = 21  # days the comparison looks back
+    MIN_DAYS = 3  # days a source needs before it is compared
+    MIN_HOURS = 22.0  # hours measured before a day counts
+
+    def _day(self, day: str) -> dict[str, Any]:
+        d = self.days.setdefault(day, {"f": {}, "m": 0.0, "h": 0.0, "cut": False})
+        for k in sorted(self.days)[:-self.KEEP_DAYS]:
+            del self.days[k]
+        return d
+
+    def forecast(self, day: str, name: str, kwh: float, replace: bool = True) -> None:
+        f = self._day(day)["f"]
+        if replace or name not in f:
+            f[name] = round(max(0.0, kwh), 3)
+
+    def measured(self, day: str, kwh: float, hours: float, cut: bool = False) -> None:
+        """What the panels gave; ``cut``: HomeEMS limited the inverter, so the day says nothing of the forecast."""
+        d = self._day(day)
+        d["m"] += max(0.0, kwh)
+        d["h"] += hours
+        d["cut"] = bool(d["cut"] or cut)
+
+    def _rows(self, name: str, today: str | None) -> dict[str, tuple[float, float]]:
+        out = {k: (d["f"][name], d["m"]) for k, d in sorted(self.days.items())
+               if k != today and not d["cut"] and d["h"] >= self.MIN_HOURS and name in d["f"]
+               and max(d["f"][name], d["m"]) >= 0.2}
+        return dict(list(out.items())[-self.WINDOW:])
+
+    @staticmethod
+    def _factor(rows: Sequence[tuple[float, float]]) -> float:
+        f, m = sum(r[0] for r in rows), sum(r[1] for r in rows)
+        if len(rows) < 2 or f <= 0 or m <= 0:
+            return 1.0
+        return 1.0 + (min(3.0, max(0.3, m / f)) - 1.0) * min(1.0, len(rows) / 7)
+
+    def rank(self, names: Sequence[str], today: str | None = None) -> list[dict[str, Any]]:
+        """The sources, closest first; one without enough days yet comes last, with ``error_kwh`` None."""
+        rows = {n: self._rows(n, today) for n in dict.fromkeys(names)}
+        ready = [n for n, r in rows.items() if len(r) >= self.MIN_DAYS]
+        same = set.intersection(*(set(rows[n]) for n in ready)) if ready else set()
+        out = []
+        for n, r in rows.items():
+            use = {k: v for k, v in r.items() if k in same} if n in ready and len(same) >= self.MIN_DAYS else r
+            item = {"name": n, "days": len(use), "error_kwh": None, "error_pct": None, "ratio": None,
+                    "factor": round(self._factor(list(r.values())), 3)}
+            f, m = sum(v[0] for v in use.values()), sum(v[1] for v in use.values())
+            if n in ready and m > 0:
+                # each day judged with the correction the other days teach, not with its own outcome
+                err = sum(abs(v[0] * self._factor([w for j, w in use.items() if j != k]) - v[1]) for k, v in use.items())
+                item.update(error_kwh=round(err / len(use), 2), error_pct=round(100 * err / m),
+                            ratio=round(m / f, 2) if f > 0 else None)
+            out.append(item)
+        out.sort(key=lambda x: (x["error_kwh"] is None, x["error_kwh"] or 0.0))
+        return out
+
+    def to_dict(self) -> dict:
+        return {"days": self.days}
+
+    def restore(self, data: Mapping[str, Any]) -> None:
+        self.days = {}
+        for k, d in (data.get("days") or {}).items():
+            if isinstance(d, Mapping) and isinstance(d.get("f"), Mapping):
+                self.days[str(k)] = {"f": {str(n): float(v) for n, v in d["f"].items()}, "m": float(d.get("m") or 0.0),
+                                     "h": float(d.get("h") or 0.0), "cut": bool(d.get("cut"))}

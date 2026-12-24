@@ -11,20 +11,23 @@ jobs:
   python:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      # brings the Home Assistant release it was made for, pytest and pytest-xdist
-      - run: pip install pytest-homeassistant-custom-component==0.13.375 pyflakes
+      # brings the Home Assistant release it was made for (2026.10.4), pytest and pytest-xdist; the constraints are
+      # that release's own: without them newer versions come in than it works with
+      - run: >-
+          pip install pytest-homeassistant-custom-component==0.13.375 pyflakes
+          -c https://raw.githubusercontent.com/home-assistant/core/2026.10.4/homeassistant/package_constraints.txt
       - run: python -m pyflakes custom_components tests
       - run: python -m pytest -n auto -q tests
 
   cards:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - run: node --test test/*.test.js

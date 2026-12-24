@@ -8,6 +8,7 @@
     "panel_custom",
     "websocket_api"
   ],
+  "categories": ["energy.solar_batteries", "energy.ev_charging"],
   "codeowners": ["@ArjanPalsje"],
   "config_flow": true,
   "dependencies": [

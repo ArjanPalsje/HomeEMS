@@ -171,9 +171,9 @@ def test_price_forecast_error_is_kept_per_horizon_and_survives_a_restart():
     pf = PriceForecaster()
     h0 = 1_800_000_000 // 3600 * 3600
     # forecasts for the same kind of hour, made 10 h, 30 h and 60 h ahead
-    pf.made[h0] = (h0 - 10 * 3600, 0.30)
-    pf.made[h0 + 3600] = (h0 + 3600 - 30 * 3600, 0.20)
-    pf.made[h0 + 7200] = (h0 + 7200 - 60 * 3600, 0.50)
+    pf.made[h0] = {"24h": (h0 - 10 * 3600, 0.30)}
+    pf.made[h0 + 3600] = {"48h": (h0 + 3600 - 30 * 3600, 0.20)}
+    pf.made[h0 + 7200] = {"72h": (h0 + 7200 - 60 * 3600, 0.50)}
     pf.learn([(h0, h0 + 3 * 3600, 0.25)], h0 + 3 * 3600)
     by = pf.mae_by_horizon()
     assert by["24h"] == {"mae": 0.05, "n": 1}

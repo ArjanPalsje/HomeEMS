@@ -7,6 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfEnergy, UnitOfLength, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import LOAD_MODELS, CONF_MAX_A, CONF_COMFORT_ENTITY, CONF_EV_SOC_ENTITY, CONF_MAX_TEMP, CONF_MIN_TEMP
@@ -76,8 +77,9 @@ class LoadNumber(HomeEMSEntity, NumberEntity):
         if attr == "comfort":
             self._attr_device_class = NumberDeviceClass.TEMPERATURE
             self._attr_native_unit_of_measurement = rt.hass.config.units.temperature_unit
-            self._attr_native_min_value = float(fl.conf.get(CONF_MIN_TEMP) or 0)
-            self._attr_native_max_value = float(fl.conf.get(CONF_MAX_TEMP) or 90)
+            low, high = (32, 195) if "F" in str(self._attr_native_unit_of_measurement) else (0, 90)
+            low, high = fl.conf.get(CONF_MIN_TEMP, low), fl.conf.get(CONF_MAX_TEMP, high)
+            self._attr_native_min_value, self._attr_native_max_value = float(low), float(high)
             self._attr_native_step = 0.5
         else:
             self._attr_device_class = NumberDeviceClass.DURATION
@@ -143,8 +145,43 @@ class BatteryTestStepNumber(HomeEMSEntity, NumberEntity):
         self.runtime.set_test_pct(value, self._kind)
 
 
+def _remove_replaced(hass: HomeAssistant, entry: ConfigEntry, rt: HomeEMSRuntime) -> None:
+    """Numbers a sensor set in the settings took over (the state of charge by hand, the comfort temperature): gone
+    from the registry too, not left behind as unavailable."""
+    gone = {(sid, "ev_manual_soc") for sid, c in rt.chargers.items() if c.conf.get(CONF_EV_SOC_ENTITY)}
+    gone |= {(sid, "load_comfort_temperature") for sid, fl in rt.loads.items() if not fl.thermal or fl.conf.get(CONF_COMFORT_ENTITY)}
+    gone |= {(sid, "load_daily_hours") for sid, fl in rt.loads.items() if not (fl.daily or fl.kind == "switched")}
+    reg = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if ent.domain == "number" and (ent.config_subentry_id, ent.translation_key) in gone:
+            reg.async_remove(ent.entity_id)
+
+
+def _remove_unset(hass: HomeAssistant, entry: ConfigEntry, rt: HomeEMSRuntime) -> None:
+    """Controls of a part that is no longer set up (giving power back, switching phases, several batteries, profiles):
+    gone too, not left behind as unavailable."""
+    keep: set[tuple[str | None, str]] = set()
+    if rt.profiles.profiles:
+        keep.add((None, "profile"))
+    for sid, c in rt.chargers.items():
+        if c.v2x is not None:
+            keep |= {(sid, "ev_v2x"), (sid, "ev_given_power"), (sid, "ev_given_energy")}
+        if c.phase_switch is not None:
+            keep.add((sid, "ev_phase_auto"))
+        if any(v.charger_id == sid for v in rt.vehicles.values()):
+            keep.add((sid, "ev_car"))
+    keep |= {(m.subentry_id, "battery_used") for m in (rt.fleet.members if rt.fleet is not None else ())}
+    mine = {"profile", "ev_v2x", "ev_given_power", "ev_given_energy", "ev_phase_auto", "ev_car", "battery_used"}
+    reg = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if ent.translation_key in mine and (ent.config_subentry_id, ent.translation_key) not in keep:
+            reg.async_remove(ent.entity_id)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
+    _remove_replaced(hass, entry, rt)
+    _remove_unset(hass, entry, rt)
     if rt.battery is not None:
         async_add_entities([BatteryTradeNumber(rt, "battery_trade_margin", "trade_margin"),
                             BatteryTradeNumber(rt, "battery_trade_reserve", "trade_reserve"),

@@ -187,6 +187,59 @@ class ChargerChargeOnSwitch(HomeEMSEntity, SwitchEntity):
         self.runtime.update_charger(self.subentry_id, charge_on=False, charge_on_idle_s=0.0)
 
 
+class ChargerV2XSwitch(HomeEMSEntity, SwitchEntity):
+    """On: the car may give power back when the plan finds that it pays."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        super().__init__(rt, "ev_v2x", sid, rt.chargers[sid].name, "EV charger")
+
+    @property
+    def is_on(self) -> bool:
+        return self.runtime.chargers[self.subentry_id].v2x.enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.runtime.set_v2x(self.subentry_id, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.set_v2x(self.subentry_id, False)
+
+
+class ChargerPhaseSwitch(HomeEMSEntity, SwitchEntity):
+    """On: HomeEMS switches the charger between one and all phases."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        super().__init__(rt, "ev_phase_auto", sid, rt.chargers[sid].name, "EV charger")
+
+    @property
+    def is_on(self) -> bool:
+        return self.runtime.chargers[self.subentry_id].phase_auto
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.runtime.set_phase_auto(self.subentry_id, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.set_phase_auto(self.subentry_id, False)
+
+
+class BatteryUsedSwitch(HomeEMSEntity, SwitchEntity):
+    """One of several batteries. Off: HomeEMS stops it and leaves it alone."""
+
+    def __init__(self, rt: HomeEMSRuntime, member) -> None:
+        name = rt.battery.name if member.subentry_id == rt.battery.subentry_id else member.name
+        super().__init__(rt, "battery_used", member.subentry_id, name, "Battery")
+        self._member = member
+
+    @property
+    def is_on(self) -> bool:
+        return self._member.enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.runtime.async_use_battery(self.subentry_id, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.runtime.async_use_battery(self.subentry_id, False)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ControlSwitch(rt), SelfTuningSwitch(rt)])
@@ -199,4 +252,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for sid in rt.loads:
         async_add_entities([LoadControlSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.chargers:
-        async_add_entities([ChargerPauseSwitch(rt, sid), ChargerChargeOnSwitch(rt, sid)], config_subentry_id=sid)
+        c = rt.chargers[sid]
+        async_add_entities([ChargerPauseSwitch(rt, sid), ChargerChargeOnSwitch(rt, sid),
+                            *([ChargerV2XSwitch(rt, sid)] if c.v2x is not None else []),
+                            *([ChargerPhaseSwitch(rt, sid)] if c.phase_switch is not None else [])], config_subentry_id=sid)
+    for m in rt.fleet.members if rt.fleet is not None else ():
+        async_add_entities([BatteryUsedSwitch(rt, m)], config_subentry_id=m.subentry_id)

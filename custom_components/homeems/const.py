@@ -27,11 +27,13 @@ SUBENTRY_BATTERY = "battery"
 SUBENTRY_CHARGER = "ev_charger"
 SUBENTRY_APPLIANCE = "appliance"
 SUBENTRY_VEHICLE = "vehicle"  # a car of its own (by the tag it charges with): its own state of charge
+SUBENTRY_PROFILE = "profile"  # settings put over the normal ones for a while (away, vacation, ...)
 SUBENTRY_SOLAR = "solar"  # the solar panels: their meter, forecast and inverter limit
 
 # ---------------------------------------------------------------- grid
 CONF_PHASES = "phases"
 CONF_FUSE_A = "fuse_a"
+CONF_IMPORT_LIMIT_W = "import_limit_w"  # stay below this much from the grid (a capacity tariff); unset: the fuse only
 CONF_VOLTAGE = "voltage"
 CONF_SAFETY_MARGIN_A = "safety_margin_a"
 CONF_EXPORT_LIMIT_W = "export_limit_w"
@@ -85,8 +87,11 @@ TARIFF_CURRENT = "current"  # sensor with only the current price
 TARIFF_BLOCKS = "blocks"  # price blocks for today (+ tomorrow): 24 / 96 values or timestamped
 TARIFF_FIXED = "fixed"  # one price
 TARIFF_DAY_NIGHT = "day_night"  # normal and low rate
+TARIFF_PERIODS = "periods"  # a price per part of the day, the week and the year (peak / shoulder / off-peak, seasons)
+CONF_PRICE_PERIODS = "price_periods"  # its rows; outside them the normal price
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TARIFF_DYNAMIC = "dynamic"  # legacy name of TARIFF_BLOCKS
-TARIFF_TYPES = [TARIFF_CURRENT, TARIFF_BLOCKS, TARIFF_FIXED, TARIFF_DAY_NIGHT]
+TARIFF_TYPES = [TARIFF_CURRENT, TARIFF_BLOCKS, TARIFF_FIXED, TARIFF_DAY_NIGHT, TARIFF_PERIODS]
 CONF_PRICE_ENTITY = "price_entity"
 CONF_PRICE_TOMORROW_ENTITY = "price_tomorrow_entity"
 CONF_PRICE_TOMORROW_ATTRIBUTE = "price_tomorrow_attribute"
@@ -148,6 +153,7 @@ CONF_SOLAR_MODELS = "solar_models"
 CONF_SOLAR_KWP = "solar_kwp"  # peak power of the panels (kWp); unset: pv_peak_w
 CONF_SOLAR_TILT = "solar_tilt"  # 0 flat, 90 upright
 CONF_SOLAR_AZIMUTH = "solar_azimuth"  # compass: 90 east, 180 south, 270 west
+CONF_SOLAR_PLANES = "solar_planes"  # more roof planes: [{"kwp", "tilt", "azimuth"}]
 SOLAR_MODELS = {
     "ecmwf_ifs025": "ECMWF", "meteofrance_seamless": "Météo-France", "icon_seamless": "DWD ICON",
     "ukmo_seamless": "UK Met Office", "knmi_seamless": "KNMI", "dmi_seamless": "DMI", "gfs_seamless": "NOAA GFS",
@@ -354,6 +360,64 @@ CONF_EV_EFFICIENCY = "ev_charge_efficiency"
 CONF_VEHICLE_CHARGER = "vehicle_charger"  # a car: the charger it charges at
 CONF_VEHICLE_TAG_ENTITY = "vehicle_tag_entity"  # a car: the entity that tells which tag (card) started the charging
 CONF_VEHICLE_TAG = "vehicle_tag"  # a car: the state of that entity when this car charges
+# the car tells by itself that it is plugged in (its integration): recognises it without a tag
+CONF_VEHICLE_PLUG_ENTITY = "vehicle_plug_entity"
+CONF_VEHICLE_OWN_SETTINGS = "vehicle_own_settings"  # this car keeps its own mode, target, departure, ...
+CONF_VEHICLE_V2X = "vehicle_v2x"  # this car may give power back (only at a charger set up for it)
+CONF_VEHICLE_V2X_MIN_SOC = "vehicle_v2x_min_soc"  # empty: the charger's
+# the car as a battery (V2H / V2G): the charger can discharge it
+CONF_V2X_MODE = "v2x_mode"
+# switching between one and all phases while charging: a select, a switch (on: all phases) or a number
+# a pause by a current of 0 A, the on/off entity only to start (OCPP: switching off ends the session, and many cars do
+# not start again after that without being plugged in anew)
+CONF_PAUSE_BY_CURRENT = "pause_by_current"
+CONF_PHASE_ENTITY = "phase_switch_entity"
+CONF_PHASE_ONE = "phase_option_one"  # its option or value for one phase
+CONF_PHASE_MANY = "phase_option_many"  # ... and for all phases
+CONF_PHASE_INTERVAL_MIN = "phase_interval_min"  # at least this long between two switches while charging
+V2X_OFF = "off"
+V2X_HOME = "home"  # it covers the house only
+V2X_GRID = "grid"  # and may sell to the grid
+V2X_MODES = [V2X_OFF, V2X_HOME, V2X_GRID]
+CONF_V2X_SETPOINT = "v2x_setpoint_entity"  # the discharge power (W, kW) or current (A)
+CONF_V2X_INVERT = "v2x_setpoint_invert"  # a negative value discharges
+CONF_V2X_POWER = "v2x_power_entity"  # what the car gives, when the charger's own power sensor does not go below zero
+CONF_V2X_OPTION_ENTITY = "v2x_option_entity"  # a select that chooses charging or discharging
+CONF_V2X_OPTION_DISCHARGE = "v2x_option_discharge"
+CONF_V2X_OPTION_CHARGE = "v2x_option_charge"
+CONF_V2X_MAX_W = "v2x_max_w"
+CONF_V2X_MIN_SOC = "v2x_min_soc"
+CONF_V2X_MARGIN = "v2x_margin"  # what a kWh from the car must earn at least
+CONF_V2X_WEAR = "v2x_wear_cost"
+CONF_V2X_EFFICIENCY = "v2x_efficiency"  # of discharging
+V2X_KEYS = (CONF_V2X_MODE, CONF_V2X_SETPOINT, CONF_V2X_INVERT, CONF_V2X_OPTION_ENTITY, CONF_V2X_OPTION_DISCHARGE,
+            CONF_V2X_OPTION_CHARGE, CONF_V2X_POWER, CONF_V2X_MAX_W, CONF_V2X_MIN_SOC, CONF_V2X_MARGIN, CONF_V2X_WEAR, CONF_V2X_EFFICIENCY)
+# a profile: every value is optional, an empty one leaves the setting as it is
+CONF_PROFILE_KIND = "profile_kind"
+PROFILE_KINDS = ["home", "away", "vacation", "saving", "outage", "custom"]
+CONF_PROFILE_BATTERY_MODE = "profile_battery_mode"
+CONF_PROFILE_RESERVE_SOC = "profile_reserve_soc"
+CONF_PROFILE_TRADING = "profile_trading"
+CONF_PROFILE_SOLAR_VALUE = "profile_solar_value"
+CONF_PROFILE_EV_MODE = "profile_ev_mode"
+CONF_PROFILE_EV_TARGET = "profile_ev_target_soc"
+CONF_PROFILE_NO_V2X = "profile_no_v2x"
+CONF_PROFILE_SETBACK = "profile_setback"  # degrees less heating, less cooling
+CONF_PROFILE_PAUSE = "profile_pause"  # devices HomeEMS leaves off meanwhile (subentry ids)
+CONF_PROFILE_TRIGGER = "profile_trigger"
+CONF_PROFILE_TRIGGER_STATES = "profile_trigger_states"
+PROFILE_NORMAL = "normal"
+PROFILE_PRESETS: dict[str, dict[str, object]] = {
+    "home": {},
+    "away": {CONF_PROFILE_SETBACK: 3.0},
+    "vacation": {CONF_PROFILE_SETBACK: 5.0},
+    "saving": {CONF_PROFILE_BATTERY_MODE: "auto", CONF_PROFILE_TRADING: "on", CONF_PROFILE_SOLAR_VALUE: "cheap",
+               CONF_PROFILE_EV_MODE: "smart"},
+    # the battery filled from the grid and kept full, and nothing sold
+    "outage": {CONF_PROFILE_BATTERY_MODE: "charge", CONF_PROFILE_RESERVE_SOC: 90.0, CONF_PROFILE_TRADING: "off",
+               CONF_PROFILE_NO_V2X: True},
+    "custom": {},
+}
 CONF_DEFAULT_TARGET_SOC = "default_target_soc"
 CONF_DEFAULT_DEPARTURE = "default_departure"
 CONF_BATTERY_MAY_SUPPLY = "battery_may_supply"
@@ -622,6 +686,17 @@ DEFAULTS: dict[str, object] = {
     CONF_EV_TRIP_RESERVE_KM: 30.0,
     CONF_EV_CONSUMPTION: 18.0,
     CONF_CHARGER_HOUSE_EXCLUDE: True,
+    CONF_VEHICLE_OWN_SETTINGS: False,
+    CONF_VEHICLE_V2X: True,
+    CONF_V2X_MODE: V2X_OFF,
+    CONF_PHASE_INTERVAL_MIN: 10.0,
+    CONF_PAUSE_BY_CURRENT: False,
+    CONF_V2X_INVERT: False,
+    CONF_V2X_MAX_W: 5000.0,
+    CONF_V2X_MIN_SOC: 40.0,
+    CONF_V2X_MARGIN: 0.05,
+    CONF_V2X_WEAR: 0.0,
+    CONF_V2X_EFFICIENCY: 0.9,
     # appliance
     CONF_ACTUATOR: ACTUATOR_BUTTON,
     CONF_SWITCH_OFF_AFTER: False,
@@ -701,5 +776,5 @@ SOLAR_KEYS = (
     CONF_SOLAR_POWER, CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_ENTRIES,
     CONF_SOLAR_ENTITIES, CONF_SOLAR_MODELS, CONF_SOLAR_KWP, CONF_SOLAR_TILT, CONF_SOLAR_AZIMUTH, CONF_SOLAR_COMBINE,
     CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH,
-    CONF_PV_PEAK_W, CONF_SOLAR_VALUE,
+    CONF_PV_PEAK_W, CONF_SOLAR_VALUE, CONF_SOLAR_PLANES,
 )

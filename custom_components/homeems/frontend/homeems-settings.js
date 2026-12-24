@@ -15,7 +15,7 @@ const TEXT = {
     saved: 'Saved. HomeEMS goes on with the new settings.', added: 'Added.', removed: 'Removed.', loading: 'Loading…',
     err: 'Something went wrong: {e}', leave_q: 'Your changes are not saved. Go on without saving?', admin: 'Only an administrator can change the settings.',
     nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}', close: 'Back to HomeEMS',
-    t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels',
+    t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels', t_profile: 'Profile',
     order: 'Solar surplus order', order_hint: 'Who gets the solar surplus first. Drag to change the order (or use the arrows): the top one takes what it can use, what is left goes to the next. Devices show here once "Use solar surplus" is on. Who goes first on a full grid connection is set apart, under "Full connection order".',
     gorder: 'Full connection order', gorder_hint: 'Who gets the room of the grid connection first when it is full: the home battery charging from the grid, or a car. Drag to change the order (or use the arrows). A car above the home battery charges first and the battery gets what is left; below it, the other way round. In the fast mode a car always comes first.',
     gorder_none: 'Add a home battery and an EV charger to set this order.', gorder_auto: 'Not set: this follows the solar surplus order (the home battery above every car there: the battery first here).',
@@ -29,7 +29,7 @@ const TEXT = {
     saved: 'Opgeslagen. HomeEMS gaat verder met de nieuwe instellingen.', added: 'Toegevoegd.', removed: 'Verwijderd.', loading: 'Laden…',
     err: 'Er ging iets mis: {e}', leave_q: 'Je wijzigingen zijn niet opgeslagen. Doorgaan zonder op te slaan?', admin: 'Alleen een beheerder kan de instellingen wijzigen.',
     nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}', close: 'Terug naar HomeEMS',
-    t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen',
+    t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen', t_profile: 'Profiel',
     order: 'Volgorde zonne-overschot', order_hint: 'Wie het zonne-overschot het eerst krijgt. Sleep om de volgorde te wijzigen (of gebruik de pijltjes): de bovenste neemt wat hij kan gebruiken, wat overblijft gaat naar de volgende. Apparaten staan hier zodra "Zonne-overschot gebruiken" aan staat. Wie voorgaat als de aansluiting vol is, stel je apart in bij "Volgorde volle aansluiting".',
     gorder: 'Volgorde volle aansluiting', gorder_hint: 'Wie de ruimte van de aansluiting het eerst krijgt als die vol is: de thuisaccu die uit het net laadt, of een auto. Sleep om de volgorde te wijzigen (of gebruik de pijltjes). Een auto boven de thuisaccu laadt eerst en de accu krijgt wat overblijft; eronder andersom. In de modus Snel gaat een auto altijd voor.',
     gorder_none: 'Voeg een thuisaccu en een laadpaal toe om deze volgorde in te stellen.', gorder_auto: 'Niet ingesteld: dit volgt de volgorde van het zonne-overschot (staat de thuisaccu daar boven alle auto\'s, dan gaat hij hier voor).',
@@ -41,7 +41,7 @@ const TEXT = {
 const DOMAIN = 'homeems';
 // the integration's own options, in the order of its menu
 const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'control', 'display'];
-const TYPES = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance'];
+const TYPES = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'];
 // steps after which more follow (the button says Next)
 const MORE = new Set(['user', 'tariff_type', 'tariff_current', 'tariff_blocks']);
 const ICON = {
@@ -56,6 +56,7 @@ const ICON = {
   ev_charger: 'M5 3h8a2 2 0 0 1 2 2v6h1a2 2 0 0 1 2 2v4a1 1 0 0 0 2 0V9l-2-2 1.4-1.4L22 8.2V17a3 3 0 0 1-6 0v-4h-1v8H3V5a2 2 0 0 1 2-2zm1 3v5h6V6zm3 7-2 4h2v3l2-4H9z',
   vehicle: 'M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11a2 2 0 0 1 1.5 2v3.5a1 1 0 0 1-1 1H19a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0h-.5a1 1 0 0 1-1-1V13A2 2 0 0 1 5 11zm2.2-.2h9.6l-1.1-3a.8.8 0 0 0-.7-.5H9a.8.8 0 0 0-.7.5z',
   appliance: 'M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM8 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4 16a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm-2.8-3.2a4 4 0 0 0 5.6 0z',
+  profile: 'M12 2 1 9l11 7 9-5.7V17h2V9zM5 13.2V17c0 1.7 3.1 4 7 4s7-2.3 7-4v-3.8l-7 4.5z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
   order: 'M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z',
 };
@@ -164,6 +165,14 @@ class HomeEMSSettings extends HTMLElement {
     this._msg = null;
     this._open(sel);
   }
+  // Home Assistant loads its form element when a page first needs it: opened directly, this page asks for it
+  async _needForm() {
+    if (customElements.get('ha-form') || !window.loadCardHelpers) return;
+    try {
+      const h = await window.loadCardHelpers(), c = await h.createCardElement({ type: 'entities', entities: [] });
+      if (c && c.constructor.getConfigElement) await c.constructor.getConfigElement();
+    } catch (e) { /* the form shows once Home Assistant has it */ }
+  }
   async _open(sel) {
     this._abort();
     this._sel = sel;
@@ -174,6 +183,7 @@ class HomeEMSSettings extends HTMLElement {
     this._flow = flow;
     this._busy = true; this._render();
     try {
+      await this._needForm();
       let r;
       if (flow.kind === 'options') {
         r = await this._api('POST', this._base(flow), { handler: this._entryId, show_advanced_options: true });
@@ -247,7 +257,19 @@ class HomeEMSSettings extends HTMLElement {
       this._result(r);
       if (same && Object.keys(f.errors || {}).length) this._msg = null;
     } catch (e) {
+      if (this._flow !== f) return;
       this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) };
+      // Home Assistant restarted meanwhile and no longer knows this form: a new one, with what was typed in it
+      if (e && (e.status_code === 404 || e.status === 404)) {
+        const data = f.data, sel = this._sel, step = f.step;
+        this._flow = null; this._busy = false;
+        await this._open(sel);
+        const n = this._flow;
+        if (n && n.step === step) { n.data = data; this._form = null; }
+        this._msg = { bad: true, text: this.t('again') };
+        this._render();
+        return;
+      }
     }
     this._busy = false;
     this._render();
@@ -379,7 +401,7 @@ class HomeEMSSettings extends HTMLElement {
     if (this._sel === 'order' || this._sel === 'gorder') return this._orderPane();
     if (this._sel === 'add') {
       // one of each kind for solar and battery: not offered again once there
-      const one = new Set(['solar', 'battery']), have = new Set(this._subs.map(s => s.subentry_type));
+      const one = new Set(['solar']), have = new Set(this._subs.map(s => s.subentry_type));
       return `<h2>${esc(this.t('add_t'))}</h2><p class="desc">${esc(this.t('add_hint'))}</p>
         <div class="types">${TYPES.filter(t => !(one.has(t) && have.has(t))).map(t => `<button class="ty" data-sel="new:${t}"><span class="ic">${svg(ICON[t])}</span>${esc(this._typeName(t))}</button>`).join('')}</div>`;
     }

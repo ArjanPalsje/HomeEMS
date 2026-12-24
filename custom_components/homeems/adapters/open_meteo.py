@@ -7,12 +7,13 @@ direction of the panels are sent.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from ..const import CONF_PV_PEAK_W, CONF_SOLAR_AZIMUTH, CONF_SOLAR_KWP, CONF_SOLAR_MODELS, CONF_SOLAR_TILT, SOLAR_MODELS
+from ..const import CONF_PV_PEAK_W, CONF_SOLAR_AZIMUTH, CONF_SOLAR_KWP, CONF_SOLAR_MODELS, CONF_SOLAR_PLANES, CONF_SOLAR_TILT, SOLAR_MODELS
 from ..core.solar import Block
 
 URL = "https://api.open-meteo.com/v1/forecast"
@@ -47,12 +48,31 @@ async def forecasts(hass: HomeAssistant, conf: dict[str, Any]) -> dict[str, list
     kwp = float(conf.get(CONF_SOLAR_KWP) or 0) or float(conf.get(CONF_PV_PEAK_W) or 0) / 1000
     if kwp <= 0:
         raise ValueError("the peak power of the panels is not set")
+    planes = [(kwp, float(conf.get(CONF_SOLAR_TILT) or 0), float(conf.get(CONF_SOLAR_AZIMUTH, 180)))]
+    planes += [(float(p.get("kwp") or 0), float(p.get("tilt") or 0), float(p.get("azimuth", 180)))
+               for p in conf.get(CONF_SOLAR_PLANES) or [] if float(p.get("kwp") or 0) > 0]
+    parts = await asyncio.gather(*(_plane(hass, models, *p) for p in planes))
+    if len(parts) == 1:
+        return parts[0]
+    out: dict[str, list[Block]] = {}
+    for name in parts[0]:  # a model that has no answer for one of the planes would tell too little
+        if all(name in p for p in parts):
+            total: dict[tuple[float, float], float] = {}
+            for p in parts:
+                for a, b, w in p[name]:
+                    total[a, b] = total.get((a, b), 0.0) + w
+            out[name] = [(a, b, w) for (a, b), w in sorted(total.items())]
+    return out
+
+
+async def _plane(hass: HomeAssistant, models: list[str], kwp: float, tilt: float, azimuth: float) -> dict[str, list[Block]]:
+    """The forecast of one roof plane."""
     params = {
         "latitude": f"{hass.config.latitude:.2f}", "longitude": f"{hass.config.longitude:.2f}",
         "minutely_15": "global_tilted_irradiance", "models": ",".join(models), "forecast_days": "7",
-        "tilt": f"{float(conf.get(CONF_SOLAR_TILT) or 0):g}",
+        "tilt": f"{tilt:g}",
         # compass (south 180) to Open-Meteo's (south 0, west 90)
-        "azimuth": f"{(float(conf.get(CONF_SOLAR_AZIMUTH, 180)) % 360) - 180:g}",
+        "azimuth": f"{(azimuth % 360) - 180:g}",
         "timeformat": "unixtime", "timezone": "UTC",
     }
     key = tuple(sorted(params.items()))

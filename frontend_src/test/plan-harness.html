@@ -256,7 +256,14 @@ const hass = {
       plan.created = Date.now(); return {};
     }
     if (msg.type === 'homeems/battery_table') { const e = plan.battery.efficiency; e.table = msg.points.length ? msg.points.map(([w, p]) => [w, p / 100]) : null; e.mode = e.table ? 'manual' : 'internet'; e.source = e.table ? 'manual' : 'internet'; plan.created = Date.now(); return { table: msg.points }; }
-    if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1; return Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }); },
+    if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1;
+    // as the integration answers: ``rev`` names the plan and measurements, left out when the card has them
+    const out = Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }), rev = 'r' + plan.slots.length + '-' + plan.history.length;
+    out.now = plan.now + Math.round(performance.now()); out.live = Object.assign({}, plan.live, { grid_w: out.grid_w });
+    if (msg.have === undefined) return out;
+    out.rev = rev;
+    if (msg.have === rev) for (const k of ['slots', 'ahead', 'history']) delete out[k];
+    return JSON.parse(JSON.stringify(out)); },
   callService: async (domain, service, data) => {
     window.calls = (window.calls || []).concat([[domain, service, data]]);
     if (domain === 'switch' && data.entity_id === 'switch.homeems_control') { plan.active = service === 'turn_on'; plan.status = plan.active ? 'active' : 'shadow'; }
@@ -441,6 +448,21 @@ s.onload = () => {
     plan.price_forecast = { days: 21, ready: true, from: slots[slots.length - 1].e, hours: 72, margin: 0.03 };
   }
   if (q.includes('depdate')) { plan.chargers[0].departure_day = 'date'; plan.chargers[0].departure = now + 66 * 3600000; plan.chargers[0].departure_max_days = 14; }
+  if (q.includes('v2g')) { // profiles, two batteries, a car that gives power back, switching phases
+    plan.profiles = { active: null, by_trigger: false, list: [{ id: 'pr1', name: 'Away', kind: 'away', trigger: null }, { id: 'pr2', name: 'Vacation', kind: 'vacation', trigger: null }] };
+    plan.entities.hub.profile = 'select.homeems_profile';
+    plan.battery.members = [{ id: 'bat1', name: 'Garage', enabled: true, online: true, soc: 52, power_w: -410 }, { id: 'bat2', name: 'Attic', enabled: true, online: true, soc: 40, power_w: -240 }];
+    plan.entities.bat1.battery_used = 'switch.b1'; plan.entities.bat2 = { battery_used: 'switch.b2' };
+    const c = plan.chargers[0], giving = q.includes('v2gnow'), dear = plan.slots.filter(s => hourOf(s.s) >= 17 && hourOf(s.s) < 20 && s.s < now + 24 * 3600000);
+    for (const s of dear) { s.giv = 1500; s.grid -= 1500; }
+    Object.assign(c, { car: 'Ioniq', car_id: 'v1', car_manual: null, cars: [{ id: 'v1', name: 'Ioniq', capacity_kwh: 60 }, { id: 'v2', name: 'Leaf', capacity_kwh: 40 }], phases: 1,
+      phase_switch: { auto: true, many: 3, switching: false, fault: q.includes('fault') ? 'phase_not_taken' : null },
+      v2x: { enabled: true, sells: false, giving, power_w: giving ? 1450 : 0, reason: giving ? 'giving' : 'waiting', fault: q.includes('fault') ? 'v2x_no_answer' : null, min_soc: 30, planned_kwh: 4.5, planned_saving: 0.62,
+        next_start: dear.length ? dear[0].s : null, kwh_today: 1.8, value_today: 0.51, planned: dear.map(s => ({ s: s.s, e: s.e, w: 1500 })) } });
+    if (giving) { c.reason = 'discharging'; c.power_w = -1450; plan.live.ev_given_w = 1450; plan.live.grid_w -= 1450; }
+    Object.assign(plan.entities.ev1, { ev_car: 'select.car', ev_v2x: 'switch.v2x', ev_phase_auto: 'switch.ph' });
+    hass.states['select.car'] = { entity_id: 'select.car', state: 'auto', attributes: { options: ['auto', 'Ioniq', 'Leaf'] } };
+  }
   if (q.includes('nocharger')) plan.chargers = [];
   if (q.includes('unplugged')) plan.chargers[0].connected = false;
   if (q.includes('charging')) { plan.chargers[0].power_w = 7200; plan.live.ev_w = 7200; plan.live.grid_w = 7612; }
@@ -448,6 +470,11 @@ s.onload = () => {
   if (location.search.includes('panel')) {
     document.body.style.padding = '0'; document.querySelector('.grid').remove(); document.querySelector('.bar').style.margin = '0';
     const el = document.createElement('homeems-panel'); el.panel = { config: {} }; el.narrow = false; document.body.appendChild(el); el.hass = hass; cards.push(el);
+    return;
+  }
+  if (/[?&]lite/.test(location.search)) { // the light cards for a wall panel
+    if (location.search.includes('dark')) document.getElementById('dark').onclick();
+    add('homeems-lite-card', { title: 'Home' }, 'left'); add('homeems-lite-price-card', {}, 'right'); add('homeems-lite-power-card', { text_scale: 1.3 }, 'right');
     return;
   }
   if (location.search.includes('compact')) {
@@ -464,6 +491,7 @@ s.onload = () => {
     return;
   }
   if (location.search.includes('cards')) {
+    const add = (tag, cfg, where) => window.addCard(tag, Object.assign(q.includes('lowp') ? { low_power: true } : {}, cfg), where);
     add('homeems-flow-card', {}, 'left'); add('homeems-battery-budget-card', {}, 'left'); add('homeems-charger-card', {}, 'left'); add('homeems-battery-card', {}, 'left');
     add('homeems-price-card', {}, 'right'); add('homeems-usage-card', {}, 'right'); add('homeems-price-heatmap-card', {}, 'right'); add('homeems-appliance-card', { device: 'Dishwasher' }, 'right'); add('homeems-appliance-card', { device: 'app2' }, 'right');
     return;
@@ -473,6 +501,7 @@ s.onload = () => {
   add('homeems-schedule-card', { hours: 36 }, 'right');
 };
 document.head.appendChild(s);
+window.addCard = add;
 const push = () => { const h = Object.assign({}, hass); cards.forEach(c => c.hass = h); };
 document.getElementById('dark').onclick = () => { document.body.classList.toggle('dark'); hass.themes = { darkMode: document.body.classList.contains('dark') }; push(); };
 document.getElementById('lang').onclick = () => { const l = hass.language === 'en' ? 'nl' : 'en'; hass.language = l; hass.locale = { language: l }; push(); };

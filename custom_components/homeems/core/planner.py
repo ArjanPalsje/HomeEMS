@@ -4,7 +4,7 @@ Order (each step sees the loads of the previous steps):
 
 1. price slots with the household forecast and the solar forecast;
 2. loads that are already fixed (running appliances, locked starts);
-3. EV charging (cheapest slots before the departure time); the solar surplus
+3. EV charging (cheapest slots before the departure time), with what a car may give back in the dearest ones; the solar surplus
    the home battery takes is held for it first (unless a car has solar priority);
 4. waiting appliance jobs (cheapest start before their deadline);
 5. flexible loads (heating, cooling, hot water, daily switched loads); those placed before every car in the order of
@@ -29,6 +29,7 @@ from .grid import GridConnection
 from .solar import SolarForecast
 from .tariff import Tariff
 from .timeline import Slot, build_grid, overlap
+from .v2x import V2XPlan, V2XSpec, give, plan_v2x
 
 
 @dataclass(slots=True)
@@ -38,6 +39,7 @@ class EVInput:
     protected: bool = True
     solar_priority: bool = False  # the sun goes to this car before the home battery
     grid_priority: bool = False  # on a full connection this car before the home battery's grid charging
+    v2x: V2XSpec | None = None  # it may give power back
 
 
 @dataclass(slots=True)
@@ -67,6 +69,7 @@ class PlanResult:
     ev: dict[str, EVPlan] = field(default_factory=dict)
     appliances: dict[str, tuple[StartOption | None, StartOption | None]] = field(default_factory=dict)
     flex: dict[str, FlexPlan] = field(default_factory=dict)
+    v2x: dict[str, V2XPlan] = field(default_factory=dict)  # what the cars give back
     horizon_end: float = 0.0
     # beyond the known prices, with a predicted price: only the cars plan in these (a departure further away)
     ahead: list[Slot] = field(default_factory=list)
@@ -195,15 +198,18 @@ def make_plan(
     for ev in evs:
         held = [0.0 if ev.solar_priority else r for r in sun_reserve]
         room = [0.0 if ev.grid_priority else r for r in reserve]  # the battery's grid charging comes first
-        for s, r in zip(slots, held):
-            s.solar_w -= r
-        for s, r in zip(slots, room):
-            s.fixed_load_w += r
-        plan = plan_ev(every, ev.request, max_import)
-        for s, r in zip(slots, held):
-            s.solar_w += r
-        for s, r in zip(slots, room):
-            s.fixed_load_w -= r
+
+        def charging(req: EVPlanRequest, shut: set[int], held=held, room=room) -> EVPlan:
+            view = [replace(s, solar_w=s.solar_w - (held[k] if k < len(held) else 0.0),
+                            fixed_load_w=s.fixed_load_w + (room[k] if k < len(room) else 0.0) + (1e9 if k in shut else 0.0))
+                    for k, s in enumerate(every)]
+            return plan_ev(view, req, max_import)
+
+        plan = charging(ev.request, set())
+        if ev.v2x is not None:
+            plan, back = plan_v2x(slots, result.ahead, ev.request, ev.v2x, plan, charging, ev.key, ev.protected,
+                                  battery, max_import, grid.max_export_w)
+            result.v2x[ev.key] = back
         result.ev[ev.key] = plan
         for k, s in enumerate(every[:len(plan.power_by_slot)]):
             # the slot's mean: in the slot with the departure the car charges only until it leaves
@@ -215,6 +221,9 @@ def make_plan(
             else:
                 s.load_w += w
             s.loads[ev.key] = s.loads.get(ev.key, 0.0) + w
+        for s, w in zip(slots, result.v2x[ev.key].power_w if ev.key in result.v2x else ()):
+            if w > 0:
+                give(s, w, ev.key)
     # 4. waiting appliance jobs, earliest deadline first
     for a in sorted((a for a in appliances if not a.locked), key=lambda x: x.job.finish_by):
         earliest = max(now, a.job.earliest_start)

@@ -10,6 +10,7 @@ export price always, also while net metering applies.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -121,7 +122,22 @@ class DynamicTariff(Tariff):
     # from here on the prices are predicted (core.price_forecast), not known; None: all known
     forecast_from: float | None = None
     forecast_margin: float = 0.0  # the caution added to a predicted import price when planning
+    # the export price has a sensor of its own: without its value it is not known (``export_known``), and planning
+    # uses the last known distance to the market (or import) price
+    export_own: bool = False
     kind = "dynamic"
+
+    def export_known(self, ts: float) -> bool:
+        """Whether the export price at ``ts`` is a real one (not an estimate for a sensor that has none)."""
+        return not self.export_own or self.net_metering.active(ts) or self._find(self.export_blocks, ts) is not None
+
+    def _export_estimate(self, ts: float, ref: float | None) -> float | None:
+        """The export price where its own sensor has none: as far from the market (or import) price as in the known
+        block nearest in time."""
+        refs = self.market_blocks or self.import_blocks
+        near = [(abs(b0 - ts), v - r) for b0, _b1, v in self.export_blocks or []
+                if (r := self._find(refs, b0)) is not None]
+        return ref + min(near)[1] if near and ref is not None else None
 
     def _find(self, blocks: list[Block] | None, ts: float) -> float | None:
         if not blocks:
@@ -142,6 +158,10 @@ class DynamicTariff(Tariff):
         if exp_raw is not None:
             return imp, exp_raw - self.export_cost
         market = self._find(self.market_blocks, ts) if self.market_blocks else raw
+        if self.export_own:
+            estimate = self._export_estimate(ts, market)
+            if estimate is not None:
+                return imp, estimate - self.export_cost
         return imp, self.export_rule.apply(market, imp) - self.export_cost
 
     def horizon_end(self, now: float) -> float:
@@ -230,14 +250,18 @@ class FixedTariff(Tariff):
     def horizon_end(self, now: float) -> float:
         return now + 48 * HOUR
 
+    def _walls(self) -> list[time]:
+        """The times of the day at which the price may change."""
+        if self.low_price is None:
+            return [time(0, 0)]
+        return [time(0, 0), _parse_hhmm(self.low_start), _parse_hhmm(self.low_end)]
+
     def _cuts(self, start: float, end: float) -> list[float]:
         """The moments in [start, end] at which the price may change: local midnight (weekend), the start and
         end of the low rate (both readings of a wall time around a clock change) and the end of net metering."""
         tz = ZoneInfo(self.timezone)
         cuts = {start, end}
-        walls = [time(0, 0)]
-        if self.low_price is not None:
-            walls += [_parse_hhmm(self.low_start), _parse_hhmm(self.low_end)]
+        walls = self._walls()
         day = datetime.fromtimestamp(start, tz).date() - timedelta(days=1)
         last = datetime.fromtimestamp(end, tz).date() + timedelta(days=1)
         while day <= last:
@@ -282,3 +306,70 @@ class FixedTariff(Tariff):
                 s = hi
             add(s, e)
         return out
+
+
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+@dataclass(slots=True)
+class PricePeriod:
+    """A price for part of the day (``start`` to ``end``, may go past midnight; the same time: all day), on the
+    ``days`` (empty: every day) and in the months ``first`` to ``last`` (may go past the new year)."""
+
+    price: float
+    start: time = time(0, 0)
+    end: time = time(0, 0)
+    days: tuple[int, ...] = ()
+    first: int = 1
+    last: int = 12
+    export: float | None = None  # its own export price (None: that of the tariff)
+
+    @classmethod
+    def from_dict(cls, row: dict) -> PricePeriod:
+        def month(key: str, default: int) -> int:
+            return min(12, max(1, int(float(row.get(key) or default))))
+
+        exp = row.get("export")
+        return cls(float(row["price"]), _parse_hhmm(str(row.get("start") or "00:00")), _parse_hhmm(str(row.get("end") or "00:00")),
+                   tuple(_DAYS.index(d) for d in row.get("days") or [] if d in _DAYS),
+                   month("from_month", 1), month("to_month", 12), float(exp) if exp not in (None, "") else None)
+
+    def covers(self, local: datetime) -> bool:
+        now, day = local.time(), local.date()
+        if self.start != self.end:
+            if self.start < self.end:
+                if not self.start <= now < self.end:
+                    return False
+            elif now < self.end:
+                day -= timedelta(days=1)  # past midnight it is still the evening's period
+            elif now < self.start:
+                return False
+        if self.days and day.weekday() not in self.days:
+            return False
+        if self.first <= self.last:
+            return self.first <= day.month <= self.last
+        return day.month >= self.first or day.month <= self.last
+
+
+@dataclass
+class PeriodTariff(FixedTariff):
+    """Prices per part of the day, the week and the year: the first period that covers the moment, else the normal
+    price."""
+
+    periods: Sequence[PricePeriod] = ()
+    kind = "periods"
+
+    def prices(self, ts: float, netting: bool = True) -> tuple[float, float]:
+        local = datetime.fromtimestamp(ts, ZoneInfo(self.timezone))
+        p = next((p for p in self.periods if p.covers(local)), None)
+        imp = p.price if p is not None else self.normal_price
+        if netting and self.net_metering.active(ts):
+            return imp, imp - self.export_cost
+        if p is not None and p.export is not None:
+            exp = p.export
+        else:
+            exp = imp - self.export_below if self.export_mode == "import_minus" else self.export_price
+        return imp, (max(0.0, exp) if self.export_floor_zero else exp) - self.export_cost
+
+    def _walls(self) -> list[time]:
+        return sorted({time(0, 0), *(t for p in self.periods for t in (p.start, p.end))})

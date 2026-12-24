@@ -43,7 +43,7 @@ SCHEDULE_SCHEMA = vol.Schema({
     vol.Optional(ATTR_FINISH_BY): cv.datetime,
     vol.Optional(ATTR_EARLIEST_START): cv.datetime,
     vol.Optional(ATTR_DURATION): vol.All(vol.Coerce(float), vol.Range(min=1, max=1440)),
-    vol.Optional(ATTR_ENERGY): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+    vol.Optional(ATTR_ENERGY): vol.All(vol.Coerce(float), vol.Range(min=0.01, max=100)),
 })
 CANCEL_SCHEMA = vol.Schema({_DEVICE: cv.string})
 EV_TARGET_SCHEMA = vol.Schema({
@@ -111,8 +111,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await _authorize(hass, call, call.data[ATTR_DEVICE_ID])
         if sub not in runtime.appliances:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_appliance")
+        finish_by = _local(call.data.get(ATTR_FINISH_BY))
+        if finish_by is not None and finish_by <= dt_util.now():
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="finish_by_in_the_past")
         job = await runtime.async_schedule(
-            sub, finish_by=_local(call.data.get(ATTR_FINISH_BY)), earliest=_local(call.data.get(ATTR_EARLIEST_START)),
+            sub, finish_by=finish_by, earliest=_local(call.data.get(ATTR_EARLIEST_START)),
             duration_min=call.data.get(ATTR_DURATION), energy_kwh=call.data.get(ATTR_ENERGY),
         )
         return job.to_dict()
@@ -257,10 +260,18 @@ async def _async_reload(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
+    """The integration is removed: its stored data and repair notices go too."""
+    runtime = HomeEMSRuntime(hass, entry)
+    runtime.clear_issues()
+    await runtime.async_remove_stores()
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         await entry.runtime_data.async_stop()
+        entry.runtime_data.clear_issues()
     return ok
 
 

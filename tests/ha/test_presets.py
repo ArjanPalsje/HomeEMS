@@ -173,3 +173,44 @@ async def test_solar_inverter_presets(hass: HomeAssistant) -> None:
     power = _entity(hass, aps, dev, "sensor", "E07_total_power", "total_power")
     limit = _entity(hass, aps, dev, "number", "E07_output_limit", "max_output")
     assert suggestions(hass, "apsystems", dev, "solar") == {"solar_power_entity": power, "pv_limit_entity": limit}
+
+
+async def test_ocpp_preset(hass: HomeAssistant) -> None:
+    """lbbrhzn/ocpp: ids built with dots, no translation keys; found by them also after a rename. A measurand that this
+    charger never reports is left out."""
+    entry = MockConfigEntry(domain="ocpp")
+    entry.add_to_hass(hass)
+    dev = _device(hass, entry, "cp")
+    ids = {k: _entity(hass, entry, dev, p, uid, object_id=f"renamed_{i}") for i, (k, p, uid) in enumerate((
+        ("max", "number", "number.ocpp.cp1.maximum_current"),
+        ("on", "switch", "switch.ocpp.cp1.charge_control"),
+        ("status", "sensor", "ocpp.cp1.status.sensor"),
+        ("connector", "sensor", "ocpp.cp1.status_connector.sensor"),
+        ("power", "sensor", "ocpp.cp1.power_active_import.sensor"),
+        ("export", "sensor", "ocpp.cp1.power_active_export.sensor"),
+        ("register", "sensor", "ocpp.cp1.energy_active_import_register.sensor"),
+        ("session", "sensor", "ocpp.cp1.energy_session.sensor"),
+        ("soc", "sensor", "ocpp.cp1.soc.sensor")))}
+    for k in ("connector", "power", "session"):
+        hass.states.async_set(ids[k], "1")
+    for k in ("export", "register", "soc"):
+        hass.states.async_set(ids[k], "unknown")
+    out = suggestions(hass, "ocpp", dev)
+    assert (out["current_entity"], out["enable_entity"], out["connected_entity"]) == (ids["max"], ids["on"], ids["connector"])
+    assert out["charger_power_entity"] == ids["power"] and out["charger_energy_entity"] == ids["session"]
+    assert out["pause_by_current"] is True and "Charging" in out["connected_states"]
+    assert "ev_soc_entity" not in out and "v2x_power_entity" not in out
+    hass.states.async_set(ids["soc"], "55")
+    assert suggestions(hass, "ocpp", dev)["ev_soc_entity"] == ids["soc"]
+
+
+async def test_ocpp_connector_with_its_own_limit(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain="ocpp")
+    entry.add_to_hass(hass)
+    dev = _device(hass, entry, "cp-c2")
+    station = _entity(hass, entry, dev, "number", "number.ocpp.cp1.conn2.maximum_current")
+    own = _entity(hass, entry, dev, "number", "number.ocpp.cp1.conn2.session_current_limit")
+    hass.states.async_set(own, "16", {"profile_purpose": "TxProfile"})
+    assert suggestions(hass, "ocpp", dev)["current_entity"] == station
+    hass.states.async_set(own, "16", {"profile_purpose": "TxDefaultProfile"})
+    assert suggestions(hass, "ocpp", dev)["current_entity"] == own

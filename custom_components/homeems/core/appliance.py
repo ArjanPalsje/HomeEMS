@@ -211,6 +211,9 @@ def replaceable(job: Job | None, tracker: JobTracker | None = None) -> bool:
     return not (tracker is not None and tracker.start_requested_t is not None)
 
 
+DETECTION_LOST_S = 600.0  # a running detection that is gone this long: the job ends on its expected duration
+
+
 class JobTracker:
     """Advance one job; returns the command to execute (``"start"``/``"stop"``/``None``).
 
@@ -224,6 +227,8 @@ class JobTracker:
     def __init__(self, config: TrackerConfig) -> None:
         self.config = config
         self._not_running_since: float | None = None
+        self._detected = False  # the device told whether it runs during this job: a drop-out is then no "no detection"
+        self._unknown_since: float | None = None
         self._last_power_t: float | None = None
         self._last_power_w: float = 0.0
         self.start_requested_t: float | None = None  # a "start" was returned and its result not reported yet
@@ -244,7 +249,7 @@ class JobTracker:
                 if i.now > latest:
                     job.status, job.message = JOB_EXPIRED, "no_feasible_start"
                 return None
-            if i.now >= job.planned_start:
+            if i.now >= max(job.planned_start, job.earliest_start):
                 if i.now > latest + 1e-6 or i.now > job.planned_start + c.start_window_s:
                     job.status, job.message = JOB_EXPIRED, "not_ready_in_time"
                     return None
@@ -268,10 +273,14 @@ class JobTracker:
             self._integrate(job, i)
             started = job.started_t if job.started_t is not None else i.now
             if i.running is None:
-                if i.now - started >= job.duration_s:
+                if self._unknown_since is None:
+                    self._unknown_since = i.now
+                lost = not self._detected or i.now - self._unknown_since >= max(DETECTION_LOST_S, c.end_debounce_s)
+                if lost and i.now - started >= job.duration_s:
                     job.status, job.ended_t = JOB_DONE, i.now
                     return "stop"
                 return None
+            self._detected, self._unknown_since = True, None
             if i.running:
                 self._not_running_since = None
             else:
@@ -316,11 +325,18 @@ class JobTracker:
         if self._last_power_t is not None:
             dt = max(0.0, min(120.0, i.now - self._last_power_t))
             job.measured_kwh += self._last_power_w * dt / 3_600_000
-            minute = int((i.now - (job.started_t if job.started_t is not None else i.now)) // 60)
-            if minute >= 0:
+            # the mean power of every minute of the run (a heater that pulses counts for what it really used)
+            began = job.started_t if job.started_t is not None else i.now
+            t = max(began, i.now - dt)
+            while t < i.now:
+                minute = int((t - began) // 60)
+                end = min(i.now, began + (minute + 1) * 60)
+                if end <= t:
+                    break
                 while len(job.curve_w) <= minute:
                     job.curve_w.append(0.0)
-                job.curve_w[minute] = max(job.curve_w[minute], i.power_w)
+                job.curve_w[minute] += self._last_power_w * (end - t) / 60
+                t = end
         self._last_power_t = i.now
         self._last_power_w = max(0.0, i.power_w)
 

@@ -289,7 +289,7 @@ class DebugMonitor:
         out["devices"] = devs
         # the house as the rest of the sum: below zero, the meters do not add up
         g, s, b = live.get("grid_w"), live.get("solar_w"), live.get("battery_w")
-        house_raw = None if g is None else g + (s or 0.0) - (b or 0.0) - live.get("ev_w", 0.0) - live.get("devices_w", 0.0)
+        house_raw = None if g is None else g + (s or 0.0) - (b or 0.0) - live.get("ev_w", 0.0) + live.get("ev_given_w", 0.0) - live.get("devices_w", 0.0)
         house_issues = []
         if house_raw is not None and house_raw < -BALANCE_W:
             house_issues.append({"code": "balance", "sev": "warn", "house": round(house_raw)})

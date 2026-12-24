@@ -49,7 +49,7 @@ from ..const import (
     CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_STALL_S, CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, DEFAULTS,
 )
 from ..core.measurement import FusedChannel
-from . import call_service, as_float, read, reported_at, state_value
+from . import call_service, as_float, read, reported_at, state_value, set_value_call
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -115,12 +115,17 @@ class BatteryReading:
     requested_w: float | None = None  # what HomeEMS last asked (written or not), signed
 
 
+REPEAT_WRITE_S = 60.0
+
+
 class BatteryAdapter:
     def __init__(self, hass: HomeAssistant, conf: dict[str, Any]) -> None:
         self.hass = hass
         self.conf = {**DEFAULTS, **conf}
+        self.reserve_soc = 0.0  # a profile keeps at least this in the battery (%)
         self._last_write_t = 0.0
         self._last_written: float | None = None
+        self._echo: float | None = None  # what the device showed when the same setpoint was written once more
         self._runaway_since: float | None = None  # the battery does more than asked, since
         self._runaway_t: float | None = None  # last time the setpoint was sent again for it
         self.channel: FusedChannel | None = None  # with a fast meter: the battery power and the fast meter combined
@@ -206,7 +211,8 @@ class BatteryAdapter:
                 return None
             if discharge:
                 return -abs(value)
-            if direction.state != self._c(CONF_DIRECTION_CHARGE) and self._c(CONF_DISCHARGE_SETPOINT_ENTITY):
+            if direction.state != self._c(CONF_DIRECTION_CHARGE) and (
+                    self._c(CONF_DISCHARGE_SETPOINT_ENTITY) or direction.state not in ("unavailable", "unknown", "")):
                 return 0.0  # neither direction (standby): nothing flows
             return abs(value)
         value = read(self.hass, self._c(CONF_SETPOINT_ENTITY), "power")
@@ -237,6 +243,8 @@ class BatteryAdapter:
         # a configured minimum is a floor on top of the device's own limit
         min_soc = max(as_float(self._c(CONF_MIN_SOC)) or 0.0, min_soc or 0.0)
         max_soc = min(as_float(self._c(CONF_MAX_SOC)) or 100.0, max_soc if max_soc is not None else 100.0)
+        if self.reserve_soc > min_soc:
+            min_soc = min(self.reserve_soc, max_soc)
         max_ch = as_float(self._c(CONF_MAX_CHARGE_W)) or 0.0
         max_dis = as_float(self._c(CONF_MAX_DISCHARGE_W)) or 0.0
         for discharge in (False, True):
@@ -305,11 +313,12 @@ class BatteryAdapter:
         """Write ``value`` W, in the unit of the number (W, or kW). Raises when the device refuses."""
         entity = entity or self._c(CONF_SETPOINT_ENTITY)
         out, _exact = self._number_out(value, entity)
-        await self._call(entity.split(".", 1)[0], "set_value", {"entity_id": entity, "value": out})
+        await self._call(*set_value_call(entity, out))
 
-    async def _do(self, res: BatteryWriteResult, domain: str, service: str, data: dict, value: Any) -> bool:
+    async def _do(self, res: BatteryWriteResult, domain: str, service: str, data: dict, value: Any,
+                  entity: str | None = None) -> bool:
         """One command, recorded in ``res``; an error is recorded, not raised."""
-        entity = data.get("entity_id", "")
+        entity = entity or data.get("entity_id", "")
         try:
             await self._call(domain, service, data)
         except Exception as err:  # noqa: BLE001 - any refusal (input_number raises vol.Invalid), or a timeout
@@ -320,7 +329,7 @@ class BatteryAdapter:
 
     async def _number_step(self, res: BatteryWriteResult, watts: float, entity: str) -> bool:
         out, _exact = self._number_out(watts, entity)
-        return await self._do(res, entity.split(".", 1)[0], "set_value", {"entity_id": entity, "value": out}, out)
+        return await self._do(res, *set_value_call(entity, out), out, entity)
 
     async def _mode_step(self, res: BatteryWriteResult, entity: str, option: str) -> bool:
         """Put the mode entity on ``option`` (a select, or a switch with on / off), recorded in ``res``."""
@@ -358,6 +367,7 @@ class BatteryAdapter:
             if watts == 0 and self._stopped_via_mode and self._in_stop_mode():
                 reference = 0.0  # stopped by its stop option: the number may still show its minimum
             delta = float(self._c(CONF_WRITE_MIN_DELTA_W) or 0)
+            repeat = self._last_written is not None and abs(watts - self._last_written) < max(delta, 1.0)
             interval = float(self._c(CONF_WRITE_MIN_INTERVAL_S) or 0)
             # the first write after a start always goes out: the entity may show a value the device no longer
             # (or not yet) runs, e.g. 0 W after a restart while it still charges at the last power
@@ -365,8 +375,14 @@ class BatteryAdapter:
                 if (self._last_written is not None and reference is not None and abs(watts - reference) < delta
                         and not (watts == 0 and reference != 0)):
                     return BatteryWriteResult("skipped", watts, "unchanged")
+                # a device that rounds shows another value than was asked: written once more it still does, so not
+                # again every second (a minute later once more, should the command have been lost)
+                if (repeat and watts != 0 and current is not None and current == self._echo
+                        and now - self._last_write_t < REPEAT_WRITE_S):
+                    return BatteryWriteResult("skipped", watts, "rounded_by_device")
                 if now - self._last_write_t < interval:
                     return BatteryWriteResult("skipped", watts, "min_interval")
+            self._echo = current if repeat else None
             res = BatteryWriteResult("ok", watts)
             if watts == 0:
                 await self._stop(res)
@@ -546,7 +562,8 @@ class BatteryAdapter:
         stalled = (
             (not use_mode or (state is not None and state.state == option))
             and abs(setpoint) >= self.STALL_MIN_W and measured is not None
-            and measured * sign < max(50.0, 0.1 * abs(setpoint))
+            # standing still, not slow: a battery that tapers off when nearly full, or cold, still takes something
+            and measured * sign < max(50.0, min(75.0, 0.1 * abs(setpoint)))
             and reading.soc is not None
             and (reading.soc < reading.max_soc - 1 if sign > 0 else reading.soc > reading.min_soc + 1)
         )

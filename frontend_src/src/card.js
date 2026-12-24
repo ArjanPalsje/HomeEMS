@@ -166,7 +166,11 @@ class MidEvChargingReportCard extends HTMLElement {
     this._config.entities = this._config.entities || {};
     this._config.settings = this._config.settings || {};
     this._config.report = this._config.report || {};
-    this._key = 'homeems_ev_report:' + (this._config.storage_key || this._config.title || 'default').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const slug = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    this._keyOld = 'homeems_ev_report:' + slug(this._config.storage_key || this._config.title || 'default');
+    // a card for its own charger keeps its own choices (the title is often the same)
+    const own = !this._config.storage_key && (this._config.charger || this._config.entities.energy);
+    this._key = this._keyOld + (own ? ':' + slug(own) : '');
     this._s = null; this._data = null; this._report = null;
     if (this._hass) this._init();
   }
@@ -179,9 +183,18 @@ class MidEvChargingReportCard extends HTMLElement {
   get hass() { return this._hass; }
   // the card speaks the language of Home Assistant; the exports the language chosen for them (default the same)
   _uiLang() { const h = this._hass; return I18n.lang((h && h.locale && h.locale.language) || (h && h.language) || (typeof navigator !== 'undefined' ? navigator.language : 'en')); }
-  _L() { return I18n.make(this._uiLang()); }
+  _L() { return ReportOut.inCurrency(I18n.make(this._uiLang()), (this._config && this._config.settings.currency) || (this._hass && this._hass.config && this._hass.config.currency)); }
   _reportLang() { const o = this._s && this._s.options && this._s.options.lang; return o ? I18n.lang(o) : this._uiLang(); }
-  getCardSize() { return 14; }
+  getCardSize() { return this._isOpen ? 14 : 1; }
+  // folded by default (config open: true unfolds it); a click on the title opens or closes it, remembered
+  get _isOpen() {
+    if (this._openState === undefined) {
+      let saved = null;
+      try { saved = localStorage.getItem('homeems-evreport-open'); } catch (e) { /* private mode */ }
+      this._openState = saved != null ? saved === '1' : !!(this._config && this._config.open);
+    }
+    return this._openState;
+  }
   // Sections view: full section width by default (24/36/48 columns in a wider
   // section), resizable down to 3 columns; height follows the content. The layout adapts to the card width.
   getGridOptions() { return { columns: 'full', min_columns: 3, rows: 'auto' }; }
@@ -294,7 +307,9 @@ class MidEvChargingReportCard extends HTMLElement {
   async _init() {
     const d = this._defaults();
     let saved = null;
-    try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: this._key }); saved = r && r.value; } catch (e) { /* older HA */ }
+    try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: this._key }); saved = r && r.value;
+      if (!saved && this._key !== this._keyOld) { const o = await this._hass.callWS({ type: 'frontend/get_user_data', key: this._keyOld }); saved = o && o.value; }
+    } catch (e) { /* older HA */ }
     if (!saved) { try { saved = JSON.parse(localStorage.getItem(this._key) || 'null'); } catch (e) { saved = null; } }
     this._s = saved ? deepMerge(d, saved) : d;
     // the cars with their tags (HomeEMS): for a report per car; none without HomeEMS
@@ -306,6 +321,7 @@ class MidEvChargingReportCard extends HTMLElement {
     this._load();
   }
   _persist() {
+    if (this._s.archive) return; // what an archive brought along is not this card's own setting
     const s = Object.assign({}, this._s); delete s.archive;
     clearTimeout(this._pt);
     this._pt = setTimeout(async () => {
@@ -548,9 +564,19 @@ class MidEvChargingReportCard extends HTMLElement {
     if (t && this._loading) t.textContent = this._L()('Loading history… {a}/{b}', { a: this._loading.done, b: this._loading.total });
   }
   _render() {
+    // not while someone types in a field: rebuilding the card would drop the focus and swallow the click that leaves
+    // the field; it follows a moment after leaving it
+    const ae = this.shadowRoot.activeElement;
+    if (ae && ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(ae.type)) {
+      if (!ae._wait) {
+        ae._wait = true;
+        ae.addEventListener('blur', () => setTimeout(() => { ae._wait = false; if (ae.isConnected) this._render(); }, 300), { once: true });
+      }
+      return;
+    }
     const L = this._L();
     if (!this._s) { this.shadowRoot.innerHTML = `<ha-card><div class="pad">${L('Loading…')}</div></ha-card>`; return; }
-    const cfg = this._cfg(), s = this._s, r = this._report, F = ReportOut.fmt(cfg);
+    const cfg = this._cfg(), s = this._s, r = this._report, kwhU = ReportOut.unit(cfg.currency), F = ReportOut.fmt(cfg);
     const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const T = r ? r.totals : null;
     const years = []; const ny = Engine.localParts(Date.now(), cfg.tz).y; for (let y = ny - 5; y <= ny; y++) years.push(y);
@@ -581,11 +607,23 @@ class MidEvChargingReportCard extends HTMLElement {
       </div>`;
     }).join('');
 
+    const title = esc(this._config.title && this._config.title !== 'EV Charging Reports' ? this._config.title : L('EV Charging Reports'));
+    const chev = open => `<span class="fchev${open ? ' up' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg></span>`;
+    const ricon = '<span class="fic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9zM8 17h2v-5H8zm3 0h2V10h-2zm3 0h2v-3h-2z"/></svg></span>';
+    if (!this._isOpen) {
+      // folded: one line with the period shown and its totals; a click opens it
+      const sum = T ? `${this._periodLabel()} · ${F.kwh(T.kwh)}${T.cost !== null ? ' · ' + F.eur(T.cost) : ''}` : this._periodLabel();
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card class="folded"><div class="fold">
+        <button class="ftitle" data-act="fold" aria-expanded="false">${ricon}<span class="ft">${title}</span>${chev(false)}</button>
+        ${sum ? `<button class="fsum" data-act="fold">${esc(sum)}</button>` : ''}</div></ha-card>`;
+      this._bind();
+      return;
+    }
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
 <ha-card>
   <div class="head">
     <div>
-      <div class="title">${esc(this._config.title && this._config.title !== 'EV Charging Reports' ? this._config.title : L('EV Charging Reports'))}</div>
+      <button class="ftitle" data-act="fold" aria-expanded="true">${ricon}<span class="title">${title}</span>${chev(true)}</button>
       <div class="sub">${s.archive ? `<span class="chip arch">${L('Archive')} · ${esc(s.archive.name)}</span>` : `<span class="chip live">${L('Live')}</span>`}
         ${cfg.charger ? esc(cfg.charger.name) + ' · ' : ''}${esc(cfg.entities.energy || '—')}${Engine.requiredSeries(s.tariff.model).price ? ' · ' + esc(cfg.entities.price || '—') : ''}</div>
     </div>
@@ -645,9 +683,9 @@ class MidEvChargingReportCard extends HTMLElement {
         <button class="${tm === 'variable' ? 'on' : ''}" data-set="tariff.model" data-val="variable">${L('Variable')}</button>
       </div>
       <div class="grid2">
-        ${tm !== 'variable' ? num('tariff.fixed_price', s.tariff.fixed_price, '0.001', L('Fixed tariff'), '€/kWh') : ''}
-        ${tm === 'fixed_plus' ? num('tariff.fixed_plus_margin', s.tariff.fixed_plus_margin, '0.001', L('Minimum above session peak'), '€/kWh') : ''}
-        ${tm === 'variable' ? num('tariff.variable_markup_percent', s.tariff.variable_markup_percent, '0.1', L('Markup'), '%') + num('tariff.variable_markup_fixed', s.tariff.variable_markup_fixed, '0.001', L('Fixed markup'), '€/kWh') : ''}
+        ${tm !== 'variable' ? num('tariff.fixed_price', s.tariff.fixed_price, '0.001', L('Fixed tariff'), kwhU) : ''}
+        ${tm === 'fixed_plus' ? num('tariff.fixed_plus_margin', s.tariff.fixed_plus_margin, '0.001', L('Minimum above session peak'), kwhU) : ''}
+        ${tm === 'variable' ? num('tariff.variable_markup_percent', s.tariff.variable_markup_percent, '0.1', L('Markup'), '%') + num('tariff.variable_markup_fixed', s.tariff.variable_markup_fixed, '0.001', L('Fixed markup'), kwhU) : ''}
         ${tm === 'variable' ? `<label class="fld"><span>${L('Negative prices')}</span><div class="inp"><select data-path="tariff.negative_prices"><option value="pass" ${s.tariff.negative_prices !== 'zero' ? 'selected' : ''}>${L('Pass on as credit')}</option><option value="zero" ${s.tariff.negative_prices === 'zero' ? 'selected' : ''}>${L('Count as €0')}</option></select></div></label>` : ''}
       </div>
       <div class="hint">${esc(this._tariffHint(L))}</div>
@@ -663,9 +701,9 @@ class MidEvChargingReportCard extends HTMLElement {
         <label class="chk"><input type="checkbox" data-bool="pc.vat_included" ${s.pc.vat_included ? 'checked' : ''}><span>${L('Includes VAT')}</span></label>
         ${s.pc.vat_included ? '<span></span>' : num('pc.vat_percent', s.pc.vat_percent, '0.1', L('VAT'), '%')}
         <label class="chk"><input type="checkbox" data-bool="pc.energy_tax_included" ${s.pc.energy_tax_included ? 'checked' : ''}><span>${L('Includes energy tax')}</span></label>
-        ${s.pc.energy_tax_included ? '<span></span>' : num('pc.energy_tax_eur_kwh', s.pc.energy_tax_eur_kwh, '0.00001', L('Energy tax (excl. VAT)'), '€/kWh')}
+        ${s.pc.energy_tax_included ? '<span></span>' : num('pc.energy_tax_eur_kwh', s.pc.energy_tax_eur_kwh, '0.00001', L('Energy tax (excl. VAT)'), kwhU)}
         <label class="chk"><input type="checkbox" data-bool="pc.supplier_markup_included" ${s.pc.supplier_markup_included ? 'checked' : ''}><span>${L('Includes supplier markup')}</span></label>
-        ${s.pc.supplier_markup_included ? '<span></span>' : num('pc.supplier_markup_eur_kwh', s.pc.supplier_markup_eur_kwh, '0.00001', L('Supplier markup (excl. VAT)'), '€/kWh')}
+        ${s.pc.supplier_markup_included ? '<span></span>' : num('pc.supplier_markup_eur_kwh', s.pc.supplier_markup_eur_kwh, '0.00001', L('Supplier markup (excl. VAT)'), kwhU)}
       </div>` : ''}
       <div class="hint">${esc(this._priceText(L))}</div>
     </details>
@@ -834,13 +872,27 @@ class MidEvChargingReportCard extends HTMLElement {
       }
       this._afterChange(b.dataset.set);
     }));
-    root.querySelectorAll('[data-path]').forEach(inp => inp.addEventListener('change', () => {
+    root.querySelectorAll('input').forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !inp.closest('dialog')) inp.blur(); }));
+    const get = path => path.split('.').reduce((o, k) => (o || {})[k], this._s);
+    const commit = inp => {
+      clearTimeout(inp._t);
       let v = inp.value;
-      if (inp.type === 'number') { v = inp.value === '' ? 0 : Number(String(inp.value).replace(',', '.')); if (!isFinite(v)) return; }
+      if (/^(date|time)$/.test(inp.type) && (!v || v === get(inp.dataset.path))) return;
+      if (inp.type === 'number') {
+        v = Number(String(inp.value).replace(',', '.'));
+        // emptied or not a number: the value it had, never silently 0 (a price of 0 is typed as 0)
+        if (inp.value === '' || !isFinite(v)) { inp.value = get(inp.dataset.path) ?? ''; return; }
+      }
       if (inp.tagName === 'SELECT' && /^(year|month)$/.test(inp.dataset.path)) v = Number(v);
       this._setPath(inp.dataset.path, v);
       this._afterChange(inp.dataset.path);
-    }));
+    };
+    root.querySelectorAll('[data-path]').forEach(inp => {
+      if (!/^(date|time)$/.test(inp.type)) { inp.addEventListener('change', () => commit(inp)); return; }
+      // a date is typed in parts, each a "change" of its own: taken when the field is left, or after a pause
+      inp.addEventListener('change', () => { clearTimeout(inp._t); inp._t = setTimeout(() => { if (inp.isConnected) commit(inp); }, 1500); });
+      inp.addEventListener('blur', () => commit(inp));
+    });
     root.querySelector('[data-subject]')?.addEventListener('change', e => {
       const v = e.target.value;
       if (v.startsWith('car:')) Object.assign(this._s, { car: v.slice(4), tag: '' }); else Object.assign(this._s, { car: '', tag: v });
@@ -901,6 +953,11 @@ class MidEvChargingReportCard extends HTMLElement {
   async _action(act, el) {
     const tz = this._cfg().tz, now = Engine.localParts(Date.now(), tz);
     switch (act) {
+      case 'fold':
+        this._openState = !this._isOpen;
+        try { localStorage.setItem('homeems-evreport-open', this._openState ? '1' : '0'); } catch (e) { /* private mode */ }
+        this._render();
+        break;
       case 'refresh': this._load(true); break;
       case 'this-month': Object.assign(this._s, { mode: 'month', year: now.y, month: now.mo }); this._afterChange('month'); break;
       case 'last-month': Object.assign(this._s, { mode: 'month', year: now.mo === 1 ? now.y - 1 : now.y, month: now.mo === 1 ? 12 : now.mo - 1 }); this._afterChange('month'); break;
@@ -910,7 +967,7 @@ class MidEvChargingReportCard extends HTMLElement {
       case 'preview': this._showPreview(); break;
       case 'close-preview': if (this._preview) URL.revokeObjectURL(this._preview); this._preview = null; this._render(); break;
       case 'export-archive': this._exportArchive(); break;
-      case 'import-archive': if (this._s.archive) { this._s.archive = null; this._data = null; this._load(); } else this.shadowRoot.querySelector('[data-file="archive"]').click(); break;
+      case 'import-archive': if (this._s.archive) { this._s = this._beforeArchive || this._s; this._beforeArchive = null; this._s.archive = null; this._data = null; this._load(); } else this.shadowRoot.querySelector('[data-file="archive"]').click(); break;
       case 'logo-upload': this.shadowRoot.querySelector('[data-file="logo"]').click(); break;
       case 'logo-clear': this._logoLocal = ''; try { localStorage.removeItem(this._key + ':logo'); } catch (e) { /* ignore */ } this._render(); break;
     }
@@ -983,7 +1040,9 @@ class MidEvChargingReportCard extends HTMLElement {
   }
   async _showPreview() {
     const b = this._exportable(); if (!b) return;
-    const bytes = await this._build('pdf', b, this._estimate(b));
+    let bytes;
+    try { bytes = await this._build('pdf', b, this._estimate(b)); }
+    catch (e) { this._error = this._L()('Export failed: ') + (e.message || e); this._render(); return; }
     if (this._preview) URL.revokeObjectURL(this._preview);
     this._preview = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     this._render();
@@ -1013,6 +1072,7 @@ class MidEvChargingReportCard extends HTMLElement {
       const j = JSON.parse(await file.text());
       if (j.format !== 'mid-ev-charging-report-archive') throw new Error(this._L()('Not a charging report archive.'));
       const ok = Engine.sha256(JSON.stringify(j.series)) === j.sha256;
+      if (!this._s.archive) this._beforeArchive = JSON.parse(JSON.stringify(this._s)); // back when the archive is closed
       Object.assign(this._s.tariff, j.settings.tariff); Object.assign(this._s.pc, j.settings.pc);
       Object.assign(this._s.engine, j.settings.engine); Object.assign(this._s.options, j.settings.options);
       Object.assign(this._s.info, j.settings.info);
@@ -1063,6 +1123,15 @@ ha-card{display:block;container-type:inline-size;padding:0;overflow:hidden;color
 button{font:inherit;color:inherit;cursor:pointer}
 .hidden{display:none}
 .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 16px 8px}
+.fold{display:flex;align-items:center;gap:10px;padding:12px 16px}
+.ftitle{flex:1;display:flex;align-items:center;gap:8px;border:0;background:none;padding:4px 0;text-align:left;min-width:0;color:var(--primary-text-color)}
+.ft{font-size:1.05em;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head .ftitle{flex:none}
+.fic{display:flex;color:var(--primary-color)} .fic svg{width:20px;height:20px;fill:currentColor}
+.fchev{display:flex;color:var(--secondary-text-color);transition:transform .2s} .fchev svg{width:20px;height:20px;fill:currentColor} .fchev.up{transform:rotate(90deg)}
+.fsum{border:0;background:var(--secondary-background-color,rgba(127,127,127,.12));color:var(--secondary-text-color);border-radius:999px;padding:4px 12px;font-size:.88em;
+  max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.fchev{transition:none}}
 .title{font-size:20px;font-weight:500;line-height:1.3}
 .sub{font-size:12px;color:var(--mev-mute);margin-top:4px;word-break:break-all}
 .chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;margin-right:6px}

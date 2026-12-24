@@ -112,11 +112,61 @@ class ChargerGoalSourceSelect(HomeEMSEntity, SelectEntity):
         self.runtime.update_charger(self.subentry_id, goal_source=option)
 
 
+class ProfileSelect(HomeEMSEntity, SelectEntity):
+    """The profile that lies over the settings now: normal (none), or one of the profiles set up."""
+
+    def __init__(self, rt: HomeEMSRuntime) -> None:
+        super().__init__(rt, "profile")
+        self._attr_options = rt.profiles.options
+
+    @property
+    def current_option(self) -> str | None:
+        return self.runtime.profiles.current
+
+    async def async_select_option(self, option: str) -> None:
+        await self.runtime.profiles.async_select(option)
+
+
+CAR_AUTO = "auto"
+
+
+class ChargerCarSelect(HomeEMSEntity, SelectEntity):
+    """Which car is at the charger: found out by its tag or plug, or chosen here until it is unplugged."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        c = rt.chargers[sid]
+        super().__init__(rt, "ev_car", sid, c.name, "EV charger")
+        self._cars: dict[str, str] = {}
+        for v in rt.vehicles.values():
+            if v.charger_id == sid:
+                name, n = v.name, 2
+                while name in self._cars or name == CAR_AUTO:
+                    name, n = f"{v.name} ({n})", n + 1
+                self._cars[name] = v.subentry_id
+        self._attr_options = [CAR_AUTO, *self._cars]
+
+    @property
+    def current_option(self) -> str | None:
+        manual = self.runtime.chargers[self.subentry_id].car_manual
+        return next((name for name, vid in self._cars.items() if vid == manual), CAR_AUTO)
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        car = self.runtime.chargers[self.subentry_id].car
+        return {"car": car.name if car is not None else None}
+
+    async def async_select_option(self, option: str) -> None:
+        self.runtime.set_charger_car(self.subentry_id, self._cars.get(option))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
+    if rt.profiles.profiles:
+        async_add_entities([ProfileSelect(rt)])
     if rt.battery is not None:
         async_add_entities([BatteryModeSelect(rt), BatteryEfficiencyModeSelect(rt)], config_subentry_id=rt.battery.subentry_id)
     for sid in rt.chargers:
         async_add_entities([ChargerModeSelect(rt, sid), ChargerDepartureDaySelect(rt, sid), ChargerTargetUnitSelect(rt, sid),
-                            ChargerGoalSourceSelect(rt, sid)],
+                            ChargerGoalSourceSelect(rt, sid),
+                            *([ChargerCarSelect(rt, sid)] if any(v.charger_id == sid for v in rt.vehicles.values()) else [])],
                            config_subentry_id=sid)

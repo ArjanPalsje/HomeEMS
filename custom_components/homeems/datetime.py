@@ -8,10 +8,11 @@ import time
 from homeassistant.components.datetime import DateTimeEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import DOMAIN
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -46,7 +47,7 @@ class ChargerDepartureAt(HomeEMSEntity, DateTimeEntity):
         try:
             self.runtime.update_charger(self.subentry_id, departure_at=value)
         except ValueError as err:
-            raise HomeAssistantError(str(err)) from err
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=str(err)) from err
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:

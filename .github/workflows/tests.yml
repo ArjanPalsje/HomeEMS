@@ -1,0 +1,33 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # brings the Home Assistant release it was made for, pytest and pytest-xdist
+      - run: pip install pytest-homeassistant-custom-component==0.13.375 pyflakes
+      - run: python -m pyflakes custom_components tests
+      - run: python -m pytest -n auto -q tests
+
+  cards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test test/*.test.js
+        working-directory: frontend_src
+        env:
+          TZ: Europe/Amsterdam

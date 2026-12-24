@@ -175,6 +175,15 @@ CHARGER_SENSORS: tuple[EMSSensorDescription, ...] = (
                          device_class=SensorDeviceClass.TIMESTAMP),
 )
 
+V2X_SENSORS: tuple[EMSSensorDescription, ...] = (
+    EMSSensorDescription(key="ev_given_power", value_fn=lambda rt, c: round(c.v2x.power_w),
+                         device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.WATT,
+                         state_class=SensorStateClass.MEASUREMENT, attrs_fn=lambda rt, c: c.v2x.info()),
+    EMSSensorDescription(key="ev_given_energy", value_fn=lambda rt, c: round(c.v2x.kwh_total, 2),
+                         device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+                         state_class=SensorStateClass.TOTAL_INCREASING),
+)
+
 APPLIANCE_SENSORS: tuple[EMSSensorDescription, ...] = (
     EMSSensorDescription(key="appliance_status", value_fn=lambda rt, a: a.status,
                          device_class=SensorDeviceClass.ENUM, options=JOB_STATES,
@@ -260,7 +269,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         async_add_entities([EMSSensor(rt, d, b, b.subentry_id, b.name, "Battery") for d in BATTERY_SENSORS],
                            config_subentry_id=b.subentry_id)
     for c in rt.chargers.values():
-        async_add_entities([EMSSensor(rt, d, c, c.subentry_id, c.name, "EV charger") for d in CHARGER_SENSORS],
+        async_add_entities([EMSSensor(rt, d, c, c.subentry_id, c.name, "EV charger")
+                            for d in (*CHARGER_SENSORS, *(V2X_SENSORS if c.v2x is not None else ()))],
                            config_subentry_id=c.subentry_id)
     for a in rt.appliances.values():
         async_add_entities([EMSSensor(rt, d, a, a.subentry_id, a.name, "Appliance") for d in APPLIANCE_SENSORS],

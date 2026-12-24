@@ -18,11 +18,16 @@ const ReportOut = (() => {
       parts.push(L('{p}% of the energy was timed by measurements (the meter or the charging power); {k} kWh was spread over meter gaps without them', { p: Engine.round(t.measured_coverage * 100, 1), k: Engine.round(t.kwh_estimated ?? t.kwh_interpolated, 3) }));
     return parts.length ? L('Coverage: ') + parts.join('; ') + '.' : '';
   }
+  // the sign of a currency in the texts and formats
+  const sign = c => (!c || c === 'EUR' ? '€' : { USD: '$', GBP: '£', JPY: '¥', INR: '₹' }[c] || c);
+  // texts are written with €: another currency takes its place
+  const inCurrency = (L, c) => (sign(c) === '€' ? L : (k, v) => String(L(k, v)).replace(/€ ?/g, sign(c).length > 1 ? sign(c) + ' ' : sign(c)).replace(/ (?=[/)])/g, ''));
+  const unit = c => inCurrency(() => '€/kWh', c)();
   function fmt(ctx) {
     const loc = ctx.locale || 'en', tz = ctx.tz;
     const nf = (d) => new Intl.NumberFormat(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
     const n2 = nf(2), n3 = nf(3), n4 = nf(4), n1 = nf(1);
-    const cur = ctx.currency === 'EUR' || !ctx.currency ? '€' : ctx.currency + ' ';
+    const cur = sign(ctx.currency).length > 1 ? sign(ctx.currency) + ' ' : sign(ctx.currency);
     const dDate = new Intl.DateTimeFormat(loc, { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric' });
     const dTime = new Intl.DateTimeFormat(loc, { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     return {
@@ -86,11 +91,11 @@ const ReportOut = (() => {
 
   /* ================================================================ PDF */
   function pdf(report, ctx) {
-    const F = fmt(ctx), L = I18n.make(ctx.lang);
+    const F = fmt(ctx), L = inCurrency(I18n.make(ctx.lang), ctx.currency);
     const info = ctx.info || {}, opt = ctx.options || {};
     const variable = isVariable(report);
     const TITLE = L('EV CHARGING REIMBURSEMENT REPORT');
-    const doc = new PdfDoc({ title: L('EV Charging Reimbursement Report') + ' ' + (info.report_number || ''), author: info.employee || '' });
+    const doc = new PdfDoc({ title: L('EV Charging Reimbursement Report') + ' ' + (info.report_number || ''), author: info.employee || '', currency: sign(ctx.currency) });
     const M = 40, W = doc.W - 2 * M, BOTTOM = doc.H - 54;
     let y = 0;
     const sessions = report.sessions.filter(s => !s.excluded);
@@ -392,7 +397,7 @@ const ReportOut = (() => {
 
   /* =============================================================== XLSX */
   function xlsx(report, ctx) {
-    const F = fmt(ctx), L = I18n.make(ctx.lang);
+    const F = fmt(ctx), L = inCurrency(I18n.make(ctx.lang), ctx.currency);
     const info = ctx.info || {}, opt = ctx.options || {};
     const sessions = report.sessions.filter(s => !s.excluded);
     const withTags = sessions.some(s => s.tags && s.tags.length);   // a report per car: the tag of each session
@@ -483,8 +488,8 @@ const ReportOut = (() => {
     ];
     const infoSheet = { name: L('Report Information'), columns: [{ width: 34 }, { width: 110 }], kv: true, title: L('Report information'), rows: infoRows.concat([kv('', '')], notes.map(n => { const r = [n[0].toUpperCase(), n[1]]; r.__styles = ['bold', 'wrap']; return r; })) };
     sheets.push(infoSheet);
-    return XlsxDoc.build(sheets, ctx.tz, { title: L('EV Charging Report') + ' ' + (info.period_label || ''), author: info.employee || '' });
+    return XlsxDoc.build(sheets, ctx.tz, { title: L('EV Charging Report') + ' ' + (info.period_label || ''), author: info.employee || '', currency: sign(ctx.currency) });
   }
 
-  return { pdf, xlsx, fmt, tariffText, coverageText };
+  return { inCurrency, unit, pdf, xlsx, fmt, tariffText, coverageText };
 })();

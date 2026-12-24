@@ -82,7 +82,7 @@ async function settle(card) {
 }
 async function makeCard(config, hassOpts) {
   const card = new Card();
-  card.setConfig(Object.assign({ type: 'custom:homeems-ev-report-card' }, config));
+  card.setConfig(Object.assign({ type: 'custom:homeems-ev-report-card' }, { open: true }, config));
   const hass = fakeHass(hassOpts);
   card.hass = hass;
   await settle(card);

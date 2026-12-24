@@ -12,6 +12,7 @@ class GridConnection:
     voltage: float = 230.0
     safety_margin_a: float = 1.0
     export_limit_w: float | None = None
+    import_limit_w: float | None = None  # chosen below what the fuse allows (a tariff on the highest peak)
 
     @property
     def limit_a(self) -> float:
@@ -20,12 +21,22 @@ class GridConnection:
 
     @property
     def max_import_w(self) -> float:
-        """Allowed power over all phases (assuming a balanced load)."""
+        """Allowed power over all phases (assuming a balanced load), or the chosen limit when lower."""
+        return min(self.fuse_w, self.import_limit_w) if self.import_limit_w else self.fuse_w
+
+    @property
+    def fuse_w(self) -> float:
         return self.phases * self.voltage * self.limit_a
+
+    def import_room_w(self, grid_w: float | None) -> float:
+        """What may still be taken before the chosen import limit (no limit: endless; the fuse is per phase)."""
+        if not self.import_limit_w:
+            return float("inf")
+        return self.import_limit_w - (grid_w or 0.0)
 
     @property
     def max_export_w(self) -> float:
-        limit = self.max_import_w
+        limit = self.fuse_w
         if self.export_limit_w is not None:
             limit = min(limit, self.export_limit_w)
         return limit

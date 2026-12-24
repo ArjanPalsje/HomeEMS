@@ -6,6 +6,7 @@ integration's domain. Each role lists patterns, tried in order:
 
 * ``key``: the entity registry ``translation_key`` (stable across languages);
 * ``_suffix`` / ``-suffix``: the end of the entity id or the unique id;
+* ``.suffix``: the end of the unique id only (ids built with dots);
 * ``~part``: a part anywhere in the unique id (for ids with the serial at the end);
 * either may start with ``platform:`` (``number:``, ``select:``, ...) to only
   look at entities of that platform.
@@ -23,11 +24,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .adapters import as_float
 from .const import (
     ACTUATOR_BUTTON, CONF_ACTUATOR, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CAPACITY_ENTITY,
     CONF_CHARGE_POWER, CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES,
     CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
     CONF_DISCHARGE_POWER, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_ENABLE_ENTITY, CONF_MAX_SOC_ENTITY, CONF_MIN_SOC_ENTITY,
+    CONF_EV_SOC_ENTITY, CONF_PAUSE_BY_CURRENT, CONF_V2X_POWER,
     CONF_MODE_ENTITY, CONF_MODE_OPTION, CONF_PROFILE_SHAPE, CONF_READY_ENTITY, CONF_READY_STATES, CONF_RUNNING_STATES,
     CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SOC_ENTITY, CONF_STALL_OPTION, CONF_START_ENTITY,
     CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONTROL_DIRECTION, CONTROL_SIGNED, PRESET_ANKER, PRESET_GOE, PRESET_MARSTEK,
@@ -129,17 +132,24 @@ _MAPS: dict[str, dict[str, tuple[str, ...]]] = {
         CONF_CHARGER_POWER: ("sensor:_power_total",),
         CONF_CHARGER_ENERGY: ("sensor:energy_session",),
     },
+    # OCPP (lbbrhzn/ocpp), checked against its source (0.11): unique ids like sensor "ocpp.<id>[.conn1].<metric>.sensor"
+    # and number/switch "number.ocpp.<id>[.conn1].<key>"; no translation keys
     PRESET_OCPP: {
-        CONF_CURRENT_ENTITY: ("number:_maximum_current",),
-        CONF_ENABLE_ENTITY: ("switch:_charge_control",),
-        CONF_CONNECTED_ENTITY: ("sensor:_status_connector",),
-        CONF_CHARGER_POWER: ("sensor:_power_active_import",),
-        CONF_CHARGER_ENERGY: ("sensor:_energy_session", "sensor:_energy_active_import_register"),
+        CONF_CURRENT_ENTITY: ("number:.maximum_current", "number:_maximum_current"),
+        CONF_ENABLE_ENTITY: ("switch:.charge_control", "switch:_charge_control"),
+        CONF_CONNECTED_ENTITY: ("sensor:.status_connector.sensor", "sensor:_status_connector"),
+        CONF_CHARGER_POWER: ("sensor:.power_active_import.sensor", "sensor:_power_active_import"),
+        CONF_CHARGER_ENERGY: ("sensor:.energy_active_import_register.sensor", "sensor:.energy_session.sensor",
+                              "sensor:_energy_active_import_register", "sensor:_energy_session"),
+        # only when the charger reports it (see _ocpp)
+        CONF_EV_SOC_ENTITY: ("sensor:.soc.sensor",),
+        CONF_V2X_POWER: ("sensor:.power_active_export.sensor",),
     },
 }
 
 # solar inverters: the solar power now (PV, not the battery) and, where there is one, a limit on the output.
-# Checked against the integrations' source; an export limit (GoodWe) is not offered: it works differently.
+# Checked against the integrations' source. GoodWe's number limits what goes to the grid, not the panels themselves: it
+# only works with its switch on, and at a limit of 0 the panels still feed the house.
 _SOLAR_MAPS: dict[str, dict[str, tuple[str, ...]]] = {
     PRESET_GOODWE: {CONF_SOLAR_POWER: ("sensor:~goodwe-ppv-", "sensor:_ppv", "sensor:-ppv"),
                     CONF_PV_LIMIT_ENTITY: ("number:~goodwe-grid_export_limit-",),
@@ -208,7 +218,10 @@ _FIXED: dict[str, dict[str, Any]] = {
     },
     PRESET_ZAPTEC: {CONF_CONNECTED_STATES: ["connected_requesting", "connected_charging", "connected_finished"]},
     PRESET_PEBLAR: {CONF_CONNECTED_STATES: ["suspended", "charging"]},
-    PRESET_OCPP: {CONF_CONNECTED_STATES: ["Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing"]},
+    PRESET_OCPP: {
+        CONF_CONNECTED_STATES: ["Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing"],
+        CONF_PAUSE_BY_CURRENT: True,
+    },
 }
 
 
@@ -218,8 +231,10 @@ def _matches(entry: er.RegistryEntry, pattern: str) -> bool:
         return False
     if key[:1] == "~":
         return key[1:].lower() in (entry.unique_id or "").lower()
+    if key[:1] == ".":
+        return (entry.unique_id or "").lower().endswith(key.lower())
     if key[:1] in ("_", "-"):
-        return entry.entity_id.endswith(key) or (entry.unique_id or "").lower().endswith(key)
+        return entry.entity_id.endswith(key.lower()) or (entry.unique_id or "").lower().endswith(key.lower())
     return entry.translation_key == key
 
 
@@ -236,6 +251,33 @@ def _entries(hass: HomeAssistant, device_id: str) -> list[er.RegistryEntry]:
         others += [e for e in er.async_entries_for_config_entry(registry, entry_id)
                    if e.device_id != device_id and e not in others]
     return [e for e in own if not e.disabled_by] + [e for e in own if e.disabled_by] + others
+
+
+def _ocpp(hass: HomeAssistant, entries: list[er.RegistryEntry], device_id: str, out: dict[str, Any]) -> None:
+    """OCPP: only what this charger really reports (the integration makes a sensor of every measurand), the current per
+    connector on a charger with several where it can be set without a session."""
+
+    def silent(entity: str | None) -> bool:
+        st = hass.states.get(entity or "")
+        return st is None or st.state in ("unknown", "unavailable")
+
+    for key in (CONF_EV_SOC_ENTITY, CONF_V2X_POWER):
+        if key in out and silent(out[key]):
+            del out[key]
+    # a meter that has a value goes before one that has none
+    if silent(out.get(CONF_CHARGER_ENERGY)):
+        for pattern in _MAPS[PRESET_OCPP][CONF_CHARGER_ENERGY]:
+            hit = next((e for e in entries if e.device_id == device_id and _matches(e, pattern) and not silent(e.entity_id)), None)
+            if hit is not None:
+                out[CONF_CHARGER_ENERGY] = hit.entity_id
+                break
+    # "Maximum Current" is of the whole charger; the connector's own limit only exists during a session, unless the
+    # charger is set up in OCPP with a default profile per connector
+    own = next((e for e in entries if e.device_id == device_id and _matches(e, "number:.session_current_limit")), None)
+    if own is not None and ".conn" in (own.unique_id or ""):
+        st = hass.states.get(own.entity_id)
+        if st is not None and st.attributes.get("profile_purpose") == "TxDefaultProfile":
+            out[CONF_CURRENT_ENTITY] = own.entity_id
 
 
 def suggestions(hass: HomeAssistant, preset: str, device_id: str | None, kind: str | None = None) -> dict[str, Any]:
@@ -255,12 +297,25 @@ def suggestions(hass: HomeAssistant, preset: str, device_id: str | None, kind: s
             if hit is not None:
                 out[conf_key] = hit.entity_id
                 break
+    if preset == PRESET_OCPP and kind is None:
+        _ocpp(hass, entries, device_id, out)
     # derived settings: the setpoint's own maximum
-    for entity, key in ((out.get(CONF_SETPOINT_ENTITY), "max_charge_w"),
-                        (out.get(CONF_DISCHARGE_SETPOINT_ENTITY) or out.get(CONF_SETPOINT_ENTITY), "max_discharge_w")):
+    signed = out.get(CONF_CONTROL_TYPE) == CONTROL_SIGNED
+    for entity, key, discharge in (
+            (out.get(CONF_SETPOINT_ENTITY), "max_charge_w", False),
+            (out.get(CONF_DISCHARGE_SETPOINT_ENTITY) or out.get(CONF_SETPOINT_ENTITY), "max_discharge_w", True)):
         state = hass.states.get(entity) if entity else None
-        if state is not None and state.attributes.get("max"):
-            out.setdefault(key, float(state.attributes["max"]))
+        if state is None:
+            continue
+        # one signed number: each direction has its own side of zero (the other way round when inverted)
+        low_side = signed and discharge != bool(out.get(CONF_SETPOINT_INVERT))
+        edge = as_float(state.attributes.get("min" if low_side else "max"))
+        if edge is None:
+            continue
+        unit = str(state.attributes.get("unit_of_measurement") or "").strip().lower()
+        watts = (-edge if low_side else edge) * (1000.0 if unit == "kw" else 1.0)
+        if watts > 0:
+            out.setdefault(key, float(round(watts)))
     goe_enable = out.get(CONF_ENABLE_ENTITY) if preset == PRESET_GOE else None
     if goe_enable:
         state = hass.states.get(goe_enable)

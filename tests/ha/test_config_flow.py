@@ -203,7 +203,7 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
     sub = next(s for s in entry.subentries.values() if s.subentry_type == "ev_charger")
     assert sub.title == "Driveway" and sub.data["charger_phase"] == 2 and sub.data["preset"] == "generic"
 
-    # battery: first one is allowed, second aborts
+    # batteries: as many as there are, each with its own setting to control
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "battery"), context={"source": "user"})
     assert result["step_id"] == "user"
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
@@ -224,7 +224,16 @@ async def test_subentry_charger_and_single_battery(recorder_mock, hass: HomeAssi
     assert bsub.data["grid_guard"] is True and bsub.data["grid_guard_a"] == 27 and bsub.data["battery_phase"] == 2
     assert bsub.data["battery_charges_car"] is True  # asked because a charger is set up
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "battery"), context={"source": "user"})
-    assert result["type"] is FlowResultType.ABORT and result["reason"] == "battery_exists"
+    assert result["step_id"] == "user"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
+    same = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, battery))
+    assert "actuator_in_use" in same["errors"].values()
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(
+            same["flow_id"], _nested(same, {**battery, "name": "Second", "setpoint_entity": "number.bat2_setpoint",
+                                            "soc_entity": "sensor.bat2_soc"}))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert sum(s.subentry_type == "battery" for s in entry.subentries.values()) == 2
 
 
 async def test_single_phase_needs_no_phase_choice(recorder_mock, hass: HomeAssistant) -> None:
@@ -408,7 +417,8 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
     assert result["step_id"] == "details"
     keys = {str(k): k for k in result["data_schema"].schema}
     assert "vehicle_charger" not in keys  # one charger: nothing to choose
-    assert keys["vehicle_tag_entity"].default() == "select.goe_123_trx" and keys["vehicle_tag"].default() == ["2"]
+    assert keys["vehicle_tag_entity"].description["suggested_value"] == "select.goe_123_trx"
+    assert keys["vehicle_tag"].description["suggested_value"] == ["2"]
     bad = await hass.config_entries.subentries.async_configure(result["flow_id"], {
         "name": "Leaf", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": [" "], "ev_capacity_kwh": 40,
         "ev_charge_efficiency": 0.9})
@@ -430,7 +440,7 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
         result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
             "name": "Driveway", "current_entity": "number.c", "charger_phases": "1", "min_current_a": 6, "max_current_a": 16,
             "car": {"default_target_soc": 80, "default_departure": "07:00"},
-            "trips": {}, "switching": {}, "control": {}})
+            "trips": {}, "switching": {}, "phase_switch": {}, "v2x": {}, "control": {}})
     assert result["type"] == "abort", result
     assert entry.subentries[charger.subentry_id].data["ev_capacity_kwh"] == 77
 
@@ -483,3 +493,42 @@ async def test_energy_source_needs_its_meter(recorder_mock, hass: HomeAssistant)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     sub = next(s for s in entry.subentries.values() if s.subentry_type == "appliance")
     assert sub.data["energy_source"] == "counter"
+
+
+async def test_subentry_profile(recorder_mock, hass: HomeAssistant) -> None:
+    """A profile: its kind fills in the start, an empty field changes nothing."""
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 1})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init((entry.entry_id, "profile"), context={"source": "user"})
+    assert result["step_id"] == "user"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"profile_kind": "outage"})
+    keys = {str(k): k for k in result["data_schema"].schema}
+    assert keys["profile_battery_mode"].description["suggested_value"] == "charge" and "devices" not in keys
+    with _no_setup():
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
+            "name": "Storm", "profile_battery_mode": "charge", "profile_reserve_soc": 90, "profile_no_v2x": True,
+            "trigger": {"profile_trigger": "binary_sensor.storm"}})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    data = next(iter(entry.subentries.values())).data
+    assert data["profile_kind"] == "outage" and data["profile_trigger"] == "binary_sensor.storm" and "profile_ev_mode" not in data
+
+
+async def test_subentry_charger_phases_and_giving_back(recorder_mock, hass: HomeAssistant) -> None:
+    """What switching phases and giving power back need is asked for."""
+    entry = MockConfigEntry(domain=DOMAIN, title="EMS", options={"grid_power_entity": "sensor.grid_power", "phases": 3})
+    entry.add_to_hass(hass)
+
+    async def errors(phases="3", **kw):
+        result = await hass.config_entries.subentries.async_init((entry.entry_id, "ev_charger"), context={"source": "user"})
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"preset": "generic"})
+        data = {"name": "Driveway", "current_entity": "number.c", "charger_phases": phases, "min_current_a": 6, "max_current_a": 16, **kw}
+        with _no_setup():
+            result = await hass.config_entries.subentries.async_configure(result["flow_id"], _nested(result, data))
+        return result.get("errors")
+
+    assert await errors("1", phase_switch_entity="switch.p") == {"charger_phases": "phase_needs_three"}
+    assert await errors(phase_switch_entity="select.p") == {"base": "phase_options_required"}
+    assert await errors(v2x_mode="home") == {"base": "v2x_setpoint_required"}
+    assert await errors(v2x_mode="home", v2x_setpoint_entity="number.g") == {"charger_power_entity": "v2x_power_required"}
+    assert not await errors(v2x_mode="home", v2x_setpoint_entity="number.g", charger_power_entity="sensor.p",
+                            phase_switch_entity="select.p", phase_option_one="1", phase_option_many="3")

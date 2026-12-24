@@ -7,6 +7,8 @@ from the top left of the page.
 
 from __future__ import annotations
 
+import unicodedata
+
 A4 = (595.28, 841.89)
 
 # advance widths (1/1000 em) of the characters 32..126
@@ -22,7 +24,41 @@ _BOLD = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 2
          333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584]
 
 
+# letters outside the encoding of the standard fonts, written with letters that are in it
+_LATIN = dict(zip("ŁłĐđĦħıĸŁłŊŋŦŧ", "LlDdHhikLlNnTt"))
+_CYR = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґ",
+                ["a", "b", "v", "g", "d", "e", "yo", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t",
+                 "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya", "i", "yi", "ye", "g"]))
+_GREEK = dict(zip("αβγδεζηθικλμνξοπρσςτυφχψω",
+                  ["a", "v", "g", "d", "e", "z", "i", "th", "i", "k", "l", "m", "n", "x", "o", "p", "r", "s", "s", "t",
+                   "y", "f", "ch", "ps", "o"]))
+
+
+def printable(s: str) -> str:
+    """The text with only characters the standard fonts have: a letter from another alphabet as it is commonly
+    written in Latin letters, an accent the fonts do not know left out."""
+    out = []
+    for ch in s:
+        try:
+            ch.encode("cp1252")
+            out.append(ch)
+            continue
+        except UnicodeEncodeError:
+            pass
+        for part in (ch, unicodedata.normalize("NFKD", ch)[:1]):
+            low = part.lower()
+            got = _LATIN.get(part) or _CYR.get(low, _GREEK.get(low))
+            if got is not None:
+                out.append(got.capitalize() if part != low and part not in _LATIN else got)
+                break
+        else:
+            plain = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+            out.append(plain.encode("cp1252", errors="replace").decode("cp1252"))
+    return "".join(out)
+
+
 def text_width(s: str, size: float, bold: bool = False) -> float:
+    s = printable(s)
     table = _BOLD if bold else _HELV
     w = 0
     for ch in s:
@@ -40,7 +76,7 @@ def _rgb(c) -> str:
 
 def _esc(s: str) -> str:
     out = []
-    for b in s.encode("cp1252", errors="replace"):
+    for b in printable(s).encode("cp1252", errors="replace"):
         ch = chr(b)
         if ch in "\\()":
             out.append("\\" + ch)

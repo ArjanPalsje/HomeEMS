@@ -35,7 +35,17 @@ from .timeline import average_over
 
 Block = tuple[float, float, float]
 
-COMBINE_METHODS = ["mean", "median", "min", "max", "first", "best"]
+COMBINE_METHODS = ["mean", "median", "min", "max", "first", "best", "sum"]
+
+
+def _usual_gap(times: list[float], default: float) -> float:
+    """The most common distance between two rows (the longest of equally common ones). Not the shortest: Forecast.Solar
+    begins a day at sunrise, so one short row must not make every hour short."""
+    count: dict[float, int] = {}
+    for a, b in zip(times, times[1:]):
+        if b > a:
+            count[b - a] = count.get(b - a, 0) + 1
+    return max(count, key=lambda g: (count[g], g)) if count else default
 
 
 def _period_map_to_blocks(data: Mapping[str, Any], as_energy: bool) -> list[Block]:
@@ -51,8 +61,7 @@ def _period_map_to_blocks(data: Mapping[str, Any], as_energy: bool) -> list[Bloc
     rows.sort()
     if not rows:
         return []
-    gaps = [b[0] - a[0] for a, b in zip(rows, rows[1:]) if b[0] > a[0]]
-    typical = min(gaps) if gaps else 3600.0
+    typical = _usual_gap([t for t, _v in rows], 3600.0)
     out = []
     for i, (t, v) in enumerate(rows):
         end = rows[i + 1][0] if i + 1 < len(rows) and rows[i + 1][0] - t <= typical * 1.01 else t + typical
@@ -96,9 +105,9 @@ def _blocks_from_points(points: Mapping[float, float]) -> list[Block]:
     items = sorted(points.items())
     if not items:
         return []
-    gaps = [b[0] - a[0] for a, b in zip(items, items[1:]) if b[0] > a[0]]
-    typical = min(gaps) if gaps else 1800.0
-    return [(t, t + typical, max(0.0, v)) for t, v in items]
+    typical = _usual_gap([t for t, _v in items], 1800.0)
+    ends = [min(t + typical, nxt) for (t, _v), (nxt, _w) in zip(items, items[1:])] + [items[-1][0] + typical]
+    return [(t, end, max(0.0, v)) for (t, v), end in zip(items, ends)]
 
 
 @dataclass
@@ -117,7 +126,7 @@ class SolarForecast:
 
     def drop_empty(self, start: float, end: float, share: float = 0.03, min_kwh: float = 0.5) -> list[str]:
         """Leave out a source that forecasts (almost) nothing in [start, end) while another one expects sun."""
-        if len(self.sources) < 2:
+        if len(self.sources) < 2 or self.method == "sum":  # a roof each: a small one is not an empty one
             return []
         totals = [sum(max(0.0, min(b, end) - max(a, start)) * w for a, b, w in src) / 3_600_000 for src in self.sources]
         top = max(totals)
@@ -158,6 +167,8 @@ class SolarForecast:
             out = max(values)
         elif self.method == "first":
             out = values[0]
+        elif self.method == "sum":  # every source is another part of the panels
+            out = sum(values)
         else:
             out = sum(values) / len(values)
         k = self.correction((start + end) / 2) if self.correction else 1.0

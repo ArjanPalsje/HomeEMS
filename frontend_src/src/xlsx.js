@@ -60,16 +60,16 @@ const XlsxDoc = (() => {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${pane}<sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${rows.join('')}</sheetData>${filter}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   }
 
-  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  const stylesXml = cur => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="7">
-<numFmt numFmtId="164" formatCode="&quot;€&quot;\\ #,##0.00;[Red]&quot;€&quot;\\ -#,##0.00"/>
+<numFmt numFmtId="164" formatCode="&quot;${esc(cur)}&quot;\\ #,##0.00;[Red]&quot;${esc(cur)}&quot;\\ -#,##0.00"/>
 <numFmt numFmtId="165" formatCode="#,##0.000"/>
-<numFmt numFmtId="166" formatCode="&quot;€&quot;\\ #,##0.00000"/>
+<numFmt numFmtId="166" formatCode="&quot;${esc(cur)}&quot;\\ #,##0.00000"/>
 <numFmt numFmtId="167" formatCode="dd-mm-yyyy hh:mm"/>
 <numFmt numFmtId="168" formatCode="dd-mm-yyyy"/>
 <numFmt numFmtId="169" formatCode="hh:mm"/>
-<numFmt numFmtId="170" formatCode="&quot;€&quot;\\ #,##0.000"/>
+<numFmt numFmtId="170" formatCode="&quot;${esc(cur)}&quot;\\ #,##0.000"/>
 </numFmts>
 <fonts count="3"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="14"/><color rgb="FF0F3D57"/><name val="Calibri"/><family val="2"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F3D57"/><bgColor indexed="64"/></patternFill></fill></fills>
@@ -146,7 +146,7 @@ const XlsxDoc = (() => {
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${sheets.map((s, i) => s.__filterRef ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${s.__filterRef}</definedName>` : '').join('')}</definedNames></workbook>` },
       { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
-      { name: 'xl/styles.xml', data: stylesXml },
+      { name: 'xl/styles.xml', data: stylesXml((meta && meta.currency) || '€') },
     ];
     sheets.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s, tz) }));
     return zip(files);

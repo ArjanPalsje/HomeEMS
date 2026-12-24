@@ -161,7 +161,8 @@ def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: f
         plan.power_w = [spec.power_w * spec.boost_duty if lv == LEVEL_BOOST else 0.0 for lv in plan.levels]
         return plan
     # daily running time (switched loads, boilers on a switch)
-    slot_s = slots[0].end - slots[0].start
+    # the usual slot length: the first slot is only what is left of the running quarter
+    slot_s = max(s.end - s.start for s in slots)
     block_n = max(1, math.ceil(spec.min_block_s / slot_s)) if spec.min_block_s > 0 else 1
     chosen: set[int] = set()
     if spec.daily_s > 0 and spec.ready_by is not None:

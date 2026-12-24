@@ -27,7 +27,8 @@ MIN_DAYS = 5  # a forecast only with at least this many days of prices
 DAYTYPE_PRIOR = 2.0  # a kind of day (Saturday, Sunday) seen on few days leans on all days: as if this many days of those
 ANCHOR_HOURS = 2  # the forecast starts from the last known hours ...
 ANCHOR_FADE_H = 4.0  # ... and their difference with the pattern halves every this many hours
-ERRORS_KEEP = 400
+ERRORS_KEEP = 1200
+HORIZONS = (("24h", 0, 24), ("48h", 24, 48), ("72h", 48, 1e9))  # hours ahead a forecast is scored for
 
 Local = Callable[[float], tuple[int, int]]  # ts -> (weekday 0..6, local hour 0..23)
 Block = tuple[float, float, float]
@@ -43,7 +44,9 @@ class PriceForecaster:
     def __init__(self) -> None:
         self.hours: dict[int, float] = {}  # hour start (epoch) -> price
         self.sun: dict[int, float] = {}  # hour start -> the panels' production (kWh), for the sun's effect
-        self.made: dict[int, tuple[float, float]] = {}  # hour start -> (made at, forecast) not yet scored
+        # hour start -> {horizon: (made at, forecast)} not yet scored: the first forecast of every horizon, so the
+        # error far ahead is known too (not only that of the last forecast before the price was published)
+        self.made: dict[int, dict[str, tuple[float, float]]] = {}
         self.errors: deque[tuple[float, float]] = deque(maxlen=ERRORS_KEEP)  # (hours ahead, |error|)
 
     # ------------------------------------------------------------- learning
@@ -66,9 +69,9 @@ class PriceForecaster:
                 continue  # only whole hours
             value = s / w
             self.hours[h] = value
-            made = self.made.pop(h, None)
-            if made is not None and made[0] < h:
-                self.errors.append((round((h - made[0]) / HOUR, 1), abs(made[1] - value)))
+            for at, v in (self.made.pop(h, None) or {}).values():
+                if at < h:
+                    self.errors.append((round((h - at) / HOUR, 1), abs(v - value)))
         self._prune(now)
 
     def seed(self, points: dict[int, float], now: float) -> None:
@@ -78,15 +81,19 @@ class PriceForecaster:
                 self.hours[h] = v
         self._prune(now)
 
-    def observe_sun(self, hour: int, kwh: float) -> None:
-        self.sun[int(hour)] = max(0.0, kwh)
+    def observe_sun(self, hour: int, kwh: float | None) -> None:
+        """The panels' production in an hour; None: not (yet) measured, which is not the same as no sun."""
+        if kwh is None:
+            self.sun.pop(int(hour), None)
+        else:
+            self.sun[int(hour)] = max(0.0, kwh)
 
     def _prune(self, now: float) -> None:
         cut = now - KEEP_DAYS * 86400
         for store in (self.hours, self.sun):
             for h in [h for h in store if h < cut]:
                 del store[h]
-        for h in [h for h, m in self.made.items() if h < now - 86400 or m[0] < cut]:
+        for h in [h for h in self.made if h < now - 86400]:
             del self.made[h]
 
     # ------------------------------------------------------------- the model
@@ -196,7 +203,8 @@ class PriceForecaster:
                     v += beta * (s / peak - usual[hr])
             out.append((max(start, t), min(end, t + HOUR), v))
             if t >= now + HOUR:
-                self.made[int(t)] = (now, v)  # scored once the real price is known
+                name = next(n for n, lo, hi in HORIZONS if lo <= (t - now) / HOUR < hi)
+                self.made.setdefault(int(t), {}).setdefault(name, (now, v))  # scored once the real price is known
             t += HOUR
         return out
 
@@ -228,7 +236,7 @@ class PriceForecaster:
     def mae_by_horizon(self) -> dict[str, dict]:
         """The error per how far ahead the forecast was made: up to 24 h, 24-48 h, 48 h and more."""
         out = {}
-        for name, lo, hi in (("24h", 0, 24), ("48h", 24, 48), ("72h", 48, 1e9)):
+        for name, lo, hi in HORIZONS:
             errs = [e for a, e in self.errors if lo <= a < hi]
             if errs:
                 out[name] = {"mae": round(sum(errs) / len(errs), 4), "n": len(errs)}
@@ -244,7 +252,7 @@ class PriceForecaster:
     def to_dict(self) -> dict:
         return {"hours": {str(h): round(v, 5) for h, v in self.hours.items()},
                 "sun": {str(h): round(v, 3) for h, v in self.sun.items()},
-                "made": {str(h): [m[0], round(m[1], 5)] for h, m in self.made.items()},
+                "made": {str(h): {n: [at, round(v, 5)] for n, (at, v) in m.items()} for h, m in self.made.items()},
                 "errors": [list(e) for e in self.errors]}
 
     def restore(self, data: dict | None) -> None:
@@ -257,7 +265,10 @@ class PriceForecaster:
                     continue
         for h, m in (data.get("made") or {}).items():
             try:
-                self.made[int(h)] = (float(m[0]), float(m[1]))
+                if isinstance(m, dict):
+                    self.made[int(h)] = {str(n): (float(x[0]), float(x[1])) for n, x in m.items()}
+                else:  # stored before the horizons were kept apart
+                    self.made[int(h)] = {"24h": (float(m[0]), float(m[1]))}
             except (TypeError, ValueError, IndexError):
                 continue
         for e in data.get("errors") or []:

@@ -91,6 +91,15 @@ def domain_of(entity_id: str) -> str:
     return entity_id.split(".", 1)[0]
 
 
+def set_value_call(entity_id: str, value: float) -> tuple[str, str, dict]:
+    """The action that sets a number: ``set_value``, or a script run with the variable ``value`` (for a device that
+    has no number but an action of its own: the script passes it on)."""
+    domain, name = entity_id.split(".", 1)
+    if domain == "script":
+        return "script", name, {"value": value}
+    return domain, "set_value", {"entity_id": entity_id, "value": value}
+
+
 SERVICE_TIMEOUT_S = 15.0
 
 

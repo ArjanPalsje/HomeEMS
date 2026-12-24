@@ -11,6 +11,7 @@
  *   custom:homeems-appliance-card one appliance (option device: name or id)
  *   custom:homeems-usage-card     kWh per device today / yesterday
  *   custom:homeems-price-heatmap-card  the price per hour: yesterday, today, tomorrow
+ *   custom:homeems-lite-card      light cards for wall panels: overview; also homeems-lite-power-card and homeems-lite-price-card
  *   homeems-panel                 the "HomeEMS" sidebar dashboard (tabs), registered by the integration
  * Data: websocket command "homeems/plan" (one call for everything).
  */
@@ -88,6 +89,8 @@ const I18N = {
     r_no_plan: 'No plan yet: keeping the grid at zero.', r_full: 'Battery is full.', r_manual_charge: 'Charging (manual mode).',
     r_hold: 'Holding (manual mode).', r_mode_off: 'Battery control is off.', r_soc_unknown: 'Battery charge unknown: standing by.',
     // charger reasons
+    // profiles, a car that gives power back, phases, several batteries
+    c_discharging: 'The car gives power back to the house: that pays now.', c_switching_phases: 'Switching between 1 and 3 phases: charging pauses for a moment.', prof_l: 'Profile', prof_normal: 'Normal', prof_t: 'Choose a profile: other settings for a while', car_auto: 'Detect', v2_l: 'Gives power back', v2_t: 'Power from the car', v2_now: 'Now {w}', v2_today: 'Today {k}, worth {m}', v2_plan: '{k} from {t}, saves about {m}', v2_none: 'Nothing planned: it does not pay', v2_min: 'Keeps at least {s} in the car', v2w_switched_off: 'Switched off.', v2w_profile: 'Not in this profile.', v2w_not_smart: 'Only in the mode Smart.', v2w_not_connected: 'No car connected.', v2w_paused: 'Charging is paused.', v2w_car_unknown: 'It is not known which car this is.', v2w_car_not_allowed: 'Not allowed for this car.', v2w_soc_unknown: 'The state of charge of the car is unknown.', v2w_charging_first: 'The car has to charge first.', v2w_blocked: 'Paused for half an hour.', v2w_min_soc: 'The car is at its minimum.', v2w_price_unknown: 'The price is unknown.', v2w_no_house_use: 'The house needs nothing now.', v2f_v2x_no_answer: 'The car gave no power when asked. Not tried again for half an hour.', v2f_v2x_charges: 'The car charged when asked for power. Not tried again for half an hour.', ph_l: 'Phases now', ph_auto: 'Switch phases automatically', ph_phase_no_pause: 'Switching phases failed: charging did not stop.', ph_phase_not_taken: 'Switching phases failed: the charger stayed as it was.', ph_phase_write_failed: 'Switching phases failed: the setting could not be changed.', st_giving: 'Gives power back', scr_giving: 'Gives power back', fl_giving: 'gives back', from_car: 'From the car', bats_t: 'Batteries', bat_off: 'not used', bat_away: 'no answer', bat_use: 'Use {n}', bat_reserve: 'The profile keeps {s} in the battery',
     c_not_connected: 'No car connected.', c_paused: 'Charging is paused. Resume to charge on in the chosen mode.', ev_pause: 'Pause charging', ev_paused_l: 'Paused', ev_pause_l: 'Pause', ev_resume: 'Resume charging', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', rt_title: 'Reaction test', rt_start: 'Start reaction test', rt_stop: 'Stop', rt_apply: 'Use {v} s as reaction time', rt_applied: 'Reaction time set to {v} s.', rt_about_battery: 'Sends the battery a fixed charge step, back to 0, a discharge step and back to 0, and measures on the fast meter how long it takes to follow. Takes 1–3 minutes.', rt_about_solar: 'Limits the inverter to half of what it produces now and then releases it, and measures on the fast meter how long it takes to follow. Needs at least 600 W of sun.', rt_about_charger: 'Raises the charging current a few amps from the minimum and lowers it again, and measures on the grid\'s fast meter how long the car takes to follow. A car must be charging.', rt_busy: 'Running: step {i} of {n} ({l})…', rt_step: 'Step', rt_change: 'Change', rt_dead: 'Dead time', rt_t90: 'To 90 %', rt_none: 'no reaction', rt_l_start: 'steady start', rt_l_charge: 'charge', rt_l_idle: 'back to 0', rt_l_discharge: 'discharge', rt_l_limit: 'limit', rt_l_release: 'release', rt_l_up: 'current up', rt_l_down: 'current down', rt_res_dead: 'Dead time (median)', rt_res_t90: 'Reaction time to 90 % (median)', rt_setting: 'Reaction time set now', rt_advice: 'Advised reaction time', rt_when: 'Measured {t}.', rt_end_failed: 'The test stopped: {r}', rt_end_stopped: 'The test was stopped.', rt_why_no_fast_meter: 'Only available with a fast meter: set one in the settings (battery: Battery power (fast meter); solar: Solar power (fast meter); charger: the grid\'s fast meter).', rt_why_no_pv_limit: 'Needs a limit entity (a number) for the inverter.', rt_why_no_pv_peak: 'Needs the inverter\'s peak power.', rt_why_shadow: 'Turn HomeEMS control on first (now in shadow mode).', rt_why_running: 'Another reaction test is running.', rt_why_mode_off: 'The battery is off.', rt_why_efficiency_test: 'An efficiency test is running.', rt_why_soc_unknown: 'The battery\'s state of charge is unknown.', rt_why_soc_edge: 'The battery is (nearly) empty or full.', rt_why_too_small: 'The battery\'s power is too small for the test.', rt_why_too_little_sun: 'Too little sun now (at least 600 W).', rt_why_not_connected: 'No car connected.', rt_why_no_room: 'Not enough room on the grid connection for the step.', rt_why_overload: 'The grid connection reached its limit.', rt_why_no_meter: 'The fast meter gave no values.', rt_why_no_result: 'No result to apply.', rt_why_stopped: 'stopped', rt_why_timeout: 'it took too long (the device stopped following).', rt_timed: 'Timed from the moment the setpoint was sent to the device.', rt_send: 'Sending took up to {v} s after the step began.', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
     c_full: 'Car is full.', c_solar: 'Charging with solar surplus.',
     c_target_reached: 'Target reached.', car_now: 'Car', dep_next: 'Next departure', st_ready: 'Ready', st_starting: 'Starting to charge', st_starting_s: 'Starting…', scr_starting: 'Starting to charge', starting_note: 'The charger is switched on; the car usually draws power within about {s} s.', starting_note0: 'The charger is switched on; the car starts drawing power in a moment.', scr_idle: 'Not plugged in', scr_charging: 'Charging', scr_charging_sub: 'Your car is charging at home.', scr_waiting: 'Plugged in', scr_paused: 'Paused', scr_done: 'Ready', scr_ring_idle: 'No car', soc_unknown_s: 'Unknown', prot_ev: 'Held at {a} A to protect the grid connection (wants {w} A)', prot_ev_up: 'goes up in {t}', prot_ev_room: 'goes up when the house uses less', prot_bat_charge: 'Charging at {a} instead of {w} to protect the grid connection; goes up as soon as there is room', prot_bat_guard: 'Discharging {w} extra to protect the grid connection', prot_bat_back: 'given back in about {t}', prot_bat_hold: 'as long as needed', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'State of charge', soc_enter: 'Enter', soc_change: 'Change', soc_manual: 'entered', soc_dlg_t: 'State of charge of {n}', soc_dlg_hint: 'What the car shows now. HomeEMS goes on from it with the energy charged, until the car is unplugged; after that the energy target counts again.', soc_save: 'Save', soc_cancel: 'Cancel', scr_target: 'target {v}', scr_est: 'estimated', scr_speed: 'Charging speed', scr_left: 'Time remaining', scr_cost: 'Cost this session', scr_plan_idle: 'Smart charging', scr_plan_from: 'Planned from {t}', scr_plan_now: 'Charging now', scr_plan_none: 'Nothing planned', scr_rate: 'Electricity price', not_connected_t: 'Not plugged in', plug_in_hint: 'Plug in a car to charge', soc_est_l: 'State of charge · estimated', connected_t: 'Plugged in', soc_unknown: 'State of charge unknown', ses_for: 'in {t}', ses_sun_l: 'Sun', ses_sun_kwh: '{v} kWh from the sun', ses_ready: 'Ready', ses_ready_now: 'Now', ses_today: 'today', ev_mode_t: 'Charging mode', pc_peak: 'up to {v}', dep_day_later: 'A day later', dep_date: 'Choose a date', dep_date_l: 'Departure on', dep_none: 'No departure', dep_at: 'Charged by {t}.', dep_none_l: 'No departure time: charges at the cheapest moments in the known prices.', sect_session: 'This session', ses_since: 'Connected', ses_kwh: 'Charged', ses_sun: '{v} from the sun', ses_cost: 'Cost', ses_avg: '{v}/kWh on average', dur_hm: '{h} h {m} min', dur_m: '{m} min', pc_soc: 'State of charge', pc_kwh: 'Charged (kWh)', pc_power: 'Charging power', pc_target: 'target {v}', pc_title: 'Plan: charging power and state of charge', pc_open: 'Click for details', pc_close: 'Close', fs_open: 'Full screen', pc_quarters: 'Per quarter', pc_col_time: 'Time', pc_col_cost: 'Cost', pc_charged: 'charged', pc_planned: 'planned', pc_none_q: 'Nothing charged or planned in this window.', car_unknown: 'Unknown (no tag recognised)', t_pfc: 'Price forecast', t_pfc_learn: 'learning ({d} of 5 days of prices)', t_pfc_v: 'off by ±{v} on average ({n} hours checked)', t_pfc_wait: 'up to {h} h ahead; its error is known once the real prices come', t_meter_grid: 'Grid meter', t_meter_solar: 'Solar meter', t_meter_battery: 'Battery meter', t_delay_v: 'lags {v} s (learned)', t_dev_v: 'fast meter {v}', t_house_m: 'House use computed with', t_house_fast: 'the fast meters (automatic)', t_house_combined: 'hybrid meters (automatic)', t_house_accurate: 'the calibrated meters (automatic)', nt_t: 'Notifications', nt_ev_connect: 'Plugged in', nt_ev_disconnect: 'Unplugged', nt_ev_power: 'Charging power adjusted', nt_none: 'No tag is linked to you yet.', nt_noperson: 'Your user is not a person in Home Assistant (Settings › People), so notifications cannot be set.', nt_nophone: 'No phone with the Home Assistant app found for you: notifications go to the Companion app of your device trackers.', nt_to: 'To: {p}', nt_tag: 'Tag {t}', nt_notags: 'No tags known yet: hold a card to the charger, or add a car with its tags.', nt_err: 'Saving failed: {e}', nt_hint: 'Switch on the tags you charge with ({p}), then choose what you want to hear. Only you see this.', nt_mytag: 'My tag', replan_b: 'Plan again', replan_busy: 'Planning…', busy_history: 'Reading the recent history', busy_plan: 'Making the plan', busy_left: 'about {t} left', busy_almost: 'almost ready', busy_wait: 'one moment', tag_l: 'Tag', tag_none: 'None (no card used)', tag_free: 'not linked to a car', tag_hint: 'Link this tag to a car: Settings › Devices & services › HomeEMS › add a car (a car can have several tags).', car_soc: 'State of charge {n}', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
@@ -215,6 +218,8 @@ const I18N = {
     r_zero_grid: 'Houdt het net op nul: laadt met overschot, levert aan het huis als dat nodig is.',
     r_no_plan: 'Nog geen planning: houdt het net op nul.', r_full: 'Accu is vol.', r_manual_charge: 'Laadt (handmatige modus).',
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
+    // profiles, a car that gives power back, phases, several batteries
+    c_discharging: 'De auto levert stroom terug aan het huis: dat loont nu.', c_switching_phases: 'Wisselt tussen 1 en 3 fasen: het laden pauzeert even.', prof_l: 'Profiel', prof_normal: 'Normaal', prof_t: 'Kies een profiel: tijdelijk andere instellingen', car_auto: 'Zelf herkennen', v2_l: 'Levert terug', v2_t: 'Stroom uit de auto', v2_now: 'Nu {w}', v2_today: 'Vandaag {k}, waard {m}', v2_plan: '{k} vanaf {t}, scheelt ongeveer {m}', v2_none: 'Niets gepland: het loont niet', v2_min: 'Houdt minstens {s} in de auto', v2w_switched_off: 'Uitgeschakeld.', v2w_profile: 'Niet in dit profiel.', v2w_not_smart: 'Alleen in de modus Slim.', v2w_not_connected: 'Geen auto aangesloten.', v2w_paused: 'Laden is gepauzeerd.', v2w_car_unknown: 'Onbekend welke auto dit is.', v2w_car_not_allowed: 'Niet toegestaan voor deze auto.', v2w_soc_unknown: 'De laadtoestand van de auto is onbekend.', v2w_charging_first: 'De auto moet eerst laden.', v2w_blocked: 'Een half uur gepauzeerd.', v2w_min_soc: 'De auto zit op zijn minimum.', v2w_price_unknown: 'De prijs is onbekend.', v2w_no_house_use: 'Het huis heeft nu niets nodig.', v2f_v2x_no_answer: 'De auto gaf geen stroom toen dat werd gevraagd. Een half uur niet opnieuw geprobeerd.', v2f_v2x_charges: 'De auto ging laden terwijl om stroom werd gevraagd. Een half uur niet opnieuw geprobeerd.', ph_l: 'Fasen nu', ph_auto: 'Automatisch fasen wisselen', ph_phase_no_pause: 'Fasen wisselen mislukt: het laden stopte niet.', ph_phase_not_taken: 'Fasen wisselen mislukt: de laadpaal bleef zoals hij was.', ph_phase_write_failed: 'Fasen wisselen mislukt: de instelling kon niet worden gewijzigd.', st_giving: 'Levert terug', scr_giving: 'Levert terug', fl_giving: 'levert terug', from_car: 'Uit de auto', bats_t: 'Batterijen', bat_off: 'niet gebruikt', bat_away: 'geen antwoord', bat_use: '{n} gebruiken', bat_reserve: 'Het profiel houdt {s} in de accu',
     c_not_connected: 'Geen auto aangesloten.', c_paused: 'Laden is gepauzeerd. Hervat om verder te laden in de gekozen modus.', ev_pause: 'Laden pauzeren', ev_paused_l: 'Gepauzeerd', ev_pause_l: 'Pauze', ev_resume: 'Laden hervatten', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', rt_title: 'Reactietest', rt_start: 'Reactietest starten', rt_stop: 'Stoppen', rt_apply: '{v} s als reactietijd gebruiken', rt_applied: 'Reactietijd ingesteld op {v} s.', rt_about_battery: 'Geeft de accu een vaste laadstap, terug naar 0, een ontlaadstap en terug naar 0, en meet op de snelle meter hoe lang het volgen duurt. Duurt 1–3 minuten.', rt_about_solar: 'Begrenst de omvormer tot de helft van wat hij nu levert en geeft hem daarna weer vrij, en meet op de snelle meter hoe lang het volgen duurt. Vraagt minstens 600 W zon.', rt_about_charger: 'Zet de laadstroom een paar ampère boven het minimum en weer terug, en meet op de snelle netmeter hoe lang de auto erover doet. Er moet een auto laden.', rt_busy: 'Bezig: stap {i} van {n} ({l})…', rt_step: 'Stap', rt_change: 'Verandering', rt_dead: 'Dode tijd', rt_t90: 'Tot 90 %', rt_none: 'geen reactie', rt_l_start: 'rustige start', rt_l_charge: 'laden', rt_l_idle: 'terug naar 0', rt_l_discharge: 'ontladen', rt_l_limit: 'begrenzen', rt_l_release: 'vrijgeven', rt_l_up: 'stroom omhoog', rt_l_down: 'stroom omlaag', rt_res_dead: 'Dode tijd (mediaan)', rt_res_t90: 'Reactietijd tot 90 % (mediaan)', rt_setting: 'Ingestelde reactietijd', rt_advice: 'Geadviseerde reactietijd', rt_when: 'Gemeten {t}.', rt_end_failed: 'De test is gestopt: {r}', rt_end_stopped: 'De test is gestopt.', rt_why_no_fast_meter: 'Alleen beschikbaar met een snelle meter: stel er een in bij de instellingen (accu: Accuvermogen (snelle meter); zon: Zonnevermogen (snelle meter); laadpaal: de snelle netmeter).', rt_why_no_pv_limit: 'Vraagt een begrenzingsentiteit (een getal) voor de omvormer.', rt_why_no_pv_peak: 'Vraagt het piekvermogen van de omvormer.', rt_why_shadow: 'Zet eerst de HomeEMS-sturing aan (nu schaduwmodus).', rt_why_running: 'Er loopt al een andere reactietest.', rt_why_mode_off: 'De accu staat uit.', rt_why_efficiency_test: 'Er loopt een rendementstest.', rt_why_soc_unknown: 'De laadtoestand van de accu is onbekend.', rt_why_soc_edge: 'De accu is (bijna) leeg of vol.', rt_why_too_small: 'Het vermogen van de accu is te klein voor de test.', rt_why_too_little_sun: 'Nu te weinig zon (minstens 600 W).', rt_why_not_connected: 'Geen auto aangesloten.', rt_why_no_room: 'Te weinig ruimte op de netaansluiting voor de stap.', rt_why_overload: 'De netaansluiting bereikte zijn grens.', rt_why_no_meter: 'De snelle meter gaf geen waarden.', rt_why_no_result: 'Geen resultaat om toe te passen.', rt_why_stopped: 'gestopt', rt_why_timeout: 'het duurde te lang (het apparaat volgde niet meer).', rt_timed: 'Gemeten vanaf het moment dat het setpoint naar het apparaat is verzonden.', rt_send: 'Het verzenden duurde tot {v} s na het begin van de stap.', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
     c_full: 'Auto is vol.', c_solar: 'Laadt met zonne-overschot.',
     c_target_reached: 'Doel bereikt.', car_now: 'Auto', dep_next: 'Eerstvolgende', st_ready: 'Klaar', st_starting: 'Laden wordt gestart', st_starting_s: 'Starten…', scr_starting: 'Laden wordt gestart', starting_note: 'De laadpaal staat aan; de auto begint meestal binnen zo’n {s} s met laden.', starting_note0: 'De laadpaal staat aan; de auto begint zo met laden.', scr_idle: 'Niet aangesloten', scr_charging: 'Laden', scr_charging_sub: 'Je auto laadt thuis.', scr_waiting: 'Aangesloten', scr_paused: 'Gepauzeerd', scr_done: 'Klaar', scr_ring_idle: 'Geen auto', soc_unknown_s: 'Onbekend', prot_ev: 'Begrensd op {a} A om de aansluiting te beschermen (wil {w} A)', prot_ev_up: 'schaalt op over {t}', prot_ev_room: 'schaalt op wanneer het huisverbruik vermindert', prot_bat_charge: 'Laadt met {a} i.p.v. {w} om de aansluiting te beschermen; schaalt op zodra er ruimte is', prot_bat_guard: 'Ontlaadt {w} extra om de aansluiting te beschermen', prot_bat_back: 'teruggegeven over ca. {t}', prot_bat_hold: 'zolang het nodig is', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'Laadtoestand', soc_enter: 'Invullen', soc_change: 'Wijzigen', soc_manual: 'ingevuld', soc_dlg_t: 'Laadtoestand van {n}', soc_dlg_hint: 'Wat de auto nu aangeeft. HomeEMS rekent hiermee door met de geladen energie, tot de auto wordt losgekoppeld; daarna telt het laaddoel in kWh weer.', soc_save: 'Opslaan', soc_cancel: 'Annuleren', scr_target: 'doel {v}', scr_est: 'geschat', scr_speed: 'Laadsnelheid', scr_left: 'Resterende tijd', scr_cost: 'Kosten deze sessie', scr_plan_idle: 'Slim laden', scr_plan_from: 'Gepland vanaf {t}', scr_plan_now: 'Laadt nu', scr_plan_none: 'Niets gepland', scr_rate: 'Stroomprijs', not_connected_t: 'Niet aangesloten', plug_in_hint: 'Sluit een auto aan om te laden', soc_est_l: 'Laadtoestand · geschat', connected_t: 'Aangesloten', soc_unknown: 'Laadtoestand onbekend', ses_for: 'in {t}', ses_sun_l: 'Zon', ses_sun_kwh: '{v} kWh van de zon', ses_ready: 'Klaar om', ses_ready_now: 'Nu', ses_today: 'vandaag', ev_mode_t: 'Laadmodus', pc_peak: 'tot {v}', dep_day_later: 'Een dag later', dep_date: 'Kies een datum', dep_date_l: 'Vertrek op', dep_none: 'Geen vertrek', dep_at: 'Geladen vóór {t}.', dep_none_l: 'Geen vertrektijd: laadt op de goedkoopste momenten binnen de bekende prijzen.', sect_session: 'Deze laadsessie', ses_since: 'Aangesloten', ses_kwh: 'Geladen', ses_sun: '{v} van de zon', ses_cost: 'Kosten', ses_avg: 'gem. {v}/kWh', dur_hm: '{h} u {m} min', dur_m: '{m} min', pc_soc: 'Laadtoestand', pc_kwh: 'Geladen (kWh)', pc_power: 'Laadvermogen', pc_target: 'doel {v}', pc_title: 'Planning: laadvermogen en laadtoestand', pc_open: 'Klik voor details', pc_close: 'Sluiten', fs_open: 'Volledig scherm', pc_quarters: 'Per kwartier', pc_col_time: 'Tijd', pc_col_cost: 'Kosten', pc_charged: 'geladen', pc_planned: 'gepland', pc_none_q: 'Niets geladen of gepland in deze periode.', car_unknown: 'Onbekend (geen tag herkend)', t_pfc: 'Prijsvoorspelling', t_pfc_learn: 'aan het leren ({d} van 5 dagen prijzen)', t_pfc_v: 'gemiddeld ±{v} ernaast ({n} uur nagekeken)', t_pfc_wait: 'tot {h} uur vooruit; de fout is bekend zodra de echte prijzen komen', t_meter_grid: 'Netmeter', t_meter_solar: 'Zonmeter', t_meter_battery: 'Accumeter', t_delay_v: 'loopt {v} s achter (geleerd)', t_dev_v: 'snelle meter {v}', t_house_m: 'Huisverbruik berekend met', t_house_fast: 'de snelle meters (automatisch)', t_house_combined: 'hybride meters (automatisch)', t_house_accurate: 'de geijkte meters (automatisch)', nt_t: 'Meldingen', nt_ev_connect: 'Aansluiten', nt_ev_disconnect: 'Loskoppelen', nt_ev_power: 'Vermogen aangepast', nt_none: 'Er is nog geen tag aan jou gekoppeld.', nt_noperson: 'Je gebruiker is geen persoon in Home Assistant (Instellingen › Personen), dus meldingen kun je niet instellen.', nt_nophone: 'Geen telefoon met de Home Assistant-app gevonden bij jou: meldingen gaan naar de Companion-app van je apparaattrackers.', nt_to: 'Naar: {p}', nt_tag: 'Tag {t}', nt_notags: 'Nog geen tags bekend: houd een pas voor de laadpaal, of voeg een auto toe met zijn tags.', nt_err: 'Opslaan mislukt: {e}', nt_hint: 'Zet de tags aan waarmee jij laadt ({p}) en kies wat je wilt horen. Alleen jij ziet dit.', nt_mytag: 'Mijn tag', replan_b: 'Opnieuw plannen', replan_busy: 'Bezig met plannen…', busy_history: 'Recente historie lezen', busy_plan: 'Planning maken', busy_left: 'nog ca. {t}', busy_almost: 'bijna klaar', busy_wait: 'even geduld', tag_l: 'Tag', tag_none: 'Geen (zonder pas gestart)', tag_free: 'niet gekoppeld aan een auto', tag_hint: 'Koppel deze tag aan een auto: Instellingen › Apparaten en diensten › HomeEMS › auto toevoegen (een auto kan meerdere tags hebben).', car_soc: 'Laadtoestand {n}', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
@@ -405,9 +410,35 @@ const BATTERY_MODES = ['auto', 'zero_grid', 'charge', 'hold', 'off'];
 const EV_MODES = ['off', 'solar', 'smart', 'normal', 'fast'];
 
 /* ------------------------------------------------------------------ shared data store */
+// Values that move all the time: a change in only these is no new plan or setting (``_v`` stays the same).
+const LIVE_KEYS = new Set(['now', 'live', 'tuning', 'rev', 'slots', 'ahead', 'history', 'power_w', 'grid_w', 'free_current_a', 'current_a', 'setpoint_w', 'wanted_a',
+  'want_w', 'want_a', 'guard_w', 'guard_back_s', 'limit_w', 'temperature', 'session_kwh', 'stored_kwh', 'today_kwh', 'up_at', 'run_today_h', 'busy']);
+const steady = (k, v) => (LIVE_KEYS.has(k) ? undefined : v);
+const REV_KEYS = ['slots', 'ahead', 'history'];
+// a slow screen as a whole: with ?homeems_low=1 in the address every card runs in its light mode
+const LOW_ALL = /[?&]homeems_low=1\b/.test((typeof location !== 'undefined' && location.search) || '');
 const Store = {
   data: {}, sig: {}, pending: {}, again: {}, soon: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
-  LIVE_MS: 1000,
+  LIVE_MS: 1000, stv: {}, cards: new Set(), noHave: false, ver: 0,
+  // one clock for all cards: ask for new values as often as the fastest card on screen wants them
+  join(card) {
+    this.cards.add(card);
+    if (!this.timer) this.timer = setInterval(() => this.tick(), this.LIVE_MS);
+  },
+  leave(card) { this.cards.delete(card); if (!this.cards.size) { clearInterval(this.timer); this.timer = null; } },
+  tick() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const seen = new Set();
+    for (const c of [...this.cards]) {
+      if (c._hass && !seen.has(c.entryId || '')) { seen.add(c.entryId || ''); this.check(c._hass, c.entryId); }
+      try { c._tick1(); } catch (e) { console.error('HomeEMS card:', e); }
+    }
+  },
+  every(entryId) {
+    let ms = Infinity;
+    for (const c of this.cards) if ((c.entryId || '') === (entryId || '') && !c._out) ms = Math.min(ms, c.pollMs);
+    return ms === Infinity ? 5000 : ms; // none on screen: slowly
+  },
   key(entryId) { return entryId || '_'; },
   fetch(hass, entryId, force = false) {
     const k = this.key(entryId);
@@ -415,22 +446,43 @@ const Store = {
     this.lastFetch[k] = Date.now();
     const msg = { type: 'homeems/plan' };
     if (entryId) msg.entry_id = entryId;
+    // the plan and the measurements are the bulk of the answer and change about once per quarter: with ``have`` they
+    // are left out while they are the same
+    const had = this.data[k];
+    if (!this.noHave) msg.have = (had && had.rev) || '';
     this.pending[k] = hass.callWS(msg).then(d => {
-      const old = this.data[k];
-      const sig = JSON.stringify(Object.assign({}, d, { now: 0 }));
-      if (old && !old.error && sig === this.sig[k]) { old.now = d.now; return old; } // nothing new: no redraw
+      const old = this.data[k], known = old && !old.error;
+      if (d.rev && !d.slots) {
+        if (!known || old.rev !== d.rev) { this.again[k] = true; if (known) old.rev = null; return old; } // ask for all of it
+        for (const x of REV_KEYS) d[x] = old[x];
+      }
+      const light = d.rev ? Object.assign({}, d, { now: 0, slots: 0, ahead: 0, history: 0 }) : Object.assign({}, d, { now: 0 });
+      const sig = JSON.stringify(light);
+      if (known && sig === this.sig[k]) { old.now = d.now; return old; } // nothing new: no redraw
+      const st = JSON.stringify(d, steady) + (d.rev || JSON.stringify([d.slots, d.ahead, d.history]));
+      Object.defineProperty(d, '_v', { value: known && st === this.stv[k] ? old._v : ++this.ver, enumerable: false });
+      this.stv[k] = st;
       this.sig[k] = sig; this.data[k] = d; this.emit(); return d;
     })
-      .catch(e => { this.data[k] = { error: (e && (e.code || e.message)) || 'error' }; this.emit(); })
+      .catch(e => {
+        // an integration from before this file (updated, not restarted yet) does not know ``have``
+        if (msg.have != null && e && e.code === 'invalid_format') { this.noHave = true; this.again[k] = true; return; }
+        this.data[k] = { error: (e && (e.code || e.message)) || 'error' }; this.emit();
+      })
       .finally(() => { delete this.pending[k]; if (this.again[k]) { delete this.again[k]; this.fetch(hass, entryId); } });
     return this.pending[k];
   },
   // refetch when the plan sensor reports a new plan
   check(hass, entryId) {
     const k = this.key(entryId);
-    const ent = Object.keys(hass.entities || {}).find(i => hass.entities[i].platform === 'homeems' && hass.entities[i].translation_key === 'plan');
+    // Home Assistant hands over its state many times per second: look the sensor up once per list of entities
+    if (hass.entities !== this.entities) {
+      this.entities = hass.entities;
+      this.planEnt = Object.keys(hass.entities || {}).find(i => hass.entities[i].platform === 'homeems' && hass.entities[i].translation_key === 'plan');
+    }
+    const ent = this.planEnt;
     const created = ent && hass.states[ent] ? hass.states[ent].attributes.created + '|' + hass.states[ent].state : null;
-    const stale = Date.now() - (this.lastFetch[k] || 0) > this.LIVE_MS - 250 && document.visibilityState !== 'hidden';
+    const stale = Date.now() - (this.lastFetch[k] || 0) > this.every(entryId) - 250 && document.visibilityState !== 'hidden';
     if (!this.data[k] || created !== this.lastCreated[k] || stale) {
       this.lastCreated[k] = created;
       this.fetch(hass, entryId);
@@ -454,7 +506,8 @@ const Store = {
     clearTimeout(this.soon[key]);
     this.soon[key] = setTimeout(() => { delete this.soon[key]; this.act(hass, entryId, domain, service, data); }, 350);
   },
-  emit() { for (const l of this.listeners) l(); },
+  // one card that fails must not keep the others from their update
+  emit() { for (const l of [...this.listeners]) try { l(); } catch (e) { console.error('HomeEMS card:', e); } },
 };
 
 // a value just chosen on a card, shown until the data has it (or a few seconds have passed)
@@ -683,7 +736,7 @@ function pastSlots(slots, res, mins, median) {
     src.forEach((v, k) => {
       const a = s.s + k * len, e = a + len;
       const vals = v ? { grid: v[0], house: v[1], solar: v[2], bat: v[3], dev: v[4] }
-        : src.length === 1 ? { grid: s.grid, house: s.house, solar: s.solar, bat: s.bat, dev: sum(s.loads || {}) } : null;
+        : src.length === 1 ? { grid: s.grid, house: s.house, solar: s.solar, bat: s.bat, dev: sum(s.loads || {}) - (s.giv || 0) } : null;
       // a part may span several bins (a quarter without parts at 5 minutes): spread over them
       for (let t = a; t < e - 1;) {
         const b0 = Math.floor(t / bin) * bin, b1 = Math.min(e, b0 + bin), w = b1 - t;
@@ -738,10 +791,10 @@ function resNav(f, res) {
     + `<span class="zm" role="group" aria-label="${esc(f.s('agg_t'))}" title="${esc(f.s('agg_t'))}">${['auto', 'mean', 'median'].map(a => `<button data-agg="${a}" class="${a === PlanView.agg() ? 'on' : ''}" title="${esc(f.s('agg_' + a + '_t'))}">${esc(f.s('agg_' + a))}</button>`).join('')}</span>`;
 }
 // a departure on any day: a date-time field, from now up to the furthest day HomeEMS plans for
-function depInput(c, d, entity) {
-  const loc = ms => { const t = new Date(ms); return new Date(ms - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+function depInput(c, d, entity, f) {
+  const loc = ms => f.local(ms), q = 900000;
   const max = d.now + (c.departure_max_days || 14) * 86400000;
-  return `<input type="datetime-local" min="${loc(d.now)}" max="${loc(max)}" step="900" value="${c.departure ? loc(c.departure) : ''}" data-act="datetime|${esc(entity)}">`;
+  return `<input type="datetime-local" min="${loc(Math.floor(d.now / q) * q)}" max="${loc(max)}" step="900" value="${c.departure ? loc(c.departure) : ''}" data-act="datetime|${esc(entity)}">`;
 }
 function zoomNav(f, hours, own) {
   return `<span class="zm" role="group" aria-label="${esc(f.s('zoom'))}">${ZOOMS.map(h => `<button data-zoom="${h}" class="${h === hours ? 'on' : ''}" title="${esc(f.s('zoom_h', { h }))}">${h}${esc(f.s('h_short'))}</button>`).join('')}</span>`;
@@ -796,20 +849,22 @@ function panNav(f, t) {
 class Fmt {
   constructor(hass, data) {
     const lang = ((hass.locale && hass.locale.language) || hass.language || 'en').toLowerCase();
+    const tz = (hass.config && hass.config.time_zone) || undefined, cur = (data && data.currency) || (hass.config && hass.config.currency) || 'EUR';
+    const tu = (data && data.temperature_unit) || '°C', key = [lang, tz, cur, tu].join('|');
+    if (Fmt.made && Fmt.made.key === key) return Fmt.made; // the formats are costly to make: the same ones every time
+    this.key = key;
     this.lang = lang.startsWith('nl') ? 'nl' : 'en';
     this.t = I18N[this.lang];
-    this.tz = (hass.config && hass.config.time_zone) || undefined;
-    this.cur = (data && data.currency) || (hass.config && hass.config.currency) || 'EUR';
-    this.tu = (data && data.temperature_unit) || '°C';
+    this.tz = tz; this.cur = cur; this.tu = tu;
     this._time = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', timeZone: this.tz });
     this._day = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: this.tz });
     this._hm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: this.tz });
     this._ymd = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: this.tz });
-    this._hour = new Intl.DateTimeFormat(lang, { hour: '2-digit', hourCycle: 'h23', timeZone: this.tz });
     this._money = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 2, maximumFractionDigits: 2 });
     this._price = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 3, maximumFractionDigits: 3 });
     this._n1 = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
     this._n0 = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 });
+    Fmt.made = this;
   }
   s(key, vars) { let s = this.t[key] ?? I18N.en[key] ?? key; for (const k in vars || {}) s = s.replace('{' + k + '}', vars[k]); return s; }
   has(key) { return key in this.t || key in I18N.en; }
@@ -819,7 +874,15 @@ class Fmt {
     return `${p.hour}:${p.minute}`;
   }
   day(ms) { return this._day.format(new Date(ms)); }
-  hour(ms) { return this._hour.format(new Date(ms)); }
+  hour(ms) { return this.hm(ms).slice(0, 2); } // two digits in every language ("09 h", "09 Uhr" are no numbers)
+  // the start of the day (in Home Assistant's time zone) that holds ``ms``, also on the day of a clock change
+  midnight(ms) {
+    const min = t => { const [h, m] = this.hm(t).split(':').map(Number); return h * 60 + m; };
+    const t = ms - min(ms) * 60000 - ms % 60000, off = min(t);
+    return off ? t + (off > 720 ? 1440 - off : -off) * 60000 : t;
+  }
+  yesterday(ms) { return this.ymd(this.midnight(ms) - 3600000); }
+  local(ms) { return ms ? `${this.ymd(ms)}T${this.hm(ms)}` : ''; } // for <input type=datetime-local>, in Home Assistant's time zone
   money(v) { return v == null ? '—' : this._money.format(v); }
   price(v) { return v == null ? '—' : this._price.format(v); }
   kw(w) { return w == null ? '—' : this._n1.format(w / 1000) + ' kW'; }
@@ -861,7 +924,32 @@ function wireInfo(root, f) {
   });
 }
 
+// bring ``a`` to what ``b`` is, writing only what differs; false when they are built differently (nothing certain then)
+function patchDom(a, b) {
+  const kids = n => [...n.childNodes].filter(x => !(x.classList && x.classList.contains('fsb')));
+  const same = (x, y) => {
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) return false;
+    const p = kids(x), q = kids(y);
+    return p.length === q.length && p.every((n, i) => same(n, q[i]));
+  };
+  const put = (x, y) => {
+    if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+    for (const { name, value } of [...y.attributes]) {
+      const was = x.getAttribute(name);
+      // an animation keeps running: only its start moment differs
+      if (was !== value && !(name === 'style' && was && was.replace(/animation-delay:[^;]+;?/, '') === value.replace(/animation-delay:[^;]+;?/, ''))) x.setAttribute(name, value);
+    }
+    for (const { name } of [...x.attributes]) if (!y.hasAttribute(name)) x.removeAttribute(name);
+    const p = kids(x), q = kids(y);
+    p.forEach((n, i) => put(n, q[i]));
+  };
+  if (!same(a, b)) return false;
+  const p = kids(a), q = kids(b);
+  p.forEach((n, i) => put(n, q[i]));
+  return true;
+}
 const BASE_CSS = `
+  .x-low,.x-low *{animation:none!important;transition:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
   :host{display:block}
   ha-card{padding:18px 20px;overflow:hidden;height:100%;box-sizing:border-box;border-radius:var(--ha-card-border-radius,16px)}
   .hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap}
@@ -997,20 +1085,24 @@ const BASE_CSS = `
 const COMMON_LABELS = {
   en: { title: 'Title', hours: 'Hours ahead', window: 'Cheapest block (hours)', device: 'Device', weather: 'Weather entity', house: 'House',
     hide_title: 'Hide the title', details: 'Technical details and the efficiency test', hide_legend: 'Hide the legend', hide_details: 'Hide explanations and sub-lines',
-    hide_labels: 'Hide the labels on the picture', text_scale: 'Text size',
+    hide_labels: 'Hide the labels on the picture', text_scale: 'Text size', low_power: 'Light mode (slow screen or wall panel)',
+    parts: 'What to show', refresh: 'New values every', tap_path: 'Open on tap',
     cover_down: 'Roller shutter: big window downstairs', cover_up1: 'Roller shutter: left window upstairs',
     cover_up2: 'Roller shutter: middle window upstairs', cover_up3: 'Roller shutter: right window upstairs',
     hide_devices: 'Hide the devices layer', hide_price: 'Hide the price stripe' },
   nl: { title: 'Titel', hours: 'Uren vooruit', window: 'Goedkoopste blok (uren)', device: 'Apparaat', weather: 'Weer-entiteit', house: 'Huis',
     hide_title: 'Titel verbergen', details: 'Technische details en de rendementstest', hide_legend: 'Legenda verbergen', hide_details: 'Toelichting en onderschriften verbergen',
-    hide_labels: 'Labels op de afbeelding verbergen', text_scale: 'Tekstgrootte',
+    hide_labels: 'Labels op de afbeelding verbergen', text_scale: 'Tekstgrootte', low_power: 'Lichte modus (traag scherm of wandpaneel)',
+    parts: 'Wat tonen', refresh: 'Nieuwe waarden elke', tap_path: 'Openen bij tikken',
     cover_down: 'Rolluik: groot raam beneden', cover_up1: 'Rolluik: linker raam boven',
     cover_up2: 'Rolluik: middelste raam boven', cover_up3: 'Rolluik: rechter raam boven',
     hide_devices: 'Apparatenlaag verbergen', hide_price: 'Prijsstrook verbergen' },
 };
 const COMMON_HELP = {
-  en: { text_scale: '1 = normal; 0.8 is smaller, 1.3 larger' },
-  nl: { text_scale: '1 = normaal; 0,8 is kleiner, 1,3 groter' },
+  en: { text_scale: '1 = normal; 0.8 is smaller, 1.3 larger', low_power: 'No animations, glow or blur, live values every 5 seconds and charts every minute.',
+    parts: 'Empty: everything.' },
+  nl: { text_scale: '1 = normaal; 0,8 is kleiner, 1,3 groter', low_power: 'Geen animaties, gloed of vervaging, live waarden elke 5 seconden en grafieken elke minuut.',
+    parts: 'Leeg: alles.' },
 };
 const formLang = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('nl') ? 'nl' : 'en';
 function withCommon(form, picture = false) {
@@ -1021,6 +1113,7 @@ function withCommon(form, picture = false) {
     { name: 'hide_legend', selector: { boolean: {} } },
     { name: 'hide_details', selector: { boolean: {} } },
     ...(picture ? [{ name: 'hide_labels', selector: { boolean: {} } }] : []),
+    { name: 'low_power', selector: { boolean: {} } },
   ] });
   schema.push({ name: 'text_scale', selector: { number: { min: 0.6, max: 2, step: 0.05, mode: 'slider' } } });
   return { ...form, schema,
@@ -1038,6 +1131,7 @@ class HomeEMSBase extends HTMLElement {
     c.classList.toggle('x-nolegend', !!o.hide_legend);
     c.classList.toggle('x-nodetail', !!o.hide_details);
     c.classList.toggle('x-dark', this.dark);
+    c.classList.toggle('x-low', this.low);
     c.style.fontSize = k === 1 ? '' : `${k}em`;
     if (k === 1) return;
     // text inside charts has its own sizes: scale those too (a picture that sizes its own text opts out)
@@ -1063,12 +1157,13 @@ class HomeEMSBase extends HTMLElement {
   connectedCallback() {
     Store.listeners.add(this._onStore);
     // live values (price, grid, SOC) change between plans: refresh while the page is visible
-    this._timer = setInterval(() => {
-      if (this._hass && document.visibilityState !== 'hidden') Store.check(this._hass, this._config && this._config.entry_id);
-      // countdowns tick between redraws (a redraw only comes when the data changes)
-      const sr = this.shadowRoot, cds = sr ? sr.querySelectorAll('.cd[data-until]') : [];
-      if (cds.length) { const f = new Fmt(this._hass, this.data || {}); cds.forEach(el => { el.textContent = fmtLeft(Number(el.dataset.until) - Date.now(), f); }); }
-    }, Store.LIVE_MS);
+    Store.join(this);
+    // a card that is not on the screen is not redrawn until it is
+    if (!this._io && typeof IntersectionObserver === 'function') this._io = new IntersectionObserver(l => {
+      this._out = !l[l.length - 1].isIntersecting;
+      if (!this._out) { this._render(); if (this._onSeen) this._onSeen(); }
+    }, { rootMargin: '200px' });
+    if (this._io) this._io.observe(this);
     this._onVisible = () => { if (document.visibilityState === 'visible' && this._hass) Store.check(this._hass, this.entryId); };
     document.addEventListener('visibilitychange', this._onVisible);
     if (!this._ro) this._ro = new ResizeObserver(() => this._render());
@@ -1078,9 +1173,20 @@ class HomeEMSBase extends HTMLElement {
   }
   disconnectedCallback() {
     if (this._full) this.closeFull();
-    Store.listeners.delete(this._onStore); clearInterval(this._timer); if (this._ro) this._ro.disconnect();
+    Store.listeners.delete(this._onStore); Store.leave(this); if (this._io) { this._io.disconnect(); this._out = false; } if (this._ro) this._ro.disconnect();
     document.removeEventListener('visibilitychange', this._onVisible);
   }
+  // once per second: what was held back, and the countdowns between redraws (a redraw only comes when the data changes)
+  _tick1() {
+    if (this._late) this._render();
+    if (this._out) return;
+    const cds = this.shadowRoot.querySelectorAll('.cd[data-until]');
+    if (cds.length) { const f = new Fmt(this._hass, this.data || {}); cds.forEach(el => { el.textContent = fmtLeft(Number(el.dataset.until) - Date.now(), f); }); }
+  }
+  get low() { return LOW_ALL || !!(this._config && this._config.low_power); }
+  get pollMs() { return this.low ? 5000 : Store.LIVE_MS; }
+  // how long live values alone may wait for a redraw (a new plan, setting or theme is drawn at once)
+  get holdMs() { return this.slow ? (this.low ? 60000 : 15000) : this.low ? 5000 : 0; }
   get data() { return Store.data[Store.key(this._config && this._config.entry_id)]; }
   // in full screen the charts are drawn for the width of the screen
   get clientWidth() { return this._full && this._dlg ? this._dlg.card.clientWidth : super.clientWidth; }
@@ -1091,7 +1197,13 @@ class HomeEMSBase extends HTMLElement {
     if (!this._hass || !this._config || !this.isConnected) return;
     const d = this.data, f = new Fmt(this._hass, d);
     const key = [d, this.dark, f.lang, this.clientWidth, this._table, !!this._full, this.extraKey ? this.extraKey() : ''].map(x => typeof x === 'object' ? x : String(x));
-    if (this._key && key.every((v, i) => v === this._key[i])) return;
+    const old = this._key, others = old && key.every((v, i) => !i || v === old[i]), was = old && old[0];
+    if (others && d === was) return;
+    // not on the screen (a card that hides itself is never "on screen")
+    if (old && this._out && !this._full && this.style.display !== 'none') { this._late = true; return; }
+    const live = others && d && was && !d.error && d._v != null && d._v === was._v; // only live values changed
+    if (live && Date.now() - this._drawnAt < this.holdMs - 100) { this._late = true; return; }
+    this._late = false;
     // not while typing in a field or with a drop-down open: rebuilding the card would replace (and close) it
     const ae = this.shadowRoot.activeElement, editing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
     if (this._hovering || editing) {
@@ -1106,11 +1218,22 @@ class HomeEMSBase extends HTMLElement {
       }
       return;
     }
-    this._key = key;
+    this._key = key; this._drawnAt = Date.now();
     let body;
     if (!d) body = `<div class="msg">${esc(f.s('no_data'))}</div>`;
     else if (d.error) body = `<div class="msg">${esc(f.s('not_found'))}</div>`;
     else body = this._full && this.fullBody ? this.fullBody(d, f) : this.body(d, f);
+    // the same picture, or one built the same: no new elements (much less work for the browser)
+    const plain = body.replace(/animation-delay:[^;"]+/g, '');
+    if (live && !this.slow && this._card && this._card.isConnected && !this._full) {
+      if (plain === this._plain) return;
+      if (this.patches) {
+        const t = document.createElement('template');
+        t.innerHTML = body;
+        if (patchDom(this._card, t.content)) { this._plain = plain; this._applyCommon(); if (this._onPatch) this._onPatch(d, f); return; }
+      }
+    }
+    this._plain = plain;
     // keep the card's height while it is rebuilt: otherwise the page is briefly shorter (empty chart) and
     // browsers without scroll anchoring (Safari, the iOS app) jump back up on every refresh
     const h = this.offsetHeight;
@@ -1285,6 +1408,17 @@ class HomeEMSBase extends HTMLElement {
 }
 
 /* ======================================================================= status card */
+// the select of the profiles (status card, header of the app): its value follows the data unless it is being used
+function wireProfile(el, d, act, hold) {
+  if (!el.matches(':focus')) el.value = d.profiles.active || '';
+  el.onfocus = () => hold && hold(true);
+  el.onblur = () => hold && setTimeout(() => hold(false), 0);
+  el.onchange = () => {
+    const name = el.value ? (d.profiles.list.find(x => x.id === el.value) || {}).name : 'normal';
+    if (name && el.dataset.e) act('select', 'select_option', { entity_id: el.dataset.e, option: name });
+    el.blur();
+  };
+}
 class HomeEMSStatusCard extends HomeEMSBase {
   static getStubConfig() { return {}; }
   get css() {
@@ -1372,13 +1506,25 @@ class HomeEMSStatusCard extends HomeEMSBase {
     }
     const next = this._next(d, f);
     return `<div class="hdr"><span class="title">${esc(this._config.title || d.title || f.s('status_title'))}</span>
-        <span class="chip" title="${esc(f.s(d.status === 'active' ? 'active_long' : 'shadow_long'))}"><span class="dot ${dotCls}"></span>${esc(f.s(d.status))}</span></div>
+        ${this._profile(d, f)}<span class="chip" title="${esc(f.s(d.status === 'active' ? 'active_long' : 'shadow_long'))}"><span class="dot ${dotCls}"></span>${esc(f.s(d.status))}</span></div>
       <div class="hero"><span class="ic" style="background:${heroColor}"></span><span class="tx">${esc(this._hero(d, f))}</span></div>
       <div class="tiles">${tiles.join('')}</div>
       ${devs.join('')}
       <h4>${esc(f.s('next'))}</h4>
       ${next.length ? `<ul class="next">${next.map(n => `<li><span class="w">${esc(f.when(n.t, d.now))}</span><span>${esc(n.text)}</span></li>`).join('')}</ul>`
         : `<div class="sub">${esc(f.s('nothing_next'))}</div>`}`;
+  }
+  // which profile lies over the settings; chosen here (only with profiles)
+  _profile(d, f) {
+    const ent = ((d.entities || {}).hub || {}).profile, pr = d.profiles;
+    if (!pr) return '';
+    const opts = [['', f.s('prof_normal')], ...pr.list.map(x => [x.id, x.name])];
+    return `<label class="prof" style="margin-left:auto;font-size:.82em;color:var(--secondary-text-color)">${esc(f.s('prof_l'))} <select id="prof" data-e="${esc(ent || '')}"${ent ? '' : ' disabled'} style="font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color,rgba(127,127,127,.1));border:none;border-radius:8px;padding:4px 6px;max-width:150px">${
+      opts.map(([v, l]) => `<option value="${esc(v)}"${v === (pr.active || '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  }
+  afterRender(d) {
+    const el = this.shadowRoot.getElementById('prof');
+    if (el && d.profiles) wireProfile(el, d, (dom, s, data) => Store.act(this._hass, this.entryId, dom, s, data), on => this.hover(on));
   }
   _hero(d, f) {
     if (d.status === 'no_grid_measurement') return f.s('no_grid_measurement');
@@ -1427,10 +1573,12 @@ class HomeEMSStatusCard extends HomeEMSBase {
     return out.sort((a, b) => a.t - b.t).slice(0, 6);
   }
   getCardSize() { return 6; }
+  get patches() { return true; }
 }
 
 /* ======================================================================= plan card (time series) */
 class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getStubConfig() { return { hours: 12 }; }
   get css() {
     return `.wrap{position:relative} svg{display:block;width:100%;overflow:visible}
@@ -1445,7 +1593,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
   body(d, f) {
     const p = this.pal, tl = timeline(d, this.hours, this._pan), { slots } = tl;
     const updated = d.created ? f.s('updated', { t: f.time(d.created) }) : f.s('invalid');
-    const hasDev = slots.some(s => sum(s.loads) > 0), hasBat = !!d.battery, hasSolar = slots.some(s => s.solar > 0);
+    const hasDev = slots.some(s => sum(s.loads) > 0 || s.giv), hasBat = !!d.battery, hasSolar = slots.some(s => s.solar > 0);
     const line = (c, label, dash) => `<span><i class="swl" style="border-color:${c};${dash ? 'border-top-style:dashed' : ''}"></i>${esc(label)}</span>`;
     const hide = PlanView.hidden();
     const tog = (k, c, label, c2, label2) => `<button class="lt${hide.has(k) ? ' off' : ''}" data-hide="${k}" aria-pressed="${!hide.has(k)}" title="${esc(f.s(hide.has(k) ? 'show_series' : 'hide_series'))}"><i class="swl" style="border-color:${c}"></i>${esc(label)}${c2 ? `<i class="swl" style="border-color:${c2};margin-left:6px"></i>${esc(label2)}` : ''}</button>`;
@@ -1519,7 +1667,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
           : r.v === 'export' ? f.s('why_sell', { p: ct(eps.length ? eps.reduce((x, y) => x + y, 0) / eps.length : null) })
           : f.s('why_price', { l: level(a), p: ct(a) }) + spread(r);
         const out = ['discharge', 'export'].includes(r.v);
-        rows.push({ t: r.s, icon: r.v === 'export' ? '€' : r.v === 'discharge' ? '↓' : r.v === 'charge_solar' ? '☀' : '↑', color: out ? p.discharge : r.v === 'charge_solar' ? p.solar : p.battery,
+        rows.push({ t: r.s, icon: r.v === 'export' ? (f.cur === 'EUR' ? '€' : '$') : r.v === 'discharge' ? '↓' : r.v === 'charge_solar' ? '☀' : '↑', color: out ? p.discharge : r.v === 'charge_solar' ? p.solar : p.battery,
           text: f.s('st_' + r.v, { n: d.battery.name }), when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why });
       }
     }
@@ -1529,6 +1677,11 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
         rows.push({ t: r.s, icon: '⚡', color: p.devices, text: f.s('st_ev', { n: c.name }),
           when: `${f.when(Math.max(r.s, d.now), d.now)}–${f.time(r.e)}`, why: f.s('why_price', { l: level(a), p: ct(a) }) + spread(r) });
       }
+    }
+    for (const c of d.chargers) {
+      const first = ((c.v2x && c.v2x.planned) || []).filter(x => x.e > d.now).reduce((a, x) => !a ? { ...x } : x.s - a.e < 1000 ? { ...a, e: x.e } : a, null);
+      if (first) rows.push({ t: first.s, icon: '↓', color: p.devices, text: `${c.car || c.name} ${f.s('fl_giving')}`,
+        when: `${f.when(Math.max(first.s, d.now), d.now)}–${f.time(first.e)}`, why: f.s('why_price', (a => ({ l: level(a), p: ct(a) }))((fut.find(s => s.s >= first.s) || {}).ip)) });
     }
     rows.sort((a, b) => a.t - b.t);
     const shown = rows.slice(0, 4);
@@ -1544,7 +1697,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
   }
   _tableHtml(slots, d, f) {
     const rows = slots.map(s => `<tr><td>${esc(f.when(s.s, d.now))}${s.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}</td>
-      <td>${f.price(s.ip)}</td><td>${f.price(s.ep)}</td><td>${f.watt(s.house)}</td><td>${f.watt(sum(s.loads))}</td><td>${f.watt(s.solar)}</td>
+      <td>${f.price(s.ip)}</td><td>${f.price(s.ep)}</td><td>${f.watt(s.house)}</td><td>${f.watt(sum(s.loads) - (s.giv || 0))}</td><td>${f.watt(s.solar)}</td>
       <td>${f.watt(s.bat)}</td><td>${s.action ? esc(f.s('a_' + s.action)) : ''}</td><td>${f.pct(s.soc)}</td><td>${f.watt(s.grid)}</td></tr>`).join('');
     return `<div style="max-height:460px;overflow:auto"><table><thead><tr><th>${esc(f.s('time'))}</th><th>${esc(f.s('import_price'))}</th>
       <th>${esc(f.s('export_price'))}</th><th>${esc(f.s('house'))}</th><th>${esc(f.s('devices'))}</th><th>${esc(f.s('solar'))}</th>
@@ -1585,7 +1738,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
         if (bw < 2) continue;
         const bc = b.a === 'charge_sun' ? p.solar : b.a === 'charge' ? p.battery : p.discharge;
         parts.push(`<rect x="${bx}" y="${top - 18}" width="${bw}" height="${bottom - top + 18}" fill="${bc}" fill-opacity="${this.dark ? 0.13 : 0.09}"/>`);
-        if (bw > 46) parts.push(text(bx + 4, top - 6, ({ charge: '↑ ', charge_sun: '☀ ', discharge: '↓ ', export: '€ ' })[b.a] + f.s('band_' + b.a), 'start', bc, 'font-weight="600"'));
+        if (bw > 46) parts.push(text(bx + 4, top - 6, ({ charge: '↑ ', charge_sun: '☀ ', discharge: '↓ ', export: f.cur === 'EUR' ? '€ ' : '$ ' })[b.a] + f.s('band_' + b.a), 'start', bc, 'font-weight="600"'));
       }
     }
 
@@ -1679,10 +1832,10 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
     const bat = slots.map(s => s.bat);
     const fillB = this.dark ? 0.28 : 0.22, hide = PlanView.hidden();
     const hidDev = [...hide].filter(k => k.startsWith('dev:')).map(k => k.slice(4));
-    const devW = s => hidDev.length ? Object.entries(s.loads || {}).filter(([id]) => !hidDev.includes(id)).reduce((a, [, w]) => a + (w || 0), 0) : (s.dev ?? sum(s.loads)) || 0;
+    const devW = s => hidDev.length ? Object.entries(s.loads || {}).filter(([id]) => !hidDev.includes(id)).reduce((a, [, w]) => a + (w || 0), 0) : (s.dev ?? sum(s.loads) - (s.giv || 0)) || 0; // below zero: a car gives (the parts of a quarter have that in them)
     const series = [
       { key: 'house', color: p.house, w: 2.5, vals: smooth(slots.map(s => s.house), 2) },
-      { key: 'devices', color: p.devices, w: 2, vals: smooth(slots.map(devW)), show: slots.some(s => (s.dev ?? sum(s.loads)) > 0) },
+      { key: 'devices', color: p.devices, w: 2, vals: smooth(slots.map(devW)), show: slots.some(s => (s.dev ?? sum(s.loads)) > 0 || s.giv) },
       { key: 'solar', color: p.solar, w: 2, fill: 0.12, vals: smooth(slots.map(s => s.solar)), show: slots.some(s => s.solar > 0) },
       { key: 'charge', color: p.battery, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.max(0, v)))), show: hasBat },
       { key: 'discharge', color: p.discharge, w: 2.5, fill: fillB, vals: quiet(smooth(bat.map(v => v == null ? null : Math.min(0, v)))), show: hasBat },
@@ -1799,7 +1952,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
       cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
       dots.innerHTML = series.filter(sr => sr.vals[i] != null).map(sr => `<circle cx="${cx}" cy="${YW(sr.vals[i] / 1000)}" r="3.5" fill="${sr.color}" stroke="var(--card-background-color,#fff)" stroke-width="1.5"/>`).join('');
       const row = (k, v, c) => `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c}"></i>` : ''}${esc(k)}</span><b>${esc(v)}</b></div>`;
-      const loads = hide.has('devices') ? '' : Object.entries(s.loads || {}).filter(([id]) => !hidDev.includes(id)).map(([id, w]) => row(names[id] || id, f.watt(w), p.devices)).join('');
+      const loads = hide.has('devices') ? '' : Object.entries(s.loads || {}).filter(([id]) => !hidDev.includes(id)).map(([id, w]) => row(names[id] || id, f.watt(w), p.devices)).join('') + (s.giv ? row(f.s('from_car'), f.watt(s.giv), p.devices) : '');
       const g = s.grid == null || hide.has('grid') ? '' : row(f.s('grid_flow') + ' · ' + f.s(s.grid >= 0 ? 'importing' : 'exporting'), f.watt(Math.abs(s.grid)), p.ink);
       tip.innerHTML = `<div><b>${esc(f.when(s.s, d.now))}–${esc(f.time(s.e))}</b><span class="tag">${esc(f.s(s.m ? 'measured_tag' : 'planned'))}</span></div>
         ${s.ip != null ? row(f.s('import_price'), s.pf ? f.s('price_pred_v', { v: f.price(s.ip) }) : f.price(s.ip)) : ''}${s.ep != null ? row(f.s('export_price'), f.price(s.ep)) : ''}
@@ -1825,6 +1978,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
 
 /* ======================================================================= schedule card (rows per device) */
 class HomeEMSScheduleCard extends viewMixin(HomeEMSBase) {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getStubConfig() { return { hours: 24 }; }
   get css() { return `.wrap{position:relative} svg{display:block;width:100%}` + PLANVIEW_CSS; }
   body(d, f) {
@@ -1877,7 +2031,7 @@ class HomeEMSScheduleCard extends viewMixin(HomeEMSBase) {
       const runs = runsOf(s => s.action && !['idle', 'hold'].includes(s.action) ? s.action : null);
       rows.push({ label: d.battery.name, draw: y => runs.map(r => {
         const x = X(r.s), w = X(r.e) - x - 2;
-        const icon = r.v === 'charge_grid' ? '↑' : r.v === 'charge_solar' ? '☀' : r.v === 'export' ? '€' : '↓';
+        const icon = r.v === 'charge_grid' ? '↑' : r.v === 'charge_solar' ? '☀' : r.v === 'export' ? (f.cur === 'EUR' ? '€' : '$') : '↓';
         items.push({ x, w, y, html: `<b>${esc(d.battery.name)}: ${esc(f.s('a_' + r.v))}</b>${r.m ? `<span class="tag">${esc(f.s('measured_tag'))}</span>` : ''}<br>${span(r, ' · ' + f.watt(r.w / r.n))}` });
         return bar(x, w, y, ['discharge', 'export'].includes(r.v) ? p.discharge : r.v === 'charge_solar' ? p.solar : p.battery)
           + (w > 18 ? `<text x="${x + w / 2}" y="${y + rowH / 2 + 4}" font-size="11" text-anchor="middle" fill="${['discharge', 'export'].includes(r.v) ? '#fff' : p.ink}">${icon}</text>` : '');
@@ -1985,6 +2139,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     .btn{border:1px solid var(--divider-color,rgba(0,0,0,.15));background:none;color:var(--primary-text-color);font:inherit;font-size:.85em;padding:7px 14px;border-radius:10px;cursor:pointer}
     .btn.pri{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
     .btn:hover{filter:brightness(1.05)}
+    select.pk{font:inherit;font-size:.9em;color:var(--primary-text-color);background:var(--secondary-background-color,rgba(127,127,127,.1));border:none;border-radius:8px;padding:6px 8px;max-width:210px}
     input[type=time],input[type=datetime-local]{font:inherit;font-size:.9em;color:var(--primary-text-color);background:var(--secondary-background-color,rgba(127,127,127,.1));
       border:1px solid var(--divider-color,rgba(0,0,0,.12));border-radius:8px;padding:4px 8px;color-scheme:light dark}
     .empty{color:var(--secondary-text-color);font-size:.9em;padding:8px 0}`;
@@ -2013,7 +2168,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         ${e.ev_paused && c.connected ? `<div class="row"><span class="l">${esc(f.s(c.paused ? 'ev_paused_l' : 'ev_pause_l'))}</span><button class="btn" data-act="toggle|${e.ev_paused}|${!!c.paused}">${esc(f.s(c.paused ? 'ev_resume' : 'ev_pause'))}</button></div>` : ''}
         ${this._fold('ev-' + c.id, f.s('sect_goal'), `<div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc))}</div>
         <div class="row"><span class="l">${esc(f.s('dep'))}</span>${e.ev_departure ? `<input type="time" value="${esc(depVal)}" data-act="time|${e.ev_departure}">` : esc(depVal)}</div>
-        ${e.ev_departure_day ? this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], c.departure_day || 'next', `select|${e.ev_departure_day}`) : ''}${Optim.pick(e.ev_departure_day, c.departure_day) === 'date' && e.ev_departure_at ? depInput(c, d, e.ev_departure_at) : ''}`)}</div>`);
+        ${e.ev_departure_day ? this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], c.departure_day || 'next', `select|${e.ev_departure_day}`) : ''}${Optim.pick(e.ev_departure_day, c.departure_day) === 'date' && e.ev_departure_at ? depInput(c, d, e.ev_departure_at, f) : ''}`)}</div>`);
     }
     for (const l of d.loads || []) {
       const e = ent(l.id);
@@ -2146,6 +2301,11 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     current = Optim.pick(act.split('|')[1], current);
     return `<div class="seg" role="group">${options.map(([v, label]) => `<button class="${v === current ? 'on' : ''}" aria-pressed="${v === current}" data-act="${act}|${v}">${esc(label)}</button>`).join('')}</div>`;
   }
+  _pick(options, current, entity, label) {
+    current = Optim.pick(entity, current);
+    return `<select class="pk" data-act="choose|${entity}" aria-label="${esc(label || '')}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === current ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  }
+  _toggle(entity, on, label) { return `<button class="tg ${on ? 'on' : ''}" aria-pressed="${!!on}" aria-label="${esc(label || '')}" data-act="toggle|${entity}|${!!on}"></button>`; }
   _stepper(label, act, fmt) {
     const a = act.split('|'), cur = Number(a[2]), v = Optim.pick(a[1], cur);
     if (fmt && v !== cur) { a[2] = v; act = a.join('|'); label = fmt(v); }
@@ -2161,6 +2321,12 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         a[2] = String(on); el.dataset.act = a.join('|');
         if (el.classList.contains('tg')) { el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); }
       }
+      if (el.tagName === 'SELECT') {
+        el.addEventListener('focus', () => this.hover(true));
+        el.addEventListener('change', () => { show(a[1], el.value); run('select', 'select_option', { entity_id: a[1], option: el.value }); el.blur(); });
+        el.addEventListener('blur', () => setTimeout(() => this.hover(false), 0));
+        return;
+      }
       if (el.tagName === 'INPUT') {
         el.addEventListener('change', () => {
           if (a[0] === 'datetime') { if (el.value) run('datetime', 'set_value', { entity_id: a[1], datetime: el.value.replace('T', ' ') + ':00' }); }
@@ -2175,7 +2341,9 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         else if (a[0] === 'socdlg') socDialog(this, a[1], a[2] === '' ? null : Number(a[2]), a.slice(3).join('|'));
         else if (a[0] === 'toggle') { const was = a[2] === 'true'; show(a[1], !was); run('switch', was ? 'turn_off' : 'turn_on', { entity_id: a[1] }); }
         else if (a[0] === 'num') {
-          const [, id, cur, st, lo, hi, dir] = a;
+          const [, id, cur, st, , , dir] = a;
+          // the entity's own limits (another currency or unit has others than the ones written here)
+          const at = ((this._hass.states || {})[id] || {}).attributes || {}, lo = at.min ?? a[4], hi = at.max ?? a[5];
           const v = Math.round(clamp(Number(cur) + (dir === '+' ? 1 : -1) * Number(st), Number(lo), Number(hi)) * 100) / 100;
           show(id, v);
           Store.actSoon(this._hass, this.entryId, id, 'number', 'set_value', { entity_id: id, value: v });
@@ -2215,11 +2383,6 @@ const priceLevel = prices => {
 };
 // all prices the data holds (measured, planned and predicted): the colours stay the same while a chart scrolls
 const allPrices = d => [...(d.history || []), ...(d.slots || []), ...(d.ahead || [])].map(s => s.ip);
-const localInput = ms => { // value for <input type=datetime-local>
-  if (!ms) return '';
-  const d = new Date(ms), z = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
-};
 const SINGLE_CSS = `
   .strip{margin-top:2px}
   .strip .cells{display:flex;align-items:stretch;gap:1px;height:58px;position:relative}
@@ -2275,7 +2438,7 @@ class HomeEMSSingleCard extends HomeEMSDevicesCard {
     for (const sl of slots) {
       const t = sl.s, hh = Number(f.hour(t)), x = pos(t);
       // keep clear of the "now" label on the left and of the right edge
-      if (t <= t0 || new Date(t).getMinutes() !== 0 || hh % step || x / 100 * wpx < 40 || (100 - x) / 100 * wpx < 18) continue;
+      if (t <= t0 || f.hm(t).slice(3) !== '00' || hh % step || x / 100 * wpx < 40 || (100 - x) / 100 * wpx < 18) continue;
       lines.push(`<i class="gl" style="left:${x.toFixed(2)}%"></i>`);
       ticks.push(hh === 0 ? `<span class="day" style="left:${x.toFixed(2)}%">${esc(wd.format(new Date(t)))}</span>`
         : `<span style="left:${x.toFixed(2)}%">${esc(f.hour(t))}:00</span>`);
@@ -2449,6 +2612,7 @@ const BUDGET_CSS = `
 
 // What HomeEMS learned and how the sensors behave (the Insights tab).
 class HomeEMSTuningCard extends HomeEMSDevicesCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   body(d, f) {
     if (!d.tuning) { this.style.display = 'none'; return ''; }
     this.style.display = '';
@@ -2458,6 +2622,7 @@ class HomeEMSTuningCard extends HomeEMSDevicesCard {
 }
 
 class HomeEMSBatteryBudgetCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 72, mode: 'box' } } }] }); }
   get hours() { return clamp(Number(this._config.hours) || 24, 3, 72); }
   get css() { return super.css + BUDGET_CSS; }
@@ -2563,6 +2728,8 @@ const EV_ICONS = {
 };
 
 // where the state of charge goes with the plan (or the energy, without a state of charge), and when the car is ready
+// what the car is planned to give back in this slot (W)
+const evGives = (c, s) => (((c.v2x && c.v2x.planned) || []).find(p => p.s <= s.s && p.e >= s.e) || {}).w || 0;
 function evProjection(c, d) {
   const kw = s => ((s.loads || {})[c.id] || 0);
   // beyond the known prices (predicted, pf): only as far as the car plans there, or up to its departure
@@ -2573,11 +2740,11 @@ function evProjection(c, d) {
   let acc = useSoc ? c.soc : 0, ready = null, last = null;
   const rows = [];
   for (const s of slots) {
-    const h = (s.e - Math.max(s.s, d.now)) / 3600000, kwh = kw(s) / 1000 * h;
-    acc = useSoc ? Math.min(100, acc + kwh * eff / cap * 100) : acc + kwh;
+    const h = (s.e - Math.max(s.s, d.now)) / 3600000, kwh = kw(s) / 1000 * h, g = evGives(c, s);
+    acc = useSoc ? clamp(acc + (kwh * eff - g / 1000 * h / eff) / cap * 100, 0, 100) : acc + kwh;
     if (kw(s) > 1) last = s.e;
-    if (useSoc && ready == null && kw(s) > 1 && acc >= (c.target_soc ?? 100) - 0.5) ready = s.e;
-    rows.push({ s: Math.max(s.s, d.now), e: s.e, w: kw(s), v: acc, ip: s.ip, ...(s.pf ? { pf: 1 } : {}) });
+    if (useSoc && ready == null && kw(s) > 1 && acc >= (c.goal_soc ?? c.target_soc ?? 100) - 0.5) ready = s.e;
+    rows.push({ s: Math.max(s.s, d.now), e: s.e, w: kw(s), v: acc, ip: s.ip, ...(s.pf ? { pf: 1 } : {}), ...(g > 1 ? { g } : {}) });
   }
   return { rows, useSoc, ready: ready || last };
 }
@@ -2706,6 +2873,7 @@ function socDialog(card, entity, value, name) {
   set(v);
   const close = () => { host.remove(); document.removeEventListener('keydown', key, true); card.hover(false); };
   const save = () => {
+    if (num.value === '') { num.focus(); return; } // emptied: not 0%
     set(num.value);
     Store.act(card._hass, card.entryId, 'number', 'set_value', { entity_id: entity, value: v });
     close();
@@ -2713,7 +2881,7 @@ function socDialog(card, entity, value, name) {
   const key = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } else if (ev.key === 'Enter') { ev.preventDefault(); save(); } };
   rng.addEventListener('input', () => set(rng.value));
   num.addEventListener('input', () => { if (num.value !== '') rng.value = clamp(Number(num.value), 0, 100); });
-  num.addEventListener('change', () => set(num.value));
+  num.addEventListener('change', () => { if (num.value !== '') set(num.value); });
   root.querySelectorAll('.chips button').forEach(b => b.addEventListener('click', () => set(b.dataset.v)));
   root.querySelector('.cancel').addEventListener('click', close);
   root.querySelector('.save').addEventListener('click', save);
@@ -2727,14 +2895,14 @@ function socDialog(card, entity, value, name) {
 // switched on and the car not drawing power yet: what to expect (the learned time a start takes)
 const startingNote = (c, f) => c.start_lag_s ? f.s('starting_note', { s: f._n0.format(Math.max(5, Math.round(c.start_lag_s / 5) * 5)) }) : f.s('starting_note0');
 function chargerDevice(c, d, f, sys, dark, st) {
-  const { paused, chargeOn, charging, e, proj } = st;
+  const { paused, chargeOn, charging, giving, e, proj } = st;
   const done = c.connected && !charging && !paused && ['target_reached', 'full'].includes(c.reason);
   const state = !c.connected ? 'idle' : paused ? 'paused' : charging ? 'charging' : c.starting ? 'starting' : done ? 'done' : 'waiting';
   const green = '#30d158', led = { idle: 'rgba(255,255,255,.9)', paused: '#ff9f0a', charging: green, starting: green, done: green, waiting: '#0a84ff' }[state];
   const ledOn = { idle: .35, paused: .9, charging: 1, starting: .8, done: .9, waiting: .8 }[state];
   const ph = ms => `animation-delay:-${((Date.now() % ms) / 1000).toFixed(2)}s`;
   const icon = (k, col = 'currentColor', size = 17) => evIcon(EV_ICONS[k], col, size);
-  const title = f.s('scr_' + state), sub = state === 'charging' ? f.s('scr_charging_sub') : state === 'idle' ? f.s('plug_in_hint')
+  const title = f.s(giving ? 'scr_giving' : 'scr_' + state), sub = state === 'charging' ? f.s('scr_charging_sub') : state === 'idle' ? f.s('plug_in_hint')
     : state === 'starting' ? startingNote(c, f)
     : f.s('c_' + (c.reason || 'mode_off'));
   // the ring: the state of charge, with the target as a small mark
@@ -2752,7 +2920,7 @@ function chargerDevice(c, d, f, sys, dark, st) {
     ${tgt}</svg>
     <div class="in">${soc != null ? `<span class="pct">${esc(f._n0.format(soc))}<small>%</small></span>`
       : `<span style="opacity:.75">${evIcon(state === 'idle' ? '<path d="M9 3v4.5M15 3v4.5"/><path d="M6.5 7.5h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.2V21"/>' : EV_ICONS.bolt, '#f5f5f7', 34)}</span>`}
-      <span class="st">${state === 'charging' ? icon('bolt', green, 13) : ''}${esc(f.s(state === 'charging' ? 'st_charging' : state === 'starting' ? 'st_starting_s' : state === 'idle' ? 'scr_ring_idle' : state === 'paused' ? 'ev_paused_l' : state === 'done' ? 'st_ready' : soc == null ? 'soc_unknown_s' : 'connected_t'))}</span></div></div>`;
+      <span class="st">${state === 'charging' ? icon('bolt', green, 13) : ''}${esc(f.s(giving ? 'st_giving' : state === 'charging' ? 'st_charging' : state === 'starting' ? 'st_starting_s' : state === 'idle' ? 'scr_ring_idle' : state === 'paused' ? 'ev_paused_l' : state === 'done' ? 'st_ready' : soc == null ? 'soc_unknown_s' : 'connected_t'))}</span></div></div>`;
   const kwh = c.session_kwh || 0;
   const under = c.connected ? `<div class="under"><span>${icon('battery', '#f5f5f7', 18)}${esc(soc != null ? f.pct(soc) + (c.soc_estimated ? '*' : '') : '—')}${c.range_km != null ? ' · ' + esc(f._n0.format(c.range_km)) + ' km' : ''} · ${esc(f.n1(kwh))} kWh</span>
     <small>${esc(soc != null && c.target_soc != null ? f.s('scr_target', { v: (c.car_known === false && c.follows_calendar && c.trip && c.trip.applies && c.trip.soc != null ? '≈ ' : '') + f.pct(c.goal_soc ?? c.target_soc) + (c.range_target_km != null ? ` (${f._n0.format(c.range_target_km)} km)` : '') }) + (c.soc_estimated ? ' · ' + f.s('scr_est') : '') : f.s('ses_kwh'))}</small></div>` : '';
@@ -2762,7 +2930,7 @@ function chargerDevice(c, d, f, sys, dark, st) {
     : mins >= 60 ? f.s('dur_hm', { h: Math.floor(mins / 60), m: String(mins % 60).padStart(2, '0') }) : f.s('dur_m', { m: mins });
   const stat = (k, l, v) => `<div class="stat"><span class="ic">${icon(k, '#f5f5f7')}</span><span class="tx"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></span></div>`;
   const stats = c.connected ? [
-    stat('bolt', f.s('scr_speed'), charging ? f.kw(c.power_w) : '0 kW'),
+    stat('bolt', f.s('scr_speed'), giving ? '−' + f.kw(c.v2x.power_w) : charging ? f.kw(c.power_w) : '0 kW'),
     stat('clock', mins != null && mins > 12 * 60 ? f.s('ses_ready') + (f.day(proj.ready) !== f.day(d.now) ? ' · ' + f.day(proj.ready) : '') : f.s('scr_left'), mins != null && mins > 12 * 60 ? f.time(proj.ready) : left),
     stat('leaf', f.s('ses_sun_l'), kwh > 0.05 && c.session_solar_kwh != null ? f.pct(c.session_solar_kwh / kwh * 100) : '—'),
     stat('euro', f.s('scr_cost'), f.money(c.session_cost || 0)),
@@ -2843,28 +3011,29 @@ function chargerPlanChart(c, d, f, sys, dark, hours, big) {
   // ahead: what is planned, after what was charged this session (energy mode)
   const ahead = proj.rows.filter(r => r.s < end).map(r => useSoc ? r : Object.assign({}, r, { v: r.v + (c.session_kwh || 0) }));
   const rows = [...past, ...ahead];
-  if (!rows.length || !rows.some(r => r.w > 1)) return '';
+  if (!rows.length || !rows.some(r => r.w > 1 || r.g)) return '';
   const pts = [[rows[0].s, past.length ? past[0].v : useSoc ? c.soc : (c.session_kwh || 0)], ...rows.map(r => [r.e, r.v])];
   const W = big ? Math.round(clamp(big, 360, 640)) : 360, L = big ? 34 : 30, R = 6, iw = W - L - R, x0 = rows[0].s, x1 = rows[rows.length - 1].e;
   const X = t => L + (clamp(t, x0, x1) - x0) / (x1 - x0) * iw;
   const kv = big ? 1.9 : 1, a0 = 24, a1 = a0 + Math.round(60 * kv), b0 = a1 + 32, b1 = b0 + Math.round(44 * kv), st0 = b1 + 6, H = st0 + 24;
   const vmax = useSoc ? 100 : Math.max(1, niceTicks(0, rows[rows.length - 1].v, 3).slice(-1)[0]);
   const Ya = v => a1 - v / vmax * (a1 - a0);
-  const peak = Math.max(...rows.map(r => r.w)), pTop = Math.max(1000, niceTicks(0, peak / 1000, 2).slice(-1)[0] * 1000);
+  const peak = Math.max(...rows.map(r => Math.max(r.w, r.g || 0))), pTop = Math.max(1000, niceTicks(0, peak / 1000, 2).slice(-1)[0] * 1000);
   const Yb = w => b1 - w / pTop * (b1 - b0);
   const id = 'evp' + String(c.id).replace(/[^a-z0-9]/gi, ''), grid = dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)';
   const out = [`<defs><linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sys.green}" stop-opacity=".38"/><stop offset="1" stop-color="${sys.green}" stop-opacity="0"/></linearGradient>
     <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="${sys.orange}"/></linearGradient></defs>`];
+  const goal = c.goal_soc ?? c.target_soc; // what it charges to: the appointment's goal, or the fixed one
   const title = (y, t, v) => `<text x="0" y="${y}" font-size="10.5" font-weight="600" fill="${sys.label}">${esc(t)}</text>`
     + (v ? `<text x="${W}" y="${y}" font-size="10.5" font-weight="600" text-anchor="end" fill="${sys.label}">${esc(v)}</text>` : '');
-  out.push(title(a0 - 12, f.s(useSoc ? 'pc_soc' : 'pc_kwh'), useSoc && c.target_soc != null ? f.s('pc_target', { v: f.pct(c.target_soc) }) : ''), title(b0 - 12, f.s('pc_power'), f.s('pc_peak', { v: f.kw(peak) })));
+  out.push(title(a0 - 12, f.s(useSoc ? 'pc_soc' : 'pc_kwh'), useSoc && goal != null ? f.s('pc_target', { v: f.pct(goal) }) : ''), title(b0 - 12, f.s('pc_power'), f.s('pc_peak', { v: f.kw(peak) })));
   for (const v of useSoc ? [0, 50, 100] : niceTicks(0, vmax, 2).filter(v => v <= vmax))
     out.push(`<line x1="${L}" x2="${W - R}" y1="${Ya(v).toFixed(1)}" y2="${Ya(v).toFixed(1)}" stroke="${grid}" stroke-dasharray="${v ? '2 3' : ''}"/>`,
       `<text x="${L - 6}" y="${(Ya(v) + 3.5).toFixed(1)}" font-size="9" text-anchor="end" fill="${sys.label}">${esc(useSoc ? v + '%' : f.n1(v))}</text>`);
   for (const w of [0, pTop]) out.push(`<line x1="${L}" x2="${W - R}" y1="${Yb(w).toFixed(1)}" y2="${Yb(w).toFixed(1)}" stroke="${grid}" stroke-dasharray="${w ? '2 3' : ''}"/>`,
     `<text x="${L - 6}" y="${(Yb(w) + 3.5).toFixed(1)}" font-size="9" text-anchor="end" fill="${sys.label}">${esc(w ? f.n1(w / 1000) + ' kW' : '0')}</text>`);
-  if (useSoc && c.target_soc != null)
-    out.push(`<line x1="${L}" x2="${W - R}" y1="${Ya(c.target_soc).toFixed(1)}" y2="${Ya(c.target_soc).toFixed(1)}" stroke="${sys.green}" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="4 4"/>`);
+  if (useSoc && goal != null)
+    out.push(`<line x1="${L}" x2="${W - R}" y1="${Ya(goal).toFixed(1)}" y2="${Ya(goal).toFixed(1)}" stroke="${sys.green}" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="4 4"/>`);
   const line = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Ya(v).toFixed(1)}`).join('');
   out.push(`<path d="${line}L${X(x1).toFixed(1)},${a1}L${X(x0).toFixed(1)},${a1}Z" fill="url(#${id}a)"/>`,
     `<path d="${line}" fill="none" stroke="${sys.green}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`,
@@ -2876,6 +3045,7 @@ function chargerPlanChart(c, d, f, sys, dark, hours, big) {
   for (const r of rows) {
     const xa = X(r.s) + 0.7, wd = Math.max(0.8, X(r.e) - X(r.s) - 1.4);
     if (r.w > 1) { const y = Yb(r.w), hh = b1 - y; out.push(`<rect x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${wd.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(wd / 2, 2.5).toFixed(1)}" fill="url(#${id}b)"${r.past ? ' opacity=".55"' : r.pf ? ' opacity=".5"' : ''}/>`); }
+    if (r.g) out.push(`<rect x="${xa.toFixed(1)}" y="${Yb(r.g).toFixed(1)}" width="${wd.toFixed(1)}" height="${(b1 - Yb(r.g)).toFixed(1)}" rx="${Math.min(wd / 2, 2.5).toFixed(1)}" fill="${sys.blue}" opacity=".85"/>`);
     const l = lvl(r.ip);
     // a predicted price: lighter, with a gap (it is not known yet); a charge planned there is lighter too
     if (l != null) out.push(r.pf ? `<rect x="${(xa + wd * 0.2).toFixed(1)}" y="${st0 + 1}" width="${(wd * 0.6).toFixed(1)}" height="2" rx="1" fill="${ramp[l]}" opacity=".6"/>`
@@ -2898,7 +3068,7 @@ function chargerPlanChart(c, d, f, sys, dark, hours, big) {
   out.push(`<line class="evx" x1="0" x2="0" y1="${a0}" y2="${st0 + 4}" stroke="${sys.label}" stroke-width="1" visibility="hidden"/>`,
     `<circle class="evdot" r="4.5" fill="${sys.green}" stroke="var(--ev-knob)" stroke-width="2" visibility="hidden"/>`);
   const data = rows.map(r => [r.s, r.e, Math.round(r.w), Math.round(r.v * 10) / 10, r.ip, r.pf ? 1 : 0]);
-  const key = `<div class="key"><span><i style="background:${sys.green}"></i>${esc(f.s(useSoc ? 'pc_soc' : 'pc_kwh'))}</span><span><i style="background:${sys.orange}"></i>${esc(f.s('pc_power'))}</span>
+  const key = `<div class="key"><span><i style="background:${sys.green}"></i>${esc(f.s(useSoc ? 'pc_soc' : 'pc_kwh'))}</span><span><i style="background:${sys.orange}"></i>${esc(f.s('pc_power'))}</span>${rows.some(r => r.g) ? `<span><i style="background:${sys.blue}"></i>${esc(f.s('st_giving'))}</span>` : ''}
     <span>${ramp.map(cl => `<i style="background:${cl};width:7px;height:7px;border-radius:2px"></i>`).join('')} ${esc(f.s('cheap_exp'))}</span>${rows.some(r => r.pf) ? `<span><i style="background:repeating-linear-gradient(90deg,${ramp[2]} 0 3px,transparent 3px 6px);height:3px"></i>${esc(f.s('price_predicted'))}</span>` : ''}${c.departure && c.departure <= x1 ? `<span><i style="background:${sys.blue}"></i>${esc(f.s('dep'))}</span>` : ''}</div>`;
   return `<div class="chart evplan${big ? ' evbig' : ''}"${big ? '' : ` data-full="${esc(c.id)}" aria-label="${esc(f.s('pc_open'))}" role="button" tabindex="0"`} data-rows="${esc(JSON.stringify(data))}" data-soc="${useSoc ? 1 : 0}" data-x="${x0},${x1},${L},${iw},${W}" data-ya="${a0},${a1},${vmax}">
     <svg viewBox="0 0 ${W} ${H}" data-own-scale role="img" aria-label="${esc(f.s('pc_title'))}">${out.join('')}</svg><div class="evtip"></div>${key}</div>`;
@@ -2929,17 +3099,20 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     const vars = `--ev-ink:${sys.ink};--ev-label:${sys.label};--ev-fill:${sys.fill};--ev-fill2:${sys.fill2};--ev-sep:${sys.sep};--ev-hero:${sys.hero};--ev-blue:${sys.blue};--ev-knob:${this.dark ? '#636366' : '#fff'}`;
     // the status, as a pill with a dot in its colour
     const starting = c.connected && !paused && !charging && !!c.starting;
-    const st = !c.connected ? ['not_connected', sys.gray] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
+    const giving = c.connected && !!(c.v2x && c.v2x.giving);
+    const st = !c.connected ? ['not_connected', sys.gray] : giving ? ['st_giving', sys.green] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
       : starting ? ['st_starting', sys.green]
       : ['target_reached', 'full'].includes(c.reason) ? ['st_ready', sys.green] : ['connected', sys.blue];
     const pill = `<span class="pill${starting ? ' starting' : ''}" style="color:${st[1]}"><i></i><span style="color:var(--ev-ink)">${esc(f.s(st[0]))}</span></span>`;
     const title = this._config.title === false ? '' : `<div class="head"><span class="tt">${esc(this._config.title || c.name)}${c.connected && c.car ? `<small>${esc(c.car)}</small>` : ''}</span>${pill}</div>`;
     const proj = c.connected ? evProjection(c, d) : null;
-    const hero = chargerDevice(c, d, f, sys, this.dark, { paused, chargeOn, charging, e, proj });
+    const hero = chargerDevice(c, d, f, sys, this.dark, { paused, chargeOn, charging, giving, e, proj });
     const row = (l, v) => `<div class="row"><span class="l">${esc(l)}</span><span>${v}</span></div>`;
     // the car (with its battery size) and the tag it charges with now
     const carObj = (c.cars || []).find(v => v.id === c.car_id);
-    const cars = c.cars && c.cars.length && c.connected
+    const cars = c.cars && c.cars.length && c.connected && e.ev_car
+      ? row(f.s('car_now'), this._pick([['auto', f.s('car_auto') + (!c.car_manual && c.car ? ' · ' + c.car : '')], ...this._carOptions(e.ev_car).map(n => [n, n])], this._stateOf(e.ev_car, 'auto'), e.ev_car, f.s('car_now')))
+      : c.cars && c.cars.length && c.connected
       ? row(f.s('car_now'), esc(c.car ? c.car + (carObj && carObj.capacity_kwh ? ` · ${f.n1(carObj.capacity_kwh)} kWh` : '') : f.s('car_unknown'))) : '';
     const tagRow = c.tag_entity && c.connected ? row(f.s('tag_l'), esc(c.tag ? `${c.tag} · ${c.tag_car || f.s('tag_free')}` : f.s('tag_none')))
       + (c.tag && !c.tag_car ? `<div class="note">${esc(f.s('tag_hint'))}</div>` : '') : '';
@@ -2990,7 +3163,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
       ${!showDep ? '' : row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}>` : esc(f.time(c.departure)))}
       ${showDep && e.ev_departure_day ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], day, `select|${e.ev_departure_day}`)}</div>` : ''}
-      ${showDep && day === 'date' && e.ev_departure_at ? row(f.s('dep_date_l'), depInput(c, d, e.ev_departure_at)) : ''}
+      ${showDep && day === 'date' && e.ev_departure_at ? row(f.s('dep_date_l'), depInput(c, d, e.ev_departure_at, f)) : ''}
     </div>${depNote ? `<div class="note">${esc(depNote)}</div>` : ''}`;
     const plan = c.connected ? [
       c.needed_kwh != null ? row(f.s('still_needed'), esc(f.n1(c.needed_kwh) + ' kWh')) : '',
@@ -3004,6 +3177,8 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
         <div class="gh">${esc(f.s('ev_mode_t'))}</div>
         ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
         <div class="why">${starting ? esc(startingNote(c, f)) : `${esc(f.s('c_' + (c.reason || 'mode_off')))}${EV_MODES.includes(mode) ? ' ' + esc(f.s('md_' + mode)) : ''}`}</div>
+        ${c.phase_switch && c.phase_switch.fault ? `<div class="warn">⚠ ${esc(f.s('ph_' + c.phase_switch.fault))}</div>` : ''}
+        ${this._v2xHtml(c, e, d, f, row)}
         <div class="gh">${esc(f.s('sect_goal'))}</div>${goal}
       </div><div class="col">
         ${c.connected ? `<div class="gh">${esc(f.s('sect_plan'))} · ${esc(planUntil(c, d, f, this.hours))}</div>
@@ -3014,7 +3189,21 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
         ${this._ntSection(c, f)}
       </div></div></div>`;
   }
-  extraKey() { return this._ntSig || ''; }
+  _stateOf(entity, other) { const s = ((this._hass || {}).states || {})[entity]; return s ? s.state : other; }
+  _carOptions(entity) { const s = ((this._hass || {}).states || {})[entity]; return ((s && s.attributes && s.attributes.options) || []).filter(o => o !== 'auto'); }
+  // the car as a battery: on or off, what it gives now, what is planned, or why not
+  _v2xHtml(c, e, d, f, row) {
+    const v = c.v2x;
+    if (!v || !c.connected) return '';
+    const kwh = x => `${f.n1(x)} kWh`, why = ['waiting', 'giving'].includes(v.reason) ? '' : f.s('v2w_' + v.reason);
+    const plan = v.planned_kwh > 0.05 && v.next_start ? f.s('v2_plan', { k: kwh(v.planned_kwh), t: f.when(Math.max(v.next_start, d.now), d.now), m: f.money(v.planned_saving) }) : '';
+    return `<div class="gh">${esc(f.s('v2_t'))}</div><div class="grp">
+      ${e.ev_v2x ? row(f.s('v2_l'), this._toggle(e.ev_v2x, v.enabled, f.s('v2_l'))) : ''}
+      ${v.fault ? `<div class="warn">⚠ ${esc(f.s('v2f_' + v.fault))}</div>` : ''}
+      <div class="note">${esc([v.giving ? f.s('v2_now', { w: f.kw(v.power_w) }) : v.fault ? '' : why, plan || (v.enabled && !why && !v.giving && !v.fault ? f.s('v2_none') : ''),
+        v.kwh_today > 0.05 ? f.s('v2_today', { k: kwh(v.kwh_today), m: f.money(v.value_today) }) : '', f.s('v2_min', { s: f.pct(v.min_soc) })].filter(Boolean).map(x => x.replace(/\.$/, '')).join(' · '))}</div></div>`;
+  }
+  extraKey() { return (this._ntSig || '') + Object.values(((this.data || {}).entities) || {}).map(x => x.ev_car ? this._stateOf(x.ev_car, '') : '').join(); }
   // The plan in full screen (the base's full screen view): the chart wider and taller, with hover, and below it what
   // it is made of, per quarter: what was charged and what is planned.
   _evFullHtml(c, d, f, sys, plan) {
@@ -3133,6 +3322,10 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     if (e.ev_priority_kwh) rows.push(this._row(f.s('prio_kwh'), this._stepper(c.priority_kwh > 0 ? `${f.n1(c.priority_kwh)} kWh` : f.s('ev_off'),
       `num|${e.ev_priority_kwh}|${c.priority_kwh || 0}|1|0|100`, v => v > 0 ? `${f.n1(v)} kWh` : f.s('ev_off'))));
     if (c.connected && c.session_kwh != null) rows.push(this._row(f.s('session_kwh'), esc(`${f.n1(c.session_kwh)} kWh`)));
+    if (c.phase_switch) {
+      rows.push(this._row(f.s('ph_l'), esc(String(c.phases))));
+      if (e.ev_phase_auto) rows.push(this._row(f.s('ph_auto'), this._toggle(e.ev_phase_auto, c.phase_switch.auto, f.s('ph_auto'))));
+    }
     rows.push(this._row(f.s('bat_helps'), esc(f.s(c.battery_helps ? 'ev_yes' : 'ev_no'))));
     rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('ev_settings_about'))}</div>`);
     rows.push(this._tripsHtml(c, f));
@@ -3212,11 +3405,13 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
         dr.ev_plug_reminder_people = [...cur];
       } else {
         const k = el.dataset.trip;
+        if (el.type === 'number' && el.value === '') { delete dr[k]; setTimeout(() => this.rerender(), 300); return; } // emptied: as it was
         dr[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value))
           : el.type === 'time' ? (el.value ? el.value + ':00' : null) : el.value;
       }
       (this._tripMsg || {})[id] = '';
-      if (el.type === 'checkbox' || el.type === 'url' || el.tagName === 'SELECT') this.rerender(); // fields that show or hide others
+      // fields that show or hide others; a moment later, so a click on Save that left this field still lands
+      if (el.type === 'checkbox' || el.type === 'url' || el.tagName === 'SELECT') setTimeout(() => this.rerender(), el.type === 'url' ? 300 : 0);
     }));
     // consent to look addresses up: asked, given, or withdrawn (all saved with Save)
     const geo = (attr, fn) => root.querySelectorAll(`[${attr}]`).forEach(b => b.addEventListener('click', () => {
@@ -3238,7 +3433,11 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       try {
         await this._hass.callWS({ type: 'homeems/charger_trips', charger_id: id, values, ...(consent ? { consent: true } : {}),
           ...(this.entryId ? { entry_id: this.entryId } : {}) });
-        delete this._tripDraft[id];
+        // what was changed meanwhile stays to be saved
+        const left = this._tripDraft[id] || {};
+        for (const k of Object.keys(values)) if (JSON.stringify(left[k]) === JSON.stringify(values[k])) delete left[k];
+        delete left._consent;
+        if (!Object.keys(left).length) delete this._tripDraft[id];
         this._tripMsg[id] = f.s('tr_saved');
       } catch (err) {
         this._tripMsg[id] = f.s('tr_error', { e: (err && (err.message || err.code)) || String(err) });
@@ -3286,14 +3485,15 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
     const e = (d.entities || {})[c.id] || {};
     const paused = !!Optim.pick(e.ev_paused, !!c.paused);
     const charging = c.connected && !paused && c.power_w > 200, starting = c.connected && !paused && !charging && !!c.starting;
-    const st = !c.connected ? ['not_connected_t', sys.gray] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
+    const giving = c.connected && !!(c.v2x && c.v2x.giving);
+    const st = !c.connected ? ['not_connected_t', sys.gray] : giving ? ['st_giving', sys.green] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
       : starting ? ['st_starting_s', sys.green] : ['target_reached', 'full'].includes(c.reason) ? ['st_ready', sys.green] : ['connected_t', sys.blue];
     const pause = e.ev_paused && c.connected ? `<button class="ib${paused ? ' on' : ''}" data-act="toggle|${e.ev_paused}|${paused}" title="${esc(f.s(paused ? 'ev_resume' : 'ev_pause'))}" aria-label="${esc(f.s(paused ? 'ev_resume' : 'ev_pause'))}">${paused
       ? '<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/></svg>'
       : '<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="1.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="8.5" y="1.5" width="3" height="11" rx="1" fill="currentColor"/></svg>'}</button>` : '';
     const name = this._config.title === false ? '' : esc(this._config.title || c.name);
     const head = `<div class="t1"><span class="nm">${name}${c.connected && c.car ? `<small>${esc(c.car)}</small>` : ''}</span>
-      <span class="pl" style="color:${st[1]}"><i></i><span>${esc(f.s(st[0]))}${charging ? ' · ' + esc(f.kw(c.power_w)) : ''}</span></span>${pause}</div>`;
+      <span class="pl" style="color:${st[1]}"><i></i><span>${esc(f.s(st[0]))}${charging ? ' · ' + esc(f.kw(c.power_w)) : giving ? ' · ' + esc(f.kw(c.v2x.power_w)) : ''}</span></span>${pause}</div>`;
     // the target: in km (when the car's range is known and km is chosen), in %, or in kWh without a state of charge
     const kmOn = !!(c.km_ready && e.ev_target_unit && e.ev_target_km);
     const unit = kmOn ? Optim.pick(e.ev_target_unit, c.target_unit || 'percent') : 'percent';
@@ -3341,6 +3541,15 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
 
 class HomeEMSBatteryCard extends HomeEMSSingleCard {
   get css() { return super.css + BUDGET_CSS; }
+  // several batteries: each with its charge and what it does now, and a switch to leave it out
+  _membersHtml(b, d, f) {
+    if (!b.members || b.members.length < 2) return '';
+    return `<div class="sect">${esc(f.s('bats_t'))}</div>${b.members.map(m => {
+      const ent = ((d.entities || {})[m.id] || {}).battery_used, w = m.power_w ?? m.setpoint_w ?? 0;
+      const doing = !m.enabled ? f.s('bat_off') : m.online === false || m.soc == null ? f.s('bat_away') : Math.abs(w) < 15 ? f.s('fl_idle') : `${f.s(w > 0 ? 'fl_charging' : 'fl_discharging')} ${f.watt(Math.abs(w))}`;
+      return `<div class="row"><span class="l">${esc(m.name)}</span><span style="display:inline-flex;align-items:center;gap:10px">${esc([m.soc != null ? f.pct(m.soc) : '', doing].filter(Boolean).join(' · '))}${ent ? this._toggle(ent, m.enabled, f.s('bat_use', { n: m.name })) : ''}</span></div>`;
+    }).join('')}`;
+  }
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 72, mode: 'box' } } }] }); }
   body(d, f) {
     const b = d.battery, p = this.pal;
@@ -3360,7 +3569,8 @@ class HomeEMSBatteryCard extends HomeEMSSingleCard {
     return `${this._head(b.name, `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s('m_' + b.mode))}</span>`)}<div class="one">
       <div class="big"><span class="v">${esc(f.pct(b.soc))}</span><span class="s">${esc(flow)}</span></div>
       ${batteryFigure(b, f, this.dark, p) || this._bar(b.soc, null, p.battery)}
-      <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
+      <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}${b.reserve_soc ? ' ' + esc(f.s('bat_reserve', { s: f.pct(b.reserve_soc) })) + '.' : ''}</div>
+      ${this._membersHtml(b, d, f)}
       ${next ? this._row(f.s('next_up'), esc(`${f.s('a_' + next.a)} ${f.when(Math.max(next.s, d.now), d.now)}–${f.time(next.e)}`)) : ''}
       ${saving != null && saving > 0.005 ? this._row(f.s('saves_plan'), `<b>${esc(f.money(saving))}</b>`) : ''}
       ${(d.savings_battery ?? d.savings_total) ? this._row(f.s('savings'), esc(stored && stored.value >= 0.01
@@ -3380,6 +3590,7 @@ class HomeEMSBatteryCard extends HomeEMSSingleCard {
 
 // The battery's efficiency against power: charging, discharging and the round trip, as the plan uses them.
 class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   // details: the technical details (counters, plug, runs, the range found) and the efficiency test
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'details', selector: { boolean: {} } }] }); }
   body(d, f) {
@@ -3506,6 +3717,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
       <td><input type="number" inputmode="decimal" min="30" max="100" step="0.1" data-tp="${i}" value="${esc(r.p)}" style="width:6em"></td>
       <td><button class="btn" data-tdel="${i}" title="${esc(f.s('em_tbl_del'))}" aria-label="${esc(f.s('em_tbl_del'))}">×</button></td></tr>`).join('');
     const msg = this._tblMsg;
+    if (this._hass.user && !this._hass.user.is_admin) return `<div class="why" style="font-size:.8em">${esc(f.s('tr_admin'))}</div>`;
     return `<div class="why" style="font-size:.8em">${esc(f.s('em_tbl_about'))}</div>
       <table class="ettab tbled"><thead><tr><th>${esc(f.s('em_tbl_w'))}</th><th>${esc(f.s('em_tbl_p'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
       <div class="btns"><button class="btn" id="tbladd"${this._tbl.length >= 20 ? ' disabled' : ''}>${esc(f.s('em_tbl_add'))}</button><button class="btn pri" id="tblsave">${esc(f.s('em_tbl_save'))}</button>${e.table ? `<button class="btn" id="tblclear">${esc(f.s('em_tbl_clear'))}</button>` : ''}</div>
@@ -3612,6 +3824,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
 }
 
 class HomeEMSPriceCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 72, mode: 'box' } } }, { name: 'window', selector: { number: { min: 0.5, max: 12, step: 0.5, mode: 'box' } } }] }); }
   get hours() { return clamp(Number(this._config.hours) || 24, 3, 72); }
   body(d, f) {
@@ -3658,7 +3871,7 @@ class HomeEMSApplianceCard extends HomeEMSSingleCard {
     const main = a.status === 'waiting' && a.planned_start ? f.s('starts_at', { t: f.when(a.planned_start, d.now) })
       : a.status === 'running' ? f.s('s_running') : f.s('s_' + a.status);
     const save = a.status === 'waiting' && a.planned_cost != null && a.cost_if_now != null ? a.cost_if_now - a.planned_cost : null;
-    const ready = e.appliance_finish_by ? `<input type="datetime-local" value="${esc(localInput(a.finish_by))}" data-act="datetime|${e.appliance_finish_by}">` : esc(f.when(a.finish_by, d.now));
+    const ready = e.appliance_finish_by ? `<input type="datetime-local" value="${esc(f.local(a.finish_by))}" data-act="datetime|${e.appliance_finish_by}">` : esc(f.when(a.finish_by, d.now));
     return `${this._head(a.name, `<span class="chip" style="background:${busy ? p.devices : 'var(--disabled-text-color,#9e9e9e)'}">${esc(f.s('s_' + a.status))}</span>`)}<div class="one">
       <div class="big"><span class="v" style="font-size:1.3em">${esc(main)}</span><span class="s">${a.message ? esc(f.has('am_' + a.message) ? f.s('am_' + a.message) : a.message) : ''}</span></div>
       ${this._row(f.s('ready_by_l'), ready)}
@@ -3894,9 +4107,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const solar = hasSolar ? Math.max(0, L.solar_w || 0) : 0;
     const grid = L.grid_w != null ? L.grid_w : d.grid_w;
     const bat = b ? (L.battery_w != null ? L.battery_w : b.power_w) || 0 : 0;
-    const ev = L.ev_w || 0, dev = L.devices_w || 0;
-    const house = L.house_w != null ? L.house_w : grid != null ? Math.max(0, grid + solar - bat - ev - dev) : null;
-    const evW = charger ? Math.max(0, chargers.length > 1 ? ev : charger.power_w || ev) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
+    const given = L.ev_given_w || 0, ev = L.ev_w || 0, dev = L.devices_w || 0;
+    const house = L.house_w != null ? L.house_w : grid != null ? Math.max(0, grid + solar + given - bat - ev - dev) : null;
+    // a car that gives power: against the drawn direction
+    const evBack = given > ev, evW = charger ? evBack ? given - ev : Math.max(0, chargers.length > 1 ? ev : charger.power_w || ev) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
     // the house: the card's own `house`, else the one chosen in the integration (Display)
     const style = this._config.house || d.house_style, front = style === 'semi_detached_front';
     const semi = style === 'semi_detached' || front, terraced = style === 'terraced';
@@ -4170,7 +4384,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       if (charger) {
         // along the foot of the wall, then up and into the charger's right side
         const cx = chx1 + 0.3;
-        parts.push(cable([[mx0 + 0.08, my, mz0], [mx0 + 0.08, my, 0.02], [mx0 + 0.08, -0.12, 0.02], [cx, -0.12, 0.02], [cx, -0.12, 0.9], [chx1, -0.12, 0.9]], charging ? evW : 0, false));
+        parts.push(cable([[mx0 + 0.08, my, mz0], [mx0 + 0.08, my, 0.02], [mx0 + 0.08, -0.12, 0.02], [cx, -0.12, 0.02], [cx, -0.12, 0.9], [chx1, -0.12, 0.9]], charging ? evW : 0, evBack));
       }
       const bx0 = 14.2, bx1 = 15.05, by = cb - 0.45;
       if (b) {
@@ -4295,7 +4509,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       let carSvg = '';
       if (charger) {
         const cx0 = X0 + 0.2, cx1 = X0 + 0.55, cxm = (cx0 + cx1) / 2;
-        parts.push(cable([[jx0, yw, 2.95], [cxm, yw, 2.95], [cxm, yw, 1.7]], charging ? evW : 0, false));
+        parts.push(cable([[jx0, yw, 2.95], [cxm, yw, 2.95], [cxm, yw, 1.7]], charging ? evW : 0, evBack));
         parts.push(box(cx0, cx1, -0.2, 0, 0.9, 1.7, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
         parts.push(poly([[cx0 + 0.08, -0.21, 1.42], [cx1 - 0.08, -0.21, 1.42], [cx1 - 0.08, -0.21, 1.5], [cx0 + 0.08, -0.21, 1.5]], charging ? '#7ee396' : '#8b929c'));
         if (carHere) carSvg = carModel(X0 + 0.3, X0 + 2.25, -5.5, P(cxm, -0.2, 0.9));
@@ -4379,7 +4593,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false));
       const gY = P(0, -1.1, 0)[1], gEnd = [P(W + 1.3, 0, 0)[0], gY];
       parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
-      if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, false));
+      if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, evBack));
       let batAnchor = null;
       if (b) {
         parts.push(cable([[jx0, yw, 1.8], [7.45, yw, 1.8]], bat, bat < 0));
@@ -4424,7 +4638,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length, f.s('fl_today', { v: kwhT(T.solar) })));
     labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length, f.s('fl_today', { v: kwhT(T.house) })));
     if (lay.ev) {
-      const v = charging ? kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
+      const v = charging ? (evBack ? '−' : '') + kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
       labels.push(chip(...lay.ev, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7,
         f.s('fl_today', { v: kwhT(T.ev) })));
     }
@@ -4482,24 +4696,32 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: el.dataset.cover }, bubbles: true, composed: true }));
       });
     }
+    this._startFlow();
+  }
+  get patches() { return true; }
+  _onPatch() { this._startFlow(); }
+  _onSeen() { this._startFlow(); }
+  // the moving cables: 30 pictures per second, and none while nothing flows, off the screen or in light mode
+  _startFlow() {
     this._flowStep(0); // the new paths start where the old ones were, before they are painted
-    if (!this._raf) {
-      let last = performance.now();
-      const run = now => {
-        if (!this.isConnected) { this._raf = null; return; }
-        this._flowStep(Math.min(0.1, (now - last) / 1000)); last = now;
-        this._raf = requestAnimationFrame(run);
-      };
+    if (this._raf || this.low || !this._flowOn) return;
+    let last = performance.now();
+    const run = now => {
+      if (!this.isConnected || this._out || this.low || !this._flowOn) { this._raf = null; return; }
+      if (now - last >= 30) { this._flowStep(Math.min(0.1, (now - last) / 1000)); last = now; }
       this._raf = requestAnimationFrame(run);
-    }
+    };
+    this._raf = requestAnimationFrame(run);
   }
   // each cable keeps its dash position and speed; the speed eases to the new value, so a change of
   // direction slows down, stops and turns instead of jumping
   _flowStep(dt) {
     const st = this._flow || (this._flow = {}), calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.5 : 1;
+    this._flowOn = false;
     for (const el of this.shadowRoot.querySelectorAll('path.fl')) {
       const c = st[el.dataset.k] || (st[el.dataset.k] = { off: 0, v: 0 });
       c.v += (Number(el.dataset.v) * calm - c.v) * Math.min(1, dt * 2.5);
+      if (Number(el.dataset.v) || Math.abs(c.v) > 0.05) this._flowOn = true;
       c.off = (c.off - c.v * dt) % 1400;
       el.style.strokeDashoffset = c.off.toFixed(2);
     }
@@ -4541,6 +4763,7 @@ function todayTotals(d, f) {
   return out;
 }
 class HomeEMSStatsCard extends HomeEMSSingleCard {
+  get patches() { return true; }
   static getConfigForm() { return withCommon({ schema: [] }); }
   get css() { return super.css + STATS_CSS; }
   body(d, f) {
@@ -4562,8 +4785,9 @@ class HomeEMSStatsCard extends HomeEMSSingleCard {
     rows.push(tile('planning', 'grid', f.s('fl_grid'), esc((g != null && g < -15 ? '−' : '') + kw(g)),
       esc(f.s('today_imp', { i: kwh(T.imp) }) + (T.exp >= 0.05 ? f.s('today_exp', { e: kwh(T.exp) }) : ''))));
     // all chargers together: today's energy is of all of them too
-    const evNow = (d.chargers || []).length > 1 ? L.ev_w : charger && charger.power_w;
-    if (charger) rows.push(tile('devices', 'plug', f.s('fl_charger'), esc(kw(evNow)), esc(f.s('today_v', { v: kwh(T.ev) }))));
+    const evBack = (L.ev_given_w || 0) > (L.ev_w || 0);
+    const evNow = evBack ? L.ev_given_w - (L.ev_w || 0) : (d.chargers || []).length > 1 ? L.ev_w : charger && charger.power_w;
+    if (charger) rows.push(tile('devices', 'plug', f.s('fl_charger'), esc((evBack ? '−' : '') + kw(evNow)), esc(f.s('today_v', { v: kwh(T.ev) }))));
     return `<div class="tiles">${rows.join('')}</div>`;
   }
   afterRender(d, f) {
@@ -4589,6 +4813,7 @@ const ENERGY_CSS = `
   .lg .ls{color:var(--secondary-text-color)}
 `;
 class HomeEMSEnergyCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() {
     return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { type: 'grid', name: '', schema: [
       { name: 'hide_devices', selector: { boolean: {} } }, { name: 'hide_price', selector: { boolean: {} } }] }] });
@@ -4615,9 +4840,7 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
   _hasSolar(d) { const L = d.live || {}; return L.has_solar != null ? !!L.has_solar : L.solar_w != null; }
   // quarters of the chosen local day: measured where we have them, the plan for the rest
   _series(d, f, day) {
-    const hm = f.hm(d.now).split(':').map(Number);
-    const midnight = d.now - ((hm[0] * 60 + hm[1]) * 60000) - (d.now % 60000);
-    const t0 = day === 'today' ? midnight : midnight + 86400000, t1 = t0 + 86400000;
+    const today = f.midnight(d.now), t0 = day === 'today' ? today : f.midnight(today + 129600000), t1 = f.midnight(t0 + 129600000);
     const out = [], seen = new Set();
     const loads = q => Object.values(q.loads || {}).reduce((a, w) => a + w, 0);
     for (const h of d.history || []) {
@@ -4786,8 +5009,9 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
         if (last.finished) rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('rt_when', { t: f.when(last.finished * 1000, d.now) }))}</div>`);
       }
     }
-    const btns = [];
-    if (run) btns.push(`<button class="btn" data-rt="stop">${esc(f.s('rt_stop'))}</button>`);
+    const btns = [], admin = !this._hass.user || this._hass.user.is_admin;
+    if (!admin) btns.push(`<span class="why">${esc(f.s('tr_admin'))}</span>`);
+    else if (run) btns.push(`<button class="btn" data-rt="stop">${esc(f.s('rt_stop'))}</button>`);
     else {
       btns.push(`<button class="btn pri" data-rt="start">${esc(f.s('rt_start'))}</button>`);
       const adv = last && last.summary && last.summary.advice_s;
@@ -4915,8 +5139,16 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
     const sr = this.shadowRoot;
     sr.getElementById('pause').onclick = () => { this._paused = !this._paused; sr.getElementById('pause').textContent = this.s(this._paused ? 'resume' : 'pause'); if (!this._paused) this._fetch(); };
     sr.getElementById('copy').onclick = async () => {
-      try { await navigator.clipboard.writeText(JSON.stringify(this._dbg, null, 2)); sr.getElementById('copy').textContent = this.s('copied'); }
-      catch (e) { /* no clipboard (http): nothing */ }
+      const text = JSON.stringify(this._dbg, null, 2);
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; }
+      catch (e) { // no clipboard over http: the old way
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+        try { ok = document.execCommand('copy'); } catch (e2) { /* nothing left to try */ }
+        ta.remove();
+      }
+      if (ok) sr.getElementById('copy').textContent = this.s('copied');
       setTimeout(() => { const b = sr.getElementById('copy'); if (b) b.textContent = this.s('copy'); }, 1500);
     };
     this._paint();
@@ -5165,6 +5397,7 @@ class HomeEMSPanel extends HTMLElement {
       :host(.light) nav button.on{background:#fff;color:#000}
       header{position:sticky;top:0;z-index:3;background:rgba(0,0,0,.72);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);
              border-bottom:.5px solid rgba(84,84,88,.55)}
+      ${LOW_ALL ? 'header{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--primary-background-color)!important}.busy .trk i{animation:none!important;transition:none!important}' : ''}
       .bar{display:flex;align-items:center;gap:12px;padding:14px 20px 10px;max-width:1600px;margin:0 auto;box-sizing:border-box}
       .logo{width:36px;height:36px;border-radius:9px;flex:none;box-shadow:0 0 0 .5px rgba(255,255,255,.12)}
       .tt{flex:1;min-width:0}
@@ -5172,6 +5405,7 @@ class HomeEMSPanel extends HTMLElement {
       .st{font-size:14px;color:var(--secondary-text-color);margin-top:2px}
       .live{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;color:inherit;padding:8px 14px;border-radius:999px;
             background:rgba(118,118,128,.24);border:none;cursor:pointer}
+      .live.prf{appearance:none;-webkit-appearance:none;max-width:150px;text-overflow:ellipsis} .live.prf[hidden]{display:none} .live.prf option{color:#111;background:#fff}
       .live .dt{width:9px;height:9px;border-radius:50%;background:#6b7280}
       .live.on .dt{background:#30d158;box-shadow:0 0 0 4px rgba(48,209,88,.2)}
       .rp svg{width:16px;height:16px;fill:currentColor}
@@ -5213,11 +5447,12 @@ class HomeEMSPanel extends HTMLElement {
       .nb-e{color:var(--secondary-text-color);font-size:14px;margin:4px}
       @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px} .tri{gap:12px}
         .bar{padding:10px 12px 8px} nav{padding:0 12px 10px} h1{font-size:22px} .st{display:none}}
-      @media (max-width:520px){.live .lb{display:none} .logo{display:none}}
+      @media (max-width:520px){.live .lb,.live.prf{display:none} .logo{display:none}}
     </style>
     <header><div class="bar"><span id="menu"></span><img class="logo" src="${ASSET_BASE}homeems-logo.png" alt="">
       <div class="tt"><h1 id="ttl">HomeEMS</h1><div class="st" id="sub"></div></div>
       <button class="live bell" id="bell" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span class="cnt" id="bell-n"></span></button>
+      <select class="live prf" id="prof" hidden></select>
       <button class="live" id="ctl" title=""><span class="dt"></span><span class="lb" id="ctl-l"></span></button>
       <button class="live rp" id="replan" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="lb" id="replan-l"></span></button><span class="clock" id="clock"></span>
       <button class="live gear" id="gear" title="" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button></div>
@@ -5291,8 +5526,10 @@ class HomeEMSPanel extends HTMLElement {
       if (!x || !this._hass) return;
       const id = x.dataset.dismiss;
       this._nbHidden = this._nbHidden || new Set();
-      this._nbHidden.add(id); this._nbKey = null; this._update();
-      this._hass.callWS({ type: 'homeems/notice_dismiss', notice_id: id, ...(this._entry ? { entry_id: this._entry } : {}) }).catch(() => {});
+      const key = x.dataset.key; // this one, not a later notice of the same kind
+      this._nbHidden.add(key); this._nbKey = null; this._update();
+      this._hass.callWS({ type: 'homeems/notice_dismiss', notice_id: id, ...(this._entry ? { entry_id: this._entry } : {}) })
+        .catch(() => { this._nbHidden.delete(key); this._nbKey = null; this._update(); }); // not removed: shown again
     });
     // plan again now (the plan of every HomeEMS); the icon turns until the new plan is there
     this.shadowRoot.getElementById('replan').addEventListener('click', async ev => {
@@ -5355,6 +5592,15 @@ class HomeEMSPanel extends HTMLElement {
     ctl.style.display = ok && d.entities && d.entities.hub && d.entities.hub.control_active ? '' : 'none';
     ctl.title = f.s(ok && d.active ? 'active_long' : 'shadow_long');
     this.shadowRoot.getElementById('ctl-l').textContent = f.s(ok && d.active ? 'live' : 'shadow');
+    const prof = this.shadowRoot.getElementById('prof'), pEnt = ok && d.entities && d.entities.hub && d.entities.hub.profile;
+    prof.hidden = !(ok && d.profiles && pEnt);
+    if (!prof.hidden) {
+      const html = [['', f.s('prof_normal')], ...d.profiles.list.map(x => [x.id, x.name])].map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+      if (this._profHtml !== html) { this._profHtml = html; prof.innerHTML = html; }
+      prof.dataset.e = pEnt; prof.title = f.s('prof_t'); prof.setAttribute('aria-label', f.s('prof_l'));
+      prof.classList.toggle('on', !!d.profiles.active);
+      wireProfile(prof, d, (dom, s, data) => Store.act(this._hass, this._entry, dom, s, data));
+    }
     const rp = this.shadowRoot.getElementById('replan');
     rp.style.display = ok ? '' : 'none';
     rp.title = f.s(this._replanning ? 'replan_busy' : 'replan_b');
@@ -5395,7 +5641,7 @@ class HomeEMSPanel extends HTMLElement {
       customElements.whenDefined('homeems-calendar-card').then(() => this._update());
     }
     // the departure HomeEMS follows is marked in the calendar
-    for (const el of this._cals || []) el.trips = d.chargers.map(c => c.trip).filter(Boolean);
+    if (ok) for (const el of this._cals || []) el.trips = d.chargers.map(c => c.trip).filter(Boolean);
     // the charging reports under the chargers, also when their script loads later
     if (this._ev && !this._evReport && customElements.get('homeems-ev-report-card')) {
       const rep = document.createElement('homeems-ev-report-card');
@@ -5444,13 +5690,13 @@ class HomeEMSPanel extends HTMLElement {
       b.style.display = (t === 'charging' && !this._ev) || (t === 'debug' && !this._dbgCard) || t === 'notices' || t === 'settings' ? 'none' : '';
       this.shadowRoot.getElementById('p-' + t).classList.toggle('on', t === tab);
     }
-    if (this._shown !== tab) { this._shown = tab; for (const c of this._cards) if (c.rerender) c.rerender(); }
+    if (this._shown !== tab) { this._shown = tab; for (const c of this._cards) if (c.rerender && c.offsetParent) { c._out = false; c.rerender(); } }
   }
 }
 // The bell in the header (orange with the number of notifications) and the notifications page it opens.
 HomeEMSPanel.prototype._notices = function (d, f) {
   const hidden = this._nbHidden || new Set();
-  const list = ((d && d.notices) || []).filter(n => !hidden.has(n.id));
+  const list = ((d && d.notices) || []).filter(n => !hidden.has(`${n.id}|${n.since}`));
   const bell = this.shadowRoot.getElementById('bell');
   bell.classList.toggle('has', list.length > 0);
   bell.classList.toggle('on', this._tab === 'notices');
@@ -5507,7 +5753,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
     const [t, b] = text(n), issue = n.kind === 'issue';
     return `<div class="nb-i ${esc(n.level)}"><span class="nb-d"></span><div class="nb-b"><b>${esc(t)}</b>${b ? `<p>${esc(b)}</p>` : ''}
       <small>${esc(n.since ? f.when(n.since, now) : '')}${issue ? ` · ${esc(f.s('nb_issue'))} · <a href="/config/repairs" data-repairs>${esc(f.s('nb_open'))}</a>` : ''}</small></div>
-      ${issue ? '' : `<button class="nb-x" data-dismiss="${esc(n.id)}">${esc(f.s('nb_dismiss'))}</button>`}</div>`;
+      ${issue ? '' : `<button class="nb-x" data-dismiss="${esc(n.id)}" data-key="${esc(`${n.id}|${n.since}`)}">${esc(f.s('nb_dismiss'))}</button>`}</div>`;
   }).join('') : `<p class="nb-e">${esc(f.s('nb_empty'))}</p>`;
 };
 // The advanced tab: a section per device with its technical details (for now the battery's efficiency).
@@ -5566,11 +5812,12 @@ const REVIEW_CSS = `
   .ev li.ok{color:var(--secondary-text-color)} .cov{font-size:.8em;color:var(--secondary-text-color);margin-top:8px}
 `;
 class HomeEMSReviewCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
   get css() { return super.css + ENERGY_CSS + REVIEW_CSS; }
   // the quarters of the chosen local day that have a plan to compare with
   _quarters(d, f) {
-    const day = this._day || 'today', ref = day === 'today' ? d.now : d.now - 86400000, ymd = f.ymd(ref);
+    const day = this._day || 'today', ymd = day === 'today' ? f.ymd(d.now) : f.yesterday(d.now);
     return (d.history || []).filter(h => f.ymd(h.s) === ymd && (h.plan0 || h.plan1)).sort((a, b) => a.s - b.s);
   }
   // runs of consecutive quarters where test(h) holds, with the summed value(h) in kWh
@@ -5627,7 +5874,7 @@ class HomeEMSReviewCard extends HomeEMSSingleCard {
     if (!svg) return;
     // the battery's charge over the day: planned beforehand (dashed) and measured (solid)
     const p = this.pal, q = this._quarters(d, f);
-    const t0 = new Date(q[0].s).setHours(0, 0, 0, 0), t1 = t0 + 86400000;
+    const t0 = f.midnight(q[0].s), t1 = t0 + 86400000;
     const W = Math.max(300, this.clientWidth - 40), H = this._tall(170), L = 38, R = 10, T = 10, B = 24, iw = W - L - R, ih = H - T - B;
     const X = t => L + (t - t0) / (t1 - t0) * iw, Y = v => T + ih - clamp(v, 0, 100) / 100 * ih;
     const parts = [];
@@ -5664,16 +5911,19 @@ const REPORT_CSS = `
   .lg .ls{color:var(--secondary-text-color)}
 `;
 class HomeEMSReportCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
   get css() { return super.css + REPORT_CSS; }
   extraKey() { return `${this._period || ''}|${this._rep ? this._rep.t : 0}|${this._busy ? 1 : 0}`; }
   _fetch(d, period) {
-    if (this._loading || !this._hass) return;
-    this._loading = true;
+    if (!this._hass || (this._loading && this._loading === (period || '-'))) return;
+    const n = this._reqN = (this._reqN || 0) + 1; // only the answer to the last question counts
+    this._loading = period || '-';
     this._hass.callWS({ type: 'homeems/report', entry_id: d.entry_id, ...(period ? { period } : {}) }).then(r => {
+      if (n !== this._reqN) return;
       this._rep = { ...r, t: Date.now() };
       this._period = r.period;
-    }).catch(() => { this._rep = { error: true, t: Date.now() }; }).finally(() => { this._loading = false; this.rerender(); });
+    }).catch(() => { if (n === this._reqN) this._rep = { error: true, t: Date.now() }; }).finally(() => { if (n === this._reqN) { this._loading = false; this.rerender(); } });
   }
   body(d, f) {
     // after an error: try again after 30 s, not on every refresh
@@ -5757,10 +6007,11 @@ const USAGE_CSS = `
 `;
 // kWh per device for one local day, from the measured quarters: the devices HomeEMS knows and the rest of the house
 class HomeEMSUsageCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
   get css() { return super.css + ENERGY_CSS + USAGE_CSS; }
   body(d, f) {
-    const day = this._day || 'today', ymd = f.ymd(day === 'today' ? d.now : d.now - 86400000), p = this.pal;
+    const day = this._day || 'today', ymd = day === 'today' ? f.ymd(d.now) : f.yesterday(d.now), p = this.pal;
     const q = (d.history || []).filter(h => f.ymd(h.s) === ymd);
     const pills = `<div class="pills">${['today', 'yesterday'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('rv_' + k))}</button>`).join('')}</div>`;
     const head = `<div class="eh"><div class="title">${esc(this._config.title || f.s('us_title'))}</div>${pills}</div>`;
@@ -5807,16 +6058,17 @@ const DAY_CSS = `
 `;
 // One day looked back on: the totals (solar, house, car, grid, battery, money), per hour and per device
 class HomeEMSDayCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
   get css() { return super.css + ENERGY_CSS + REPORT_CSS + USAGE_CSS + DAY_CSS; }
   extraKey() { const r = this._days && this._days[this._sel], w = this._pw && this._pw[this._sel]; return `${this._sel || ''}|${r ? r.t : 0}|${this._mode || ''}|${w ? w.at : 0}`; }
   _getPw(d, day) {
     this._pw = this._pw || {};
     const r = this._pw[day], today = day === this._today(new Fmt(this._hass, d));
-    if (this._pwLoading === day || (r && !(r.error && Date.now() - r.at > 30000) && !(today && Date.now() - r.at > 120000))) return r;
+    if (this._pwLoading === day || (r && !(r.live && !today) && !(r.error && Date.now() - r.at > 30000) && !(today && Date.now() - r.at > 120000))) return r;
     this._pwLoading = day;
     this._hass.callWS({ type: 'homeems/day_power', day, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
-      .then(x => { this._pw[day] = { ...x, at: Date.now() }; })
+      .then(x => { this._pw[day] = { ...x, at: Date.now(), live: today }; })
       .catch(() => { this._pw[day] = { error: true, at: Date.now() }; })
       .finally(() => { if (this._pwLoading === day) this._pwLoading = null; this.rerender(); });
     return r;
@@ -5826,16 +6078,20 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
   _get(d, f, day) {
     this._days = this._days || {};
     const r = this._days[day], today = day === this._today(f);
-    if (this._loading === day || (r && !(r.error && Date.now() - r.t > 30000) && !(today && Date.now() - r.t > 120000))) return r;
+    if (this._loading === day || (r && !(r.live && !today) && !(r.error && Date.now() - r.t > 30000) && !(today && Date.now() - r.t > 120000))) return r;
     this._loading = day;
     this._hass.callWS({ type: 'homeems/day', day, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
-      .then(x => { this._days[day] = { ...x, t: Date.now() }; })
+      .then(x => { this._days[day] = { ...x, t: Date.now(), live: today }; })
       .catch(() => { this._days[day] = { error: true, t: Date.now() }; })
       .finally(() => { if (this._loading === day) this._loading = null; this.rerender(); });
     return r;
   }
   body(d, f) {
-    const today = this._today(f), day = this._sel = this._sel && this._sel <= today ? this._sel : today, p = this.pal;
+    const today = this._today(f), p = this.pal;
+    if (this._sel !== this._wasToday || !this._sel || this._sel > today) this._sel = this._sel && this._sel <= today ? this._sel : today;
+    else this._sel = today; // it showed today: past midnight it shows the new day
+    const day = this._sel;
+    this._wasToday = day === today ? today : null;
     const r = this._get(d, f, day);
     const long = new Intl.DateTimeFormat(f.lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
       .format(new Date(day + 'T12:00:00Z'));
@@ -5983,7 +6239,18 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     const td = root.querySelector('[data-today]');
     if (td) td.addEventListener('click', () => go(this._today(f)));
     const inp = root.querySelector('.dy-in');
-    if (inp) inp.addEventListener('change', () => { if (/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) { inp.blur(); go(inp.value <= this._today(f) ? inp.value : this._today(f)); } });
+    if (inp) { // typed in parts, each a "change": taken after a pause, with Enter or on leaving the field
+      let timer = null;
+      const take = () => {
+        clearTimeout(timer);
+        const v = inp.value;
+        if (!/^[12]\d{3}-\d{2}-\d{2}$/.test(v) || v === this._sel || !inp.isConnected) return;
+        inp.blur(); go(v <= this._today(f) ? v : this._today(f));
+      };
+      inp.addEventListener('change', () => { clearTimeout(timer); timer = setTimeout(take, 900); });
+      inp.addEventListener('blur', take);
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') take(); });
+    }
     // hover (or touch): one hour, in both charts at once
     const wraps = [...root.querySelectorAll('.dy-w')];
     // the line in both charts, the tip only in the one under the pointer
@@ -6053,23 +6320,23 @@ const HEATMAP_CSS = `
 `;
 // the import price per hour: yesterday, today and (once known) tomorrow, cheap (green) to expensive (red)
 class HomeEMSPriceHeatmapCard extends HomeEMSSingleCard {
+  get slow() { return true; } // a chart: live values alone redraw it less often
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
   get css() { return super.css + HEATMAP_CSS; }
   body(d, f) {
     const head = this._head(f.s('hm_title'));
     const byHour = {}, add = (t, v) => {
       if (v == null) return;
-      const h = new Date(t).setMinutes(0, 0, 0), b = byHour[h] || (byHour[h] = [0, 0]);
+      const h = t - t % 3600000, b = byHour[h] || (byHour[h] = [0, 0]);
       b[0] += v; b[1] += 1;
     };
     for (const h of d.history || []) add(h.s, h.ip);
-    for (const s of d.slots || []) if (s.s >= d.now - 900000 || !byHour[new Date(s.s).setMinutes(0, 0, 0)]) add(s.s, s.ip);
+    for (const s of d.slots || []) if (s.s >= d.now - 900000 || !byHour[s.s - s.s % 3600000]) add(s.s, s.ip);
     const mean = h => byHour[h] ? byHour[h][0] / byHour[h][1] : null;
-    const d0 = new Date(d.now).setHours(0, 0, 0, 0), nowH = new Date(d.now).setMinutes(0, 0, 0);
+    const d0 = f.midnight(d.now), nowH = d.now - d.now % 3600000;
     const days = [['hm_yesterday', -1], ['hm_today', 0], ['hm_tomorrow', 1]].map(([key, off]) => {
-      const start = new Date(d0); start.setDate(start.getDate() + off);
-      const hours = [];
-      for (let i = 0; i < 24; i++) { const t = new Date(start); t.setHours(i); hours.push(t.getTime()); }
+      const start = f.midnight(d0 + off * 86400000 + 43200000), hours = [];
+      for (let i = 0; i < 24; i++) hours.push(start + i * 3600000);
       return { key, hours, vals: hours.map(mean) };
     }).filter(r => r.vals.some(v => v != null));
     if (!days.length) return `${head}<div class="empty">${esc(f.s('hm_none'))}</div>`;
@@ -6083,6 +6350,174 @@ class HomeEMSPriceHeatmapCard extends HomeEMSSingleCard {
     return `${head}<div class="hm" style="grid-template-columns:auto repeat(24,1fr) auto">${hdr}${rows}</div>${key}`;
   }
 }
+/* ======================================================================= light cards for wall panels */
+// Made for a slow screen that is always on: the card is built once and after that only the texts, bar lengths and
+// colours that changed are written. No charts, shadows, blur, gradients or animations, and at most one update per
+// ``refresh`` seconds.
+const LITE_CSS = `
+  :host{display:block} ha-card{padding:14px 16px;height:100%;box-sizing:border-box;contain:content;color:var(--primary-text-color)}
+  .t{font-weight:600;margin-bottom:10px} .t:empty{display:none}
+  .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.6em,1fr));gap:8px}
+  .p{background:var(--secondary-background-color,rgba(127,127,127,.12));border-radius:12px;padding:10px 12px;min-width:0}
+  .l{display:flex;align-items:center;gap:7px;font-size:.86em;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden}
+  .l i{width:9px;height:9px;border-radius:50%;flex:none}
+  .l span{overflow:hidden;text-overflow:ellipsis}
+  .v{font-size:1.7em;font-weight:600;line-height:1.25;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .s{font-size:.82em;color:var(--secondary-text-color);min-height:1.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .b{height:6px;border-radius:3px;background:rgba(127,127,127,.28);margin-top:7px;position:relative}
+  .b i{display:block;height:100%;border-radius:3px}
+  .b b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--primary-text-color)}
+  .pr{margin-top:12px} .pr:first-of-type{margin-top:0}
+  .ph{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap} .ph .v{margin:0} .ph .s{white-space:normal;flex:1;min-width:9em}
+  .bars{display:flex;align-items:flex-end;gap:2px;height:4.6em;margin-top:6px}
+  .bars i{flex:1;min-width:0;border-radius:2px 2px 0 0}
+  .ax{display:flex;font-size:.74em;color:var(--secondary-text-color);margin-top:3px} .ax span{flex:1;min-width:0;white-space:nowrap}
+  .n{margin-top:10px;font-size:.95em;line-height:1.45} .n div:empty{display:none} .n div+div{color:var(--secondary-text-color)}
+  .m{padding:8px 0;color:var(--secondary-text-color)}
+`;
+const LITE_PARTS = ['solar', 'house', 'grid', 'battery', 'car', 'price', 'next'];
+class HomeEMSLiteCard extends HomeEMSBase {
+  static get parts() { return LITE_PARTS; }
+  static getConfigForm() {
+    const nl = formLang() === 'nl';
+    const names = nl ? { solar: 'Zon', house: 'Huis', grid: 'Net', battery: 'Accu', car: 'Laadpalen', price: 'Prijs', next: 'Nu en wat komt er' }
+      : { solar: 'Solar', house: 'House', grid: 'Grid', battery: 'Battery', car: 'Chargers', price: 'Price', next: 'Now and coming up' };
+    return { schema: [
+      { name: 'title', selector: { text: {} } },
+      ...(this.parts.length > 1 ? [{ name: 'parts', selector: { select: { multiple: true, mode: 'list', options: this.parts.map(value => ({ value, label: names[value] })) } } }] : []),
+      ...(this.parts.includes('price') ? [{ name: 'hours', selector: { number: { min: 6, max: 36, mode: 'box' } } }] : []),
+      { name: 'refresh', selector: { number: { min: 1, max: 60, mode: 'box', unit_of_measurement: 's' } } },
+      { name: 'tap_path', selector: { navigation: {} } },
+      { name: 'text_scale', selector: { number: { min: 0.6, max: 2.5, step: 0.05, mode: 'slider' } } },
+    ], computeLabel: x => COMMON_LABELS[formLang()][x.name] || x.name, computeHelper: x => COMMON_HELP[formLang()][x.name] };
+  }
+  static getStubConfig() { return {}; }
+  get low() { return true; }
+  get pollMs() { return clamp(Number(this._config && this._config.refresh) || 5, 1, 60) * 1000; }
+  get textScale() { return clamp(Number(this._config && this._config.text_scale) || 1, 0.6, 2.5); }
+  getCardSize() { return 4; }
+  _parts() {
+    const c = this._config.parts, own = this.constructor.parts;
+    return Array.isArray(c) && c.length ? own.filter(p => c.includes(p)) : own;
+  }
+  setConfig(config) { this._shape = null; super.setConfig(config); }
+  rerender() { this._shape = null; this._render(); }
+  _render() {
+    if (!this._hass || !this._config || !this.isConnected) return;
+    if (this._out && this._shape) { this._late = true; return; }
+    const d = this.data, ok = d && !d.error;
+    // a new plan or setting shows at once, live values at most once per ``refresh``
+    if (this._shape && d === this._d && this.dark === this._dk && this._hass.locale === this._loc) return;
+    if (this._shape && ok && this._d && d._v === this._d._v && this.dark === this._dk && this._hass.locale === this._loc
+      && Date.now() - this._drawnAt < this.pollMs - 100) { this._late = true; return; }
+    this._late = false; this._drawnAt = Date.now(); this._d = d; this._dk = this.dark; this._loc = this._hass.locale;
+    const f = new Fmt(this._hass, d), v = ok ? this._values(d, f) : { msg: f.s(d ? 'not_found' : 'no_data') };
+    // what there is to show: only when that changes the card is built again
+    const shape = JSON.stringify([v.msg ? 'msg' : '', (v.tiles || []).map(t => [t.id, t.bar != null, t.mark != null]), v.price ? v.price.bars.length : 0, !!v.next, this.textScale]);
+    if (shape !== this._shape) { this._shape = shape; this._build(v); }
+    this._patch(v);
+  }
+  _build(v) {
+    const tile = t => `<div class="p"><div class="l"><i data-c="${t.id}"></i><span data-t="${t.id}l"></span></div><div class="v" data-t="${t.id}v"></div><div class="s" data-t="${t.id}s"></div>${
+      t.bar != null ? `<div class="b"><i data-w="${t.id}"></i>${t.mark != null ? `<b data-x="${t.id}"></b>` : ''}</div>` : ''}</div>`;
+    this.shadowRoot.innerHTML = `<style>${LITE_CSS}</style><ha-card>${v.msg ? '<div class="m" data-t="msg"></div>' : `<div class="t" data-t="title"></div>
+      ${v.tiles.length ? `<div class="g">${v.tiles.map(tile).join('')}</div>` : ''}
+      ${v.price ? `<div class="pr"><div class="l"><span data-t="pl"></span></div><div class="ph"><div class="v" data-t="pv"></div><div class="s" data-t="ps"></div></div>
+        <div class="bars" role="img">${v.price.bars.map((_, i) => `<i data-b="${i}"></i>`).join('')}</div><div class="ax">${v.price.bars.map((_, i) => `<span data-t="a${i}"></span>`).join('')}</div></div>` : ''}
+      ${v.next ? '<div class="n"><div data-t="n0"></div><div data-t="n1"></div><div data-t="n2"></div></div>' : ''}`}</ha-card>`;
+    const card = this._card = this._main = this.shadowRoot.querySelector('ha-card'), k = this.textScale;
+    card.style.fontSize = k === 1 ? '' : `${k}em`;
+    const path = this._config.tap_path;
+    if (path) {
+      card.style.cursor = 'pointer';
+      card.addEventListener('click', () => {
+        window.history.pushState(null, '', path);
+        window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+      });
+    }
+    this._at = {}; this._was = {};
+    for (const a of ['t', 'c', 'w', 'x', 'b']) for (const el of this.shadowRoot.querySelectorAll(`[data-${a}]`)) this._at[a + el.dataset[a]] = el;
+  }
+  // only what changed is written
+  _set(key, value, write) {
+    const el = this._at[key];
+    if (!el || this._was[key] === value) return;
+    this._was[key] = value; write(el, value);
+    this.writes = (this.writes || 0) + 1;
+  }
+  _patch(v) {
+    const text = (k, x) => this._set('t' + k, x || '', (el, s) => { el.textContent = s; });
+    if (v.msg) { text('msg', v.msg); return; }
+    text('title', this._config.title || '');
+    for (const t of v.tiles) {
+      text(t.id + 'l', t.label); text(t.id + 'v', t.value); text(t.id + 's', t.sub);
+      this._set('c' + t.id, t.color, (el, c) => { el.style.background = c; });
+      if (t.bar != null) this._set('w' + t.id, `${Math.round(clamp(t.bar, 0, 100))}% ${t.color}`, (el, s) => { const [w, c] = s.split(' '); el.style.width = w; el.style.background = c; });
+      if (t.mark != null) this._set('x' + t.id, `${Math.round(clamp(t.mark, 0, 100))}%`, (el, s) => { el.style.left = s; });
+    }
+    if (v.price) {
+      text('pl', v.price.label); text('pv', v.price.value); text('ps', v.price.sub);
+      v.price.bars.forEach((b, i) => {
+        text('a' + i, b.axis);
+        this._set('b' + i, `${b.h}% ${b.color}`, (el, s) => { const [h, c] = s.split(' '); el.style.height = h; el.style.background = c; });
+      });
+    }
+    if (v.next) for (let i = 0; i < 3; i++) text('n' + i, v.next[i]);
+  }
+  _values(d, f) {
+    const p = this.pal, L = d.live || {}, b = d.battery, parts = this._parts(), tiles = [], kw = w => w == null ? '—' : f.watt(Math.abs(w));
+    const kwh = v => `${f.n1(v)} kWh`, soon = t => (t - d.now < 86400000 ? f.time(t) : f.when(t, d.now));
+    // the totals of today change once per quarter
+    if (this._hist !== d.history || this._ymd !== f.ymd(d.now)) { this._hist = d.history; this._ymd = f.ymd(d.now); this._tot = todayTotals(d, f); }
+    const T = this._tot, has = x => parts.includes(x);
+    if (has('solar') && (L.has_solar != null ? L.has_solar : L.solar_w != null))
+      tiles.push({ id: 'solar', label: f.s('fl_solar'), value: kw(L.solar_w), sub: f.s('today_v', { v: kwh(T.solar) }), color: p.solar });
+    if (has('house') && L.house_w != null)
+      tiles.push({ id: 'house', label: f.s('fl_house'), value: kw((L.house_w || 0) + (L.devices_w || 0)), sub: f.s('today_v', { v: kwh(T.house) }), color: p.house });
+    if (has('grid')) {
+      const g = L.grid_w != null ? L.grid_w : d.grid_w;
+      tiles.push({ id: 'grid', label: f.s('fl_grid') + (g == null || Math.abs(g) < 15 ? '' : ' · ' + f.s(g > 0 ? 'fl_import' : 'fl_export')), value: kw(g),
+        sub: `↓ ${f.n1(T.imp)}${T.exp >= 0.05 ? ` · ↑ ${f.n1(T.exp)}` : ''} kWh`, color: g < -15 ? p.solar : p.ink2 });
+    }
+    if (has('battery') && b) {
+      const w = (L.battery_w != null ? L.battery_w : b.power_w) || 0;
+      tiles.push({ id: 'battery', label: b.name || f.s('fl_bat'), value: f.pct(b.soc), sub: Math.abs(w) < 15 ? f.s('fl_idle') : `${f.s(w > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(w)}`,
+        color: p.battery, bar: b.soc || 0 });
+    }
+    if (has('car')) (d.chargers || []).forEach((c, i) => {
+      const back = c.connected && c.v2x && c.v2x.giving, on = c.connected && c.power_w > 200, goal = c.goal_soc ?? c.target_soc;
+      tiles.push({ id: 'car' + i, label: c.name, value: !c.connected ? '—' : c.soc != null ? f.pct(c.soc) : on ? kw(c.power_w) : c.session_kwh != null ? kwh(c.session_kwh) : '—',
+        sub: !c.connected ? f.s('not_connected_t') : back ? `${f.s('fl_giving')} · ${kw(c.v2x.power_w)}` : c.paused ? f.s('ev_paused_l') : on ? `${f.s('fl_charging')} · ${kw(c.power_w)}`
+          : c.next_start && c.next_start > d.now ? f.s('ev_charge_at', { t: soon(c.next_start) }) : f.s('connected_t'),
+        color: p.devices, ...(c.connected && c.soc != null ? { bar: c.soc, ...(goal != null ? { mark: goal } : {}) } : {}) });
+    });
+    const next = has('next') ? [HomeEMSStatusCard.prototype._hero.call(this, d, f),
+      ...HomeEMSStatusCard.prototype._next.call(this, d, f).slice(0, 2).map(n => `${f.when(n.t, d.now)} · ${n.text}`)] : null;
+    return { tiles, price: has('price') ? this._price(d, f) : null, next };
+  }
+  // the price now and the mean per coming hour; made again only with other prices or in a new hour
+  _price(d, f) {
+    const H = 3600000, h0 = d.now - d.now % H, hours = clamp(Number(this._config.hours) || 24, 6, 36);
+    const key = [h0, d.import_price, hours, this.dark, f.lang].join('|');
+    if (this._pk === key && this._ps === d.slots) return this._pv;
+    this._pk = key; this._ps = d.slots;
+    const by = new Map();
+    for (const s of d.slots || []) if (s.ip != null && s.e > d.now && s.s < h0 + hours * H) {
+      const h = s.s - s.s % H, x = by.get(h) || [0, 0];
+      x[0] += s.ip; x[1] += 1; by.set(h, x);
+    }
+    const list = [...by].sort((a, b) => a[0] - b[0]).map(([t, [a, n]]) => ({ t, v: a / n }));
+    if (!list.length) return (this._pv = d.import_price == null ? null : { label: f.s('price_now'), value: f.price(d.import_price), sub: '', bars: [] });
+    const vs = list.map(x => x.v), lo = Math.min(...vs, 0), hi = Math.max(...vs), span = hi - lo || 1, min = Math.min(...vs), best = list.find(x => x.v === min);
+    const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(vs), step = list.length > 26 ? 6 : list.length > 13 ? 4 : 2;
+    return (this._pv = { label: f.s('price_now'), value: f.price(d.import_price ?? list[0].v),
+      sub: `${f.s('cheapest')}: ${best.t - d.now < 86400000 ? f.time(best.t) : f.when(best.t, d.now)} · ${f.price(best.v)}`,
+      bars: list.map((x, i) => ({ h: Math.round(8 + 92 * (x.v - lo) / span), color: ramp[lvl(x.v)], axis: i % step ? '' : f.time(x.t) })) });
+  }
+}
+class HomeEMSLitePowerCard extends HomeEMSLiteCard { static get parts() { return ['solar', 'house', 'grid', 'battery', 'car']; } }
+class HomeEMSLitePriceCard extends HomeEMSLiteCard { static get parts() { return ['price']; } getCardSize() { return 3; } }
+
 const CARDS = [
   ['homeems-status-card', HomeEMSStatusCard, 'HomeEMS status', 'What HomeEMS does now, and why.'],
   ['homeems-plan-card', HomeEMSPlanCard, 'HomeEMS plan', 'Price, power and battery: measured and planned.'],
@@ -6106,6 +6541,9 @@ const CARDS = [
   ['homeems-report-card', HomeEMSReportCard, 'HomeEMS report', 'Energy and money per month or year, with a PDF to download.'],
   ['homeems-response-card', HomeEMSResponseCard, 'HomeEMS reaction test', 'How fast the battery, solar inverter or charger follows a step, measured on a fast meter.'],
   ['homeems-appliance-card', HomeEMSApplianceCard, 'HomeEMS appliance', 'One appliance: planned start, cost and plan / cancel.'],
+  ['homeems-lite-card', HomeEMSLiteCard, 'HomeEMS overview (light)', 'For a wall panel or slow screen: power, battery, car, price and what comes next, with hardly any drawing work.'],
+  ['homeems-lite-power-card', HomeEMSLitePowerCard, 'HomeEMS power (light)', 'For a wall panel or slow screen: solar, house, grid, battery and chargers as large numbers.'],
+  ['homeems-lite-price-card', HomeEMSLitePriceCard, 'HomeEMS price (light)', 'For a wall panel or slow screen: the price now, the coming hours as bars and the cheapest hour.'],
 ];
 window.customCards = window.customCards || [];
 for (const [tag, cls, name, description] of CARDS) {
@@ -6114,6 +6552,7 @@ for (const [tag, cls, name, description] of CARDS) {
     window.customCards.push({ type: tag, name, description, preview: true });
   }
 }
-window.__homeemsStore = Store; // for debugging
+Store.Fmt = Fmt;
+window.__homeemsStore = Store; // for debugging and the tests
 console.info(`%c HOMEEMS-CARDS %c v${VERSION} `, 'background:#191919;color:#fff', 'background:#00b894;color:#fff');
 })();

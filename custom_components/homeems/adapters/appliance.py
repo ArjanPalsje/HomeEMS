@@ -27,6 +27,14 @@ class ApplianceAdapter:
         value = state_in(self.hass, self.conf.get(CONF_READY_ENTITY), self.conf.get(CONF_READY_STATES))
         return True if value is None and not self.conf.get(CONF_READY_ENTITY) else bool(value)
 
+    def ready_known(self) -> bool:
+        """Whether the ready entity tells anything now (not while it is unavailable)."""
+        entity = self.conf.get(CONF_READY_ENTITY)
+        if not entity:
+            return True
+        st = self.hass.states.get(entity)
+        return st is not None and st.state not in ("unavailable", "unknown")
+
     def power_w(self) -> float | None:
         return read(self.hass, self.conf.get(CONF_POWER_ENTITY), "power")
 

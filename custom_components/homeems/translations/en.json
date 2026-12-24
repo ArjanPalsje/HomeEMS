@@ -13,7 +13,8 @@
           "grid_power_invert": "Invert grid power sign",
           "export_limit_w": "Export limit",
           "negative_price_loads": "Extra use at negative prices",
-          "battery_first": "Home battery first on a full connection"
+          "battery_first": "Home battery first on a full connection",
+          "import_limit_w": "Stay below this grid power"
         },
         "data_description": {
           "safety_margin_a": "Kept free below the main fuse.",
@@ -21,7 +22,9 @@
           "grid_power_invert": "Enable when the meter reports export as positive.",
           "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money.",
-          "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first."
+          "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first.",
+          "import_limit_w": "Optional, for a tariff on your highest peak (capacity tariff). The plan, the cars, the battery's grid charging and devices HomeEMS switches stay below it; other use in the house can still go above it. Empty: only the main fuse counts.",
+          "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases."
         },
         "description": "Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page."
       },
@@ -163,6 +166,29 @@
           "house_exclude_planned": "Subtract EV chargers and planned appliances from the history, so they are not counted twice.",
           "fallback_w": "Used when there is no history."
         }
+      },
+      "tariff_periods": {
+        "title": "Price per period",
+        "description": "For peak, shoulder and off-peak rates, a weekend rate or prices per season. The first period in the list that fits the moment counts; outside all periods the normal price applies.",
+        "data": {
+          "fixed_normal_price": "Price per kWh (normal)",
+          "price_periods": "Periods",
+          "export_mode": "Export compensation",
+          "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "price_periods": "The same start and end time is all day. No days chosen: every day. A period past midnight belongs to the day it starts on.",
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
+        }
       }
     },
     "error": {
@@ -205,7 +231,8 @@
           "grid_power_invert": "Invert grid power sign",
           "export_limit_w": "Export limit",
           "negative_price_loads": "Extra use at negative prices",
-          "battery_first": "Home battery first on a full connection"
+          "battery_first": "Home battery first on a full connection",
+          "import_limit_w": "Stay below this grid power"
         },
         "data_description": {
           "safety_margin_a": "Kept free below the main fuse.",
@@ -213,7 +240,9 @@
           "grid_power_invert": "Enable when the meter reports export as positive.",
           "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money.",
-          "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first."
+          "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first.",
+          "import_limit_w": "Optional, for a tariff on your highest peak (capacity tariff). The plan, the cars, the battery's grid charging and devices HomeEMS switches stay below it; other use in the house can still go above it. Empty: only the main fuse counts.",
+          "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases."
         }
       },
       "meters": {
@@ -434,6 +463,29 @@
           "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values. Default: as many fast meters as possible, because the house is a difference of three meters and slow meters next to a fast one make it jump with changing sun or battery, sometimes to 0 W. Automatic: HomeEMS computes the house with all three choices side by side and picks the one that least often drops impossibly below 0 W and is calmest.",
           "debug_tab": "Adds a Debug tab to the HomeEMS panel: every sensor with its value and what looks wrong, the flow of energy, the control's settings and state, and a log."
         }
+      },
+      "tariff_periods": {
+        "title": "Price per period",
+        "description": "For peak, shoulder and off-peak rates, a weekend rate or prices per season. The first period in the list that fits the moment counts; outside all periods the normal price applies.",
+        "data": {
+          "fixed_normal_price": "Price per kWh (normal)",
+          "price_periods": "Periods",
+          "export_mode": "Export compensation",
+          "export_fixed_price": "Export price per kWh",
+          "export_below_import": "Below the import price, per kWh",
+          "export_floor_zero": "Never below zero",
+          "export_cost": "Export costs",
+          "net_metering": "Net metering",
+          "net_metering_end": "Net metering ends on"
+        },
+        "data_description": {
+          "price_periods": "The same start and end time is all day. No days chosen: every day. A period past midnight belongs to the day it starts on.",
+          "export_fixed_price": "Used when the export compensation is fixed.",
+          "export_below_import": "E.g. 0.02 when you get 2 ct/kWh less for export than you pay for import.",
+          "export_cost": "What your supplier charges per kWh you deliver (also while net metering applies), in the same unit as the prices. 0 when there are none.",
+          "net_metering": "Exported energy offsets imported energy at the import price.",
+          "net_metering_end": "From this date export earns the export compensation set above. Empty: in the Netherlands net metering ends by law on 1 January 2027 (the country set in Home Assistant); elsewhere it does not end."
+        }
       }
     },
     "error": {
@@ -488,7 +540,7 @@
             "capacity_kwh": "Energy between empty and full. Not needed when you choose a capacity sensor.",
             "capacity_entity": "When set, this sensor is used instead of the fixed capacity.",
             "control_type": "How HomeEMS tells the battery what to do.",
-            "setpoint_entity": "Number entity HomeEMS writes the desired power to."
+            "setpoint_entity": "Number entity HomeEMS writes the desired power to. Or a script, for a battery that has an action instead: HomeEMS runs it with the variable value (W, plus is charging)."
           },
           "sections": {
             "limits": {
@@ -639,8 +691,7 @@
         "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
       },
       "abort": {
-        "reconfigure_successful": "Saved.",
-        "battery_exists": "A home battery is already configured."
+        "reconfigure_successful": "Saved."
       }
     },
     "ev_charger": {
@@ -677,7 +728,7 @@
             "energy_source": "Count energy with"
           },
           "data_description": {
-            "current_entity": "Number entity for the charging current in A.",
+            "current_entity": "Number or list for the charging current in A (or mA). A number in W or kW works too. Or a script, for a charger that has an action instead: HomeEMS runs it with the variable value (A, 0 is stop).",
             "charger_energy_entity": "Cumulative kWh; used for the SOC estimate and charging reports.",
             "charger_house_exclude": "On (default): the charging power is subtracted from the house consumption and its forecast. Off: it counts as part of the house.",
             "connected_entity": "Sensor that shows whether a car is plugged in.",
@@ -749,11 +800,13 @@
                 "enable_entity": "Charging on / off",
                 "enable_on_option": "Option for charging",
                 "enable_off_option": "Option for stopping",
-                "connected_states": "States that mean 'connected'"
+                "connected_states": "States that mean 'connected'",
+                "pause_by_current": "Pause with 0 A"
               },
               "data_description": {
                 "enable_entity": "Switch or select that allows or stops charging. Optional.",
-                "connected_states": "Leave empty for on / true."
+                "connected_states": "Leave empty for on / true.",
+                "pause_by_current": "On: a pause is a charging current of 0 A, and the on/off entity is only used to start. For chargers whose session ends when they are switched off (OCPP)."
               }
             },
             "control": {
@@ -774,6 +827,51 @@
                 "response_s": "Time the device needs to reach a new setpoint.",
                 "measure_delay_s": "Time before the device's own power sensor shows a change."
               }
+            },
+            "phase_switch": {
+              "name": "Switching between 1 and 3 phases",
+              "description": "With an entity here HomeEMS chooses: one phase for a little sun, all phases for much sun or full power. It pauses charging for a moment to switch. Without an entity nothing is switched.",
+              "data": {
+                "phase_switch_entity": "Phase setting",
+                "phase_option_one": "Value for 1 phase",
+                "phase_option_many": "Value for all phases",
+                "phase_interval_min": "Minimum time between switches"
+              },
+              "data_description": {
+                "phase_switch_entity": "A list, a switch (on is all phases) or a number of the charger. go-e: \"Phase switch mode\" (psm).",
+                "phase_option_one": "Exactly as the list shows it. Empty for a switch (off) or a number (1).",
+                "phase_option_many": "Empty for a switch (on) or a number (the phases of the charger).",
+                "phase_interval_min": "While charging. Every switch wears the relays a little."
+              }
+            },
+            "v2x": {
+              "name": "Car gives power back (V2H / V2G)",
+              "description": "Only for a charger and a car that can both discharge. HomeEMS then uses the car as a battery in the dearest hours, and charges it again before departure.",
+              "data": {
+                "v2x_mode": "Use of the car",
+                "v2x_setpoint_entity": "Discharge power setting",
+                "v2x_setpoint_invert": "Negative is discharging",
+                "v2x_option_entity": "List for charging or discharging",
+                "v2x_option_discharge": "Option for discharging",
+                "v2x_option_charge": "Option for charging",
+                "v2x_power_entity": "Discharge power sensor",
+                "v2x_max_w": "Maximum discharge power",
+                "v2x_min_soc": "Keep in the car at least",
+                "v2x_margin": "Minimum profit per kWh",
+                "v2x_wear_cost": "Wear per kWh",
+                "v2x_efficiency": "Discharge efficiency"
+              },
+              "data_description": {
+                "v2x_mode": "Smart charging only. For the house: never more than the house uses now. Also sell: it may deliver to the grid when that pays.",
+                "v2x_setpoint_entity": "Number in W, kW or A, or a script that gets the variable value.",
+                "v2x_setpoint_invert": "On when the setting discharges with a value below zero. It may then be the same entity as the charging current.",
+                "v2x_option_entity": "Optional, for a charger that has to be told the direction.",
+                "v2x_power_entity": "Only when the charging power does not go below zero while the car discharges.",
+                "v2x_min_soc": "The car never discharges below this.",
+                "v2x_margin": "On top of the losses and the wear.",
+                "v2x_wear_cost": "What a discharged kWh costs in battery life.",
+                "v2x_efficiency": "The part of the energy from the car that reaches the house."
+              }
             }
           }
         }
@@ -793,7 +891,12 @@
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
-        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
+        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way.",
+        "v2x_setpoint_required": "To give power back, HomeEMS needs the setting for the discharge power.",
+        "v2x_power_required": "To give power back, HomeEMS needs a power sensor, to see that it stops.",
+        "v2x_options_required": "Fill in the options for charging and discharging.",
+        "phase_needs_three": "Switching phases needs a charger with 2 or 3 phases.",
+        "phase_options_required": "Fill in the options for 1 phase and for all phases."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1253,7 +1356,8 @@
                 "solar_azimuth": "Direction of the panels",
                 "solar_combine": "Combine sources",
                 "solar_scale": "Solar correction factor",
-                "solar_learn": "Learn from the measured production"
+                "solar_learn": "Learn from the measured production",
+                "solar_planes": "More roof planes"
               },
               "data_description": {
                 "solar_forecast_entries": "Integrations that provide a forecast to the Energy dashboard.",
@@ -1262,8 +1366,9 @@
                 "solar_kwp": "For the weather models. Empty: the peak power under the inverter limit.",
                 "solar_tilt": "For the weather models: 0 is flat, 90 is upright.",
                 "solar_azimuth": "For the weather models, as a compass: 90 east, 180 south, 270 west.",
-                "solar_combine": "Best source: HomeEMS keeps what every source forecast on the evening before against what the panels gave, and plans with the source that came closest (the average for the first days).",
-                "solar_learn": "Compares the forecast with what the panels produce: per day (a lasting difference) and over the last hours (today's weather), and corrects the plan accordingly. Needs the solar power sensor."
+                "solar_combine": "Best source: HomeEMS keeps what every source forecast on the evening before against what the panels gave, and plans with the source that came closest (the average for the first days). Add up: when each integration above forecasts another part of your panels.",
+                "solar_learn": "Compares the forecast with what the panels produce: per day (a lasting difference) and over the last hours (today's weather), and corrects the plan accordingly. Needs the solar power sensor.",
+                "solar_planes": "For the weather models: panels in another direction (east and west, a garage), each with its own peak power. Added to the panels above."
               }
             },
             "solar_limit": {
@@ -1316,7 +1421,7 @@
       "step": {
         "details": {
           "title": "Car",
-          "description": "A car of its own, recognised by the tag (card) it charges with. It gets its own state of charge: estimated from the energy that goes into this car only, and its own reading when it has a sensor. A car no tag tells apart uses the car settings of the charger.",
+          "description": "A car of its own, recognised by the tag (card) it charges with, by its own plug sensor, or chosen on the dashboard. It gets its own state of charge: estimated from the energy that only goes into this car, and its own reading when it has a sensor. A car that is not recognised uses the car settings of the charger.",
           "data": {
             "name": "Name",
             "vehicle_charger": "Charger",
@@ -1326,21 +1431,97 @@
             "ev_soc_entity": "State of charge sensor",
             "ev_capacity_entity": "Battery capacity sensor",
             "ev_range_entity": "Range sensor",
-            "ev_charge_efficiency": "Charging efficiency"
+            "ev_charge_efficiency": "Charging efficiency",
+            "vehicle_plug_entity": "Plug sensor of the car",
+            "vehicle_own_settings": "Own charging settings",
+            "vehicle_v2x": "May give power back",
+            "vehicle_v2x_min_soc": "Keep in this car at least"
           },
           "data_description": {
             "vehicle_tag_entity": "The entity that says which tag started the charging. go-e: \"Authorize Loading\" (select …_trx).",
             "vehicle_tag": "One or more: the state of the tag entity while this car charges, one per card it charges with. go-e: 1 for the first tag, 2 for the second, and so on. With the car plugged in and its tag used, the value now is filled in.",
             "ev_soc_entity": "Optional. Without one, enter the state of charge by hand on the car's device; it is estimated from there.",
             "ev_capacity_entity": "Optional. The usable capacity the car reports (kWh or Wh); while it has no value the capacity above counts.",
-            "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge."
+            "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge.",
+            "vehicle_plug_entity": "Optional. On when this car is plugged in; it goes on at about the same moment as the charger.",
+            "vehicle_own_settings": "On: the charging mode, target, departure time and limits belong to this car and come back each time it is plugged in.",
+            "vehicle_v2x": "Only at a charger that is set up for it.",
+            "vehicle_v2x_min_soc": "Empty: as set for the charger."
           }
         }
       },
       "error": {
         "tag_required": "Enter the tag of this car.",
         "tag_in_use": "This tag already belongs to another car at this charger. A tag can belong to one car only; a car can have several tags.",
-        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity."
+        "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
+        "tag_entity_required": "Choose the entity that shows this tag."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "profile": {
+      "initiate_flow": {
+        "user": "Add profile",
+        "reconfigure": "Edit profile"
+      },
+      "entry_type": "Profile",
+      "step": {
+        "user": {
+          "title": "Profile",
+          "description": "A profile lies over the normal settings while it is active. When it ends, everything goes back to what it was.",
+          "data": {
+            "profile_kind": "Start with"
+          },
+          "data_description": {
+            "profile_kind": "This fills in a few settings. You can change all of them in the next step."
+          }
+        },
+        "details": {
+          "title": "Profile",
+          "description": "Leave a field empty to keep the normal setting.",
+          "data": {
+            "name": "Name",
+            "profile_battery_mode": "Battery mode",
+            "profile_reserve_soc": "Keep in the battery at least",
+            "profile_trading": "Sell to the grid from the battery",
+            "profile_solar_value": "Plan with solar power as",
+            "profile_ev_mode": "Charging mode",
+            "profile_ev_target_soc": "Charging target",
+            "profile_no_v2x": "The car gives nothing back",
+            "profile_setback": "Lower heating by"
+          },
+          "data_description": {
+            "profile_reserve_soc": "The battery does not go below this while the profile is active.",
+            "profile_ev_target_soc": "A fixed target; the calendar is not followed meanwhile.",
+            "profile_setback": "Degrees below the comfort temperature; a cooler that much higher."
+          },
+          "sections": {
+            "devices": {
+              "name": "Devices",
+              "data": {
+                "profile_pause": "Not steered meanwhile"
+              },
+              "data_description": {
+                "profile_pause": "These devices are not started or set by HomeEMS while the profile is active."
+              }
+            },
+            "trigger": {
+              "name": "Switch on automatically",
+              "data": {
+                "profile_trigger": "Entity",
+                "profile_trigger_states": "States"
+              },
+              "data_description": {
+                "profile_trigger": "The profile starts when this entity goes on (or to one of the states below) and ends when it leaves it. You can always choose another profile by hand.",
+                "profile_trigger_states": "Empty for on / true. For example not_home for a person."
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "actuator_in_use": "Another HomeEMS device already controls this entity. Choose one device per entity."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1351,6 +1532,7 @@
     "phases": {
       "options": {
         "1": "1 phase",
+        "2": "2 phases",
         "3": "3 phases"
       }
     },
@@ -1373,7 +1555,8 @@
         "current": "Current price (a sensor with only the price right now)",
         "blocks": "Price blocks (24 / 96 prices for today, optionally tomorrow)",
         "fixed": "One price",
-        "day_night": "Day / night rate"
+        "day_night": "Day / night rate",
+        "periods": "Price per period (peak / off-peak, weekend, season)"
       }
     },
     "export_mode": {
@@ -1412,7 +1595,8 @@
         "min": "Lowest (cautious)",
         "max": "Highest",
         "first": "First available",
-        "best": "Best source (learned)"
+        "best": "Best source (learned)",
+        "sum": "Add up (a source per roof)"
       }
     },
     "control_type": {
@@ -1495,7 +1679,13 @@
         "switched": "Switched load",
         "monitor": "Measured device",
         "solar": "Solar panels",
-        "vehicle": "Car"
+        "vehicle": "Car",
+        "profile_home": "At home",
+        "profile_away": "Away",
+        "profile_vacation": "Vacation",
+        "profile_saving": "Maximum saving",
+        "profile_outage": "Power cut expected",
+        "profile_custom": "Profile"
       }
     },
     "house_style": {
@@ -1557,6 +1747,106 @@
         "dry": "Dry",
         "fan_only": "Fan only",
         "heat_cool": "Heat and cool"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    },
+    "month": {
+      "options": {
+        "1": "January",
+        "2": "February",
+        "3": "March",
+        "4": "April",
+        "5": "May",
+        "6": "June",
+        "7": "July",
+        "8": "August",
+        "9": "September",
+        "10": "October",
+        "11": "November",
+        "12": "December"
+      }
+    },
+    "price_periods": {
+      "fields": {
+        "name": {
+          "name": "Name"
+        },
+        "price": {
+          "name": "Price per kWh"
+        },
+        "start": {
+          "name": "From"
+        },
+        "end": {
+          "name": "Until"
+        },
+        "days": {
+          "name": "Days (none: every day)"
+        },
+        "from_month": {
+          "name": "From month"
+        },
+        "to_month": {
+          "name": "Up to and including month"
+        },
+        "export": {
+          "name": "Own export price per kWh"
+        }
+      }
+    },
+    "solar_planes": {
+      "fields": {
+        "kwp": {
+          "name": "Peak power"
+        },
+        "tilt": {
+          "name": "Tilt"
+        },
+        "azimuth": {
+          "name": "Direction"
+        }
+      }
+    },
+    "battery_mode": {
+      "options": {
+        "auto": "Automatic (plan)",
+        "zero_grid": "Zero on the meter",
+        "charge": "Charge",
+        "hold": "Hold",
+        "off": "Off"
+      }
+    },
+    "on_off": {
+      "options": {
+        "on": "On",
+        "off": "Off"
+      }
+    },
+    "profile_kind": {
+      "options": {
+        "home": "At home",
+        "away": "Away",
+        "vacation": "Vacation",
+        "saving": "Maximum saving",
+        "outage": "Power cut expected",
+        "custom": "My own"
+      }
+    },
+    "v2x_mode": {
+      "options": {
+        "off": "Off",
+        "home": "For the house",
+        "grid": "For the house, and sell to the grid"
       }
     }
   },
@@ -1670,6 +1960,12 @@
       },
       "vehicle_soc": {
         "name": "State of charge"
+      },
+      "ev_given_power": {
+        "name": "Power from the car"
+      },
+      "ev_given_energy": {
+        "name": "Energy from the car"
       }
     },
     "select": {
@@ -1723,6 +2019,18 @@
         "state": {
           "calendar": "Follow calendar",
           "fixed": "Fixed target"
+        }
+      },
+      "profile": {
+        "name": "Profile",
+        "state": {
+          "normal": "Normal"
+        }
+      },
+      "ev_car": {
+        "name": "Car",
+        "state": {
+          "auto": "Detect"
         }
       }
     },
@@ -1816,6 +2124,15 @@
       },
       "ev_charge_on": {
         "name": "Charge on anyway"
+      },
+      "ev_v2x": {
+        "name": "Car may give power back"
+      },
+      "ev_phase_auto": {
+        "name": "Switch phases automatically"
+      },
+      "battery_used": {
+        "name": "Use this battery"
       }
     },
     "button": {
@@ -1991,6 +2308,12 @@
     },
     "not_loaded": {
       "message": "HomeEMS is not loaded."
+    },
+    "finish_by_in_the_past": {
+      "message": "The time to be ready by is in the past."
+    },
+    "departure_in_the_past": {
+      "message": "The departure is in the past."
     }
   },
   "issues": {

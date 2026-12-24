@@ -63,6 +63,10 @@ const DAY_MS = 86400000;
 const HOUR_H = 44; // px per hour in the week view
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// the length in whole days (a day of a clock change is 23 or 25 hours long)
+const daysBetween = (a, b) => Math.round((dayStart(b) - dayStart(a)) / DAY_MS);
+// the hour of the day on the clock, as the grid shows it
+const clockH = (t, day) => { const d = new Date(t); return sameDay(d, day) ? d.getHours() + d.getMinutes() / 60 : d < day ? 0 : 24; };
 const pad = n => String(n).padStart(2, '0');
 const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
@@ -202,7 +206,12 @@ class HomeEMSCalendarCard extends HTMLElement {
     // drawn again only when what it shows changes: the language, or what the calendar can do
     const st = h && h.states[this.entity], sig = `${this.lang}|${st ? st.attributes.supported_features : '-'}|${st ? st.attributes.friendly_name : ''}`;
     if (first) { this._sig = sig; this._load(); this._render(); }
-    else if (sig !== this._sig) { this._sig = sig; this._render(); }
+    else if (sig !== this._sig) {
+      const came = st && /\|-\|/.test(this._sig || '');
+      this._sig = sig;
+      if (came) { this._range = ''; this._load(); } // the calendar appeared after the card (Home Assistant starting)
+      this._render();
+    }
   }
   get hass() { return this._hass; }
   connectedCallback() {
@@ -419,6 +428,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     ghost.style.left = '2px'; ghost.style.width = 'calc(100% - 4px)';
     if (mode === 'move') b.classList.add('moving');
     this._dragging = true;
+    const ownCol = b.closest('.col'), own = ownCol ? parseYmd(ownCol.dataset.slot) : dayStart(e.s), own0 = 0, later = e.s < own;
     let spot = null;
     const at = m => {
       const col = root.elementsFromPoint(m.clientX, m.clientY).find(x => x.classList && x.classList.contains('col'));
@@ -426,6 +436,11 @@ class HomeEMSCalendarCard extends HTMLElement {
       const r = col.getBoundingClientRect();
       const mins = Math.max(0, Math.min(24 * 60 - 15, Math.round((m.clientY - grab - r.top) / HOUR_H * 4) * 15));
       const d = parseYmd(col.dataset.slot);
+      if (later) { // the part after midnight of an event that began before: moved by as much as it was dragged
+        const by = daysBetween(own, d) * 1440 + mins - own0;
+        const w = new Date(e.s.getFullYear(), e.s.getMonth(), e.s.getDate(), e.s.getHours(), e.s.getMinutes() + by);
+        return { col, mins, when: w };
+      }
       return { col, mins, when: new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mins / 60), mins % 60) };
     };
     const move = m => {
@@ -529,7 +544,7 @@ class HomeEMSCalendarCard extends HTMLElement {
         group.n = Math.max(group.n || 0, lanes.length);
       }
       const blocks = groups.flatMap(gr => gr.map(g => {
-        const top = (g.s - ds) / 3600000 * HOUR_H, hgt = Math.max(HOUR_H / 2.4, (g.f - g.s) / 3600000 * HOUR_H - 2);
+        const y0 = clockH(g.s, d), top = y0 * HOUR_H, hgt = Math.max(HOUR_H / 2.4, (clockH(g.f, d) - y0) * HOUR_H - 2);
         // as wide as the lanes to its right that hold nothing at its time
         let span = 1;
         while (g.lane + span < gr.n && !gr.some(o => o !== g && o.lane === g.lane + span && o.s < g.f && o.f > g.s)) span++;
@@ -538,7 +553,7 @@ class HomeEMSCalendarCard extends HTMLElement {
           style="top:${top.toFixed(1)}px;height:${hgt.toFixed(1)}px;left:calc(${(g.lane * w).toFixed(3)}% + 2px);width:calc(${(w * span).toFixed(3)}% - 4px)">
           <span class="bs">${this._isTrip(g.e) ? CAR : ''}${esc(g.e.summary)}</span><span class="bt">${esc(this._time(g.e.s))}${short ? '' : ' – ' + esc(this._time(g.e.e))}</span>${!short && g.e.location ? `<span class="bt">${esc(g.e.location)}</span>` : ''}${!short && this._legText(g.e, true) ? `<span class="bt km">${CAR}${esc(this._legText(g.e, true))}</span>` : ''}</button>`;
       })).join('');
-      const nowLine = sameDay(d, today) ? `<div class="nowl" style="top:${((today - ds) / 3600000 * HOUR_H).toFixed(1)}px"></div>` : '';
+      const nowLine = sameDay(d, today) ? `<div class="nowl" style="top:${(clockH(today, d) * HOUR_H).toFixed(1)}px"></div>` : '';
       return `<div class="col${sameDay(d, today) ? ' now' : ''}" data-slot="${ymd(d)}">${blocks}${nowLine}</div>`;
     }).join('');
     return `<div class="week" data-swipe>
@@ -607,7 +622,13 @@ class HomeEMSCalendarCard extends HTMLElement {
           if (!picked) { if (Math.abs(m.clientX - x0) > 8 || Math.abs(m.clientY - y0) > 8) stop(); return; }
           if (grid && this.can('update') && (Math.abs(m.clientX - x0) > 6 || Math.abs(m.clientY - y0) > 6)) { stop(); this._drag(m, b, e, 'move', y0); }
         };
-        const up = () => { stop(); if (picked) { this._held = true; this._hold(e); } };
+        const up = () => {
+          stop();
+          if (!picked) return;
+          this._dragging = false; b.classList.remove('picked');
+          this._held = true; setTimeout(() => { this._held = false; }, 400); // only the click of this very touch
+          this._hold(e);
+        };
         const timer = setTimeout(() => {
           picked = true; this._dragging = grid; b.classList.add('picked');
           if (navigator.vibrate) navigator.vibrate(15);
@@ -694,7 +715,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     if (!c || !this._hass) return;
     const s = c.allDay ? dayStart(at)
       : isDay ? new Date(at.getFullYear(), at.getMonth(), at.getDate(), c.s.getHours(), c.s.getMinutes()) : at;
-    const e = new Date(s.getTime() + (c.e - c.s));
+    const e = c.allDay ? addDays(s, Math.max(1, daysBetween(c.s, c.e))) : new Date(s.getTime() + (c.e - c.s));
     const event = { summary: c.summary, description: c.description, location: c.location,
       dtstart: c.allDay ? ymd(s) : isoLocal(s), dtend: c.allDay ? ymd(e) : isoLocal(e) };
     try {
@@ -998,14 +1019,14 @@ function eventDialog(card, ev, isNew, copy) {
     const e = allDay ? parseYmd(ed.value) : new Date(`${ed.value}T${et.value || '00:00'}`);
     return { allDay, s, e };
   };
-  let dur = ev.e - ev.s;
+  let dur = ev.allDay ? daysBetween(ev.s, ev.e) * DAY_MS : ev.e - ev.s;
   const keep = () => { // the start moved: the end moves along (the same length)
     const r = read();
     if (isNaN(r.s)) return;
-    const e = new Date(r.s.getTime() + (r.allDay ? Math.max(0, dur - DAY_MS) : dur));
+    const e = r.allDay ? addDays(r.s, Math.max(0, Math.round(dur / DAY_MS) - 1)) : new Date(r.s.getTime() + dur);
     ed.value = ymd(e); if (!r.allDay) et.value = hm(e);
   };
-  const remember = () => { const r = read(); if (!isNaN(r.s) && !isNaN(r.e)) dur = r.allDay ? (r.e - r.s) + DAY_MS : r.e - r.s; };
+  const remember = () => { const r = read(); if (!isNaN(r.s) && !isNaN(r.e)) dur = r.allDay ? (daysBetween(r.s, r.e) + 1) * DAY_MS : r.e - r.s; };
   sd.addEventListener('change', keep); st.addEventListener('change', keep);
   ed.addEventListener('change', remember); et.addEventListener('change', remember);
   ad.addEventListener('change', () => {

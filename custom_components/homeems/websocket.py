@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import re
 import time
+import zlib
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.json import json_bytes
 
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
@@ -69,6 +72,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "house": _r(s.expected_w if s.expected_w is not None else s.loads.get("house", 0.0)),
             "house_plan": _r(s.loads.get("house", 0.0)), "solar": _r(s.solar_w),
             "loads": {k: _r(v) for k, v in s.loads.items() if k != "house" and v > 0.5},
+            **({"giv": given} if (given := _r(-sum(v for k, v in s.loads.items() if v < 0))) else {}),  # from the cars
             "bat": _r(d.battery_w) if d else None, "grid": _r(d.grid_w) if d else None,
             "soc": _r(d.soc, 1) if d else None, "action": d.action if d else None,
             **({"sc": _r(d.solar_charge_w)} if d and d.battery_w > 0 else {}),
@@ -101,6 +105,10 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "guard_back_s": (round(b.guard.help_w / b.guard.release_w * max(0.5, float(rt.conf.get(CONF_CONTROL_INTERVAL_S) or 1))) if b.guard is not None and b.guard.active
                              and b.guard.release_w > 0 else None),
             "budget": _budget(rt.battery_budget(time.time())),
+            # several batteries: each one of them
+            "members": ([{k: (_r(v, 1) if isinstance(v, float) else v) for k, v in m.items()} for m in rt.fleet.info()]
+                        if rt.fleet is not None else None),
+            "reserve_soc": _r(b.adapter.reserve_soc) or None,  # what the profile keeps in it
             "charge_cost": _r(b.ledger.average, 4),
             "efficiency": rt.battery_efficiency_info(),
             "efficiency_test": b.test.info(time.time(), b.energy.progress()) if b.test is not None else None,
@@ -149,6 +157,13 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "cars": [{"id": v.subentry_id, "name": v.name, "soc": _r(v.soc.soc, 1), "soc_estimated": bool(v.soc.estimated),
                       "capacity_kwh": _r(v.soc.capacity_kwh, 1), "range_km": _r(v.range.at(v.soc.soc)), "tags": v.tags}
                      for v in rt.vehicles.values() if v.charger_id == ch.subentry_id],
+            "car_manual": ch.car_manual, "own_settings": ch.values_of is not None,
+            "v2x": ({**ch.v2x.info(), "next_start": _ms(ch.v2x.info()["next_start"]),
+                     "planned": [{"s": _ms(s), "e": _ms(e), "w": _r(w)} for s, e, w in ch.v2x.planned]}
+                    if ch.v2x is not None else None),
+            "phases": ch.phases,
+            "phase_switch": ({"auto": ch.phase_auto, "many": ch.phase_switch.many, "switching": ch.phase_switch.target is not None,
+                              "fault": ch.phase_switch.fault} if ch.phase_switch is not None else None),
             "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1),
             # what it would charge at without the connection: never above the maximum set for the charger
             "want_a": _r(ch.controller.want_a, 1),
@@ -190,7 +205,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
     for fl in rt.loads.values():
         loads.append({
             "id": fl.subentry_id, "name": fl.name, "kind": fl.kind, "level": fl.level, "reason": fl.reason,
-            "thermal": fl.thermal, "daily": fl.daily, "switch": fl.adapter.is_switch,
+            "setback": fl.setback or None, "thermal": fl.thermal, "daily": fl.daily, "switch": fl.adapter.is_switch,
             "target": _r(fl.target, 1), "temperature": _r(fl.adapter.temperature(), 1), "comfort": _r(fl.comfort_now(), 1),
             "enabled": fl.enabled, "on": fl.adapter.is_on(), "power_w": _r(fl.adapter.power_w()),
             "run_today_h": _r(fl.run_today_s / 3600, 2), "daily_hours": fl.daily_hours,
@@ -226,7 +241,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         }
 
     return {
-        "response": response,
+        "response": response, "profiles": rt.profiles.info(),
         "entities": entities,
         "weather_entity": rt.conf.get(CONF_WEATHER_ENTITY),
         "house_style": rt.conf.get(CONF_HOUSE_STYLE),
@@ -256,7 +271,37 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
     }
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/plan", vol.Optional("entry_id"): str})
+def _plan_answer(payload: dict[str, Any], have: str | None) -> dict[str, Any]:
+    """The answer for a card: ``rev`` names the plan and the measurements (nearly all of the size, changed about once per
+    quarter); a card that has them already gets the rest only."""
+    big = {k: payload[k] for k in ("slots", "ahead", "history")}
+    rev = f"{zlib.crc32(json_bytes(big)):08x}"
+    if have and have == rev:
+        return {**{k: v for k, v in payload.items() if k not in big}, "rev": rev}
+    return {**payload, "rev": rev}
+
+
+def _hide_calendar(payload: dict[str, Any], user: Any) -> dict[str, Any]:
+    """An appointment's title and place only for who may read that calendar in Home Assistant."""
+    if user is None or user.is_admin:
+        return payload
+    hidden = False
+    for c in payload["chargers"]:
+        trip, ent = c.get("trip"), (c.get("trips_conf") or {}).get("ev_calendar")
+        if not ent or user.permissions.check_entity(ent, POLICY_READ):
+            continue
+        hidden = True
+        if not trip:
+            continue
+        c["trip"] = {**trip, "title": None, "location": None,
+                     **({"stops": [{**s, "title": None, "location": None} for s in trip["stops"]]} if trip.get("stops") else {})}
+    if hidden:  # the notices tell of the same appointments
+        payload["notices"] = [{**n, "params": {k: v for k, v in (n.get("params") or {}).items() if k not in ("title", "location", "trip")}}
+                              if n["kind"] in ("trip", "plug") else n for n in payload["notices"]]
+    return payload
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/plan", vol.Optional("entry_id"): str, vol.Optional("have"): str})
 @callback
 def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
@@ -265,7 +310,8 @@ def ws_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     if not entries:
         connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
         return
-    connection.send_result(msg["id"], plan_payload(entries[0].runtime_data))
+    payload = _hide_calendar(plan_payload(entries[0].runtime_data), connection.user)
+    connection.send_result(msg["id"], _plan_answer(payload, msg["have"]) if "have" in msg else payload)
 
 
 def vehicles_payload(rt: HomeEMSRuntime) -> list[dict[str, Any]]:

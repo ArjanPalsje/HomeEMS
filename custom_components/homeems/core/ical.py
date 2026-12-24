@@ -3,7 +3,7 @@
 ``events_between`` gives the events of a feed in a window as Home Assistant's calendar does
 (``{"start", "end", "summary", "description", "location"}``, the times ISO with their offset; a whole day as a date),
 so a feed and a calendar entity are read the same way. Recurring events (RRULE: daily, weekly, monthly and yearly,
-with INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY and BYMONTH), dates left out (EXDATE), single occurrences moved or
+with INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH, BYSETPOS and WKST), extra dates (RDATE), dates left out (EXDATE), single occurrences moved or
 changed (RECURRENCE-ID) and cancelled events are taken into account. Times keep the clock of their time zone, also
 across a change to or from summer time.
 """
@@ -11,20 +11,59 @@ across a change to or from summer time.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone, tzinfo
+import logging
 import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+_LOGGER = logging.getLogger(__name__)
 
 MAX_STEPS = 20000  # occurrences looked at per recurring event, at most
 _DAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
 # time zone names of Outlook/Exchange feeds
 _WINDOWS_TZ = {
-    "w. europe standard time": "Europe/Berlin", "romance standard time": "Europe/Paris",
-    "central europe standard time": "Europe/Budapest", "central european standard time": "Europe/Warsaw",
-    "gmt standard time": "Europe/London", "greenwich standard time": "Atlantic/Reykjavik",
-    "e. europe standard time": "Europe/Chisinau", "fle standard time": "Europe/Kiev", "gtb standard time": "Europe/Bucharest",
-    "eastern standard time": "America/New_York", "central standard time": "America/Chicago",
-    "mountain standard time": "America/Denver", "pacific standard time": "America/Los_Angeles", "utc": "UTC",
+    "aus central standard time": "Australia/Darwin", "aus eastern standard time": "Australia/Sydney",
+    "afghanistan standard time": "Asia/Kabul", "alaskan standard time": "America/Anchorage",
+    "arab standard time": "Asia/Riyadh", "arabian standard time": "Asia/Dubai", "arabic standard time": "Asia/Baghdad",
+    "argentina standard time": "America/Argentina/Buenos_Aires", "atlantic standard time": "America/Halifax",
+    "azerbaijan standard time": "Asia/Baku", "azores standard time": "Atlantic/Azores",
+    "bangladesh standard time": "Asia/Dhaka", "belarus standard time": "Europe/Minsk",
+    "canada central standard time": "America/Regina", "cape verde standard time": "Atlantic/Cape_Verde",
+    "caucasus standard time": "Asia/Yerevan", "cen. australia standard time": "Australia/Adelaide",
+    "central america standard time": "America/Guatemala", "central asia standard time": "Asia/Almaty",
+    "central brazilian standard time": "America/Cuiaba", "central europe standard time": "Europe/Budapest",
+    "central european standard time": "Europe/Warsaw", "central pacific standard time": "Pacific/Guadalcanal",
+    "central standard time": "America/Chicago", "central standard time (mexico)": "America/Mexico_City",
+    "china standard time": "Asia/Shanghai", "e. africa standard time": "Africa/Nairobi",
+    "e. australia standard time": "Australia/Brisbane", "e. europe standard time": "Europe/Chisinau",
+    "e. south america standard time": "America/Sao_Paulo", "eastern standard time": "America/New_York",
+    "eastern standard time (mexico)": "America/Cancun", "egypt standard time": "Africa/Cairo",
+    "ekaterinburg standard time": "Asia/Yekaterinburg", "fle standard time": "Europe/Kyiv",
+    "fiji standard time": "Pacific/Fiji", "gmt standard time": "Europe/London", "gtb standard time": "Europe/Bucharest",
+    "georgian standard time": "Asia/Tbilisi", "greenland standard time": "America/Nuuk",
+    "greenwich standard time": "Atlantic/Reykjavik", "hawaiian standard time": "Pacific/Honolulu",
+    "india standard time": "Asia/Kolkata", "iran standard time": "Asia/Tehran", "israel standard time": "Asia/Jerusalem",
+    "jordan standard time": "Asia/Amman", "kaliningrad standard time": "Europe/Kaliningrad",
+    "korea standard time": "Asia/Seoul", "mauritius standard time": "Indian/Mauritius",
+    "middle east standard time": "Asia/Beirut", "montevideo standard time": "America/Montevideo",
+    "morocco standard time": "Africa/Casablanca", "mountain standard time": "America/Denver",
+    "myanmar standard time": "Asia/Yangon", "namibia standard time": "Africa/Windhoek",
+    "nepal standard time": "Asia/Kathmandu", "new zealand standard time": "Pacific/Auckland",
+    "newfoundland standard time": "America/St_Johns", "north asia standard time": "Asia/Krasnoyarsk",
+    "pacific sa standard time": "America/Santiago", "pacific standard time": "America/Los_Angeles",
+    "pakistan standard time": "Asia/Karachi", "paraguay standard time": "America/Asuncion",
+    "romance standard time": "Europe/Paris", "russian standard time": "Europe/Moscow",
+    "sa eastern standard time": "America/Cayenne", "sa pacific standard time": "America/Bogota",
+    "sa western standard time": "America/La_Paz", "se asia standard time": "Asia/Bangkok",
+    "singapore standard time": "Asia/Singapore", "south africa standard time": "Africa/Johannesburg",
+    "sri lanka standard time": "Asia/Colombo", "syria standard time": "Asia/Damascus",
+    "taipei standard time": "Asia/Taipei", "tasmania standard time": "Australia/Hobart",
+    "tokyo standard time": "Asia/Tokyo", "turkey standard time": "Europe/Istanbul",
+    "us eastern standard time": "America/Indiana/Indianapolis", "us mountain standard time": "America/Phoenix",
+    "utc": "UTC", "coordinated universal time": "UTC", "venezuela standard time": "America/Caracas",
+    "vladivostok standard time": "Asia/Vladivostok", "w. australia standard time": "Australia/Perth",
+    "w. central africa standard time": "Africa/Lagos", "w. europe standard time": "Europe/Berlin",
+    "west asia standard time": "Asia/Tashkent", "west pacific standard time": "Pacific/Port_Moresby",
 }
 
 
@@ -116,7 +155,7 @@ def parse(text: str, default: tzinfo) -> list[dict[str, Any]]:
         name, params, value = _split(line)
         if name == "BEGIN":
             if value.upper() == "VEVENT" and cur is None:
-                cur = {"exdates": set(), "summary": "", "description": "", "location": ""}
+                cur = {"exdates": set(), "rdates": [], "summary": "", "description": "", "location": ""}
             elif cur is not None:
                 depth += 1
             continue
@@ -147,6 +186,11 @@ def parse(text: str, default: tzinfo) -> list[dict[str, Any]]:
                 d = _when(v, params, default)
                 if d is not None:
                     cur["exdates"].add(_key(d))
+        elif name == "RDATE":
+            for v in value.split(","):
+                d = _when(v.split("/")[0], params if params.get("VALUE") != "PERIOD" else {**params, "VALUE": ""}, default)
+                if d is not None:
+                    cur["rdates"].append(d)
         elif name == "RECURRENCE-ID":
             cur["recurrence_id"] = _when(value, params, default)
         elif name == "STATUS":
@@ -170,19 +214,12 @@ def _key(d: date | datetime) -> str:
     return d.strftime("%Y%m%d")
 
 
-def _add_months(d: date, months: int) -> date | None:
-    y, m = divmod(d.month - 1 + months, 12)
-    try:
-        return d.replace(year=d.year + y, month=m + 1)
-    except ValueError:  # the 31st in a shorter month: no occurrence that month
-        return None
-
-
 def _month_days(y: int, m: int, byday: list[str], bymonthday: list[int], first: date) -> list[date]:
     """The days of a month a monthly or yearly rule names (no BYDAY/BYMONTHDAY: the day of the first event)."""
     nxt = date(y + (m == 12), m % 12 + 1, 1)
     last = (nxt - timedelta(days=1)).day
     out: set[date] = set()
+    named: set[date] = set()  # by weekday
     for md in bymonthday:
         day = md if md > 0 else last + 1 + md
         if 1 <= day <= last:
@@ -196,9 +233,13 @@ def _month_days(y: int, m: int, byday: list[str], bymonthday: list[int], first: 
         if mm.group(1):
             n = int(mm.group(1))
             if 1 <= abs(n) <= len(days):
-                out.add(days[n - 1] if n > 0 else days[n])
+                named.add(days[n - 1] if n > 0 else days[n])
         else:
-            out.update(days)
+            named.update(days)
+    out |= named
+    if byday and bymonthday:  # both: the days that are in both ("Friday the 13th")
+        dates = {md if md > 0 else last + 1 + md for md in bymonthday}
+        return sorted(d for d in out if d.day in dates and d in named)
     if not bymonthday and not byday and first.day <= last:
         out.add(date(y, m, first.day))
     return sorted(out)
@@ -234,55 +275,64 @@ def _occurrences(ev: dict[str, Any], until_dt: datetime) -> list[date | datetime
             return x > u
         return x > (until.date() if isinstance(until, datetime) else until)
 
+    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or "BYWEEKNO" in rule or "BYYEARDAY" in rule:
+        return [start]  # a rule that is not understood: the first one only, never made-up days
+    setpos = [int(x) for x in rule.get("BYSETPOS", "").split(",") if re.fullmatch(r"[+-]?\d+", x)]
+    wkst = _DAYS.get(rule.get("WKST", "MO").strip().upper(), 0)
+    weekdays = {_DAYS[x[-2:].upper()] for x in byday if x[-2:].upper() in _DAYS}
+
+    def period(k: int) -> tuple[date, list[date]]:
+        """The first day of period ``k`` and the days in it the rule names, before BYSETPOS."""
+        if freq == "DAILY":
+            d = day0 + timedelta(days=k * interval)
+            ok = ((not bymonth or d.month in bymonth) and (not weekdays or d.weekday() in weekdays)
+                  and (not bymonthday or d in _month_days(d.year, d.month, [], bymonthday, d)))
+            return d, [d] if ok else []
+        if freq == "WEEKLY":
+            week = day0 - timedelta(days=(day0.weekday() - wkst) % 7) + timedelta(weeks=k * interval)
+            names = weekdays or {day0.weekday()}
+            week_days = [week + timedelta(days=x) for x in range(7)]
+            return week, [d for d in week_days if d.weekday() in names and (not bymonth or d.month in bymonth)]
+        if freq == "MONTHLY":
+            y, m = divmod(day0.year * 12 + day0.month - 1 + k * interval, 12)
+            m += 1
+            if bymonth and m not in bymonth:
+                return date(y, m, 1), []
+            return date(y, m, 1), _month_days(y, m, byday, bymonthday, day0)
+        y = day0.year + k * interval
+        months = sorted({m for m in bymonth if 1 <= m <= 12}) if bymonth else \
+            [day0.month] if not (byday or bymonthday) else list(range(1, 13))
+        if byday and not bymonth and any(x[:-2] for x in byday):
+            # the n-th weekday of the year ("20MO"), not of a month
+            every = [d for m in months for d in _month_days(y, m, [x[-2:] for x in byday], bymonthday, day0)]
+            days: set[date] = set()
+            for x in byday:
+                same = [d for d in every if d.weekday() == _DAYS.get(x[-2:].upper())]
+                n_th = int(x[:-2]) if re.fullmatch(r"[+-]?\d+", x[:-2]) else None
+                days.update(same if n_th is None else same[n_th - 1:n_th] if n_th > 0 else same[n_th:][:1])
+            return date(y, 1, 1), sorted(days)
+        return date(y, 1, 1), [d for m in months for d in _month_days(y, m, byday, bymonthday, day0)]
+
     out: list[date | datetime] = []
     n = 0
-
-    def take(days: list[date]) -> bool:
-        """Add these days; False when the rule ends."""
-        nonlocal n
+    for k in range(MAX_STEPS):
+        try:
+            first, days = period(k)
+        except (OverflowError, ValueError):  # beyond the calendar
+            break
+        if first > end_day:
+            break
+        if setpos and days:
+            picked = {p - 1 if p > 0 else len(days) + p for p in setpos if p}
+            days = [d for j, d in enumerate(days) if j in picked]
         for d in days:
             if d < day0:
                 continue
             x = at(d)
             if beyond_until(x) or (count is not None and n >= count) or d > end_day:
-                return False
+                return out
             n += 1
             out.append(x)
-        return True
-
-    steps = 0
-    if freq == "DAILY":
-        d = day0
-        while steps < MAX_STEPS and take([d] if not bymonth or d.month in bymonth else []):
-            d += timedelta(days=interval)
-            steps += 1
-    elif freq == "WEEKLY":
-        wds = sorted({_DAYS[x[-2:].upper()] for x in byday if x[-2:].upper() in _DAYS}) or [day0.weekday()]
-        week = day0 - timedelta(days=day0.weekday())
-        while steps < MAX_STEPS and take([week + timedelta(days=w) for w in wds]):
-            week += timedelta(weeks=interval)
-            steps += 1
-    elif freq in ("MONTHLY", "YEARLY"):
-        months = interval if freq == "MONTHLY" else 12 * interval
-        first = date(day0.year, day0.month, 1)
-        k = 0
-        while steps < MAX_STEPS:
-            if freq == "YEARLY" and bymonth:
-                mlist = [date(first.year + k * interval, mo, 1) for mo in sorted(bymonth)]
-            else:
-                one = _add_months(first, k * months)
-                mlist = [one] if one else []
-            if not mlist or mlist[0] > end_day:
-                break
-            days: list[date] = []
-            for mo in mlist:
-                days += _month_days(mo.year, mo.month, byday, bymonthday, day0)
-            if not take(days):
-                break
-            k += 1
-            steps += 1
-    else:
-        return [start]
     return out
 
 
@@ -295,28 +345,40 @@ def events_between(text: str, start: datetime, end: datetime, default: tzinfo) -
             moved.setdefault(ev["uid"], set()).add(_key(ev["recurrence_id"]))
     out: list[dict[str, Any]] = []
     for ev in parsed:
-        s0 = ev["start"]
-        if ev.get("end") is not None:
-            length = (ev["end"] - s0) if type(ev["end"]) is type(s0) else timedelta(0)
-        elif ev.get("duration") is not None:
-            length = ev["duration"]
-        else:
-            length = timedelta(days=1) if not isinstance(s0, datetime) else timedelta(0)
-        if ev.get("rrule") and ev.get("recurrence_id") is None:
-            starts = _occurrences(ev, end)
-            skip = ev["exdates"] | moved.get(ev.get("uid") or "", set())
-            starts = [x for x in starts if _key(x) not in skip]
-        else:
-            starts = [s0]
-        if ev.get("cancelled"):
-            continue
-        for s in starts:
-            e = s + length
-            sa = s if isinstance(s, datetime) else datetime(s.year, s.month, s.day, tzinfo=start.tzinfo)
-            ea = e if isinstance(e, datetime) else datetime(e.year, e.month, e.day, tzinfo=start.tzinfo)
-            if sa >= end or (ea <= start if ea > sa else sa < start):
-                continue
-            out.append({"start": s.isoformat(), "end": e.isoformat(), "summary": ev["summary"],
-                        "description": ev["description"], "location": ev["location"]})
+        try:
+            out += _event_rows(ev, moved, start, end)
+        except (ArithmeticError, ValueError, TypeError, KeyError) as err:  # one odd event must not hide the others
+            _LOGGER.debug("Calendar event %s skipped: %s", ev.get("uid"), err)
     out.sort(key=lambda x: x["start"])
+    return out
+
+
+def _event_rows(ev: dict[str, Any], moved: dict[str, set[str]], start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """One event of a feed (all its occurrences) in the window."""
+    out: list[dict[str, Any]] = []
+    s0 = ev["start"]
+    if ev.get("end") is not None:
+        length = (ev["end"] - s0) if type(ev["end"]) is type(s0) else timedelta(0)
+    elif ev.get("duration") is not None:
+        length = ev["duration"]
+    else:
+        length = timedelta(days=1) if not isinstance(s0, datetime) else timedelta(0)
+    if (ev.get("rrule") or ev["rdates"]) and ev.get("recurrence_id") is None:
+        starts = _occurrences(ev, end) if ev.get("rrule") else [s0]
+        have = {_key(x) for x in starts}
+        starts += [x for x in ev["rdates"] if type(x) is type(s0) and _key(x) not in have]
+        skip = ev["exdates"] | moved.get(ev.get("uid") or "", set())
+        starts = [x for x in starts if _key(x) not in skip]
+    else:
+        starts = [s0]
+    if ev.get("cancelled"):
+        return []
+    for s in starts:
+        e = s + length
+        sa = s if isinstance(s, datetime) else datetime(s.year, s.month, s.day, tzinfo=start.tzinfo)
+        ea = e if isinstance(e, datetime) else datetime(e.year, e.month, e.day, tzinfo=start.tzinfo)
+        if sa >= end or (ea <= start if ea > sa else sa < start):
+            continue
+        out.append({"start": s.isoformat(), "end": e.isoformat(), "summary": ev["summary"],
+                    "description": ev["description"], "location": ev["location"]})
     return out

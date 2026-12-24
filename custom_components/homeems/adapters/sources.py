@@ -23,14 +23,15 @@ from ..const import (
     CONF_SOLAR_MODELS, CONF_SOLAR_SCALE, CONF_TARIFF_TYPE, CONF_VAT_PCT, CONF_WEEKEND_LOW, EXPORT_ENTITY, EXPORT_FIXED,
     TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_TOMORROW_ATTRIBUTE,
     CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT,
-    TARIFF_DAY_NIGHT, TARIFF_DYNAMIC,
+    TARIFF_DAY_NIGHT, TARIFF_DYNAMIC, TARIFF_PERIODS, CONF_PRICE_PERIODS,
 )
 from ..core.prices import (
-    blocks_from_profile, day_list_error, merge_blocks, parse_day, parse_forecast, profile_from_history,
+    blocks_from_profile, day_list_error, merge_blocks, parse_day, parse_forecast, positional, profile_from_history,
 )
 from ..core.solar import SolarForecast, blocks_from_attributes, blocks_from_energy_platform
 from ..core.tariff import DynamicTariff, ExportRule, FixedTariff, NetMetering, PriceComposition, Tariff
-from . import as_float, open_meteo
+from ..core.tariff import PeriodTariff, PricePeriod
+from . import as_float, open_meteo, reported_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -98,11 +99,14 @@ def day_blocks(
         if state is None:
             continue
         d0, d1 = _day_bounds(hass, now, offset)
+        if positional(state.attributes, attr or None) and now - (reported_at(state) or now) > POSITIONAL_MAX_AGE_S:
+            continue  # a list without times from a sensor silent for over a day: the prices of another day
         _warn_day_list(entity_id, attr, state.attributes, d0, d1)
         parts.append(parse_day(state.attributes, attr or None, d0, d1, value_key or None, scale))
     return merge_blocks(*parts)
 
 
+POSITIONAL_MAX_AGE_S = 26 * 3600.0
 _DAY_LIST_WARNED: set[tuple] = set()
 
 
@@ -134,14 +138,25 @@ CURRENT_HORIZON_S = 48 * 3600.0
 CURRENT_MAX_AGE_S = 2 * 3600.0  # a "price now" sensor silent this long is stale: its value is not the price now
 
 
-def _current_value(state, now: float) -> float | None:
+def _event_driven(hass: HomeAssistant | None, entity_id: str) -> bool:
+    """A value that only reports when it changes (a helper, a template): old does not mean stuck."""
+    if hass is None:
+        return False
+    if entity_id.split(".", 1)[0] in ("input_number", "number"):
+        return True
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    entry = er.async_get(hass).async_get(entity_id)
+    return entry is not None and entry.platform in ("template", "group", "min_max", "utility_meter")
+
+
+def _current_value(state, now: float, hass: HomeAssistant | None = None) -> float | None:
     """A "price now" sensor's value, or None when unavailable or stale (it stopped updating, for instance at a
     negative price: that price must not be taken as the price of every hour after)."""
     value = as_float(state.state) if state is not None else None
     if value is None:
         return None
     seen = getattr(state, "last_reported", None) or state.last_updated
-    if seen is not None and now - seen.timestamp() > CURRENT_MAX_AGE_S:
+    if seen is not None and now - seen.timestamp() > CURRENT_MAX_AGE_S and not _event_driven(hass, state.entity_id):
         return None
     return value
 
@@ -151,7 +166,7 @@ def _current_blocks(
 ) -> list:
     """Current price for the running quarter; then the history profile (or the same price)."""
     state = hass.states.get(entity_id) if entity_id else None
-    value = _current_value(state, now)
+    value = _current_value(state, now, hass)
     if value is None:
         return []
     value *= scale
@@ -180,7 +195,7 @@ def _follow_current(hass: HomeAssistant, entity_id: str, scale: float, now: floa
     import price) at the same distance as now. Without a usable reference the value is kept flat.
     """
     state = hass.states.get(entity_id)
-    value = _current_value(state, now)
+    value = _current_value(state, now, hass)
     if value is None:
         return []
     value *= scale
@@ -218,6 +233,17 @@ def _export_rule(conf: dict[str, Any], mode: str) -> ExportRule:
     )
 
 
+def price_periods(conf: dict[str, Any]) -> list[PricePeriod]:
+    """The rows of the settings; one that makes no sense (edited by hand) is left out."""
+    out = []
+    for row in conf.get(CONF_PRICE_PERIODS) or []:
+        try:
+            out.append(PricePeriod.from_dict(row))
+        except (KeyError, TypeError, ValueError, AttributeError) as err:
+            _LOGGER.warning("Price period left out (%s): %s", err, row)
+    return out
+
+
 def build_tariff(
     hass: HomeAssistant, conf: dict[str, Any], now: float | None = None, profile: dict[int, float] | None = None,
 ) -> Tariff:
@@ -230,9 +256,12 @@ def build_tariff(
     nm = _net_metering(hass, conf)
     kind = tariff_type(conf)
     mode = conf.get(CONF_EXPORT_MODE) or EXPORT_FIXED
-    if kind in (TARIFF_FIXED, TARIFF_DAY_NIGHT):
+    if kind in (TARIFF_FIXED, TARIFF_DAY_NIGHT, TARIFF_PERIODS):
         dual = kind == TARIFF_DAY_NIGHT and conf.get(CONF_FIXED_LOW) is not None
-        return FixedTariff(
+        more = {}
+        if kind == TARIFF_PERIODS:
+            more["periods"] = price_periods(conf)
+        return (PeriodTariff if more else FixedTariff)(
             normal_price=float(conf.get(CONF_FIXED_NORMAL) or 0),
             low_price=float(conf[CONF_FIXED_LOW]) if dual else None,
             low_start=str(conf.get(CONF_LOW_START) or "23:00")[:5],
@@ -244,7 +273,7 @@ def build_tariff(
             export_mode=EXPORT_IMPORT_MINUS if mode == EXPORT_IMPORT_MINUS else EXPORT_FIXED,
             export_below=float(conf.get(CONF_EXPORT_BELOW) or 0),
             export_floor_zero=bool(conf.get(CONF_EXPORT_FLOOR_ZERO)),
-            export_cost=float(conf.get(CONF_EXPORT_COST) or 0),
+            export_cost=float(conf.get(CONF_EXPORT_COST) or 0), **more,
         )
     scale = float(conf.get(CONF_PRICE_SCALE) or 1.0)
     value_key = conf.get(CONF_PRICE_VALUE_KEY)
@@ -289,6 +318,8 @@ def build_tariff(
             vat_pct=float(conf.get(CONF_VAT_PCT) or 0),
         ),
         export_rule=_export_rule(conf, mode),
+        # a fixed price filled in next to the sensor is what to use when it has none; without one it is not known
+        export_own=mode == EXPORT_ENTITY and bool(conf.get(CONF_EXPORT_ENTITIES)) and not conf.get(CONF_EXPORT_FIXED),
         net_metering=nm,
         export_cost=float(conf.get(CONF_EXPORT_COST) or 0),
     )
@@ -296,7 +327,7 @@ def build_tariff(
 
 def price_entity_ids(conf: dict[str, Any]) -> list[str]:
     """All sensors the tariff reads."""
-    if tariff_type(conf) in (TARIFF_FIXED, TARIFF_DAY_NIGHT):
+    if tariff_type(conf) in (TARIFF_FIXED, TARIFF_DAY_NIGHT, TARIFF_PERIODS):
         return []
     ids = [conf.get(CONF_PRICE_ENTITY), conf.get(CONF_PRICE_TOMORROW_ENTITY)]
     ids += list(conf.get(CONF_PRICE_ENTITIES) or []) + list(conf.get(CONF_EXPORT_ENTITIES) or [])

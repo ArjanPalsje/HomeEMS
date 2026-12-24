@@ -267,7 +267,7 @@ class EnergyLedger:
             for sid, v in (d.get("dev") or {}).items():
                 dev[sid] = dev.get(sid, 0.0) + v
         tot["dev"] = dev
-        tot["days"] = len(days)
+        tot["days"] = sum(1 for d in days if d.get("t", 0.0) > 0)  # a day with only a gap is not a measured day
         return _derived(tot)
 
     def period(self, start: date, end: date) -> dict:

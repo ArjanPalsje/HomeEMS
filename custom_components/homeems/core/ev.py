@@ -54,6 +54,8 @@ class SocEstimator:
     trust_every_report: bool = False
     manual_anchor: bool = False  # the anchor was entered by hand: it holds while the car stays plugged in
     meter_live: bool = False  # the meter gave a value at its last update
+    discharge_efficiency: float = 0.9  # giving back: the energy given is this part of what leaves the battery
+    given_kwh: float = 0.0  # given back since the anchor (the car discharges)
     _seen_soc: float | None = None  # the car's own value seen last (also when it was not taken as anchor)
 
     def _anchor(self, soc: float, t: float, manual: bool) -> None:
@@ -61,6 +63,7 @@ class SocEstimator:
         self.anchor_meter_kwh = self.last_meter_kwh
         # energy integrated in a meter gap so far was before this anchor: it does not count for it
         self.integrated_kwh = -self.gap_kwh
+        self.given_kwh = 0.0
 
     def reading(self, t: float, soc: float | None, reported_t: float | None = None) -> None:
         """A SOC value from the car (``reported_t`` = when the car reported it, None: not known)."""
@@ -94,7 +97,7 @@ class SocEstimator:
         if not self.manual_anchor:
             return False
         self.anchor_soc = self.anchor_t = self.anchor_meter_kwh = None
-        self.integrated_kwh = 0.0
+        self.integrated_kwh = self.given_kwh = 0.0
         self.manual_anchor = False
         return True
 
@@ -153,6 +156,8 @@ class SocEstimator:
         if watts is None:
             self._last_power_t = None  # no data: nothing integrated over this time
             return
+        if self._last_power_t is not None and self._last_power_w < 0:  # a charging meter does not count this
+            self.given_kwh -= self._last_power_w * max(0.0, min(900.0, t - self._last_power_t)) / 3_600_000
         if self._last_power_t is not None and not self.meter_live:
             dt = max(0.0, min(900.0, t - self._last_power_t))  # longer gaps: no data, do not guess
             kwh = max(0.0, self._last_power_w) * dt / 3_600_000
@@ -181,23 +186,24 @@ class SocEstimator:
     def soc(self) -> float | None:
         if self.anchor_soc is None or self.capacity_kwh <= 0:
             return None
-        added = self.delivered_kwh * self.efficiency / self.capacity_kwh * 100
-        return max(0.0, min(100.0, self.anchor_soc + added))
+        change = self.delivered_kwh * self.efficiency - self.given_kwh / max(0.1, self.discharge_efficiency)
+        return max(0.0, min(100.0, self.anchor_soc + change / self.capacity_kwh * 100))
 
     @property
     def estimated(self) -> bool:
-        return self.delivered_kwh > 0.01
+        return self.delivered_kwh > 0.01 or self.given_kwh > 0.01
 
     def to_dict(self) -> dict:
         return {
             "anchor_soc": self.anchor_soc, "anchor_t": self.anchor_t,
             "anchor_meter_kwh": self.anchor_meter_kwh, "integrated_kwh": self.integrated_kwh,
             "last_meter_kwh": self.last_meter_kwh, "manual_anchor": self.manual_anchor, "gap_kwh": self.gap_kwh,
+            "given_kwh": self.given_kwh,
         }
 
     def restore(self, data: dict) -> None:
         for key in ("anchor_soc", "anchor_t", "anchor_meter_kwh", "integrated_kwh", "last_meter_kwh", "manual_anchor",
-                    "gap_kwh"):
+                    "gap_kwh", "given_kwh"):
             if key in data and data[key] is not None:
                 setattr(self, key, data[key])
 
@@ -492,7 +498,8 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         eff = spans(k)[0]
         if eff <= 0:
             continue  # the start delay takes all of the time left before the departure
-        hi = power[k] + opt_cap
+        # on top of the sun this slot already takes: up to all it can take (the sun's part was rounded down to a step)
+        hi = caps[k] if power[k] > 0 else opt_cap
         q = q_up(min(power[k] + remaining * 3_600_000 / eff, hi))
         if q > hi + 1e-6:
             q = q_down(hi)

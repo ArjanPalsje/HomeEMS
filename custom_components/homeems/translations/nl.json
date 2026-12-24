@@ -13,7 +13,8 @@
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen",
-          "battery_first": "Thuisbatterij eerst bij een volle aansluiting"
+          "battery_first": "Thuisbatterij eerst bij een volle aansluiting",
+          "import_limit_w": "Onder dit netvermogen blijven"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
@@ -21,7 +22,9 @@
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
-          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor."
+          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor.",
+          "import_limit_w": "Optioneel, voor een tarief op je hoogste piek (capaciteitstarief). De planning, de auto's, het laden van de accu van het net en apparaten die HomeEMS schakelt blijven eronder; ander verbruik in huis kan er nog boven komen. Leeg: alleen de hoofdzekering telt.",
+          "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen."
         },
         "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
       },
@@ -163,6 +166,29 @@
           "house_exclude_planned": "EV-laadpalen en geplande apparaten van de historie aftrekken, zodat ze niet dubbel tellen.",
           "fallback_w": "Gebruikt als er geen historie is."
         }
+      },
+      "tariff_periods": {
+        "title": "Prijs per periode",
+        "description": "Voor piek-, tussen- en daltarieven, een weekendtarief of prijzen per seizoen. De eerste periode in de lijst die bij het moment past telt; buiten alle periodes geldt de normale prijs.",
+        "data": {
+          "fixed_normal_price": "Prijs per kWh (normaal)",
+          "price_periods": "Periodes",
+          "export_mode": "Terugleververgoeding",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "price_periods": "Dezelfde begin- en eindtijd is de hele dag. Geen dagen gekozen: elke dag. Een periode over middernacht hoort bij de dag waarop hij begint.",
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
+        }
       }
     },
     "error": {
@@ -205,7 +231,8 @@
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen",
-          "battery_first": "Thuisbatterij eerst bij een volle aansluiting"
+          "battery_first": "Thuisbatterij eerst bij een volle aansluiting",
+          "import_limit_w": "Onder dit netvermogen blijven"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
@@ -213,7 +240,9 @@
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
-          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor."
+          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor.",
+          "import_limit_w": "Optioneel, voor een tarief op je hoogste piek (capaciteitstarief). De planning, de auto's, het laden van de accu van het net en apparaten die HomeEMS schakelt blijven eronder; ander verbruik in huis kan er nog boven komen. Leeg: alleen de hoofdzekering telt.",
+          "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen."
         }
       },
       "meters": {
@@ -434,6 +463,29 @@
           "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden. Standaard: zoveel mogelijk snelle meters, want het huis is een verschil van drie meters en trage meters naast een snelle laten het bij wisselende zon of accu verspringen, soms naar 0 W. Automatisch: HomeEMS rekent het huis met alle drie de keuzes tegelijk en kiest de keuze die het minst vaak onmogelijk onder 0 W zakt en het rustigst is.",
           "debug_tab": "Voegt een tab Debug toe aan het HomeEMS-paneel: alle sensoren met hun waarde en wat er niet klopt, de energiestroom, de eigenschappen en toestand van de regeling, en een logboek."
         }
+      },
+      "tariff_periods": {
+        "title": "Prijs per periode",
+        "description": "Voor piek-, tussen- en daltarieven, een weekendtarief of prijzen per seizoen. De eerste periode in de lijst die bij het moment past telt; buiten alle periodes geldt de normale prijs.",
+        "data": {
+          "fixed_normal_price": "Prijs per kWh (normaal)",
+          "price_periods": "Periodes",
+          "export_mode": "Terugleververgoeding",
+          "export_fixed_price": "Terugleverprijs per kWh",
+          "export_below_import": "Onder de afnameprijs, per kWh",
+          "export_floor_zero": "Nooit onder nul",
+          "export_cost": "Terugleverkosten",
+          "net_metering": "Salderen",
+          "net_metering_end": "Salderen stopt op"
+        },
+        "data_description": {
+          "price_periods": "Dezelfde begin- en eindtijd is de hele dag. Geen dagen gekozen: elke dag. Een periode over middernacht hoort bij de dag waarop hij begint.",
+          "export_fixed_price": "Gebruikt bij een vaste terugleververgoeding.",
+          "export_below_import": "Bijv. 0,02 als je voor teruglevering 2 ct/kWh minder krijgt dan je voor afname betaalt.",
+          "export_cost": "Wat je leverancier rekent per kWh die je teruglevert (ook zolang salderen geldt), in dezelfde eenheid als de prijzen. 0 als er geen zijn.",
+          "net_metering": "Teruggeleverde energie wordt verrekend tegen de afnameprijs.",
+          "net_metering_end": "Vanaf deze datum levert teruglevering de vergoeding op die hierboven staat. Leeg: in Nederland stopt salderen wettelijk op 1 januari 2027 (het land dat in Home Assistant is ingesteld); elders stopt het niet."
+        }
       }
     },
     "error": {
@@ -488,7 +540,7 @@
             "capacity_kwh": "Energie tussen leeg en vol. Niet nodig als je een capaciteitssensor kiest.",
             "capacity_entity": "Als je deze kiest, wordt deze sensor gebruikt in plaats van de vaste capaciteit.",
             "control_type": "Hoe HomeEMS de accu vertelt wat hij moet doen.",
-            "setpoint_entity": "Getal-entiteit waarin HomeEMS het gewenste vermogen zet."
+            "setpoint_entity": "Getal waar HomeEMS het gewenste vermogen in schrijft. Of een script, voor een accu die een actie heeft in plaats van een getal: HomeEMS voert het uit met de variabele value (W, plus is laden)."
           },
           "sections": {
             "limits": {
@@ -639,8 +691,7 @@
         "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
       },
       "abort": {
-        "reconfigure_successful": "Opgeslagen.",
-        "battery_exists": "Er is al een thuisaccu ingesteld."
+        "reconfigure_successful": "Opgeslagen."
       }
     },
     "ev_charger": {
@@ -677,7 +728,7 @@
             "energy_source": "Energie meten met"
           },
           "data_description": {
-            "current_entity": "Getal-entiteit voor de laadstroom in A.",
+            "current_entity": "Getal of keuzelijst voor de laadstroom in A (of mA). Een getal in W of kW werkt ook. Of een script, voor een laadpaal die een actie heeft in plaats van een getal: HomeEMS voert het uit met de variabele value (A, 0 is stoppen).",
             "charger_energy_entity": "Cumulatieve kWh; gebruikt voor de SOC-schatting en laadrapporten.",
             "charger_house_exclude": "Aan (standaard): het laadvermogen wordt van het huisverbruik en de verbruiksvoorspelling afgetrokken. Uit: de laadpaal telt mee als huisverbruik.",
             "connected_entity": "Sensor die laat zien of er een auto is aangesloten.",
@@ -749,11 +800,13 @@
                 "enable_entity": "Laden aan / uit",
                 "enable_on_option": "Keuze voor laden",
                 "enable_off_option": "Keuze voor stoppen",
-                "connected_states": "Toestanden voor 'aangesloten'"
+                "connected_states": "Toestanden voor 'aangesloten'",
+                "pause_by_current": "Pauzeren met 0 A"
               },
               "data_description": {
                 "enable_entity": "Schakelaar of keuzelijst die laden toestaat of stopt. Optioneel.",
-                "connected_states": "Leeg laten voor on / true."
+                "connected_states": "Leeg laten voor on / true.",
+                "pause_by_current": "Aan: een pauze is een laadstroom van 0 A en aan / uit wordt alleen gebruikt om te starten. Voor laadpalen waarvan de sessie stopt bij uitschakelen (OCPP)."
               }
             },
             "control": {
@@ -774,6 +827,51 @@
                 "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
                 "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien."
               }
+            },
+            "phase_switch": {
+              "name": "Wisselen tussen 1 en 3 fasen",
+              "description": "Met een entiteit hier kiest HomeEMS zelf: één fase bij weinig zon, alle fasen bij veel zon of vol vermogen. Voor het wisselen pauzeert het laden even. Zonder entiteit wordt er niets gewisseld.",
+              "data": {
+                "phase_switch_entity": "Fase-instelling",
+                "phase_option_one": "Waarde voor 1 fase",
+                "phase_option_many": "Waarde voor alle fasen",
+                "phase_interval_min": "Minimale tijd tussen wissels"
+              },
+              "data_description": {
+                "phase_switch_entity": "Een keuzelijst, schakelaar (aan is alle fasen) of getal van de laadpaal. go-e: \"Phase switch mode\" (psm).",
+                "phase_option_one": "Precies zoals de keuzelijst het toont. Leeg bij een schakelaar (uit) of een getal (1).",
+                "phase_option_many": "Leeg bij een schakelaar (aan) of een getal (het aantal fasen van de laadpaal).",
+                "phase_interval_min": "Tijdens het laden. Elke wissel slijt de relais een beetje."
+              }
+            },
+            "v2x": {
+              "name": "Auto levert terug (V2H / V2G)",
+              "description": "Alleen voor een laadpaal en een auto die allebei kunnen ontladen. HomeEMS gebruikt de auto dan als accu in de duurste uren en laadt hem voor vertrek weer op.",
+              "data": {
+                "v2x_mode": "Gebruik van de auto",
+                "v2x_setpoint_entity": "Instelling ontlaadvermogen",
+                "v2x_setpoint_invert": "Negatief is ontladen",
+                "v2x_option_entity": "Keuzelijst laden of ontladen",
+                "v2x_option_discharge": "Keuze voor ontladen",
+                "v2x_option_charge": "Keuze voor laden",
+                "v2x_power_entity": "Sensor ontlaadvermogen",
+                "v2x_max_w": "Maximaal ontlaadvermogen",
+                "v2x_min_soc": "Minimaal in de auto houden",
+                "v2x_margin": "Minimale winst per kWh",
+                "v2x_wear_cost": "Slijtage per kWh",
+                "v2x_efficiency": "Ontlaadrendement"
+              },
+              "data_description": {
+                "v2x_mode": "Alleen bij slim laden. Voor het huis: nooit meer dan het huis nu gebruikt. Ook verkopen: mag aan het net leveren als dat loont.",
+                "v2x_setpoint_entity": "Getal in W, kW of A, of een script dat de variabele value krijgt.",
+                "v2x_setpoint_invert": "Aan als de instelling ontlaadt met een waarde onder nul. Het mag dan dezelfde entiteit zijn als de laadstroom.",
+                "v2x_option_entity": "Optioneel, voor een laadpaal waarbij je de richting moet kiezen.",
+                "v2x_power_entity": "Alleen als het laadvermogen niet onder nul komt terwijl de auto ontlaadt.",
+                "v2x_min_soc": "De auto ontlaadt nooit verder dan dit.",
+                "v2x_margin": "Bovenop de verliezen en de slijtage.",
+                "v2x_wear_cost": "Wat een ontladen kWh kost aan levensduur van de accu.",
+                "v2x_efficiency": "Het deel van de energie uit de auto dat in huis aankomt."
+              }
             }
           }
         }
@@ -793,7 +891,12 @@
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
-        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
+        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier.",
+        "v2x_setpoint_required": "Voor terugleveren heeft HomeEMS de instelling voor het ontlaadvermogen nodig.",
+        "v2x_power_required": "Voor terugleveren heeft HomeEMS een vermogenssensor nodig, om te zien dat het stopt.",
+        "v2x_options_required": "Vul de keuzes voor laden en ontladen in.",
+        "phase_needs_three": "Voor het wisselen van fasen is een laadpaal met 2 of 3 fasen nodig.",
+        "phase_options_required": "Vul de waarden voor 1 fase en voor alle fasen in."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1253,7 +1356,8 @@
                 "solar_azimuth": "Richting van de panelen",
                 "solar_combine": "Bronnen combineren",
                 "solar_scale": "Correctiefactor zon",
-                "solar_learn": "Leren van de gemeten opbrengst"
+                "solar_learn": "Leren van de gemeten opbrengst",
+                "solar_planes": "Meer dakvlakken"
               },
               "data_description": {
                 "solar_forecast_entries": "Integraties die een voorspelling aan het Energie-dashboard leveren.",
@@ -1262,8 +1366,9 @@
                 "solar_kwp": "Voor de weermodellen. Leeg: het piekvermogen bij de begrenzing van de omvormer.",
                 "solar_tilt": "Voor de weermodellen: 0 is plat, 90 is rechtop.",
                 "solar_azimuth": "Voor de weermodellen, als kompas: 90 oost, 180 zuid, 270 west.",
-                "solar_combine": "Beste bron: HomeEMS houdt per bron bij wat die de avond ervoor voorspelde en wat de panelen leverden, en plant met de bron die er het dichtst bij zat (de eerste dagen het gemiddelde).",
-                "solar_learn": "Vergelijkt de voorspelling met wat de panelen leveren: per dag (een blijvend verschil) en over de afgelopen uren (het weer van vandaag), en stelt de planning daarop bij. Vraagt de zonnevermogensensor."
+                "solar_combine": "Beste bron: HomeEMS houdt per bron bij wat die de avond ervoor voorspelde en wat de panelen leverden, en plant met de bron die er het dichtst bij zat (de eerste dagen het gemiddelde). Optellen: als elke integratie hierboven een ander deel van je panelen voorspelt.",
+                "solar_learn": "Vergelijkt de voorspelling met wat de panelen leveren: per dag (een blijvend verschil) en over de afgelopen uren (het weer van vandaag), en stelt de planning daarop bij. Vraagt de zonnevermogensensor.",
+                "solar_planes": "Voor de weermodellen: panelen in een andere richting (oost en west, een garage), elk met een eigen piekvermogen. Komt bij de panelen hierboven."
               }
             },
             "solar_limit": {
@@ -1316,7 +1421,7 @@
       "step": {
         "details": {
           "title": "Auto",
-          "description": "Een eigen auto, herkend aan de tag (laadpas) waarmee hij laadt. Hij krijgt een eigen laadtoestand: geschat uit de energie die alleen in deze auto gaat, en zijn eigen meting als hij een sensor heeft. Een auto die geen tag herkent, gebruikt de auto-instellingen van de laadpaal.",
+          "description": "Een eigen auto, herkend aan de tag (laadpas) waarmee hij laadt, aan zijn eigen stekkersensor, of gekozen op het dashboard. Hij krijgt een eigen laadtoestand: geschat uit de energie die alleen in deze auto gaat, en zijn eigen meting als hij een sensor heeft. Een auto die niet wordt herkend, gebruikt de auto-instellingen van de laadpaal.",
           "data": {
             "name": "Naam",
             "vehicle_charger": "Laadpaal",
@@ -1326,20 +1431,96 @@
             "ev_soc_entity": "Laadtoestandsensor",
             "ev_capacity_entity": "Accucapaciteitsensor",
             "ev_range_entity": "Actieradiussensor",
-            "ev_charge_efficiency": "Laadrendement"
+            "ev_charge_efficiency": "Laadrendement",
+            "vehicle_plug_entity": "Stekkersensor van de auto",
+            "vehicle_own_settings": "Eigen laadinstellingen",
+            "vehicle_v2x": "Mag terugleveren",
+            "vehicle_v2x_min_soc": "Minimaal in deze auto houden"
           },
           "data_description": {
             "vehicle_tag_entity": "De entiteit die zegt welke tag het laden startte. go-e: \"Authorize Loading\" (select …_trx).",
             "vehicle_tag": "Een of meer: de waarde van de tag-entiteit als deze auto laadt, één per pas waarmee hij laadt. go-e: 1 voor de eerste tag, 2 voor de tweede, enzovoort. Staat de auto aan de laadpaal met zijn tag, dan is de huidige waarde al ingevuld.",
             "ev_soc_entity": "Optioneel. Zonder sensor vul je de laadtoestand zelf in bij het apparaat van de auto; vanaf daar wordt hij geschat.",
             "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh); zolang die geen waarde heeft telt de capaciteit hierboven.",
-            "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand."
+            "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
+            "vehicle_plug_entity": "Optioneel. Aan als deze auto is aangesloten; hij gaat ongeveer tegelijk met de laadpaal aan.",
+            "vehicle_own_settings": "Aan: laadmodus, laaddoel, vertrektijd en grenzen horen bij deze auto en komen terug zodra hij wordt aangesloten.",
+            "vehicle_v2x": "Alleen aan een laadpaal waar dat is ingesteld.",
+            "vehicle_v2x_min_soc": "Leeg: zoals bij de laadpaal ingesteld."
           }
         }
       },
       "error": {
         "tag_required": "Vul de tag van deze auto in.",
         "tag_in_use": "Deze tag hoort al bij een andere auto aan deze laadpaal. Een tag kan maar bij één auto horen; een auto kan wel meerdere tags hebben.",
+        "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
+        "tag_entity_required": "Kies de entiteit die deze tag toont."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "profile": {
+      "initiate_flow": {
+        "user": "Profiel toevoegen",
+        "reconfigure": "Profiel bewerken"
+      },
+      "entry_type": "Profiel",
+      "step": {
+        "user": {
+          "title": "Profiel",
+          "description": "Een profiel ligt over de gewone instellingen zolang het actief is. Eindigt het, dan komt alles terug zoals het was.",
+          "data": {
+            "profile_kind": "Begin met"
+          },
+          "data_description": {
+            "profile_kind": "Hiermee worden een paar instellingen ingevuld. In de volgende stap kun je alles aanpassen."
+          }
+        },
+        "details": {
+          "title": "Profiel",
+          "description": "Laat een veld leeg om de gewone instelling te houden.",
+          "data": {
+            "name": "Naam",
+            "profile_battery_mode": "Accumodus",
+            "profile_reserve_soc": "Minimaal in de accu houden",
+            "profile_trading": "Verkopen vanuit de accu",
+            "profile_solar_value": "Plannen met zonne-energie als",
+            "profile_ev_mode": "Laadmodus",
+            "profile_ev_target_soc": "Laaddoel",
+            "profile_no_v2x": "De auto levert niets terug",
+            "profile_setback": "Verwarming lager met"
+          },
+          "data_description": {
+            "profile_reserve_soc": "De accu gaat niet lager zolang het profiel actief is.",
+            "profile_ev_target_soc": "Een vast laaddoel; de agenda wordt zolang niet gevolgd.",
+            "profile_setback": "Graden onder de comforttemperatuur; een airco juist zoveel hoger."
+          },
+          "sections": {
+            "devices": {
+              "name": "Apparaten",
+              "data": {
+                "profile_pause": "Zolang niet aangestuurd"
+              },
+              "data_description": {
+                "profile_pause": "Deze apparaten worden niet gestart of ingesteld door HomeEMS zolang het profiel actief is."
+              }
+            },
+            "trigger": {
+              "name": "Automatisch inschakelen",
+              "data": {
+                "profile_trigger": "Entiteit",
+                "profile_trigger_states": "Toestanden"
+              },
+              "data_description": {
+                "profile_trigger": "Het profiel start als deze entiteit aan gaat (of een van de toestanden hieronder krijgt) en eindigt daarna weer. Je kunt altijd met de hand een ander profiel kiezen.",
+                "profile_trigger_states": "Leeg voor on / true. Bijvoorbeeld not_home bij een persoon."
+              }
+            }
+          }
+        }
+      },
+      "error": {
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit."
       },
       "abort": {
@@ -1351,6 +1532,7 @@
     "phases": {
       "options": {
         "1": "1 fase",
+        "2": "2 fasen",
         "3": "3 fasen"
       }
     },
@@ -1373,7 +1555,8 @@
         "current": "Huidige prijs (een sensor met alleen de prijs van nu)",
         "blocks": "Prijsblokken (24 / 96 prijzen voor vandaag, eventueel morgen)",
         "fixed": "Eén prijs",
-        "day_night": "Dag- / nachttarief"
+        "day_night": "Dag- / nachttarief",
+        "periods": "Prijs per periode (piek / dal, weekend, seizoen)"
       }
     },
     "export_mode": {
@@ -1412,7 +1595,8 @@
         "min": "Laagste (voorzichtig)",
         "max": "Hoogste",
         "first": "Eerste beschikbare",
-        "best": "Beste bron (geleerd)"
+        "best": "Beste bron (geleerd)",
+        "sum": "Optellen (een bron per dak)"
       }
     },
     "control_type": {
@@ -1495,7 +1679,13 @@
         "switched": "Schakelbare verbruiker",
         "monitor": "Meetapparaat",
         "solar": "Zonnepanelen",
-        "vehicle": "Auto"
+        "vehicle": "Auto",
+        "profile_home": "Thuis",
+        "profile_away": "Afwezig",
+        "profile_vacation": "Vakantie",
+        "profile_saving": "Maximaal besparen",
+        "profile_outage": "Stroomuitval verwacht",
+        "profile_custom": "Profiel"
       }
     },
     "house_style": {
@@ -1557,6 +1747,106 @@
         "dry": "Drogen",
         "fan_only": "Alleen ventilator",
         "heat_cool": "Verwarmen en koelen"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "maandag",
+        "tue": "dinsdag",
+        "wed": "woensdag",
+        "thu": "donderdag",
+        "fri": "vrijdag",
+        "sat": "zaterdag",
+        "sun": "zondag"
+      }
+    },
+    "month": {
+      "options": {
+        "1": "januari",
+        "2": "februari",
+        "3": "maart",
+        "4": "april",
+        "5": "mei",
+        "6": "juni",
+        "7": "juli",
+        "8": "augustus",
+        "9": "september",
+        "10": "oktober",
+        "11": "november",
+        "12": "december"
+      }
+    },
+    "price_periods": {
+      "fields": {
+        "name": {
+          "name": "Naam"
+        },
+        "price": {
+          "name": "Prijs per kWh"
+        },
+        "start": {
+          "name": "Van"
+        },
+        "end": {
+          "name": "Tot"
+        },
+        "days": {
+          "name": "Dagen (geen: elke dag)"
+        },
+        "from_month": {
+          "name": "Vanaf maand"
+        },
+        "to_month": {
+          "name": "Tot en met maand"
+        },
+        "export": {
+          "name": "Eigen terugleverprijs per kWh"
+        }
+      }
+    },
+    "solar_planes": {
+      "fields": {
+        "kwp": {
+          "name": "Piekvermogen"
+        },
+        "tilt": {
+          "name": "Helling"
+        },
+        "azimuth": {
+          "name": "Richting"
+        }
+      }
+    },
+    "battery_mode": {
+      "options": {
+        "auto": "Automatisch (planning)",
+        "zero_grid": "Nul op de meter",
+        "charge": "Laden",
+        "hold": "Vasthouden",
+        "off": "Uit"
+      }
+    },
+    "on_off": {
+      "options": {
+        "on": "Aan",
+        "off": "Uit"
+      }
+    },
+    "profile_kind": {
+      "options": {
+        "home": "Thuis",
+        "away": "Afwezig",
+        "vacation": "Vakantie",
+        "saving": "Maximaal besparen",
+        "outage": "Stroomuitval verwacht",
+        "custom": "Eigen invulling"
+      }
+    },
+    "v2x_mode": {
+      "options": {
+        "off": "Uit",
+        "home": "Voor het huis",
+        "grid": "Voor het huis, en verkopen aan het net"
       }
     }
   },
@@ -1670,6 +1960,12 @@
       },
       "vehicle_soc": {
         "name": "Laadtoestand"
+      },
+      "ev_given_power": {
+        "name": "Vermogen uit de auto"
+      },
+      "ev_given_energy": {
+        "name": "Energie uit de auto"
       }
     },
     "select": {
@@ -1723,6 +2019,18 @@
         "state": {
           "calendar": "Volg agenda",
           "fixed": "Vast laaddoel"
+        }
+      },
+      "profile": {
+        "name": "Profiel",
+        "state": {
+          "normal": "Normaal"
+        }
+      },
+      "ev_car": {
+        "name": "Auto",
+        "state": {
+          "auto": "Zelf herkennen"
         }
       }
     },
@@ -1816,6 +2124,15 @@
       },
       "ev_charge_on": {
         "name": "Toch doorladen"
+      },
+      "ev_v2x": {
+        "name": "Auto mag terugleveren"
+      },
+      "ev_phase_auto": {
+        "name": "Automatisch fasen wisselen"
+      },
+      "battery_used": {
+        "name": "Deze accu gebruiken"
       }
     },
     "button": {
@@ -1991,6 +2308,12 @@
     },
     "not_loaded": {
       "message": "HomeEMS is niet geladen."
+    },
+    "finish_by_in_the_past": {
+      "message": "Het tijdstip waarop het klaar moet zijn ligt in het verleden."
+    },
+    "departure_in_the_past": {
+      "message": "Het vertrek ligt in het verleden."
     }
   },
   "issues": {

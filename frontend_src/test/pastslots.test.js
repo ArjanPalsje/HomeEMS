@@ -47,3 +47,9 @@ test('1 minute and the median from the minutes', () => {
   // without minutes (older data): the 5-minute parts
   assert.deepEqual(pastSlots([q(0, f5)], 1, {}, false).map(x => x.grid).length, 15);
 });
+
+test('a car that gives power is taken off the devices once', () => {
+  const part = [[0, 1000, 0, 0, -1000], [0, 1000, 0, 0, -1000], [0, 1000, 0, 0, -1000]];
+  assert.deepEqual(pastSlots([q(0, part, { giv: 1000 })], 5, null, false).map(x => x.dev), [-1000, -1000, -1000]);
+  assert.deepEqual(pastSlots([q(0, null, { giv: 1000 })], 5, null, false).map(x => x.dev), [-1000, -1000, -1000]);
+});

@@ -216,9 +216,13 @@ class EvNotifier:
             dev = dev_reg.async_get(ent.device_id)
             if dev is None:
                 continue
-            service = f"mobile_app_{slugify(dev.name_by_user or dev.name or '')}"
-            if self.hass.services.has_service("notify", service) and service not in out:
-                out.append(service)
+            # the app names its service after the phone's own name; a new name given in Home Assistant does not change it
+            for name in (dev.name, dev.name_by_user):
+                service = f"mobile_app_{slugify(name or '')}"
+                if self.hass.services.has_service("notify", service):
+                    if service not in out:
+                        out.append(service)
+                    break
         return out
 
     def send(self, charger_id: str, tag: str | None, event: str, title: str, message: str) -> None:

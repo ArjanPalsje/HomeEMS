@@ -47,7 +47,7 @@ const Engine = (() => {
   // Price units -> factor to <currency>/kWh. Accepts EUR/kWh, €/kWh, ct/kWh, c/kWh, cent/kWh, EUR/MWh, €/MWh, EUR/Wh
   // (and the same with the configured currency code or symbol). null: not a price per energy we know; '' (no unit)
   // is not guessed either.
-  const CUR_SYMBOLS = { EUR: '€', USD: '$', GBP: '£', CHF: 'chf', SEK: 'kr', NOK: 'kr', DKK: 'kr' };
+  const CUR_SYMBOLS = { EUR: '€', USD: '$', GBP: '£', CHF: 'chf', SEK: 'kr', NOK: 'kr', DKK: 'kr', PLN: 'zł', CZK: 'kč', HUF: 'ft', JPY: '¥', INR: '₹', RON: 'lei', BGN: 'лв' };
   function priceUnitFactor(unit, currency) {
     const u = String(unit || '').trim().toLowerCase().replace(/\s+/g, '').replace(/^€/, 'eur').replace(/^\u20ac/, 'eur');
     const m = /^([^/]+)\/(k?wh|mwh)$/.exec(u);
@@ -56,7 +56,7 @@ const Engine = (() => {
     const money = m[1];
     let mf = null;
     if (money === cur || money === 'eur' && cur === 'eur' || (sym && money === sym)) mf = 1;
-    else if (['ct', 'c', 'cent', 'cents', 'eurocent', 'eurct', 'p', 'pence'].includes(money)) mf = 0.01;
+    else if (['ct', 'c', 'cent', 'cents', 'eurocent', 'eurct', 'p', 'pence', 'öre', 'øre', 'ore', 'gr', 'rp', 'haléř'].includes(money)) mf = 0.01;
     if (mf === null) return null;
     const ef = { wh: 1000, kwh: 1, mwh: 0.001 }[m[2]];
     return mf * ef;
@@ -143,7 +143,9 @@ const Engine = (() => {
   function normalizePrice(rows, opts) {
     const out = [];
     const conv = opts ? (opts.factor ?? 1) : 1;
-    for (const r of rows || []) {
+    // in order of time; ``gap``: the moment it became unknown, after a known value (null: known)
+    let gap = null, known = null;
+    for (const r of (rows || []).slice().sort((x, y) => rowTime(x) - rowTime(y))) {
       const t = rowTime(r), s = rowState(r), a = rowAttr(r) || {};
       if (!isFinite(t)) continue;
       let k = conv, unitError = false;
@@ -155,9 +157,12 @@ const Engine = (() => {
       const ts = a.timestamp || (a.full_block && a.full_block.from);
       if (ts && isFinite(Date.parse(ts))) start = Date.parse(ts);
       if (start === null || Math.abs(start - t) > 2 * Q) {
-        const f = floorQ(t);
-        start = (t - f) <= 5 * MIN ? f : t;
+        // a value just after the quarter began counts for the whole quarter; a drop-out from the moment it came, and
+        // the value after one from the moment it was back, so neither wipes the price the quarter had
+        const f = floorQ(t), has = isNum(s) && !unitError;
+        start = !has ? t : (t - f) <= 5 * MIN && !(gap !== null && known !== null && gap >= f) ? f : t;
       }
+      if (isNum(s) && !unitError) { known = t; gap = null; } else if (gap === null) gap = t;
       const p = { t: start, v: isNum(s) && !unitError ? Number(s) * k : null, raw_t: t };
       if (unitError) p.unit_error = true;
       out.push(p);
@@ -599,13 +604,14 @@ const Engine = (() => {
       const flags = [];
       if (missing.length) flags.push({ level: 'error', code: 'missing_price', msg: `${missing.length} charged quarter(s) without a price.` });
       if (tariff.model === 'fixed_plus' && priced.missingMax) flags.push({ level: 'error', code: 'missing_price_max', msg: 'Highest session price incomplete: price missing for at least one charged quarter.' });
-      if (stale.length) flags.push({ level: 'warning', code: 'stale_price', msg: `${stale.length} quarter(s) priced with a value older than ${o.stale_price_minutes} min.` });
+      if (stale.length) flags.push({ level: 'info', code: 'stale_price', msg: `${stale.length} quarter(s) priced with a value older than ${o.stale_price_minutes} min.` });
       if (negative.length) flags.push({ level: 'info', code: 'negative_price', msg: `${negative.length} quarter(s) with a negative price.` });
       // spread by the measured power is as good as measured for the quarters: a note, not a warning
       if (interpolated > 0.01) flags.push({ level: (interpolated - byPower) / Math.max(kwh, 1e-9) > 0.1 ? 'warning' : 'info', code: 'interpolated', msg: `${interpolated.toFixed(3)} kWh (${(100 * interpolated / Math.max(kwh, 1e-9)).toFixed(1)}%) distributed over quarters by interpolation.` });
       if (s.pieces.some(p => p.implausible)) flags.push({ level: 'error', code: 'implausible', msg: 'Contains an implausible meter step.' });
       if (sumCheck > 1e-6) flags.push({ level: 'error', code: 'sum_check', msg: `Quarter sum differs from meter total by ${sumCheck.toFixed(6)} kWh.` });
       const partial = Math.abs(kwhFull - kwh) > EPS_KWH;
+      if (partial && kwh <= EPS_KWH) continue; // all of its energy came in the other period
       if (partial) flags.push({ level: 'info', code: 'partial', msg: `Session crosses the report period boundary; ${(kwhFull - kwh).toFixed(3)} kWh falls outside this period and is not counted here.` });
 
       // meter readings of the counted part

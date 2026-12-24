@@ -32,7 +32,7 @@ import math
 from .timeline import Slot, interp_curve
 
 INF = math.inf
-OVERLOAD_PENALTY = 10.0  # currency per kWh above the connection limit
+OVERLOAD_PENALTY = 10.0  # currency per kWh above the connection limit (at prices of around 0.10-1 per kWh)
 # after selling, house use that the battery does not cover (it buys from the grid) costs this much extra per kWh:
 # selling may only use what the house will not need until the battery is charged again
 UNCOVERED_AFTER_SALE = 1.0
@@ -108,6 +108,7 @@ class BatteryPlan:
     dispatch: list[DispatchSlot] = field(default_factory=list)
     cost: float = 0.0
     cost_without_battery: float = 0.0
+    objective: float = 0.0  # what the plan minimises: with wear, margins and what is left at the end
 
     @property
     def saving(self) -> float:
@@ -135,19 +136,27 @@ class BatteryPlan:
         return out
 
 
-def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False) -> float:
+def price_scale(slots: Sequence[Slot]) -> float:
+    """How many times more a kWh is in this currency than in euros, dollars or pounds (1 there): the fixed amounts
+    above are for those, and would mean nothing next to a price of 30 or 50 per kWh."""
+    prices = sorted(abs(s.import_price) for s in slots)
+    return max(1.0, prices[len(prices) // 2]) if prices else 1.0
+
+
+def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False,
+               penalty: float = OVERLOAD_PENALTY) -> float:
     """What the grid exchange costs; with self-consumption (``s.solar_free``) the plan counts the sun exported at its
     solar price (nothing), so it keeps the sun at home; ``real``: what it really costs, for the totals shown."""
     if grid_w >= 0:
         cost = grid_w * h / 1000 * s.import_price
         if grid_w > max_import:
-            cost += (grid_w - max_import) * h / 1000 * OVERLOAD_PENALTY
+            cost += (grid_w - max_import) * h / 1000 * penalty
         return cost
     exp = -grid_w
     sun = 0.0 if real or not s.solar_free else min(exp, max(0.0, s.solar_w - s.load_w - s.fixed_load_w))
     cost = -((exp - sun) * s.export_price + sun * s.solar_price) * h / 1000
     if exp > max_export:
-        cost += (exp - max_export) * h / 1000 * OVERLOAD_PENALTY
+        cost += (exp - max_export) * h / 1000 * penalty
     return cost
 
 
@@ -249,6 +258,8 @@ def _optimise(
         if abs(prev.end - nxt.start) > 1:
             return BatteryPlan(False, "gap_in_slots")
 
+    scale = price_scale(slots)
+    penalty = OVERLOAD_PENALTY * scale
     low = b.capacity_kwh * b.min_soc / 100
     capacity = b.capacity_kwh * (b.max_soc - b.min_soc) / 100
     step = b.energy_step_kwh or max(0.02, capacity / 150)
@@ -408,17 +419,17 @@ def _optimise(
         best = (INF, e, 0.0, sold)
         for end, bw in decisions(e, stage, sold):
             grid = net + bw
-            cost = _grid_cost(grid, h, s, max_import_w, max_export_w)
+            cost = _grid_cost(grid, h, s, max_import_w, max_export_w, penalty=penalty)
             sold_w = max(0.0, -bw - max(0.0, net))  # battery power that goes to the grid
             if sold_w > 0:
                 cost += b.trade_min_margin * sold_w * h / 1000
             if sold and supp > 0 and bw < 0.5 * b.max_charge_w:
-                cost += UNCOVERED_AFTER_SALE * max(0.0, supp + min(0.0, bw)) * h / 1000
+                cost += UNCOVERED_AFTER_SALE * scale * max(0.0, supp + min(0.0, bw)) * h / 1000
             flag = next_sold(sold, bw, net, end)
             cost += b.wear_cost * abs(end - e) + interp(nxt[flag], end) + abs(end - e) * 1e-7
             if care:
                 outside = max(0.0, end - care[k][1]) + max(0.0, care[k][0] - end)
-                cost += b.care_cost * outside * h
+                cost += b.care_cost * scale * outside * h
             if cost < best[0] - 1e-12:
                 best = (cost, end, bw, flag)
         return best
@@ -438,6 +449,7 @@ def _optimise(
 
     energy = min(capacity, max(0.0, b.capacity_kwh * b.soc / 100 - low))
     sold = bool(trading and b.sold_since_charge)
+    objective = stage_cost(energy, stages[0], values[1], sold)[0]
     dispatch: list[DispatchSlot] = []
     total = 0.0
     for k, stage in enumerate(stages):
@@ -466,4 +478,5 @@ def _optimise(
             bw, grid, grid_charge, solar_charge, 100 * (low + energy) / b.capacity_kwh, action,
             *(care_soc[k] if care_soc else (b.min_soc, b.max_soc)),
         ))
-    return BatteryPlan(True, None, dispatch, total, baseline_cost(slots, max_import_w, max_export_w))
+    return BatteryPlan(True, None, dispatch, total, baseline_cost(slots, max_import_w, max_export_w),
+                       objective)

@@ -34,6 +34,9 @@ VALUE_KEYS = (
     "electricity_price",
     "energy_price",
     "market_price",
+    "price_per_kwh",  # EPEX Spot
+    "per_kwh",  # Amber
+    "marketprice",  # aWATTar, Energy-Charts (EUR/MWh: set the scale)
     "value_inc_vat",  # Octopus Energy (its rates are event entities with a "rates" list)
 )
 
@@ -83,7 +86,7 @@ def _pick(item: Mapping[str, Any], keys: Iterable[str], preferred: str | None = 
     if preferred and preferred in item:
         return item[preferred]
     for key in keys:
-        if key in item:
+        if item.get(key) is not None:  # an empty field does not hide a filled one
             return item[key]
     return None
 
@@ -163,14 +166,31 @@ def merge_blocks(*sources: Iterable[Block]) -> list[Block]:
     for src in sources:
         for block in src:
             by_start[block[0]] = block
-    out = sorted(by_start.values())
-    # drop overlaps: cut a block where the next one starts
+    # overlaps: the block that starts later wins; what a longer block has left after it (an hour around a quarter)
+    # stays, so no hole appears in the prices
     cleaned: list[Block] = []
-    for block in out:
+    rest: list[Block] = []  # blocks cut short whose tail is still open, innermost last
+
+    def tails(until: float) -> None:
+        while rest and cleaned[-1][1] < until:
+            _s, e, v = rest[-1]
+            a = cleaned[-1][1]
+            if e > a:
+                cleaned.append((a, min(e, until), v))
+            if e <= until:
+                rest.pop()
+
+    for block in sorted(by_start.values()):
+        if block[1] <= block[0]:
+            continue
+        tails(block[0])
         if cleaned and block[0] < cleaned[-1][1]:
             prev = cleaned[-1]
             cleaned[-1] = (prev[0], block[0], prev[2])
+            if prev[1] > block[1]:
+                rest.append(prev)
         cleaned.append(block)
+    tails(float("inf"))
     return [b for b in cleaned if b[1] > b[0]]
 
 
@@ -273,6 +293,11 @@ def parse_day(
         if nums is not None:
             return blocks_from_values(nums, day_start, day_end, scale)
     return parse_forecast(attributes, attribute, value_key, scale)
+
+
+def positional(attributes: Mapping[str, Any], attribute: str | None) -> bool:
+    """Whether ``attribute`` is a list of bare numbers: its place in time is only the day it is read on."""
+    return bool(attribute) and _numbers(attributes.get(attribute)) is not None
 
 
 def day_list_error(attributes: Mapping[str, Any], attribute: str | None, day_start: float, day_end: float) -> str | None:

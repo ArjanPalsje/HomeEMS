@@ -2,8 +2,8 @@
 
 * Main flow: grid connection -> tariff -> forecasts. Creates the hub.
 * Options (menu): grid & meters, tariff, forecasts & solar, control tuning.
-* Subentries (added from the integration page): home battery (one),
-  EV chargers (any number) and deferrable appliances (any number).
+* Subentries (added from the integration page): home batteries, EV chargers,
+  cars, deferrable appliances and profiles (any number of each).
 """
 
 from __future__ import annotations
@@ -19,15 +19,25 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector as sel
 from homeassistant.helpers.translation import async_get_translations
+from homeassistant.util import dt as dt_util
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from . import ownership
 from .const import (
+    CONF_IMPORT_LIMIT_W, CONF_PRICE_PERIODS, CONF_SOLAR_PLANES, TARIFF_PERIODS, WEEKDAYS,
     CONF_GRID_FAST_INVERT,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS, CONF_DEBUG_TAB, CONF_HOUSE_METERS, HOUSE_METERS, with_old_choices, CONF_AUTO_DELAYS,
     CONF_PI_FAST_STEP,
     SOLAR_PRESETS,
     SUBENTRY_SOLAR, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY,
+    CONF_VEHICLE_OWN_SETTINGS, CONF_VEHICLE_PLUG_ENTITY, CONF_VEHICLE_V2X, CONF_VEHICLE_V2X_MIN_SOC,
+    CONF_V2X_EFFICIENCY, CONF_V2X_INVERT, CONF_V2X_MARGIN, CONF_V2X_MAX_W, CONF_V2X_MIN_SOC, CONF_V2X_MODE,
+    CONF_PAUSE_BY_CURRENT, CONF_PHASE_ENTITY, CONF_PHASE_INTERVAL_MIN, CONF_PHASE_MANY, CONF_PHASE_ONE, CONF_V2X_POWER,
+    CONF_V2X_OPTION_CHARGE, CONF_V2X_OPTION_DISCHARGE, CONF_V2X_OPTION_ENTITY, CONF_V2X_SETPOINT, CONF_V2X_WEAR,
+    V2X_MODES, V2X_OFF,
+    CONF_PROFILE_BATTERY_MODE, CONF_PROFILE_EV_MODE, CONF_PROFILE_EV_TARGET, CONF_PROFILE_KIND, CONF_PROFILE_NO_V2X,
+    CONF_PROFILE_PAUSE, CONF_PROFILE_RESERVE_SOC, CONF_PROFILE_SETBACK, CONF_PROFILE_SOLAR_VALUE, CONF_PROFILE_TRADING,
+    CONF_PROFILE_TRIGGER, CONF_PROFILE_TRIGGER_STATES, PROFILE_KINDS, PROFILE_PRESETS, SUBENTRY_PROFILE,
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
     CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
@@ -39,7 +49,7 @@ from .const import (
     CONF_DEVICE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
     CONF_DISCHARGE_POWER, CONF_DURATION_MIN, CONF_ECONOMIC_GATE, CONF_ENABLE_ENTITY,
     CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_ENERGY_TAX, CONF_EV_CAPACITY_KWH,
-    CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE, CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
+    CONF_EV_EFFICIENCY, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_EV_SOLAR_PRIORITY, CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE, CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_CALENDAR_GEOCODE_CONSENT, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, CONF_EXPORT_ADJUST, CONF_EXPORT_ENTITIES,
     CONF_EXPORT_FIXED, CONF_EXPORT_FLOOR_ZERO, CONF_EXPORT_INCLUDE_VAT, CONF_EXPORT_LIMIT_W, CONF_EXPORT_MODE,
     CONF_EXPORT_VALUE_KEY, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FIXED_DUAL, CONF_FIXED_LOW, CONF_FIXED_NORMAL,
     CONF_FUSE_A, CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S,
@@ -74,7 +84,8 @@ from .const import (
     CONF_ROUNDTRIP_EFF, roundtrip_setting, CONF_BATTERY_PHASE, CONF_GRID_GUARD, CONF_GRID_GUARD_A,
     CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE, CONF_BATTERY_CHARGES_CAR,
 )
-from .core.ev import vehicle_tags
+from .core.battery_control import BATTERY_MODES
+from .core.ev import EV_MODES, vehicle_tags
 from .core.solar import COMBINE_METHODS
 from .presets import suggestions
 
@@ -165,18 +176,28 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if v not in (None, "", [])}
 
 
+def _merged(conf: dict[str, Any], schema: vol.Schema, user_input: dict[str, Any]) -> dict[str, Any]:
+    """The settings with a form's input over them; an optional field that was emptied is gone, not its old value."""
+    out = dict(conf)
+    for marker in schema.schema:
+        if isinstance(marker, vol.Optional) and str(marker) not in user_input:
+            out.pop(str(marker), None)
+    return {**out, **_clean(user_input)}
+
+
 # ------------------------------------------------------------------ schemas (shared by flows)
 
 
 def grid_schema(c: dict[str, Any]) -> vol.Schema:
     return vol.Schema({
-        _req(CONF_PHASES, c): _choice(["1", "3"], "phases"),
-        _req(CONF_FUSE_A, c): _num(6, 100, 1, "A"),
-        _req(CONF_VOLTAGE, c): _num(100, 260, 1, "V"),
+        _req(CONF_PHASES, c): _choice(["1", "2", "3"], "phases"),
+        _req(CONF_FUSE_A, c): _num(6, 1000, 1, "A"),
+        _req(CONF_VOLTAGE, c): _num(90, 300, 1, "V"),
         _req(CONF_SAFETY_MARGIN_A, c): _num(0, 20, 0.5, "A"),
         _req(CONF_GRID_POWER, c): POWER,
         _req(CONF_GRID_POWER_INVERT, c): BOOL,
-        _opt(CONF_EXPORT_LIMIT_W, c): _num(0, 100000, 10, "W"),
+        _opt(CONF_IMPORT_LIMIT_W, c): _num(0, 1000000, 10, "W"),
+        _opt(CONF_EXPORT_LIMIT_W, c): _num(0, 1000000, 10, "W"),
         _req(CONF_NEGATIVE_LOADS, c): BOOL,
     })  # who goes first (battery or cars): the order in HomeEMS' settings, no longer a switch here
 
@@ -285,7 +306,29 @@ def day_night_schema(c: dict[str, Any]) -> vol.Schema:
     })
 
 
+def periods_schema(c: dict[str, Any]) -> vol.Schema:
+    """A price per part of the day, the week and the year; outside the periods the normal price."""
+    price = sel.NumberSelector(sel.NumberSelectorConfig(min=-1000, max=1000, step="any", mode=sel.NumberSelectorMode.BOX))
+    months = _choice([str(m) for m in range(1, 13)], "month")
+    return vol.Schema({
+        _req(CONF_FIXED_NORMAL, c): _num(0, 1000, 0.00001),
+        _opt(CONF_PRICE_PERIODS, c): sel.ObjectSelector(sel.ObjectSelectorConfig(
+            multiple=True, translation_key="price_periods", label_field="name", description_field="price", fields={
+                "name": {"selector": TEXT, "required": True},
+                "price": {"selector": price, "required": True},
+                "start": {"selector": TIME, "required": True},
+                "end": {"selector": TIME, "required": True},
+                "days": {"selector": sel.SelectSelector(sel.SelectSelectorConfig(
+                    options=WEEKDAYS, multiple=True, translation_key="weekday"))},
+                "from_month": {"selector": months},
+                "to_month": {"selector": months},
+                "export": {"selector": price}})),
+        **_fixed_export(c),
+    })
+
+
 TARIFF_STEPS = {
+    TARIFF_PERIODS: "tariff_periods",
     TARIFF_CURRENT: "tariff_current",
     TARIFF_BLOCKS: "tariff_blocks",
     TARIFF_FIXED: "tariff_fixed",
@@ -394,6 +437,7 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
             SUBENTRY_CHARGER: ChargerSubentryFlow,
             SUBENTRY_APPLIANCE: ApplianceSubentryFlow,
             SUBENTRY_VEHICLE: VehicleSubentryFlow,
+            SUBENTRY_PROFILE: ProfileSubentryFlow,
         }
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -414,14 +458,12 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         placeholders = {"attributes": "-"}
         if user_input is not None:
-            data = {**self._data, **_clean(user_input)}
+            data = _merged(self._data, schema_fn(self._data), user_input)
             errors, placeholders = check_prices(self.hass, self._data[CONF_TARIFF_TYPE], data)
+            self._data = data  # with an error too: the form comes back as it was filled in
             if not errors:
-                self._data = data
                 return await next_step()
         schema = schema_fn(self._data)
-        if user_input is not None:
-            schema = self.add_suggested_values_to_schema(schema, user_input)
         return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors,
                                     description_placeholders=placeholders)
 
@@ -449,13 +491,19 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_forecast()
         return self.async_show_form(step_id="tariff_day_night", data_schema=day_night_schema(self._data))
 
+    async def async_step_tariff_periods(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._data.update(_clean(user_input))
+            return await self.async_step_forecast()
+        return self.async_show_form(step_id="tariff_periods", data_schema=periods_schema(self._data))
+
     async def async_step_forecast(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             if user_input.get(CONF_HOUSE_SOURCE) == HOUSE_SENSOR and not user_input.get(CONF_HOUSE_ENTITY):
                 errors[CONF_HOUSE_ENTITY] = "house_entity_required"
-            else:
-                self._data.update(_clean(user_input))
+            self._data = _merged(self._data, forecast_schema(self._data), user_input)
+            if not errors:
                 name = self._data.pop(CONF_NAME, NAME)
                 return self.async_create_entry(title=name, data={}, options=self._data)
         return self.async_show_form(step_id="forecast", data_schema=forecast_schema(self._data), errors=errors)
@@ -517,11 +565,12 @@ class HomeEMSOptionsFlow(OptionsFlow):
         placeholders = {"attributes": "-"}
         schema = schema_fn(self._conf)
         if user_input is not None:
-            errors, placeholders = check_prices(self.hass, self._conf[CONF_TARIFF_TYPE], {**self._conf, **user_input})
+            data = _merged(self._conf, schema, user_input)
+            errors, placeholders = check_prices(self.hass, self._conf[CONF_TARIFF_TYPE], data)
             if not errors:
                 self._store(user_input, schema)
                 return await self.async_step_tariff_export()
-            schema = self.add_suggested_values_to_schema(schema, user_input)
+            schema = schema_fn(data)  # the form comes back as it was filled in, also what was emptied
         return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors,
                                     description_placeholders=placeholders)
 
@@ -540,6 +589,9 @@ class HomeEMSOptionsFlow(OptionsFlow):
     async def async_step_tariff_day_night(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._simple("tariff_day_night", day_night_schema(self._conf), user_input)
 
+    async def async_step_tariff_periods(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("tariff_periods", periods_schema(self._conf), user_input)
+
     async def async_step_forecast(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         schema = forecast_schema(self._conf)
         errors: dict[str, str] = {}
@@ -549,6 +601,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
             else:
                 self._store(user_input, schema)
                 return self._finish()
+            schema = forecast_schema(_merged(self._conf, schema, user_input))
         return self.async_show_form(step_id="forecast", data_schema=schema, errors=errors)
 
 
@@ -557,7 +610,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "switching", "detection", "comfort", "price")
+SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "switching", "detection", "comfort", "price", "v2x", "phase_switch", "devices", "trigger")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -637,6 +690,9 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         return {}
 
+    def _complete(self, data: dict[str, Any]) -> None:
+        """What goes with the values entered but is no field of the form."""
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         return await self._preset_step("user", user_input)
 
@@ -661,6 +717,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
             data = {**{k: v for k, v in self._data.items() if k in (CONF_PRESET, CONF_KIND, *self.keep_keys)},
                     **_clean(_normalise(_flatten(user_input)))}
             data[CONF_NAME] = str(data.get(CONF_NAME) or "").strip() or name  # an emptied name: the default
+            self._complete(data)
             found = self._validate(data)
             found.update(self._ownership_errors(data))
             main = _main_keys(schema)
@@ -672,6 +729,7 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
                 return self.async_create_entry(title=data[CONF_NAME], data=data)
             # what was entered, nothing else: a field the user emptied stays empty
             self._data = data
+            schema = self._schema({**base, **data}, name)
         return self.async_show_form(
             step_id=step_id, data_schema=self.add_suggested_values_to_schema(schema, _nest(schema, _for_form(self._data))),
             errors=errors)
@@ -748,6 +806,11 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_SOLAR_KWP, c): _num(0, 100, 0.01, "kWp"),
                 _req(CONF_SOLAR_TILT, c): _num(0, 90, 1, "°"),
                 _req(CONF_SOLAR_AZIMUTH, c): _num(0, 360, 1, "°"),
+                _opt(CONF_SOLAR_PLANES, c): sel.ObjectSelector(sel.ObjectSelectorConfig(
+                    multiple=True, translation_key="solar_planes", label_field="kwp", description_field="azimuth", fields={
+                        "kwp": {"selector": _num(0.1, 100, 0.01, "kWp"), "required": True},
+                        "tilt": {"selector": _num(0, 90, 1, "°"), "required": True},
+                        "azimuth": {"selector": _num(0, 360, 1, "°"), "required": True}})),
                 _req(CONF_SOLAR_COMBINE, c): _choice(COMBINE_METHODS, "solar_combine"),
                 _req(CONF_SOLAR_SCALE, c): _num(0, 2, 0.05),
                 _req(CONF_SOLAR_LEARN, c): BOOL,
@@ -783,12 +846,6 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                                CONF_TRADE_RESERVE_SOC: round(bat.trade_reserve, 1)})
         return await self.async_step_details()
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        entry = self._get_entry()
-        if any(s.subentry_type == SUBENTRY_BATTERY for s in entry.subentries.values()):
-            return self.async_abort(reason="battery_exists")
-        return await super().async_step_user(user_input)
-
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         return _layout(
             {
@@ -797,7 +854,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_CAPACITY_KWH, c): _num(0, 1000, 0.1, "kWh"),
                 _opt(CONF_CAPACITY_ENTITY, c): _ent(SENSOR),
                 _req(CONF_CONTROL_TYPE, c): _choice([CONTROL_SIGNED, CONTROL_DIRECTION], "control_type"),
-                vol.Required(CONF_SETPOINT_ENTITY): _ent(["number", "input_number"]),
+                vol.Required(CONF_SETPOINT_ENTITY): _ent(["number", "input_number", "script"]),
                 _req(CONF_MAX_CHARGE_W, c): _num(0, 100000, 10, "W"),
                 _req(CONF_MAX_DISCHARGE_W, c): _num(0, 100000, 10, "W"),
             },
@@ -846,7 +903,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_DIRECTION_ENTITY, c): _ent(["select", "input_select"]),
                 _opt(CONF_DIRECTION_CHARGE, c): TEXT,
                 _opt(CONF_DIRECTION_DISCHARGE, c): TEXT,
-                _opt(CONF_DISCHARGE_SETPOINT_ENTITY, c): _ent(["number", "input_number"]),
+                _opt(CONF_DISCHARGE_SETPOINT_ENTITY, c): _ent(["number", "input_number", "script"]),
                 _opt(CONF_MODE_ENTITY, c): _ent(["select", "input_select", "switch", "input_boolean"]),
                 _opt(CONF_MODE_OPTION, c): TEXT,
                 _opt(CONF_STOP_OPTION, c): TEXT,
@@ -856,9 +913,9 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             }, True),
             ("advanced", {
                 _req(CONF_ROUNDTRIP_EFF, c): _num(0.5, 1, 0.01),
-                _req(CONF_BATTERY_PRICE, c): _num(0, 100000, 1),
+                _req(CONF_BATTERY_PRICE, c): _num(0, 100000000, 1),  # wide: in the user's own currency
                 _req(CONF_BATTERY_CYCLES, c): _num(100, 20000, 100),
-                _req(CONF_WEAR_COST, c): _num(0, 1, 0.001),
+                _req(CONF_WEAR_COST, c): _num(0, 1000, 0.001),
                 _req(CONF_WRITE_MIN_DELTA_W, c): _num(0, 1000, 1, "W"),
                 _req(CONF_WRITE_MIN_INTERVAL_S, c): _num(0, 60, 0.5, "s"),
                 _req(CONF_RESPONSE_S, c): _num(0, 60, 0.5, "s"),
@@ -885,7 +942,8 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
 
 class ChargerSubentryFlow(_DeviceSubentryFlow):
     presets = [PRESET_GENERIC, PRESET_GOE, PRESET_WALLBOX, PRESET_ZAPTEC, PRESET_PEBLAR, PRESET_OCPP]
-    keep_keys = (CONF_EV_SOLAR_PRIORITY,)  # the sun before the battery: now set in the order of the solar surplus
+    # the battery's help as set per charger by an older version, until the battery's own setting replaces it
+    keep_keys = (CONF_EV_SOLAR_PRIORITY, CONF_BATTERY_MAY_SUPPLY, CONF_EV_CALENDAR_GEOCODE_CONSENT)  # the sun before the battery: now set in the order of the solar surplus
     name_key = "ev_charger"
     name_fallback = "EV charger"
 
@@ -893,8 +951,8 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
         return _layout(
             {
                 vol.Required(CONF_NAME, default=name): TEXT,
-                vol.Required(CONF_CURRENT_ENTITY): _ent(["number", "input_number"]),
-                _req(CONF_CHARGER_PHASES, c): _choice(["1", "3"], "phases"),
+                vol.Required(CONF_CURRENT_ENTITY): _ent(["number", "input_number", "select", "input_select", "script"]),
+                _req(CONF_CHARGER_PHASES, c): _choice(["1", "2", "3"], "phases"),
                 **({_req(CONF_CHARGER_PHASE, c): _choice(["1", "2", "3"], "charger_phase")} if self._hub_phases() > 1 else {}),
                 _req(CONF_MIN_A, c): _num(1, 32, 1, "A"),
                 _req(CONF_MAX_A, c): _num(1, 80, 1, "A"),
@@ -938,7 +996,28 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_ENABLE_ENTITY, c): _ent(["switch", "input_boolean", "select", "input_select"]),
                 _opt(CONF_ENABLE_ON, c): TEXT,
                 _opt(CONF_ENABLE_OFF, c): TEXT,
+                _req(CONF_PAUSE_BY_CURRENT, c): BOOL,
                 _opt(CONF_CONNECTED_STATES, c): _text_list(),
+            }, True),
+            ("phase_switch", {
+                _opt(CONF_PHASE_ENTITY, c): _ent(["select", "input_select", "switch", "input_boolean", "number", "input_number"]),
+                _opt(CONF_PHASE_ONE, c): TEXT,
+                _opt(CONF_PHASE_MANY, c): TEXT,
+                _req(CONF_PHASE_INTERVAL_MIN, c): _num(2, 240, 1, "min"),
+            }, True),
+            ("v2x", {
+                _req(CONF_V2X_MODE, c): _choice(V2X_MODES, "v2x_mode"),
+                _opt(CONF_V2X_SETPOINT, c): _ent(["number", "input_number", "script"]),
+                _req(CONF_V2X_INVERT, c): BOOL,
+                _opt(CONF_V2X_OPTION_ENTITY, c): _ent(["select", "input_select"]),
+                _opt(CONF_V2X_OPTION_DISCHARGE, c): TEXT,
+                _opt(CONF_V2X_OPTION_CHARGE, c): TEXT,
+                _opt(CONF_V2X_POWER, c): POWER,
+                _req(CONF_V2X_MAX_W, c): _num(100, 50000, 10, "W"),
+                _req(CONF_V2X_MIN_SOC, c): _num(5, 100, 1, "%"),
+                _req(CONF_V2X_MARGIN, c): _num(0, 1000, 0.001),
+                _req(CONF_V2X_WEAR, c): _num(0, 1000, 0.001),
+                _req(CONF_V2X_EFFICIENCY, c): _num(0.5, 1, 0.01),
             }, True),
             ("control", {
                 _req(CONF_SAFETY_BAND_A, c): _num(0, 16, 0.5, "A"),
@@ -951,6 +1030,14 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_CURRENT_WRITE_INTERVAL_S, c): _num(0, 300, 1, "s"),
             }, True),
         )
+
+    def _complete(self, data: dict[str, Any]) -> None:
+        """Looking addresses up at OpenStreetMap: chosen in this form (which says what is sent) is the consent, kept
+        with its time; switched off, it is gone."""
+        if not data.get(CONF_EV_CALENDAR_GEOCODE):
+            data.pop(CONF_EV_CALENDAR_GEOCODE_CONSENT, None)
+        elif not data.get(CONF_EV_CALENDAR_GEOCODE_CONSENT):
+            data[CONF_EV_CALENDAR_GEOCODE_CONSENT] = dt_util.utcnow().isoformat(timespec="seconds")
 
     def _has_cars(self) -> bool:
         """Cars set up for this charger (a car without a charger: the only one): they carry the battery size."""
@@ -978,6 +1065,21 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
         if enable.split(".")[0] in ("select", "input_select") and not (data.get(CONF_ENABLE_ON) and data.get(CONF_ENABLE_OFF)):
             errors[CONF_ENABLE_ENTITY] = "enable_options_required"
         errors.update(_energy_source_error(data, (CONF_CHARGER_POWER,), counter=(CONF_CHARGER_ENERGY,)))
+        phase = data.get(CONF_PHASE_ENTITY) or ""
+        if phase:
+            if int(data.get(CONF_CHARGER_PHASES) or 1) < 2:
+                errors[CONF_CHARGER_PHASES] = "phase_needs_three"
+            elif phase.split(".")[0] in ("select", "input_select") and not (data.get(CONF_PHASE_ONE) and data.get(CONF_PHASE_MANY)):
+                errors["base"] = "phase_options_required"
+        if data.get(CONF_V2X_MODE, V2X_OFF) != V2X_OFF:
+            # HomeEMS must be able to set the discharge and to see that it really flows (and stops)
+            if not data.get(CONF_V2X_SETPOINT):
+                errors["base"] = "v2x_setpoint_required"
+            elif not (data.get(CONF_CHARGER_POWER) or data.get(CONF_V2X_POWER)):
+                errors[CONF_CHARGER_POWER] = "v2x_power_required"
+            elif data.get(CONF_V2X_OPTION_ENTITY) and not (data.get(CONF_V2X_OPTION_DISCHARGE)
+                                                           and data.get(CONF_V2X_OPTION_CHARGE)):
+                errors["base"] = "v2x_options_required"
         return errors
 
 
@@ -991,7 +1093,7 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
         # the tag entity: one that says which card started the charging (go-e: "trx"); its state now is the tag of
         # the car plugged in, a good guess for the car being set up
         tag = next((s.entity_id for s in self.hass.states.async_all(["select", "sensor"])
-                    if s.entity_id.endswith("_trx")), None)
+                    if s.entity_id.endswith(("_trx", "_id_tag"))), None)
         if tag:
             self._data[CONF_VEHICLE_TAG_ENTITY] = tag
             now = self.hass.states.get(tag)
@@ -1008,22 +1110,28 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
             vol.Required(CONF_NAME, default=name): TEXT,
             **({_req(CONF_VEHICLE_CHARGER, c): sel.SelectSelector(sel.SelectSelectorConfig(
                 options=chargers, mode=sel.SelectSelectorMode.DROPDOWN))} if len(chargers) > 1 else {}),
-            vol.Required(CONF_VEHICLE_TAG_ENTITY, **({"default": c[CONF_VEHICLE_TAG_ENTITY]} if c.get(CONF_VEHICLE_TAG_ENTITY) else {})):
-                _ent(["sensor", "select", "input_select", "input_text"]),
+            _opt(CONF_VEHICLE_TAG_ENTITY, c): _ent(["sensor", "select", "input_select", "input_text"]),
             # one car, one or more tags (each card it may charge with)
-            vol.Required(CONF_VEHICLE_TAG, **({"default": vehicle_tags(c[CONF_VEHICLE_TAG])} if c.get(CONF_VEHICLE_TAG) else {})):
+            _opt(CONF_VEHICLE_TAG, {**c, CONF_VEHICLE_TAG: vehicle_tags(c.get(CONF_VEHICLE_TAG))}):
                 sel.TextSelector(sel.TextSelectorConfig(multiple=True)),
+            _opt(CONF_VEHICLE_PLUG_ENTITY, c): _ent(["binary_sensor", "input_boolean"]),
             vol.Required(CONF_EV_CAPACITY_KWH, default=c.get(CONF_EV_CAPACITY_KWH, 60)): _num(1, 300, 0.5, "kWh"),
             _opt(CONF_EV_SOC_ENTITY, c): _ent(SENSOR),
             _opt(CONF_EV_CAPACITY_ENTITY, c): _ent(SENSOR),
             _opt(CONF_EV_RANGE_ENTITY, c): _ent(["sensor"]),
             _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
+            _req(CONF_VEHICLE_OWN_SETTINGS, c): BOOL,
+            # only with a charger that can discharge a car
+            **({_req(CONF_VEHICLE_V2X, c): BOOL, _opt(CONF_VEHICLE_V2X_MIN_SOC, c): _num(5, 100, 1, "%")}
+               if any(s.data.get(CONF_V2X_MODE, V2X_OFF) != V2X_OFF for s in self._chargers()) else {}),
         })
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
         data[CONF_VEHICLE_TAG] = vehicle_tags(data.get(CONF_VEHICLE_TAG))
-        if not data[CONF_VEHICLE_TAG]:
+        if data.get(CONF_VEHICLE_TAG_ENTITY) and not data[CONF_VEHICLE_TAG]:
             return {CONF_VEHICLE_TAG: "tag_required"}
+        if data[CONF_VEHICLE_TAG] and not data.get(CONF_VEHICLE_TAG_ENTITY):
+            return {CONF_VEHICLE_TAG_ENTITY: "tag_entity_required"}
         if CONF_VEHICLE_CHARGER not in data and self._chargers():
             data[CONF_VEHICLE_CHARGER] = self._chargers()[0].subentry_id
         if self._tag_taken(data):
@@ -1039,6 +1147,8 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
         except Exception:  # noqa: BLE001
             return False
         mine = {t.lower() for t in data[CONF_VEHICLE_TAG]}
+        if not mine:
+            return False
         for s in subs:
             if s.subentry_type != SUBENTRY_VEHICLE or s.subentry_id == me:
                 continue
@@ -1050,6 +1160,61 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
             if mine & {t.lower() for t in vehicle_tags(s.data.get(CONF_VEHICLE_TAG))}:
                 return True
         return False
+
+
+class ProfileSubentryFlow(_DeviceSubentryFlow):
+    """Settings that go over the normal ones for a while: chosen by hand, or by an entity (nobody home, a holiday)."""
+
+    keep_keys = (CONF_PROFILE_KIND,)
+
+    @property
+    def name_key(self) -> str:  # type: ignore[override]
+        return f"profile_{self._data.get(CONF_PROFILE_KIND, 'custom')}"
+
+    @property
+    def name_fallback(self) -> str:  # type: ignore[override]
+        return {"home": "At home", "away": "Away", "vacation": "Vacation", "saving": "Maximum saving",
+                "outage": "Power cut expected"}.get(self._data.get(CONF_PROFILE_KIND, ""), "Profile")
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            kind = user_input[CONF_PROFILE_KIND]
+            self._data = {CONF_PROFILE_KIND: kind, **PROFILE_PRESETS.get(kind, {})}
+            return await self.async_step_details()
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({
+            vol.Required(CONF_PROFILE_KIND, default=PROFILE_KINDS[0]): sel.SelectSelector(sel.SelectSelectorConfig(
+                options=PROFILE_KINDS, translation_key="profile_kind", mode=sel.SelectSelectorMode.LIST))}))
+
+    def _devices(self) -> list[sel.SelectOptionDict]:
+        """The devices a profile can pause: programs HomeEMS starts, and the loads it switches or sets."""
+        try:
+            subs = self._get_entry().subentries.values()
+        except Exception:  # noqa: BLE001 - outside a real flow
+            return []
+        return [sel.SelectOptionDict(value=s.subentry_id, label=s.title) for s in subs
+                if s.subentry_type == SUBENTRY_APPLIANCE and s.data.get(CONF_KIND) != KIND_MONITOR]
+
+    def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        devices = self._devices()
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                _opt(CONF_PROFILE_BATTERY_MODE, c): _choice(BATTERY_MODES, "battery_mode"),
+                _opt(CONF_PROFILE_RESERVE_SOC, c): _num(0, 100, 1, "%"),
+                _opt(CONF_PROFILE_TRADING, c): _choice(["on", "off"], "on_off"),
+                _opt(CONF_PROFILE_SOLAR_VALUE, c): _choice(SOLAR_VALUES, "solar_value"),
+                _opt(CONF_PROFILE_EV_MODE, c): _choice(EV_MODES, "ev_mode"),
+                _opt(CONF_PROFILE_EV_TARGET, c): _num(10, 100, 1, "%"),
+                vol.Required(CONF_PROFILE_NO_V2X, default=bool(c.get(CONF_PROFILE_NO_V2X))): BOOL,
+                _opt(CONF_PROFILE_SETBACK, c): _num(0, 20, 0.5, "°"),
+            },
+            ("devices", {_opt(CONF_PROFILE_PAUSE, c): sel.SelectSelector(sel.SelectSelectorConfig(
+                options=devices, multiple=True))} if devices else {}, False),
+            ("trigger", {
+                _opt(CONF_PROFILE_TRIGGER, c): _ent(),
+                _opt(CONF_PROFILE_TRIGGER_STATES, c): _text_list(),
+            }, False),
+        )
 
 
 class ApplianceSubentryFlow(_DeviceSubentryFlow):

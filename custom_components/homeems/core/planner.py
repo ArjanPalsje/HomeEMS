@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from .appliance import Job, RunProfile, StartOption, best_start
 from .battery_plan import BatteryPlan, BatterySpec, optimise
@@ -40,6 +41,7 @@ class EVInput:
     solar_priority: bool = False  # the sun goes to this car before the home battery
     grid_priority: bool = False  # on a full connection this car before the home battery's grid charging
     v2x: V2XSpec | None = None  # it may give power back
+    goal: bool = False  # it has a charging goal for its departure (not: charge at once, or on solar only)
 
 
 @dataclass(slots=True)
@@ -70,6 +72,7 @@ class PlanResult:
     appliances: dict[str, tuple[StartOption | None, StartOption | None]] = field(default_factory=dict)
     flex: dict[str, FlexPlan] = field(default_factory=dict)
     v2x: dict[str, V2XPlan] = field(default_factory=dict)  # what the cars give back
+    car_first: set[str] = field(default_factory=set)  # cars before the battery now: they would miss their goal
     horizon_end: float = 0.0
     # beyond the known prices, with a predicted price: only the cars plan in these (a departure further away)
     ahead: list[Slot] = field(default_factory=list)
@@ -91,8 +94,12 @@ class PlannerConfig:
     max_horizon_s: float = 48 * 3600.0
     appliance_step_s: float = 300.0
     battery_first: bool = False  # the battery's grid charging gets the room of the connection before the cars
+    car_goal_first: bool = False  # but not when a car would miss its charging goal by it
     ahead_s: float = 0.0  # how far the cars may plan with predicted prices (0: only known prices)
     solar_free: bool = False  # self-consumption: own solar power is free in the plan; off (cheap): worth the export price
+
+
+SHORT_KWH = 0.05  # a goal missed by less is met
 
 
 def _add_run(slots: Sequence[Slot], key: str, profile: RunProfile, start: float, protected: bool) -> None:
@@ -206,6 +213,12 @@ def make_plan(
             return plan_ev(view, req, max_import)
 
         plan = charging(ev.request, set())
+        if cfg.car_goal_first and ev.goal and any(room) and plan.shortfall_kwh > SHORT_KWH:
+            # not in time around the battery's grid charging: when it gets further without, the battery waits
+            alone = charging(ev.request, set(), room=[])
+            if alone.shortfall_kwh < plan.shortfall_kwh - SHORT_KWH:
+                plan, charging = alone, partial(charging, room=[])
+                result.car_first.add(ev.key)
         if ev.v2x is not None:
             plan, back = plan_v2x(slots, result.ahead, ev.request, ev.v2x, plan, charging, ev.key, ev.protected,
                                   battery, max_import, grid.max_export_w)

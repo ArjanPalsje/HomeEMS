@@ -343,6 +343,32 @@ def test_battery_first_on_a_full_connection():
     assert all(e >= 3700 - 1 and b <= 5520 - 500 - 3700 + 1 for b, e in mine)
 
 
+def test_the_battery_waits_when_a_car_would_miss_its_goal():
+    """The battery first, but not when the car then leaves short; with time enough the order simply applies."""
+    from core.planner import PlannerConfig
+    prices = [0.10, 0.10, 0.45, 0.45, 0.45, 0.45]
+    tariff = DynamicTariff(import_blocks=[(i * H, (i + 1) * H, p) for i, p in enumerate(prices)])
+    cons = ConsumptionForecast(timezone="UTC", extra_pct=0, fallback_w=500)
+    grid = GridConnection(phases=1, fuse_a=24, voltage=230, safety_margin_a=0)
+    bat = BatterySpec(capacity_kwh=7, soc=10, max_charge_w=3500, max_discharge_w=3500, charge_efficiency=1.0,
+                      discharge_efficiency=((0, 1.0),), energy_step_kwh=0.1)
+
+    def run(kwh, on=True, goal=True):
+        ev = EVInput("ev1", EVPlanRequest(energy_kwh=kwh, deadline=6 * H, min_power_w=1400, max_power_w=3700), goal=goal)
+        return make_plan(0.0, tariff, cons, SolarForecast(), grid, bat, [ev],
+                         config=PlannerConfig(battery_first=True, car_goal_first=on))
+
+    off, on = run(22, on=False), run(22)
+    assert off.ev["ev1"].shortfall_kwh > 0.3 and not off.car_first
+    assert on.ev["ev1"].shortfall_kwh < 0.05 and on.car_first == {"ev1"}
+    by = {d.start: d.grid_charge_w for d in on.battery.dispatch}
+    assert 0 < max(by.values())  # the battery still takes what is left
+    assert all(by[s.start] + w <= 5520 - 500 + 1 for s, w in zip(on.slots, on.ev["ev1"].power_by_slot))
+    easy = run(8)
+    assert not easy.car_first and easy.ev["ev1"].power_by_slot == run(8, on=False).ev["ev1"].power_by_slot
+    assert not run(22, goal=False).car_first  # charging at once: no goal to miss, the order applies
+
+
 # --- review point 12: simulated and executed appliance jobs kept apart -----------------------------------------------
 
 

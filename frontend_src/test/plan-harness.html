@@ -333,7 +333,10 @@ if (location.search.includes('set')) {
   hass.localize = (k, ph) => { const v = T[k.replace('component.homeems.', '')]; return v ? v.replace(/\{(\w+)\}/g, (_, x) => (ph || {})[x] ?? '') : ''; };
   hass.loadBackendTranslation = async () => hass.localize;
   const subs = window.subs = [{ subentry_id: 's1', subentry_type: 'solar', title: 'Zonnepanelen' }, { subentry_id: 'b1', subentry_type: 'battery', title: 'Thuisbatterij' },
-    { subentry_id: 'c1', subentry_type: 'ev_charger', title: 'Laadpaal oprit' }, { subentry_id: 'v1', subentry_type: 'vehicle', title: 'ID.4' }];
+    { subentry_id: 'c1', subentry_type: 'ev_charger', title: 'Laadpaal oprit' }, { subentry_id: 'v1', subentry_type: 'vehicle', title: 'ID.4' },
+    { subentry_id: 'd1', subentry_type: 'appliance', title: 'Verwarming slaapkamer' }, { subentry_id: 'd2', subentry_type: 'appliance', title: 'Vriezer' }, { subentry_id: 'd3', subentry_type: 'appliance', title: 'Vaatwasser' }];
+  // the real forms of the devices, as the integration makes them (tests/ha/test_device_forms.py keeps them equal)
+  let deviceForms = null; fetch('device-forms.json').then(r => r.json()).then(d => (deviceForms = d));
   const conf = window.conf = { phases: 3, fuse_a: 25, battery_first: true, solar_value: 'cheap', solar_power_entity: 'sensor.pv', solar_scale: 1 };
   const flows = window.flows = {};
   let fid = 1;
@@ -359,6 +362,7 @@ if (location.search.includes('set')) {
       const [, type] = body.handler;
       flows[id] = { kind, type, sub: body.subentry_id };
       if (!body.subentry_id && type === 'solar') { delete flows[id]; return { type: 'abort', flow_id: id, reason: 'solar_exists' }; }
+      if (type === 'appliance' && body.subentry_id) { const k = { d1: 'heating', d2: 'switched', d3: 'program' }[body.subentry_id]; return { flow_id: id, type: 'form', step_id: k, data_schema: deviceForms[k] }; }
       return Object.assign({ flow_id: id }, formFor(kind, type === 'solar' ? 'details' : 'details_' + type));
     }
     if ((m = path.match(/^config\/config_entries\/(options|subentries)\/flow\/(\w+)$/))) {

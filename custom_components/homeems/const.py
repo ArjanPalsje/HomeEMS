@@ -44,6 +44,8 @@ CONF_PV_LIMIT_ON = "pv_limit_on"  # whether HomeEMS limits the inverter at all
 CONF_PV_LIMIT_SWITCH = "pv_limit_switch_entity"
 CONF_PV_PEAK_W = "pv_peak_w"
 CONF_NEGATIVE_LOADS = "negative_price_loads"
+# on a full connection the home battery waits with grid charging when a car would miss its charging goal otherwise
+CONF_CAR_GOAL_FIRST = "car_goal_first"
 CONF_BATTERY_FIRST = "battery_first"  # on a full connection the battery charges first, the cars get the rest
 # who gets the solar surplus first: keys in order ("battery", or a charger's or device's subentry id); empty: the
 # default (cars with solar priority, the home battery, the other cars, then devices on surplus)
@@ -625,6 +627,7 @@ DEFAULTS: dict[str, object] = {
     CONF_PI_FAST_STEP: 300.0,
     CONF_ECONOMIC_GATE: True,
     CONF_NEGATIVE_LOADS: True,
+    CONF_CAR_GOAL_FIRST: True,
     CONF_BATTERY_FIRST: True,
     CONF_TERMINAL_FACTOR: 0.9,
     CONF_SLOT_MINUTES: 15,

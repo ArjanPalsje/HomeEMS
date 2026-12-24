@@ -57,7 +57,7 @@ from .const import (
     CONF_HOUSE_EXCLUDE_PLANNED, CONF_HOUSE_SOURCE, CONF_LEARN, CONF_LOW_END, CONF_LOW_START, CONF_MARKET_VALUE_KEY, CONF_PRICE_PREDICT_H,
     CONF_MARKUP_FIXED, CONF_MARKUP_PCT, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_MIN_SOC,
-    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS,
+    CONF_LEARN_SEPARATE, CONF_ENERGY_ENTITY, KIND_MONITOR, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, CONF_MIN_SOC_ENTITY, CONF_MODE_ENTITY, CONF_DISCHARGE_SETPOINT_ENTITY, CONF_MODE_OPTION, CONF_STOP_OPTION, CONF_MODE_RESTORE_S, CONF_STALL_OPTION, CONF_STALL_S, CONF_NAME, CONF_NET_METERING, CONF_EXPORT_COST, CONF_PV_LIMIT_ENTITY, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_CAR_GOAL_FIRST,
     CONF_HVAC_ON_MODE, HVAC_ON_MODES, CONF_NET_METERING_END, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASE_ESTIMATE, PHASE_ESTIMATES, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_POWER_ENTITY,
     CONF_PRESET, CONF_PRICE_ALL_IN, CONF_PRICE_ATTRIBUTE, CONF_PRICE_SCALE,
@@ -199,6 +199,7 @@ def grid_schema(c: dict[str, Any]) -> vol.Schema:
         _opt(CONF_IMPORT_LIMIT_W, c): _num(0, 1000000, 10, "W"),
         _opt(CONF_EXPORT_LIMIT_W, c): _num(0, 1000000, 10, "W"),
         _req(CONF_NEGATIVE_LOADS, c): BOOL,
+        _req(CONF_CAR_GOAL_FIRST, c): BOOL,
     })  # who goes first (battery or cars): the order in HomeEMS' settings, no longer a switch here
 
 
@@ -1342,12 +1343,12 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         top = (194 if hot else 104) if f else (90 if hot else 40)  # 90 / 40 °C
         span = (30 if hot else 5) * (1.8 if f else 1)
         price: dict[Any, Any] = {
+            _req(CONF_SUN_ONLY, c): BOOL,
             _req(CONF_CHEAP_PCT, c): _num(0, 100, 5, "%"),
             _req(CONF_BOOST_OFFSET, c): _num(0, span, 0.5, u),
             _req(CONF_EXPENSIVE_PCT, c): _num(0, 100, 5, "%"),
             _req(CONF_ECO_OFFSET, c): _num(0, span, 0.5, u),
             _req(CONF_USE_SURPLUS, c): BOOL,
-            _req(CONF_SUN_ONLY, c): BOOL,
             _opt(CONF_SURPLUS_TEMP, c): _num(0, top, 0.5, u),
             _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
             _opt(CONF_BRIDGE_W, c): _num(0, 50000, 50, "W"),
@@ -1399,8 +1400,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_READY_BY, c): TIME,
             },
             ("price", {
-                _req(CONF_USE_SURPLUS, c): BOOL,
                 _req(CONF_SUN_ONLY, c): BOOL,
+                _req(CONF_USE_SURPLUS, c): BOOL,
                 _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
                 _opt(CONF_BRIDGE_W, c): _num(0, 50000, 50, "W"),
             }, False),
@@ -1435,12 +1436,17 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             errors[CONF_CONTROL_ENTITY] = "control_needs_switch"  # a number has no on and off
         elif not switch and domain not in ("climate", "water_heater", "number", "input_number"):
             errors[CONF_CONTROL_ENTITY] = "control_needs_thermostat"
+        sun_only = bool(data.get(CONF_SUN_ONLY))
         if kind != KIND_SWITCHED:
-            if switch and not data.get(CONF_TEMP_ENTITY) and not (kind == KIND_HOT_WATER and float(data.get(CONF_DAILY_HOURS) or 0) > 0):
+            if switch and not data.get(CONF_TEMP_ENTITY) and not (
+                    kind == KIND_HOT_WATER and not sun_only and float(data.get(CONF_DAILY_HOURS) or 0) > 0):
                 errors[CONF_TEMP_ENTITY] = "temperature_required"
             lo, hi = data.get(CONF_MIN_TEMP), data.get(CONF_MAX_TEMP)
             if lo is not None and hi is not None and float(lo) >= float(hi):
                 errors["base"] = "min_above_max"
+            elif sun_only:
+                if data.get(CONF_SURPLUS_TEMP) is None:
+                    errors[CONF_SURPLUS_TEMP] = "surplus_temperature_required"  # the one setpoint it is given
             elif lo is not None and hi is not None and not float(lo) <= float(data.get(CONF_COMFORT_TEMP, lo)) <= float(hi):
                 errors[CONF_COMFORT_TEMP] = "comfort_outside_limits"
         return errors

@@ -1,0 +1,2022 @@
+{
+ "program": [
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "name",
+   "required": true,
+   "default": "Appliance"
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "button",
+      "switch",
+      "script",
+      "none"
+     ],
+     "translation_key": "actuator",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "actuator",
+   "required": true,
+   "default": "button"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "button",
+      "switch",
+      "input_boolean",
+      "script"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "start_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "power"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "power_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "energy"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "energy_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "power",
+      "counter"
+     ],
+     "translation_key": "energy_source",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "energy_source",
+   "required": true,
+   "default": "auto"
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 1.0,
+     "max": 1440.0,
+     "step": 1.0,
+     "mode": "box",
+     "unit_of_measurement": "min"
+    }
+   },
+   "name": "duration_min",
+   "required": true,
+   "default": 120.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.01,
+     "max": 100.0,
+     "step": 0.01,
+     "mode": "box",
+     "unit_of_measurement": "kWh"
+    }
+   },
+   "name": "energy_kwh",
+   "required": true,
+   "default": 1.0
+  },
+  {
+   "selector": {
+    "time": {}
+   },
+   "name": "default_finish_time",
+   "required": true,
+   "default": "07:00:00"
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "auto_schedule_when_ready",
+   "required": true,
+   "default": false
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "entity": {
+       "multiple": false,
+       "reorder": false
+      }
+     },
+     "name": "ready_entity",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "select": {
+       "options": [],
+       "multiple": true,
+       "custom_value": true,
+       "sort": false
+      }
+     },
+     "name": "ready_states",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "entity": {
+       "multiple": false,
+       "reorder": false
+      }
+     },
+     "name": "state_entity",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "select": {
+       "options": [],
+       "multiple": true,
+       "custom_value": true,
+       "sort": false
+      }
+     },
+     "name": "running_states",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5000.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "running_threshold_w",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "entity": {
+       "multiple": false,
+       "domain": [
+        "button",
+        "switch",
+        "input_boolean",
+        "script"
+       ],
+       "reorder": false
+      }
+     },
+     "name": "stop_entity",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "switch_off_after_run",
+     "required": true,
+     "default": false
+    }
+   ],
+   "expanded": false,
+   "name": "detection",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "select": {
+       "options": [
+        "uniform",
+        "heat_first"
+       ],
+       "translation_key": "profile_shape",
+       "multiple": false,
+       "custom_value": false,
+       "mode": "dropdown",
+       "sort": false
+      }
+     },
+     "name": "profile_shape",
+     "required": true,
+     "default": "uniform"
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "learn_profile",
+     "required": true,
+     "default": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 96.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "h"
+      }
+     },
+     "name": "max_ahead_h",
+     "required": true,
+     "default": 36.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 600.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "confirm_timeout_s",
+     "required": true,
+     "default": 60.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 3600.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "end_debounce_s",
+     "required": true,
+     "default": 180.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "protected",
+     "required": true,
+     "default": false
+    }
+   ],
+   "expanded": false,
+   "name": "advanced",
+   "required": true
+  }
+ ],
+ "heating": [
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "name",
+   "required": true,
+   "default": "Heating"
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "thermostat",
+      "switch"
+     ],
+     "translation_key": "flex_control",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "flex_control",
+   "required": true,
+   "default": "thermostat"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "climate",
+      "water_heater",
+      "number",
+      "input_number",
+      "switch",
+      "input_boolean"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "control_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "heat",
+      "cool",
+      "dry",
+      "fan_only",
+      "heat_cool"
+     ],
+     "translation_key": "hvac_on_mode",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "hvac_on_mode",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "temperature"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "temperature_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 40.0,
+     "step": 0.5,
+     "mode": "box",
+     "unit_of_measurement": "°C"
+    }
+   },
+   "name": "comfort_temperature",
+   "required": true,
+   "default": 20.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 50000.0,
+     "step": 50.0,
+     "mode": "box",
+     "unit_of_measurement": "W"
+    }
+   },
+   "name": "rated_power_w",
+   "required": true,
+   "default": 2000.0
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "power"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "power_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "energy"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "energy_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "power",
+      "counter"
+     ],
+     "translation_key": "energy_source",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "energy_source",
+   "required": true,
+   "default": "auto"
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 40.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "min_temperature",
+     "required": true,
+     "default": 18.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 40.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "max_temperature",
+     "required": true,
+     "default": 22.0
+    },
+    {
+     "selector": {
+      "entity": {
+       "multiple": false,
+       "domain": [
+        "input_number",
+        "number",
+        "sensor"
+       ],
+       "reorder": false
+      }
+     },
+     "name": "comfort_entity",
+     "required": false,
+     "optional": true
+    }
+   ],
+   "expanded": true,
+   "name": "comfort",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "surplus_only",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 100.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "cheap_share_pct",
+     "required": true,
+     "default": 25.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "boost_offset",
+     "required": true,
+     "default": 1.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 100.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "expensive_share_pct",
+     "required": true,
+     "default": 25.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "eco_offset",
+     "required": true,
+     "default": 1.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "use_solar_surplus",
+     "required": true,
+     "default": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 40.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "surplus_temperature",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "surplus_threshold_w",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "battery_bridge_w",
+     "required": false,
+     "optional": true
+    }
+   ],
+   "expanded": true,
+   "name": "price",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 10.0,
+       "step": 0.1,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "hysteresis",
+     "required": true,
+     "default": 0.3
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_on_min",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_off_min",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "setpoint_interval_min",
+     "required": true,
+     "default": 15.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 3600.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "surplus_delay_s",
+     "required": true,
+     "default": 120.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5000.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "running_threshold_w",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "protected",
+     "required": true,
+     "default": false
+    }
+   ],
+   "expanded": false,
+   "name": "advanced",
+   "required": true
+  }
+ ],
+ "cooling": [
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "name",
+   "required": true,
+   "default": "Air conditioning"
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "thermostat",
+      "switch"
+     ],
+     "translation_key": "flex_control",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "flex_control",
+   "required": true,
+   "default": "thermostat"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "climate",
+      "water_heater",
+      "number",
+      "input_number",
+      "switch",
+      "input_boolean"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "control_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "heat",
+      "cool",
+      "dry",
+      "fan_only",
+      "heat_cool"
+     ],
+     "translation_key": "hvac_on_mode",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "hvac_on_mode",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "temperature"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "temperature_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 40.0,
+     "step": 0.5,
+     "mode": "box",
+     "unit_of_measurement": "°C"
+    }
+   },
+   "name": "comfort_temperature",
+   "required": true,
+   "default": 24.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 50000.0,
+     "step": 50.0,
+     "mode": "box",
+     "unit_of_measurement": "W"
+    }
+   },
+   "name": "rated_power_w",
+   "required": true,
+   "default": 1200.0
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "power"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "power_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "energy"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "energy_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "power",
+      "counter"
+     ],
+     "translation_key": "energy_source",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "energy_source",
+   "required": true,
+   "default": "auto"
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 40.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "min_temperature",
+     "required": true,
+     "default": 21.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 40.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "max_temperature",
+     "required": true,
+     "default": 27.0
+    },
+    {
+     "selector": {
+      "entity": {
+       "multiple": false,
+       "domain": [
+        "input_number",
+        "number",
+        "sensor"
+       ],
+       "reorder": false
+      }
+     },
+     "name": "comfort_entity",
+     "required": false,
+     "optional": true
+    }
+   ],
+   "expanded": true,
+   "name": "comfort",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "surplus_only",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 100.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "cheap_share_pct",
+     "required": true,
+     "default": 25.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "boost_offset",
+     "required": true,
+     "default": 1.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 100.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "expensive_share_pct",
+     "required": true,
+     "default": 25.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "eco_offset",
+     "required": true,
+     "default": 2.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "use_solar_surplus",
+     "required": true,
+     "default": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 40.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "surplus_temperature",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "surplus_threshold_w",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "battery_bridge_w",
+     "required": false,
+     "optional": true
+    }
+   ],
+   "expanded": true,
+   "name": "price",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 10.0,
+       "step": 0.1,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "hysteresis",
+     "required": true,
+     "default": 0.5
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_on_min",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_off_min",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "setpoint_interval_min",
+     "required": true,
+     "default": 15.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 3600.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "surplus_delay_s",
+     "required": true,
+     "default": 120.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5000.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "running_threshold_w",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "protected",
+     "required": true,
+     "default": false
+    }
+   ],
+   "expanded": false,
+   "name": "advanced",
+   "required": true
+  }
+ ],
+ "hot_water": [
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "name",
+   "required": true,
+   "default": "Boiler"
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "thermostat",
+      "switch"
+     ],
+     "translation_key": "flex_control",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "flex_control",
+   "required": true,
+   "default": "thermostat"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "climate",
+      "water_heater",
+      "number",
+      "input_number",
+      "switch",
+      "input_boolean"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "control_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "heat",
+      "cool",
+      "dry",
+      "fan_only",
+      "heat_cool"
+     ],
+     "translation_key": "hvac_on_mode",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "hvac_on_mode",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "temperature"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "temperature_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 90.0,
+     "step": 0.5,
+     "mode": "box",
+     "unit_of_measurement": "°C"
+    }
+   },
+   "name": "comfort_temperature",
+   "required": true,
+   "default": 50.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 50000.0,
+     "step": 50.0,
+     "mode": "box",
+     "unit_of_measurement": "W"
+    }
+   },
+   "name": "rated_power_w",
+   "required": true,
+   "default": 2000.0
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "power"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "power_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "energy"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "energy_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "power",
+      "counter"
+     ],
+     "translation_key": "energy_source",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "energy_source",
+   "required": true,
+   "default": "auto"
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 90.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "min_temperature",
+     "required": true,
+     "default": 45.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 90.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "max_temperature",
+     "required": true,
+     "default": 65.0
+    },
+    {
+     "selector": {
+      "entity": {
+       "multiple": false,
+       "domain": [
+        "input_number",
+        "number",
+        "sensor"
+       ],
+       "reorder": false
+      }
+     },
+     "name": "comfort_entity",
+     "required": false,
+     "optional": true
+    }
+   ],
+   "expanded": true,
+   "name": "comfort",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "surplus_only",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 100.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "cheap_share_pct",
+     "required": true,
+     "default": 25.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 30.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "boost_offset",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 100.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "expensive_share_pct",
+     "required": true,
+     "default": 25.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 30.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "eco_offset",
+     "required": true,
+     "default": 5.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "use_solar_surplus",
+     "required": true,
+     "default": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 90.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "surplus_temperature",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "surplus_threshold_w",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "battery_bridge_w",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 24.0,
+       "step": 0.25,
+       "mode": "box",
+       "unit_of_measurement": "h"
+      }
+     },
+     "name": "daily_hours",
+     "required": true,
+     "default": 0.0
+    },
+    {
+     "selector": {
+      "time": {}
+     },
+     "name": "ready_by_time",
+     "required": true,
+     "default": "07:00:00"
+    }
+   ],
+   "expanded": true,
+   "name": "price",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 10.0,
+       "step": 0.1,
+       "mode": "box",
+       "unit_of_measurement": "°C"
+      }
+     },
+     "name": "hysteresis",
+     "required": true,
+     "default": 3.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_on_min",
+     "required": true,
+     "default": 15.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_off_min",
+     "required": true,
+     "default": 5.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "setpoint_interval_min",
+     "required": true,
+     "default": 15.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 3600.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "surplus_delay_s",
+     "required": true,
+     "default": 120.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5000.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "running_threshold_w",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "protected",
+     "required": true,
+     "default": false
+    }
+   ],
+   "expanded": false,
+   "name": "advanced",
+   "required": true
+  }
+ ],
+ "switched": [
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "name",
+   "required": true,
+   "default": "Switched load"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "switch",
+      "input_boolean",
+      "light",
+      "fan",
+      "climate",
+      "water_heater"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "control_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "heat",
+      "cool",
+      "dry",
+      "fan_only",
+      "heat_cool"
+     ],
+     "translation_key": "hvac_on_mode",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "hvac_on_mode",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 50000.0,
+     "step": 10.0,
+     "mode": "box",
+     "unit_of_measurement": "W"
+    }
+   },
+   "name": "rated_power_w",
+   "required": true,
+   "default": 500.0
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "power"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "power_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "energy"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "energy_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "power",
+      "counter"
+     ],
+     "translation_key": "energy_source",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "energy_source",
+   "required": true,
+   "default": "auto"
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 24.0,
+     "step": 0.25,
+     "mode": "box",
+     "unit_of_measurement": "h"
+    }
+   },
+   "name": "daily_hours",
+   "required": true,
+   "default": 4.0
+  },
+  {
+   "selector": {
+    "time": {}
+   },
+   "name": "ready_by_time",
+   "required": true,
+   "default": "07:00:00"
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "surplus_only",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "use_solar_surplus",
+     "required": true,
+     "default": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "surplus_threshold_w",
+     "required": false,
+     "optional": true
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 50000.0,
+       "step": 50.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "battery_bridge_w",
+     "required": false,
+     "optional": true
+    }
+   ],
+   "expanded": true,
+   "name": "price",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_on_min",
+     "required": true,
+     "default": 30.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 240.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "min_off_min",
+     "required": true,
+     "default": 5.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 3600.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "surplus_delay_s",
+     "required": true,
+     "default": 120.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 5000.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "running_threshold_w",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "protected",
+     "required": true,
+     "default": false
+    }
+   ],
+   "expanded": false,
+   "name": "advanced",
+   "required": true
+  }
+ ],
+ "monitor": [
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "name",
+   "required": true,
+   "default": "Measured device"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "power"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "power_entity",
+   "required": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "energy"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "energy_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "auto",
+      "power",
+      "counter"
+     ],
+     "translation_key": "energy_source",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "energy_source",
+   "required": true,
+   "default": "auto"
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "learn_separately",
+   "required": true,
+   "default": true
+  }
+ ]
+}

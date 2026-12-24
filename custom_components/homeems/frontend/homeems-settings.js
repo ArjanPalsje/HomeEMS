@@ -17,7 +17,7 @@ const TEXT = {
     nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}', close: 'Back to HomeEMS',
     t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels', t_profile: 'Profile',
     order: 'Solar surplus order', order_hint: 'Who gets the solar surplus first. Drag to change the order (or use the arrows): the top one takes what it can use, what is left goes to the next. Devices show here once "Use solar surplus" is on. Who goes first on a full grid connection is set apart, under "Full connection order".',
-    gorder: 'Full connection order', gorder_hint: 'Who gets the room of the grid connection first when it is full: the home battery charging from the grid, or a car. Drag to change the order (or use the arrows). A car above the home battery charges first and the battery gets what is left; below it, the other way round. In the fast mode a car always comes first.',
+    gorder: 'Full connection order', gorder_hint: 'Who gets the room of the grid connection first when it is full: the home battery charging from the grid, or a car. Drag to change the order (or use the arrows). A car above the home battery charges first and the battery gets what is left; below it, the other way round. In the fast mode a car always comes first. The grid connection settings hold a switch that lets the battery wait when a car would miss its charging goal.',
     gorder_none: 'Add a home battery and an EV charger to set this order.', gorder_auto: 'Not set: this follows the solar surplus order (the home battery above every car there: the battery first here).',
     order_default: 'Back to the default', order_none: 'Nothing uses the solar surplus yet: a home battery, an EV charger, or a device with "Use solar surplus" on.',
     order_auto: 'Default order: cars with solar priority, the home battery, the other cars, then the devices.', order_saved: 'Saved. The new order counts right away.',
@@ -31,7 +31,7 @@ const TEXT = {
     nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}', close: 'Terug naar HomeEMS',
     t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen', t_profile: 'Profiel',
     order: 'Volgorde zonne-overschot', order_hint: 'Wie het zonne-overschot het eerst krijgt. Sleep om de volgorde te wijzigen (of gebruik de pijltjes): de bovenste neemt wat hij kan gebruiken, wat overblijft gaat naar de volgende. Apparaten staan hier zodra "Zonne-overschot gebruiken" aan staat. Wie voorgaat als de aansluiting vol is, stel je apart in bij "Volgorde volle aansluiting".',
-    gorder: 'Volgorde volle aansluiting', gorder_hint: 'Wie de ruimte van de aansluiting het eerst krijgt als die vol is: de thuisaccu die uit het net laadt, of een auto. Sleep om de volgorde te wijzigen (of gebruik de pijltjes). Een auto boven de thuisaccu laadt eerst en de accu krijgt wat overblijft; eronder andersom. In de modus Snel gaat een auto altijd voor.',
+    gorder: 'Volgorde volle aansluiting', gorder_hint: 'Wie de ruimte van de aansluiting het eerst krijgt als die vol is: de thuisaccu die uit het net laadt, of een auto. Sleep om de volgorde te wijzigen (of gebruik de pijltjes). Een auto boven de thuisaccu laadt eerst en de accu krijgt wat overblijft; eronder andersom. In de modus Snel gaat een auto altijd voor. Bij de instellingen van de netaansluiting kun je kiezen of de accu wacht als een auto anders zijn laaddoel niet haalt.',
     gorder_none: 'Voeg een thuisaccu en een laadpaal toe om deze volgorde in te stellen.', gorder_auto: 'Niet ingesteld: dit volgt de volgorde van het zonne-overschot (staat de thuisaccu daar boven alle auto\'s, dan gaat hij hier voor).',
     order_default: 'Standaard herstellen', order_none: 'Nog niets gebruikt het zonne-overschot: een thuisaccu, een laadpaal of een apparaat met "Zonne-overschot gebruiken" aan.',
     order_auto: 'Standaardvolgorde: auto\'s met zonvoorrang, de thuisaccu, de andere auto\'s en dan de apparaten.', order_saved: 'Opgeslagen. De nieuwe volgorde geldt meteen.',
@@ -79,6 +79,45 @@ function sectionsOf(schema) {
   const m = {};
   for (const f of schema || []) if (f.type === 'expandable') for (const g of f.schema || []) m[g.name] = f.name;
   return m;
+}
+
+// a device's form shows only what does something with the choices made in it. What is hidden keeps its value (it comes
+// back with the choice), and a field the server has a remark on always shows.
+function shown(schema, data, errors, battery = true) {
+  const v = {}, has = new Set();
+  for (const f of schema || []) for (const g of f.type === 'expandable' ? f.schema || [] : [f]) {
+    has.add(g.name);
+    v[g.name] = f.type === 'expandable' ? ((data || {})[f.name] || {})[g.name] : (data || {})[g.name];
+  }
+  const thermal = has.has('comfort_temperature'), sun = !!v.surplus_only, uses = sun || !!v.use_solar_surplus;
+  const sw = has.has('flex_control') ? v.flex_control === 'switch' : true; // switched on and off (else: gets a setpoint)
+  const daily = !sun && Number(v.daily_hours) > 0 && sw; // a number of hours a day in the cheapest hours
+  const levels = !sun && !(thermal && daily); // the setpoint follows the price
+  const rules = {
+    hvac_on_mode: () => /^climate\./.test(v.control_entity || ''),
+    energy_source: () => !!(v.power_entity || v.energy_entity),
+    running_threshold_w: () => !!v.power_entity,
+    protected: () => battery,
+  };
+  if (has.has('surplus_only')) Object.assign(rules, {
+    comfort_temperature: () => !sun, comfort_entity: () => !sun,
+    cheap_share_pct: () => levels, boost_offset: () => levels, expensive_share_pct: () => levels,
+    eco_offset: () => levels && Number(v.expensive_share_pct) > 0,
+    use_solar_surplus: () => !sun,
+    surplus_temperature: () => uses && !(thermal && daily),
+    surplus_threshold_w: () => uses, surplus_delay_s: () => uses, battery_bridge_w: () => uses && battery,
+    daily_hours: () => !sun && sw, ready_by_time: () => daily,
+    hysteresis: () => sw && !(thermal && daily), min_on_min: () => sw, min_off_min: () => sw,
+    setpoint_interval_min: () => !sw && !sun,
+  });
+  if (has.has('actuator')) Object.assign(rules, {
+    start_entity: () => v.actuator !== 'none',
+    ready_states: () => !!v.ready_entity, running_states: () => !!v.state_entity,
+    switch_off_after_run: () => v.actuator === 'switch',
+  });
+  const on = g => (errors && errors[g.name]) || !rules[g.name] || rules[g.name]();
+  return (schema || []).map(f => f.type === 'expandable' ? { ...f, schema: (f.schema || []).filter(on) } : f)
+    .filter(f => f.type === 'expandable' ? f.schema.length : on(f));
 }
 
 class HomeEMSSettings extends HTMLElement {
@@ -477,13 +516,19 @@ class HomeEMSSettings extends HTMLElement {
     }
   }
   _makeForm(f) {
-    if (this._form && this._form._flow === f) { this._form.data = f.data; this._form.error = f.errors; return this._form; }
+    if (this._form && this._form._flow === f) { this._form.data = f.data; this._form.error = f.errors; this._form._fit(); return this._form; }
     const form = document.createElement('ha-form');
     const p = this._prefix(f), secs = sectionsOf(f.schema);
     const errBase = f.kind === 'options' ? 'options.error' : `config_subentries.${f.type}.error`;
     form._flow = f;
     form.hass = this._hass;
-    form.schema = f.schema;
+    const names = s => JSON.stringify(s.map(x => [x.name, (x.schema || []).map(y => y.name)]));
+    const fit = () => { // only when the fields change: a new schema draws the form again
+      const s = f.type === 'appliance' ? shown(f.schema, f.data, f.errors, this._subs.some(x => x.subentry_type === 'battery')) : f.schema, k = names(s);
+      if (k !== form._shown) { form._shown = k; form.schema = s; }
+    };
+    form._fit = fit;
+    fit();
     form.data = f.data;
     form.error = f.errors;
     form.disabled = false;
@@ -502,6 +547,7 @@ class HomeEMSSettings extends HTMLElement {
     form.addEventListener('value-changed', ev => {
       f.data = ev.detail.value;
       form.data = f.data;
+      fit();
       const reset = this.shadowRoot.querySelector('[data-act=reset]');
       if (reset) reset.disabled = !this.dirty;
     });
@@ -589,5 +635,5 @@ const CSS = `
 `;
 
 if (!customElements.get('homeems-settings')) customElements.define('homeems-settings', HomeEMSSettings);
-window.__homeemsSettings = { initialData, sectionsOf };
+window.__homeemsSettings = { initialData, sectionsOf, shown };
 })();

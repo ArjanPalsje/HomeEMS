@@ -1648,7 +1648,14 @@ async def test_battery_charges_first_the_car_gets_the_rest(hass: HomeAssistant, 
     await hass.async_block_till_done()
     ch.mode = "fast"  # the car first, as asked
     assert rt._free_for_charger(now, ch, phase_i) == room
+    # the plan found that the car misses its goal otherwise: first too, but only while it charges to a goal
+    ch.mode = "smart"
+    assert rt._free_for_charger(now, ch, phase_i) < room
+    rt.plan.car_first = {ch.subentry_id}
+    assert rt._free_for_charger(now, ch, phase_i) == room
     ch.mode = "normal"
+    assert rt._free_for_charger(now, ch, phase_i) < room
+    rt.plan.car_first = set()
     rt.conf["battery_first"] = False
     assert rt._free_for_charger(now, ch, phase_i) == room
     # with an order set, the battery above every car is the battery first; a car above it goes first

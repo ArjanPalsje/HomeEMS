@@ -68,7 +68,7 @@ from .const import (
     CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
-    CONF_EV_SOLAR_PRIORITY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
+    CONF_EV_SOLAR_PRIORITY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_BRIDGE_W, CONF_EXPORT_COST, CONF_NET_METERING_END, CONF_EXPORT_LIMIT_W, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A,
     CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER, CONF_GRID_MAX_AGE_S, CONF_GRID_POWER,
     CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_HORIZON_H, CONF_HOUSE_ENTITY, CONF_HOUSE_EXCLUDE_PLANNED,
     CONF_HOUSE_SOURCE, CONF_LEARN, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A, CONF_MEASURE_DELAY_S,
@@ -3565,7 +3565,8 @@ class HomeEMSRuntime:
         the charger's phase. The charger goes down first, then the battery takes the room. Not in fast mode: then the
         car comes first, as asked."""
         bat = self.battery
-        if bat is None or not bat.want_w or self._grid_before_battery(ch.subentry_id) or ch.mode == EV_MODE_FAST:
+        if bat is None or not bat.want_w or self._grid_before_battery(ch.subentry_id) or ch.mode == EV_MODE_FAST \
+                or self._goal_before_battery(ch):
             return 0.0
         doing = max(0.0, bat.adapter.reading().power_w or 0.0)
         missing = max(0.0, bat.want_w - doing)
@@ -5181,6 +5182,7 @@ class HomeEMSRuntime:
                 protected=not self.battery_may_charge_car(ch),
                 solar_priority=self._sun_before_battery(ch.subentry_id),
                 grid_priority=self._grid_before_battery(ch.subentry_id),
+                goal=ch.mode == EV_MODE_SMART and deadline is not None,
                 v2x=ch.v2x.spec() if ch.v2x is not None else None,
             ))
         return out
@@ -6140,6 +6142,10 @@ class HomeEMSRuntime:
         order = self.grid_order()
         return key in order and (SURPLUS_BATTERY not in order or order.index(key) < order.index(SURPLUS_BATTERY))
 
+    def _goal_before_battery(self, ch: ChargerRuntime) -> bool:
+        """The plan found that this car misses its charging goal when the home battery takes the room first."""
+        return ch.mode == EV_MODE_SMART and self.plan is not None and self.plan.valid and ch.subentry_id in self.plan.car_first
+
     def battery_first(self) -> bool:
         """On a full connection the home battery's grid charging before (at least one of) the cars."""
         order = self.grid_order()
@@ -6226,7 +6232,7 @@ class HomeEMSRuntime:
                 ch.connected = ch.adapter.connected()
             cfg = PlannerConfig(
                 slot_s=_f(self.conf, CONF_SLOT_MINUTES) * 60, max_horizon_s=_f(self.conf, CONF_HORIZON_H) * 3600,
-                battery_first=self.battery_first(),
+                battery_first=self.battery_first(), car_goal_first=bool(self.conf.get(CONF_CAR_GOAL_FIRST, True)),
                 solar_free=(self.profiles.solar_value or self.conf.get(CONF_SOLAR_VALUE)) == SOLAR_SELF,
                 ahead_s=_f(self.conf, CONF_PRICE_PREDICT_H) * 3600 if getattr(self.tariff, "forecast_from", None) else 0.0,
             )

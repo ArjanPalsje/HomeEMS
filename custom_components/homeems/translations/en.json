@@ -14,7 +14,8 @@
           "export_limit_w": "Export limit",
           "negative_price_loads": "Extra use at negative prices",
           "battery_first": "Home battery first on a full connection",
-          "import_limit_w": "Stay below this grid power"
+          "import_limit_w": "Stay below this grid power",
+          "car_goal_first": "The battery waits when a car would miss its goal"
         },
         "data_description": {
           "safety_margin_a": "Kept free below the main fuse.",
@@ -24,7 +25,8 @@
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money.",
           "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first.",
           "import_limit_w": "Optional, for a tariff on your highest peak (capacity tariff). The plan, the cars, the battery's grid charging and devices HomeEMS switches stay below it; other use in the house can still go above it. Empty: only the main fuse counts.",
-          "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases."
+          "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases.",
+          "car_goal_first": "Only matters when the home battery comes before the car in the full connection order. When a car with a departure time would otherwise not reach its charging goal, it gets the room of the connection first and the home battery charges with what is left. Off: the order always applies."
         },
         "description": "Set up the connection to the grid. Devices (battery, EV chargers, appliances) are added afterwards on the integration page."
       },
@@ -204,7 +206,8 @@
       "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
       "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
       "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
-      "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
+      "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
+      "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
     }
   },
   "options": {
@@ -232,7 +235,8 @@
           "export_limit_w": "Export limit",
           "negative_price_loads": "Extra use at negative prices",
           "battery_first": "Home battery first on a full connection",
-          "import_limit_w": "Stay below this grid power"
+          "import_limit_w": "Stay below this grid power",
+          "car_goal_first": "The battery waits when a car would miss its goal"
         },
         "data_description": {
           "safety_margin_a": "Kept free below the main fuse.",
@@ -242,7 +246,8 @@
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money.",
           "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first.",
           "import_limit_w": "Optional, for a tariff on your highest peak (capacity tariff). The plan, the cars, the battery's grid charging and devices HomeEMS switches stay below it; other use in the house can still go above it. Empty: only the main fuse counts.",
-          "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases."
+          "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases.",
+          "car_goal_first": "Only matters when the home battery comes before the car in the full connection order. When a car with a departure time would otherwise not reach its charging goal, it gets the room of the connection first and the home battery charges with what is left. Off: the order always applies."
         }
       },
       "meters": {
@@ -501,7 +506,8 @@
       "control_needs_switch": "With switch control, choose something that turns on and off: a switch, a boolean, or a thermostat (not a number).",
       "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
       "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
-      "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit."
+      "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
+      "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
     }
   },
   "config_subentries": {
@@ -688,7 +694,8 @@
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
-        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
+        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way.",
+        "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -896,7 +903,8 @@
         "v2x_power_required": "To give power back, HomeEMS needs a power sensor, to see that it stops.",
         "v2x_options_required": "Fill in the options for charging and discharging.",
         "phase_needs_three": "Switching phases needs a charger with 2 or 3 phases.",
-        "phase_options_required": "Fill in the options for 1 phase and for all phases."
+        "phase_options_required": "Fill in the options for 1 phase and for all phases.",
+        "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1318,7 +1326,8 @@
         "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
-        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way."
+        "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way.",
+        "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
       },
       "abort": {
         "reconfigure_successful": "Saved."

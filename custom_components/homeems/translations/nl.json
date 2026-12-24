@@ -14,7 +14,8 @@
           "export_limit_w": "Terugleverlimiet",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen",
           "battery_first": "Thuisbatterij eerst bij een volle aansluiting",
-          "import_limit_w": "Onder dit netvermogen blijven"
+          "import_limit_w": "Onder dit netvermogen blijven",
+          "car_goal_first": "Accu wacht als een auto zijn laaddoel niet haalt"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
@@ -24,7 +25,8 @@
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
           "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor.",
           "import_limit_w": "Optioneel, voor een tarief op je hoogste piek (capaciteitstarief). De planning, de auto's, het laden van de accu van het net en apparaten die HomeEMS schakelt blijven eronder; ander verbruik in huis kan er nog boven komen. Leeg: alleen de hoofdzekering telt.",
-          "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen."
+          "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen.",
+          "car_goal_first": "Alleen van belang als de thuisaccu in de volgorde van de volle aansluiting vóór de auto staat. Haalt een auto met een vertrektijd zijn laaddoel anders niet, dan krijgt die eerst de ruimte van de aansluiting en laadt de thuisaccu met wat overblijft. Uit: de volgorde geldt altijd."
         },
         "description": "Stel de netaansluiting in. Apparaten (accu, laadpalen, apparaten) voeg je daarna toe op de integratiepagina."
       },
@@ -204,7 +206,8 @@
       "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
       "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
       "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
-      "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
+      "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
+      "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
     }
   },
   "options": {
@@ -232,7 +235,8 @@
           "export_limit_w": "Terugleverlimiet",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen",
           "battery_first": "Thuisbatterij eerst bij een volle aansluiting",
-          "import_limit_w": "Onder dit netvermogen blijven"
+          "import_limit_w": "Onder dit netvermogen blijven",
+          "car_goal_first": "Accu wacht als een auto zijn laaddoel niet haalt"
         },
         "data_description": {
           "safety_margin_a": "Wordt vrijgehouden onder de hoofdzekering.",
@@ -242,7 +246,8 @@
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
           "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor.",
           "import_limit_w": "Optioneel, voor een tarief op je hoogste piek (capaciteitstarief). De planning, de auto's, het laden van de accu van het net en apparaten die HomeEMS schakelt blijven eronder; ander verbruik in huis kan er nog boven komen. Leeg: alleen de hoofdzekering telt.",
-          "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen."
+          "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen.",
+          "car_goal_first": "Alleen van belang als de thuisaccu in de volgorde van de volle aansluiting vóór de auto staat. Haalt een auto met een vertrektijd zijn laaddoel anders niet, dan krijgt die eerst de ruimte van de aansluiting en laadt de thuisaccu met wat overblijft. Uit: de volgorde geldt altijd."
         }
       },
       "meters": {
@@ -501,7 +506,8 @@
       "control_needs_switch": "Kies bij sturing via een schakelaar iets dat aan en uit kan: een schakelaar, een boolean of een thermostaat (geen getal).",
       "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
       "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
-      "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen."
+      "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
+      "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
     }
   },
   "config_subentries": {
@@ -688,7 +694,8 @@
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
-        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
+        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier.",
+        "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -896,7 +903,8 @@
         "v2x_power_required": "Voor terugleveren heeft HomeEMS een vermogenssensor nodig, om te zien dat het stopt.",
         "v2x_options_required": "Vul de keuzes voor laden en ontladen in.",
         "phase_needs_three": "Voor het wisselen van fasen is een laadpaal met 2 of 3 fasen nodig.",
-        "phase_options_required": "Vul de waarden voor 1 fase en voor alle fasen in."
+        "phase_options_required": "Vul de waarden voor 1 fase en voor alle fasen in.",
+        "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1318,7 +1326,8 @@
         "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
-        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier."
+        "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier.",
+        "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."

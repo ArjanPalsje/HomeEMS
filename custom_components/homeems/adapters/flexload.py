@@ -158,6 +158,22 @@ class FlexLoadAdapter:
         await call_service(
             self.hass, domain, "set_temperature", {"entity_id": self.entity, "temperature": value}, blocking=True)
 
+    def hvac_state(self) -> str | None:
+        """The mode of a climate or water heater entity ("off", "heat", ...); None: not one, or not available."""
+        if not self.entity or domain_of(self.entity) not in THERMO_DOMAINS or not self.available():
+            return None
+        return self.hass.states.get(self.entity).state
+
+    async def async_set_mode(self, mode: str) -> None:
+        """The mode the device was found in."""
+        if mode == "off":
+            await self.async_switch(False)
+        elif domain_of(self.entity) == "climate":
+            await call_service(self.hass, "climate", "set_hvac_mode", {"entity_id": self.entity, "hvac_mode": mode}, blocking=True)
+        else:
+            await call_service(self.hass, "water_heater", "set_operation_mode",
+                               {"entity_id": self.entity, "operation_mode": mode}, blocking=True)
+
     async def async_switch(self, on: bool) -> None:
         if not self.entity:
             return

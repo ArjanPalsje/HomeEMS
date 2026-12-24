@@ -111,3 +111,8 @@ test('days start in the time zone of Home Assistant, also around a clock change'
   assert.equal(f.local(Date.UTC(2026, 11, 24, 8, 15)), '2026-12-24T09:15');
   assert.equal(f.hour(Date.UTC(2026, 11, 24, 23)), '00');
 });
+
+test('a device only on surplus: every level and reason has its text in both languages', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../custom_components/homeems/frontend/homeems-cards.js'), 'utf8');
+  for (const k of ['l_free', 'l_surplus', 'lr_other_mode', 'lr_min_on_time']) assert.equal(src.split(k + ': ').length - 1, 2, k);
+});

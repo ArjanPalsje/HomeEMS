@@ -520,6 +520,9 @@ CONF_ECO_OFFSET = "eco_offset"
 CONF_CHEAP_PCT = "cheap_share_pct"
 CONF_EXPENSIVE_PCT = "expensive_share_pct"
 CONF_USE_SURPLUS = "use_solar_surplus"
+# HomeEMS takes the device only while there is solar surplus and then puts it back as it was; the rest of the time it
+# leaves it alone (no cheap hours, no daily running time)
+CONF_SUN_ONLY = "surplus_only"
 CONF_SURPLUS_TEMP = "surplus_temperature"  # the setpoint while there is solar surplus (empty: comfort + boost)
 CONF_SURPLUS_W = "surplus_threshold_w"
 CONF_SURPLUS_DELAY_S = "surplus_delay_s"
@@ -716,6 +719,7 @@ DEFAULTS: dict[str, object] = {
     CONF_CHEAP_PCT: 25.0,
     CONF_EXPENSIVE_PCT: 25.0,
     CONF_USE_SURPLUS: True,
+    CONF_SUN_ONLY: False,
     CONF_SURPLUS_DELAY_S: 120.0,
     CONF_READY_BY: "07:00:00",
     CONF_SETPOINT_INTERVAL_MIN: 15.0,

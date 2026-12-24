@@ -205,6 +205,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
     for fl in rt.loads.values():
         loads.append({
             "id": fl.subentry_id, "name": fl.name, "kind": fl.kind, "level": fl.level, "reason": fl.reason,
+            "sun_only": fl.sun_only, "held": fl.held is not None,
             "setback": fl.setback or None, "thermal": fl.thermal, "daily": fl.daily, "switch": fl.adapter.is_switch,
             "target": _r(fl.target, 1), "temperature": _r(fl.adapter.temperature(), 1), "comfort": _r(fl.comfort_now(), 1),
             "enabled": fl.enabled, "on": fl.adapter.is_on(), "power_w": _r(fl.adapter.power_w()),

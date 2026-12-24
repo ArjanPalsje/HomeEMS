@@ -48,7 +48,7 @@ from .adapters.sources import (
 )
 from .const import (
     KIND_COOLING, CONF_CURRENT_ENTITY, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
-    CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, CONF_SURPLUS_TEMP,
+    CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, CONF_SUN_ONLY, CONF_SURPLUS_TEMP,
     CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH,
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE,
@@ -104,7 +104,7 @@ from .core.battery_plan import BatterySpec
 from .core.sensor_check import BatterySignCheck, ChargerCheck, GridResponseCheck, SetpointCheck
 from .core.consumption import LEARN_HISTORY_DAYS, ConsumptionForecast, ConsumptionSettings, reserve_quantile
 from .core.flexload import (
-    LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
+    LEVEL_BOOST, LEVEL_FREE, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, THERMAL_KINDS, FlexSpec, SwitchInputs,
     SwitchState, ThermalSettings, switch_decision, target_temperature,
 )
 from .ev_notify import EvNotifier
@@ -119,6 +119,7 @@ from .core.grid import GridConnection
 from .core.autoconf import HouseMeterJudge, LagLearner, config_signature
 from . import ownership
 from .profiles import ProfileManager
+from .sun_only import SunOnly
 from .v2x import ChargerV2X, v2x_on
 from .core.phases import FULL, KEEP, POWER, SUN, PhaseSwitcher
 from .core.price_forecast import PriceForecaster
@@ -629,6 +630,16 @@ class FlexRuntime:
     setback: float = 0.0  # a profile: this many degrees less heating, or less cooling
     bridge: BatteryBridge = field(default_factory=BatteryBridge)  # running on surplus with the battery's help
     on_t: float | None = None  # when HomeEMS switched it on (pending in the budget until its power shows)
+    held: dict | None = None  # only on surplus: taken now, with how it was found (see sun_only.py)
+    sun_skip: bool = False  # changed by hand while taken: left alone until this surplus is over
+
+    @property
+    def sun_only(self) -> bool:
+        return bool(self.conf.get(CONF_SUN_ONLY))
+
+    @property
+    def uses_sun(self) -> bool:
+        return self.sun_only or bool(self.conf.get(CONF_USE_SURPLUS))
 
     @property
     def thermal(self) -> bool:
@@ -636,7 +647,7 @@ class FlexRuntime:
 
     @property
     def daily(self) -> bool:
-        return self.daily_hours > 0 and not (self.thermal and not self.adapter.is_switch)
+        return self.daily_hours > 0 and not self.sun_only and not (self.thermal and not self.adapter.is_switch)
 
     def comfort_now(self) -> float | None:
         """The comfort temperature as set, without what a profile takes off."""
@@ -792,6 +803,7 @@ class HomeEMSRuntime:
         self.vehicles: dict[str, VehicleRuntime] = {}
         self.appliances: dict[str, ApplianceRuntime] = {}
         self.loads: dict[str, FlexRuntime] = {}
+        self.sun_only = SunOnly(self)
         self.monitors: dict[str, MonitorRuntime] = {}
         self._build_devices()
         self.profiles = ProfileManager(self, entry.subentries)
@@ -1094,7 +1106,7 @@ class HomeEMSRuntime:
         rt = FlexRuntime(sub.subentry_id, sub.title, conf, FlexLoadAdapter(self.hass, conf), kind)
         rt.comfort = float(conf[CONF_COMFORT_TEMP]) if conf.get(CONF_COMFORT_TEMP) is not None else None
         rt.daily_hours = float(conf.get(CONF_DAILY_HOURS) or 0)
-        rt.level = LEVEL_NORMAL if rt.thermal and not rt.daily else LEVEL_OFF
+        rt.level = LEVEL_FREE if rt.sun_only else LEVEL_NORMAL if rt.thermal and not rt.daily else LEVEL_OFF
         return rt
 
     # ------------------------------------------------------------- lifecycle
@@ -4014,7 +4026,7 @@ class HomeEMSRuntime:
 
     def _surplus_state(self, now: float, load: FlexRuntime, grid_w: float) -> bool:
         """Live solar surplus (export plus what this load already uses), with a start/stop delay."""
-        if not load.conf.get(CONF_USE_SURPLUS):
+        if not load.uses_sun:
             load.surplus_active = False
             return False
         threshold = float(load.conf.get(CONF_SURPLUS_W) or load.conf.get(CONF_RATED_POWER_W) or 0)
@@ -4048,7 +4060,7 @@ class HomeEMSRuntime:
         default = [c.subentry_id for c in self.chargers.values() if c.conf.get(CONF_EV_SOLAR_PRIORITY)]
         default += [SURPLUS_BATTERY] if self.battery is not None else []
         default += [c.subentry_id for c in self.chargers.values() if not c.conf.get(CONF_EV_SOLAR_PRIORITY)]
-        default += [x.subentry_id for x in self.loads.values() if x.conf.get(CONF_USE_SURPLUS)]
+        default += [x.subentry_id for x in self.loads.values() if x.uses_sun]
         saved = [k for k in self.conf.get(CONF_SURPLUS_ORDER) or [] if k in default]
         out = list(dict.fromkeys(saved))
         for i, key in enumerate(default):
@@ -4075,7 +4087,7 @@ class HomeEMSRuntime:
                 pool += max(0.0, ch.adapter.power_w() or 0.0)
                 counted.add(ch.subentry_id)
         for load in self.loads.values():
-            if load.conf.get(CONF_USE_SURPLUS) and load.surplus_active and load.adapter.is_on() \
+            if load.uses_sun and load.surplus_active and load.adapter.is_on() \
                     and self._load_takes_sun(load):
                 pool += load.adapter.power_w() or self.load_power(load)
                 counted.add(load.subentry_id)
@@ -4198,6 +4210,9 @@ class HomeEMSRuntime:
         load.power.observe(pw if on and pw and pw > 30 else None, 1.0, dt, settle_s=120)
         level = load.planned_level(now)
         sun = self._surplus_state(now, load, grid_w)
+        if load.sun_only or load.held is not None:
+            await self.sun_only.control(now, load, sun)
+            return
         if load.thermal and not load.daily and sun and load.conf.get(CONF_SURPLUS_TEMP) is not None and level != LEVEL_ON:
             level = LEVEL_SURPLUS  # its own setpoint on the surplus, also over a boost planned for a cheap price
         elif (sun or self._negative_for(load, grid_w)) and level not in RUN_LEVELS:
@@ -4284,6 +4299,8 @@ class HomeEMSRuntime:
         """Hand the thermostats back when HomeEMS stops controlling: only those HomeEMS changed, to the setpoint
         they had before (else comfort), and not one that was changed by hand since HomeEMS wrote it."""
         for load in self.loads.values():
+            if load.held is not None:
+                await self.sun_only.release(load)
             if load.adapter.is_switch or load.restored:
                 continue
             await self._give_back(load)
@@ -4299,7 +4316,10 @@ class HomeEMSRuntime:
                 return  # tried again when it is back
             back = load.before_target if load.before_target is not None else target_temperature(LEVEL_NORMAL, settings)
             try:
-                await load.adapter.async_set_temperature(back, settings.min_temp, settings.max_temp)
+                if load.before_target is not None:
+                    await load.adapter.async_set_temperature(back)  # as found, also outside the limits set here
+                else:
+                    await load.adapter.async_set_temperature(back, settings.min_temp, settings.max_temp)
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Could not restore the setpoint of %s", load.name)
                 return
@@ -6038,6 +6058,19 @@ class HomeEMSRuntime:
         self._schedule_save()
         self._notify()
 
+    @staticmethod
+    def _load_satisfied(load: FlexRuntime) -> bool:
+        """Already well beyond the furthest temperature HomeEMS would set (a room of 16 °C with 6 °C to reach): the
+        plan expects no power for it."""
+        settings = load.settings()
+        if settings is None or load.daily:
+            return False
+        temp = load.adapter.temperature()
+        if temp is None:
+            return False
+        goals = [target_temperature(lv, settings) for lv in (LEVEL_BOOST, LEVEL_SURPLUS)]
+        return temp < min(goals) - 2 if load.kind == KIND_COOLING else temp > max(goals) + 2
+
     def _flex_inputs(self, now: float) -> list[FlexInput]:
         out = []
         for load in self.loads.values():
@@ -6045,9 +6078,9 @@ class HomeEMSRuntime:
                 continue
             self._load_period(now, load)
             c = load.conf
-            surplus = float(c.get(CONF_SURPLUS_W) or c.get(CONF_RATED_POWER_W) or 0) if c.get(CONF_USE_SURPLUS) else None
+            surplus = float(c.get(CONF_SURPLUS_W) or c.get(CONF_RATED_POWER_W) or 0) if load.uses_sun else None
             out.append(FlexInput(load.subentry_id, FlexSpec(
-                kind=load.kind, power_w=self.load_power(load), cheap_pct=_f(c, CONF_CHEAP_PCT),
+                kind=load.kind, power_w=0.0 if self._load_satisfied(load) else self.load_power(load), sun_only=load.sun_only, cheap_pct=_f(c, CONF_CHEAP_PCT),
                 expensive_pct=_f(c, CONF_EXPENSIVE_PCT), surplus_w=surplus,
                 daily_s=load.daily_hours * 3600 if load.daily else 0.0, ready_by=load.period_end,
                 done_today_s=load.run_today_s, min_block_s=_f(c, CONF_MIN_ON_MIN) * 60,
@@ -6504,6 +6537,7 @@ class HomeEMSRuntime:
             if fl.get("period_end") and fl["period_end"] > time.time():
                 load.period_end, load.run_today_s = fl["period_end"], float(fl.get("run_today_s", 0.0))
             load.restored = bool(fl.get("restored", True))
+            load.held = fl.get("held") if isinstance(fl.get("held"), dict) else None
             load.before_target = fl.get("before_target")
         self.profiles.restore(data.get("profile"))
 
@@ -6590,7 +6624,7 @@ class HomeEMSRuntime:
             "loads": {
                 sid: {"form": fl.form, "comfort": fl.comfort, "daily_hours": fl.daily_hours, "enabled": fl.enabled,
                       "period_end": fl.period_end, "run_today_s": round(fl.run_today_s), "restored": fl.restored,
-                      "before_target": fl.before_target}
+                      "before_target": fl.before_target, "held": fl.held}
                 for sid, fl in self.loads.items()
             },
         }

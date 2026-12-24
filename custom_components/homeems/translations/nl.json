@@ -1026,6 +1026,7 @@
                 "expensive_share_pct": "Zuinig in de duurste",
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_only": "Alleen bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "surplus_temperature": "Setpoint bij zonne-overschot"
@@ -1034,6 +1035,7 @@
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
@@ -1105,6 +1107,7 @@
                 "expensive_share_pct": "Zuinig in de duurste",
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_only": "Alleen bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "surplus_temperature": "Setpoint bij zonne-overschot"
@@ -1113,6 +1116,7 @@
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
@@ -1184,6 +1188,7 @@
                 "expensive_share_pct": "Zuinig in de duurste",
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_only": "Alleen bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "daily_hours": "Draaitijd per dag",
@@ -1194,6 +1199,7 @@
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon.",
@@ -1249,11 +1255,13 @@
               "name": "Zon",
               "data": {
                 "use_solar_surplus": "Zonne-overschot gebruiken",
+                "surplus_only": "Alleen bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot"
               },
               "data_description": {
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
+                "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit."
               }
@@ -1941,7 +1949,8 @@
           "eco": "Zuinig (duur)",
           "on": "Aan (gepland)",
           "off": "Uit",
-          "surplus": "Aan (zonne-overschot)"
+          "surplus": "Aan (zonne-overschot)",
+          "free": "Eigen instelling (wacht op zon)"
         }
       },
       "load_target_temperature": {

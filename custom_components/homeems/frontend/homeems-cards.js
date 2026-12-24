@@ -126,7 +126,7 @@ const I18N = {
     l_cooling_normal: 'At the comfort temperature.',
     l_hot_water_boost: 'Heating the water further: power is cheap or the sun shines.', l_hot_water_eco: 'Saving: power is expensive now.',
     l_hot_water_normal: 'At the normal temperature.',
-    l_on: 'Running: a planned cheap moment.', l_surplus: 'Running on solar surplus.', l_off: 'Off until the next planned moment.',
+    l_on: 'Running: a planned cheap moment.', l_surplus: 'Running on solar surplus.', l_free: 'Left alone: only used when there is solar surplus.', lr_other_mode: 'In use in another mode: left alone.', l_off: 'Off until the next planned moment.',
     lr_min_on_time: 'Stays on for its minimum on time.', lr_min_off_time: 'Stays off for its minimum off time.',
     lr_below_min: 'On: below the lower limit.', lr_above_max: 'Off: above the upper limit.',
     lr_waiting_interval: 'Waiting a moment before changing the setting again.', lr_hvac_mode_unsupported: 'Not switched on: the device has not got the chosen mode (see its settings).', lr_no_comfort_temperature: 'No comfort temperature set.',
@@ -253,7 +253,7 @@ const I18N = {
     l_cooling_normal: 'Op comforttemperatuur.',
     l_hot_water_boost: 'Water verder opwarmen: stroom is goedkoop of de zon schijnt.', l_hot_water_eco: 'Zuinig: stroom is nu duur.',
     l_hot_water_normal: 'Op normale temperatuur.',
-    l_on: 'Draait: een gepland goedkoop moment.', l_surplus: 'Draait op zonne-overschot.', l_off: 'Uit tot het volgende geplande moment.',
+    l_on: 'Draait: een gepland goedkoop moment.', l_surplus: 'Draait op zonne-overschot.', l_free: 'Met rust gelaten: alleen bij zonne-overschot in gebruik.', lr_other_mode: 'In gebruik in een andere stand: met rust gelaten.', l_off: 'Uit tot het volgende geplande moment.',
     lr_min_on_time: 'Blijft aan voor de minimale aan-tijd.', lr_min_off_time: 'Blijft uit voor de minimale uit-tijd.',
     lr_below_min: 'Aan: onder de ondergrens.', lr_above_max: 'Uit: boven de bovengrens.',
     lr_waiting_interval: 'Wacht even voordat de instelling weer verandert.', lr_hvac_mode_unsupported: 'Niet aangezet: het apparaat heeft de gekozen modus niet (zie zijn instellingen).', lr_no_comfort_temperature: 'Geen comforttemperatuur ingesteld.',
@@ -898,7 +898,8 @@ class Fmt {
     if (l.bridge === 'bridging') return this.s('l_bridging', { w: this.watt(l.bridge_w) });
     if (l.bridge === 'recharging') return this.s('l_bridge_wait');
     if (l.reason && this.t['lr_' + l.reason]) return this.s('lr_' + l.reason);
-    if (l.thermal && !l.daily) return this.s('l_' + l.kind + '_' + (['boost', 'eco'].includes(l.level) ? l.level : 'normal'));
+    if (l.level === 'free') return this.s('l_free');
+    if (l.thermal && !l.daily && !l.sun_only) return this.s('l_' + l.kind + '_' + (['boost', 'eco'].includes(l.level) ? l.level : 'normal'));
     return this.s(l.level === 'on' ? 'l_on' : l.level === 'surplus' ? 'l_surplus' : 'l_off');
   }
 }

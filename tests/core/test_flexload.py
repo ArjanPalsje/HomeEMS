@@ -151,3 +151,17 @@ def test_the_maximum_holds_after_rounding():
     assert target_temperature(LEVEL_ECO, low) == 36.0
     heat = ThermalSettings(KIND_HEATING, 21.0, boost_offset=1.0, max_temp=21.7)
     assert target_temperature(LEVEL_BOOST, heat) == 21.5
+
+
+def test_only_on_surplus_plans_nothing_else():
+    """Cheap hours, a negative price and daily hours do not count; only the slots with enough surplus."""
+    from core.flexload import FlexSpec, plan_flex
+    from core.timeline import Slot
+
+    slots = [Slot(k * 900.0, (k + 1) * 900.0, import_price=p, export_price=0.05, solar_w=sun, load_w=300)
+             for k, (p, sun) in enumerate([(-0.1, 0), (0.1, 0), (0.3, 900), (0.3, 2000), (0.3, 2000)])]
+    for kind, w in (("switched", 1000.0), ("heating", 500.0)):
+        plan = plan_flex(slots, FlexSpec(kind=kind, power_w=1000, surplus_w=1000, daily_s=3600, ready_by=4500,
+                                         run_negative=True, sun_only=True), 0.0)
+        assert plan.levels == ["free", "free", "free", "surplus", "surplus"]
+        assert plan.power_w == [0, 0, 0, w, w] and plan.shortfall_s == 0

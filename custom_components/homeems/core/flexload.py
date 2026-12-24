@@ -43,7 +43,8 @@ LEVEL_ECO = "eco"
 LEVEL_ON = "on"
 LEVEL_OFF = "off"
 LEVEL_SURPLUS = "surplus"
-LEVELS = [LEVEL_BOOST, LEVEL_NORMAL, LEVEL_ECO, LEVEL_ON, LEVEL_OFF, LEVEL_SURPLUS]
+LEVEL_FREE = "free"  # left alone: only taken on solar surplus, and there is none now
+LEVELS = [LEVEL_BOOST, LEVEL_NORMAL, LEVEL_ECO, LEVEL_ON, LEVEL_OFF, LEVEL_SURPLUS, LEVEL_FREE]
 RUN_LEVELS = (LEVEL_BOOST, LEVEL_ON, LEVEL_SURPLUS)
 
 
@@ -60,6 +61,7 @@ class FlexSpec:
     min_block_s: float = 0.0  # minimum run length (planning blocks, switch control)
     boost_duty: float = 0.5  # share of the power expected during boost (thermal planning estimate)
     window_s: float = 24 * 3600.0  # thermal: rank prices within this window from now
+    sun_only: bool = False  # only on solar surplus; the rest of the time the device is left alone
     run_negative: bool = False  # boost / run extra whenever running it would earn money (a price below zero)
 
 
@@ -155,6 +157,12 @@ def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: f
     """Levels and expected extra power per slot for one flexible load."""
     plan = FlexPlan()
     if not slots:
+        return plan
+    if spec.sun_only:
+        plan.levels = [LEVEL_SURPLUS if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w > 0 else LEVEL_FREE
+                       for s in slots]
+        w = spec.power_w * (spec.boost_duty if spec.kind in THERMAL_KINDS else 1.0)
+        plan.power_w = [w if lv == LEVEL_SURPLUS else 0.0 for lv in plan.levels]
         return plan
     if spec.kind in THERMAL_KINDS and spec.daily_s <= 0:
         plan.levels = thermal_levels(slots, spec, now)

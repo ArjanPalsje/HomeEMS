@@ -1026,6 +1026,7 @@
                 "expensive_share_pct": "Save in the most expensive",
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
+                "surplus_only": "Only on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "surplus_temperature": "Setpoint on solar surplus"
@@ -1034,6 +1035,7 @@
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
@@ -1105,6 +1107,7 @@
                 "expensive_share_pct": "Save in the most expensive",
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
+                "surplus_only": "Only on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "surplus_temperature": "Setpoint on solar surplus"
@@ -1113,6 +1116,7 @@
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
@@ -1184,6 +1188,7 @@
                 "expensive_share_pct": "Save in the most expensive",
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
+                "surplus_only": "Only on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "daily_hours": "Running time per day",
@@ -1194,6 +1199,7 @@
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.",
@@ -1249,11 +1255,13 @@
               "name": "Solar",
               "data": {
                 "use_solar_surplus": "Use solar surplus",
+                "surplus_only": "Only on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to"
               },
               "data_description": {
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
+                "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off."
               }
@@ -1941,7 +1949,8 @@
           "eco": "Saving (expensive)",
           "on": "On (planned)",
           "off": "Off",
-          "surplus": "On (solar surplus)"
+          "surplus": "On (solar surplus)",
+          "free": "Own setting (waiting for the sun)"
         }
       },
       "load_target_temperature": {

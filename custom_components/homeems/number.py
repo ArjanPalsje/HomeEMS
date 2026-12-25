@@ -11,7 +11,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import LOAD_MODELS, CONF_MAX_A, CONF_COMFORT_ENTITY, CONF_EV_SOC_ENTITY, CONF_MAX_TEMP, CONF_MIN_TEMP
-from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
 
@@ -122,27 +121,24 @@ class BatteryTradeNumber(HomeEMSEntity, NumberEntity):
 
 
 class BatteryTestStepNumber(HomeEMSEntity, NumberEntity):
-    """How much state of charge each part of a battery test charges or discharges: one setting per test."""
+    """How much state of charge each part of the round-trip test charges or discharges."""
 
     _attr_mode = NumberMode.BOX
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_native_min_value, _attr_native_max_value, _attr_native_step = 2, 20, 1
 
-    def __init__(self, rt: HomeEMSRuntime, key: str = "battery_test_step", kind: str = KIND_ROUNDTRIP) -> None:
+    def __init__(self, rt: HomeEMSRuntime) -> None:
         b = rt.battery
-        super().__init__(rt, key, b.subentry_id, b.name, "Battery")
+        super().__init__(rt, "battery_test_step", b.subentry_id, b.name, "Battery")
         self._attr_entity_category = EntityCategory.CONFIG
-        self._kind = kind
 
     @property
     def native_value(self) -> float | None:
         b = self.runtime.battery
-        if b is None:
-            return None
-        return b.curve_pct if self._kind == KIND_CURVE else b.test_pct
+        return b.test_pct if b is not None else None
 
     async def async_set_native_value(self, value: float) -> None:
-        self.runtime.set_test_pct(value, self._kind)
+        self.runtime.set_test_pct(value)
 
 
 def _remove_replaced(hass: HomeAssistant, entry: ConfigEntry, rt: HomeEMSRuntime) -> None:
@@ -171,7 +167,8 @@ def _remove_unset(hass: HomeAssistant, entry: ConfigEntry, rt: HomeEMSRuntime) -
         if any(v.charger_id == sid for v in rt.vehicles.values()):
             keep.add((sid, "ev_car"))
     keep |= {(m.subentry_id, "battery_used") for m in (rt.fleet.members if rt.fleet is not None else ())}
-    mine = {"profile", "ev_v2x", "ev_given_power", "ev_given_energy", "ev_phase_auto", "ev_car", "battery_used"}
+    mine = {"profile", "ev_v2x", "ev_given_power", "ev_given_energy", "ev_phase_auto", "ev_car", "battery_used",
+            "battery_curve_test", "battery_curve_test_step"}  # the last two: a test that no longer exists
     reg = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
         if ent.translation_key in mine and (ent.config_subentry_id, ent.translation_key) not in keep:
@@ -185,7 +182,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     if rt.battery is not None:
         async_add_entities([BatteryTradeNumber(rt, "battery_trade_margin", "trade_margin"),
                             BatteryTradeNumber(rt, "battery_trade_reserve", "trade_reserve"),
-                            BatteryTestStepNumber(rt), BatteryTestStepNumber(rt, "battery_curve_test_step", KIND_CURVE)],
+                            BatteryTestStepNumber(rt)],
                            config_subentry_id=rt.battery.subentry_id)
     for sid, c in rt.chargers.items():
         entities = [

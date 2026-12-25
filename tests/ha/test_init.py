@@ -440,7 +440,7 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
     assert bat.decision.reason == "efficiency_test" and bat.setpoint_w == 100  # charging first, at the lowest power
     assert [float(c.data["value"]) for c in writes if c.data["entity_id"] == "number.bat_setpoint"][-1] == 100
     with pytest.raises(HomeAssistantError):  # one test at a time
-        await hass.services.async_call("switch", "turn_on", {"entity_id": _entity(hass, "battery_curve_test")}, blocking=True)
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
     # paused: HomeEMS controls as usual meanwhile; resumed with the button
     await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_test_pause")}, blocking=True)
     assert bat.test.state == "paused" and hass.states.get(switch).state == "on"
@@ -692,29 +692,21 @@ async def test_battery_efficiency_modes_and_learning(hass: HomeAssistant, entry:
     assert seen == [350, 2000] and abs(interp_curve(curve, 350) - 0.80) < 1e-6
     cc, dc = rt.battery_eff_curves()
     assert cc == dc and abs(interp_curve(cc, 350) - 0.80 ** 0.5) < 1e-6
-    # the charge and discharge test: each with its own curve
-    bat.test_results["curve"] = {"at": 2, "kind": "curve", "points": [[350, 0.81], [2000, 0.85]],
-                                 "curves": {"charge": [[350, 0.95], [2000, 0.93]], "discharge": [[350, 0.85], [2000, 0.91]], "ref_w": 800}}
-    rt.set_efficiency_mode("curve")
-    cc, dc = rt.battery_eff_curves()
-    assert interp_curve(cc, 350) == 0.95 and interp_curve(dc, 2000) == 0.91
     # learning from use: the runs measure a round trip of 0.76; it sets the level, the shape stays
     bat.energy.charge_runs = bat.energy.discharge_runs = 3
     bat.energy.charge_kwh_per_pct, bat.energy.discharge_kwh_per_pct = 0.1, 0.076
     curve, seen = rt.battery_rt_curve()
     assert abs(interp_curve(curve, (350 + 2000) / 2) - 0.76) < 1e-3 and interp_curve(curve, 350) < interp_curve(curve, 2000)
     cc, dc = rt.battery_eff_curves()
-    assert interp_curve(cc, 350) < 0.95
+    assert cc == dc and interp_curve(cc, 350) < 0.80 ** 0.5
     await hass.services.async_call("switch", "turn_off", {"entity_id": _entity(hass, "battery_efficiency_learning")}, blocking=True)
     curve, _ = rt.battery_rt_curve()
-    assert abs(interp_curve(curve, 350) - 0.81) < 1e-6
+    assert abs(interp_curve(curve, 350) - 0.80) < 1e-6
     info = rt.battery_efficiency_info()
-    assert info["mode"] == "curve" and info["learning"] is False and info["learned_rt"] == 0.76
+    assert info["mode"] == "roundtrip" and info["learning"] is False and info["learned_rt"] == 0.76
     # a finished test is kept and chosen; forgetting wipes it
     await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, "battery_test_step"), "value": 5}, blocking=True)
-    await hass.services.async_call("number", "set_value", {"entity_id": _entity(hass, "battery_curve_test_step"), "value": 3}, blocking=True)
-    assert bat.test_pct == 5 and bat.curve_pct == 3  # each test its own step
-    assert rt._data()["battery"]["curve_pct"] == 3
+    assert bat.test_pct == 5 and rt._data()["battery"]["test_pct"] == 5
     # a test stopped half-way does not replace a whole one
     from custom_components.homeems.core.efficiency_test import EfficiencyTest
 
@@ -730,6 +722,35 @@ async def test_battery_efficiency_modes_and_learning(hass: HomeAssistant, entry:
     bat.test.pause(5)
     await hass.services.async_call("button", "press", {"entity_id": _entity(hass, "battery_forget_efficiency")}, blocking=True)
     assert bat.test_results == {} and bat.test.state == "stopped"  # a paused test is ended too
+
+
+async def test_the_separate_charge_and_discharge_test_is_gone(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+    """Whoever used it keeps what it measured, as a round trip per power; its controls do not stay as unavailable."""
+    from unittest.mock import AsyncMock, patch
+
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    sid = next(k for k, v in entry.subentries.items() if v.subentry_type == "battery")
+    for domain, key in (("switch", "battery_curve_test"), ("number", "battery_curve_test_step")):
+        reg.async_get_or_create(domain, DOMAIN, f"old_{key}", config_entry=entry, config_subentry_id=sid, translation_key=key)
+    await _setup(hass, entry, freezer)
+    assert not [e for e in er.async_entries_for_config_entry(reg, entry.entry_id) if "curve" in (e.translation_key or "")]
+    rt = entry.runtime_data
+    old = {"at": 2, "kind": "curve", "points": [[350, 0.81], [2000, 0.85]], "matrix": [], "agreement": 0.01, "complete": True,
+           "curves": {"charge": [[350, 0.95]], "discharge": [[350, 0.85]], "ref_w": 800}}
+    data = rt._data()
+    data["battery"].update(eff_mode="curve", curve_pct=3, test_results={"curve": old}, test={"kind": "curve", "plan_steps": [[1, 100]]})
+    with patch.object(rt.store, "async_load", AsyncMock(return_value=data)):
+        await rt._restore()
+    bat = rt.battery
+    assert bat.eff_mode == "roundtrip" and bat.test is None
+    assert bat.test_results == {"roundtrip": {"at": 2, "kind": "roundtrip", "points": [[350, 0.81], [2000, 0.85]], "complete": True}}
+    own = {"at": 3, "kind": "roundtrip", "points": [[350, 0.80]]}  # a round-trip test of its own goes first
+    data["battery"]["test_results"] = {"curve": old, "roundtrip": own}
+    with patch.object(rt.store, "async_load", AsyncMock(return_value=data)):
+        await rt._restore()
+    assert bat.test_results == {"roundtrip": own}
 
 
 async def test_battery_plug_meter_counting_one_way_still_measures_both(hass: HomeAssistant, entry: MockConfigEntry,

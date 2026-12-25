@@ -133,6 +133,37 @@ def test_charge_cost_ledger():
     assert abs(led.average - 0.20) < 1e-9
 
 
+def test_the_ledger_follows_the_battery():
+    """What charging loses leaves the ledger: it never holds more than the battery, and the price stays right."""
+    led, cap, soc, lost = ChargeCostLedger(), 7.0, 0.0, 0.0
+    for price in (0.30, 0.30, 0.15, 0.15):  # days: full at this price, empty again
+        for k in range(700):
+            led.charge(0.01 / 0.9, price)
+            soc += 0.01
+            lost += led.follow(round(soc / cap * 100) / 100 * cap, cap)
+        assert abs(led.energy_kwh - cap) <= 0.03 * cap and abs(led.average - price) < 0.01
+        for k in range(700):
+            led.discharge(0.01 * 0.9)
+            soc -= 0.01
+            lost += led.follow(round(soc / cap * 100) / 100 * cap, cap)
+        assert led.energy_kwh <= 0.03 * cap
+    # booked as lost: the tenth of the charge; giving back too little finds the ledger empty with the battery
+    assert -1.5 < lost < -0.9
+    led = ChargeCostLedger(23.8, 5.2)  # grown for weeks by an older version
+    assert led.follow(3.85, 7.0) == 0.0 and abs(led.energy_kwh - 3.85) < 1e-9 and abs(led.average - 5.2 / 23.8) < 1e-9
+    led = ChargeCostLedger()
+    assert led.follow(3.5, 7.0) == 0.0 and led.average is None  # stored before HomeEMS: at what price is not known
+
+
+def test_expected_roundtrip():
+    from core.timeline import expected_roundtrip
+
+    cc, dc = [(500, 0.8), (3000, 0.95)], [(500, 0.85), (3000, 0.95)]
+    assert abs(expected_roundtrip(cc, dc, [3000, 3000, 0, 20, -3000, -3000]) - 0.95 * 0.95) < 1e-9
+    assert abs(expected_roundtrip(cc, dc, [3000, 3000] + [-500] * 8) - 0.95 * 0.85) < 1e-9
+    assert expected_roundtrip(cc, dc, [3000, 3000]) is None and expected_roundtrip(cc, dc, []) is None
+
+
 def test_trading_sells_when_house_needs_little():
     # full battery, low house load, a high export price now and nothing expensive later: sell
     prices = [0.40, 0.20, 0.20]

@@ -105,3 +105,20 @@ def interp_curve(points: Sequence[tuple[float, float]], x: float) -> float:
 
 
 Clock = Callable[[], float]
+
+
+def expected_roundtrip(charge: Sequence[tuple[float, float]], discharge: Sequence[tuple[float, float]],
+                       powers_w: Sequence[float]) -> float | None:
+    """The round trip these efficiency curves give at the powers a battery really worked at (+ charging, in steps of
+    equal length); None when it hardly charged or discharged."""
+    e_in = stored = e_out = taken = 0.0
+    for w in powers_w:
+        if w > 50:
+            e_in += w
+            stored += w * interp_curve(charge, w)
+        elif w < -50:
+            e_out -= w
+            taken -= w / max(0.01, interp_curve(discharge, -w))
+    if e_in < 4000 or e_out < 4000:  # 1 kWh each, in quarters of an hour
+        return None
+    return stored / e_in * e_out / taken

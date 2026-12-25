@@ -2012,7 +2012,6 @@
         "state": {
           "internet": "Published curve (internet)",
           "roundtrip": "Round-trip test",
-          "curve": "Charge and discharge test",
           "manual": "Own table"
         }
       },
@@ -2083,9 +2082,6 @@
       "battery_test_step": {
         "name": "Round-trip test: step"
       },
-      "battery_curve_test_step": {
-        "name": "Charge and discharge test: step"
-      },
       "ev_max_current": {
         "name": "Max charging current"
       },
@@ -2130,9 +2126,6 @@
       },
       "battery_efficiency_test": {
         "name": "Round-trip test"
-      },
-      "battery_curve_test": {
-        "name": "Charge and discharge test"
       },
       "battery_efficiency_learning": {
         "name": "Learn the efficiency from use"

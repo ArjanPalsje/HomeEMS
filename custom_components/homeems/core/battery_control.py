@@ -385,6 +385,10 @@ def _decide(i: BatteryInputs) -> BatteryDecision:
     return BatteryDecision("pi", max_charge_w=max_ch, max_discharge_w=0.0, target_w=target, reason="plan_hold")
 
 
+LEDGER_SLACK = 0.03  # share of the capacity the ledger may be off before it follows the measured energy
+LEDGER_RESTATE = 0.10  # further off than this is not a loss of the running use
+
+
 class ChargeCostLedger:
     """Average cost of the energy currently stored in the battery.
 
@@ -423,6 +427,18 @@ class ChargeCostLedger:
         if self.energy_kwh > 0:
             self.cost *= stored_kwh / self.energy_kwh
         self.energy_kwh = stored_kwh
+
+    def follow(self, stored_kwh: float, capacity_kwh: float) -> float:
+        """Bring the ledger back to the measured stored energy once they are clearly apart: what charging and
+        discharging lost leaves it here (else it would only grow). Small differences stay: a state of charge comes in
+        whole percents. Returns the change in cost that belongs to the running use; a large difference (the first time,
+        a recalibrated battery, energy that moved while HomeEMS was off) says nothing about now: 0."""
+        apart = abs(self.energy_kwh - stored_kwh)
+        if capacity_kwh <= 0 or apart <= LEDGER_SLACK * capacity_kwh or (self.energy_kwh <= 0.05 and stored_kwh > 0):
+            return 0.0  # nothing in the ledger: what the stored energy cost is not known
+        before = self.cost
+        self.sync(stored_kwh)
+        return self.cost - before if apart <= LEDGER_RESTATE * capacity_kwh else 0.0
 
     def as_dict(self) -> dict:
         return {"energy_kwh": self.energy_kwh, "cost": self.cost}

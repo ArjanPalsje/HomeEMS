@@ -6,6 +6,10 @@ what it saved, the energy per device, what net metering gave compared with
 the export price without it, and the energy at prices below zero. A month or
 a year is the sum of its days; days that were not measured simply miss.
 
+What the battery saved (``sav``) is booked as money: charging costs now, the energy earns when it is used. ``stv`` is
+what the energy left in the battery is worth more (or less) than before, at what it cost; the totals count it with
+the savings, so a day that ends with a fuller battery is not a loss. Days kept before that have ``stv`` 0.
+
 Coverage: every step also says how long it was not measured before it (``gap_s``), so a day knows how much of the
 time it tracked was really measured (``el_s`` elapsed, ``gap_s`` not measured), and how much of the measured time and
 energy had no price (``nop_s``, ``nop_imp``, ``nop_exp``). The money of such a day is a lower bound: it is flagged
@@ -18,7 +22,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 MAX_DAYS = 800  # a little over two years: this year and the whole of last year
-KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "ssav", "net", "nimp", "nearn", "nexp", "ncost",
+KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "stv", "ssav", "net", "nimp", "nearn", "nexp", "ncost",
         "neg_s", "cut_s", "el_s", "gap_s", "nop_s", "nop_imp", "nop_exp", "evkwh", "evsav", "evn")
 H = 3_600_000.0  # W·s per kWh
 HOUR_KEYS = ("imp", "exp", "sol", "bin", "bout", "use")  # kWh per hour of the day, for the history of a day
@@ -52,12 +56,12 @@ class EnergyLedger:
     def add(self, day: str, dt: float, grid_w: float, battery_w: float, solar_w: float | None,
             import_price: float | None, export_price: float | None, export_nonet: float | None,
             devices: dict[str, float] | None = None, curtailed: bool = False, hour: int | None = None,
-            gap_s: float = 0.0) -> None:
+            gap_s: float = 0.0, stored: float = 0.0) -> None:
         """One step of ``dt`` seconds. Powers in W: grid + import, battery + charging, solar produced. ``hour``: the
         local hour of the day, for the profile of the day. ``gap_s``: the time before this step that was not measured
         (no fresh grid meter, a stalled loop, a restart); it counts as elapsed but not measured, on ``day`` and
         ``hour``. A gap over midnight or an hour boundary is split by the caller: ``add(day, 0, ..., gap_s=part)``
-        books only a gap."""
+        books only a gap. ``stored``: how much more the energy in the battery cost than at the step before."""
         dt = max(0.0, dt or 0.0)
         gap_s = max(0.0, gap_s or 0.0)
         if dt <= 0 and gap_s <= 0:
@@ -81,6 +85,7 @@ class EnergyLedger:
         imp_kwh = max(0.0, grid_w) * dt / H
         exp_kwh = max(0.0, -grid_w) * dt / H
         d["t"] += dt
+        d["stv"] += stored
         d["imp"] += imp_kwh
         d["exp"] += exp_kwh
         d["sol"] += sol * dt / H
@@ -381,6 +386,7 @@ def _battery_energy(d: dict, counters: bool = True) -> dict:
 def _derived(t: dict) -> dict:
     """Net cost, self-sufficiency and the share of the solar energy used at home, and the coverage."""
     t["net_cost"] = t.get("cost", 0.0) - t.get("rev", 0.0)
+    t["sav"] = t.get("sav", 0.0) + t.get("stv", 0.0)  # with what is still in the battery
     # saved in all: battery, solar panels and charging the car at the right moments
     t["tsav"] = t.get("sav", 0.0) + t.get("ssav", 0.0) + t.get("evsav", 0.0)
     use, sol, imp, exp = t.get("use", 0.0), t.get("sol", 0.0), t.get("imp", 0.0), t.get("exp", 0.0)

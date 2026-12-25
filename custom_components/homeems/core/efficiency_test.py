@@ -1,20 +1,8 @@
-"""Battery efficiency tests: charging and discharging a fixed share of the state of charge at a few powers.
+"""The round-trip test of the battery: charging and discharging a fixed share of the state of charge at a few powers.
 
-Two kinds, at the test powers (100, 350, 800, 2500 and 3500 W, as far as the
-battery goes):
-
-* the round-trip test (``roundtrip``): at each power the battery charges
-  ``pct`` percent and then discharges the same ``pct`` (or the other way round
-  when it is too full to start charging): the round trip per power;
-* the charge and discharge curve test (``curve``): every charging power with
-  every discharging power, twice over: first each charging power four times
-  with the discharging powers in between, then each discharging power four
-  times with the charging powers in between. It gives the round trip of every
-  combination, and how charging and discharging each change with the power.
-  Which share of the loss is charging and which discharging stays unknown (it
-  hangs on the true capacity): they are taken as equal at the middle power.
-  The two halves measure the same, in another order: how far they agree shows
-  how good the measurement is. It takes a day or more.
+At each test power (100, 350, 800, 2500 and 3500 W, as far as the battery goes) the battery charges ``pct`` percent and
+then discharges the same ``pct`` (or the other way round when it is too full to start charging): the round trip per
+power.
 
 Each part counts from one change of the state of charge to the change ``pct``
 further, so the whole percents most batteries report do not bias it. The round
@@ -43,7 +31,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 TEST_POWERS = (100.0, 350.0, 800.0, 2500.0, 3500.0)  # W; above the battery's maximum: its maximum
 TEST_PCT = 10.0  # % state of charge charged and discharged per part (2-20 may be chosen)
-KIND_ROUNDTRIP, KIND_CURVE = "roundtrip", "curve"
+KIND_ROUNDTRIP = "roundtrip"
 TEST_MIN_W = 100.0
 TEST_WAIT_S = 180.0  # most time a battery gets to respond to a new power (some wake up slowly from standby)
 TEST_NO_RESPONSE_S = 600.0  # still not following after this (beyond the wait): below its minimum, given up
@@ -112,7 +100,7 @@ class EfficiencyTest:
     @classmethod
     def plan(cls, now: float, soc: float, min_soc: float, max_soc: float, max_charge_w: float,
              max_discharge_w: float, capacity_kwh: float | None = None, has_plug: bool = False,
-             pct: float = TEST_PCT, source: str = "power", kind: str = KIND_ROUNDTRIP) -> EfficiencyTest:
+             pct: float = TEST_PCT, source: str = "power") -> EfficiencyTest:
         """Charges and discharges of ``pct`` each, in turn, starting in the direction there is room for."""
         powers = test_powers(max_charge_w, max_discharge_w)
         if not powers:
@@ -124,16 +112,10 @@ class EfficiencyTest:
             first = -1
         else:
             raise TestRefused("no_room")
-        if kind == KIND_CURVE:
-            # first each charging power with every discharging power, then each discharging power with every
-            # charging power: (charge W, discharge W) pairs
-            combos = [(c, d) for c in powers for d in powers] + [(c, d) for d in powers for c in powers]
-        else:
-            combos = [(w, w) for w in powers]
-        steps = [s for c, d in combos for s in (((1, c), (-1, d)) if first > 0 else ((-1, d), (1, c)))]
+        steps = [(d, w) for w in powers for d in (first, -first)]
         cap = capacity_kwh if capacity_kwh and capacity_kwh > 0 else 10.0
         expected = sum(_part_s(cap, pct, w) for _d, w in steps)
-        return cls(plan_steps=steps, kind=kind, pct=pct, capacity_kwh=cap, has_plug=has_plug, source=source, step_start=now,
+        return cls(plan_steps=steps, pct=pct, capacity_kwh=cap, has_plug=has_plug, source=source, step_start=now,
                    started=now, expected_s=expected)
 
     # ------------------------------------------------------------------ running
@@ -292,17 +274,16 @@ class EfficiencyTest:
         self.trace = (self.trace + [[round(now), r(soc), r(setpoint), r(power_w), r(plug_w)]])[-TRACE_MAX:]
 
     # ------------------------------------------------------------------ results
-    def _measured(self, direction: int, half: int | None = None) -> list[dict]:
-        n = len(self.plan_steps)
+    def _measured(self, direction: int) -> list[dict]:
         return [r for r in self.results if r["dir"] == direction and r["state"] in ("measured", "measured_low")
-                and r.get("delta") and (half is None or (r.get("i", 0) >= n // 2) == bool(half))]
+                and r.get("delta")]
 
-    def per_pct(self, half: int | None = None) -> tuple[dict, dict]:
+    def per_pct(self) -> tuple[dict, dict]:
         """Energy per percent of the state of charge, by power: (charging {W: kWh}, discharging {W: kWh}), as the
         average of every part measured at that power; and the power each really had."""
         out = []
         for direction in (1, -1):
-            rows = self._measured(direction, half)
+            rows = self._measured(direction)
             by: dict = {}
             for r in rows:
                 by.setdefault(r["w"], []).append(r)
@@ -321,41 +302,6 @@ class EfficiencyTest:
                             "out_kwh_pct": round(e_out, 5), "roundtrip": round(e_out / e_in, 4)})
         return out
 
-    def matrix(self) -> list[list] | None:
-        """The curve test: the round trip of every combination, [[charge W, discharge W, round trip], ...]."""
-        if self.kind != KIND_CURVE:
-            return None
-        p_in, p_out = self.per_pct()
-        return [[c, d, round(p_out[d][0] / p_in[c][0], 4)] for c in sorted(p_in) for d in sorted(p_out) if p_in[c][0] > 0]
-
-    def curves(self) -> dict | None:
-        """The curve test: charging and discharging efficiency against power, each with its own shape. Only their
-        product is measured: they are taken as equal at the middle power both were measured at."""
-        if self.kind != KIND_CURVE:
-            return None
-        p_in, p_out = self.per_pct()
-        both = sorted(set(p_in) & set(p_out))
-        if len(p_in) < 2 or len(p_out) < 2 or not both:
-            return None
-        ref = both[(len(both) - 1) // 2]
-        half = (p_out[ref][0] / p_in[ref][0]) ** 0.5
-        # charging: the less it takes per percent, the better; discharging: the more it gives
-        charge = sorted([round(v[1]), round(half * p_in[ref][0] / v[0], 4)] for v in p_in.values())
-        discharge = sorted([round(v[1]), round(half * v[0] / p_out[ref][0], 4)] for v in p_out.values())
-        return {"charge": charge, "discharge": discharge, "ref_w": ref}
-
-    def agreement(self) -> float | None:
-        """The curve test: how far its two halves differ (largest difference of the energy per percent at one power,
-        as a share); None until both halves measured the same powers."""
-        if self.kind != KIND_CURVE:
-            return None
-        diffs = []
-        for a, b in zip(self.per_pct(0), self.per_pct(1)):
-            for w in set(a) & set(b):
-                if a[w][0] > 0 and b[w][0] > 0:
-                    diffs.append(abs(a[w][0] - b[w][0]) / ((a[w][0] + b[w][0]) / 2))
-        return round(max(diffs), 4) if diffs else None
-
     def totals(self) -> dict | None:
         """Over the whole test: energy in and out, what was lost, and the round trip (per percent both ways)."""
         ins, outs = self._measured(1), self._measured(-1)
@@ -368,14 +314,12 @@ class EfficiencyTest:
                 "pct_in": d_in, "pct_out": d_out, "roundtrip": round(rt, 4) if rt is not None else None}
 
     def result(self, now: float) -> dict | None:
-        """What a test measured, to keep: the round trip per power (at the power it really had), and for the curve
-        test the round trip of every combination and the curves of charging and discharging."""
+        """What a test measured, to keep: the round trip per power (at the power it really had)."""
         pairs = self.pairs()
         if not pairs:
             return None
         return {"at": now, "kind": self.kind, "source": self.source, "pct": self.pct, "pairs": pairs,
                 "total": self.totals(), "points": sorted([p["got_w"], p["roundtrip"]] for p in pairs),
-                "matrix": self.matrix(), "curves": self.curves(), "agreement": self.agreement(),
                 "complete": self.state == "done"}
 
     def info(self, now: float, progress: dict | None = None) -> dict:
@@ -410,6 +354,5 @@ class EfficiencyTest:
             "started": self.started, "expected_s": round(self.expected_s),
             "elapsed_s": round(now - self.started - self.paused_s - (now - self.paused_at if self.state == "paused" else 0.0)),
             "left_s": round(left), "pct": self.pct, "source": self.source, "has_plug": self.has_plug,
-            "kind": self.kind, "pairs": self.pairs(), "total": self.totals(), "matrix": self.matrix(),
-            "agreement": self.agreement(),
+            "kind": self.kind, "pairs": self.pairs(), "total": self.totals(),
         }

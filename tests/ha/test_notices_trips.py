@@ -562,3 +562,52 @@ async def test_solar_to_spare_with_the_car_not_plugged_in(hass: HomeAssistant, f
     ch.surplus_day = None
     ch.conf = {**ch.conf, "ev_surplus_notify": False}
     assert not run()
+
+
+async def test_the_efficiency_the_plan_counts_with_is_held_against_the_meters(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    e = _entry(hass)
+    await _setup(hass, e, freezer)
+    rt, now = e.runtime_data, time.time()
+    bat = rt.battery
+    cap = bat.adapter.reading().capacity_kwh
+    rt.history = [{"s": 0, "bat": w} for w in (2500, 2500, 2500, -2500, -2500, -2500)]
+    rt.set_battery_table([(500, 80), (2500, 92)])
+
+    def notice():
+        rt._efficiency_notice(now)
+        return next((n for n in rt.notice_list() if n["kind"] == "efficiency"), None)
+
+    bat.counter_stats = {"in_kwh": cap, "out_kwh": cap * 0.8, "roundtrip": 0.80}
+    assert notice() is None  # too little to tell
+    bat.counter_stats = {"in_kwh": 5 * cap, "out_kwh": 4 * cap, "roundtrip": 0.80}
+    n = notice()
+    assert n["level"] == "warning" and n["params"]["measured"] == 0.8 and n["params"]["plan"] == pytest.approx(0.92, abs=0.005)
+    rt.dismiss_notice("efficiency")
+    assert notice() is None
+    rt.set_battery_table([(500, 80), (2500, 90)])  # another table, still too high: told again
+    assert notice() is not None
+    rt.set_battery_table([(500, 75), (2500, 81)])
+    assert notice() is None and "efficiency" not in rt.notices.items
+    rt.set_battery_table([(500, 60), (2500, 70)])
+    assert notice()["level"] == "info"
+    bat.eff_mode, bat.eff_learning = "internet", True  # follows what is measured by itself
+    assert notice() is None
+
+
+async def test_the_book_of_the_battery_goes_with_the_day(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Charging from the grid costs money, and is not a loss: the energy is in the battery at what it cost."""
+    from custom_components.homeems.core.battery_control import ChargeCostLedger
+
+    e = _entry(hass)
+    await _setup(hass, e, freezer)
+    rt, now = e.runtime_data, time.time()
+    r = rt.battery.adapter.reading()
+    stored = r.soc / 100 * r.capacity_kwh
+    rt.battery.ledger, rt.ledger.days, rt.ledger.hours = ChargeCostLedger(stored, stored * 0.20), {}, {}
+    rt.import_price, rt.export_price, rt._stored_change = 0.20, 0.05, 0.0
+    for k in range(3):  # the state of charge has not moved yet
+        rt._bookkeeping(now + k, 60, 2600.0, 2400.0)
+        rt._record(now + k, 60, 2600.0, 2400.0)
+    d = rt.ledger.day(dt_util.now().date().isoformat())
+    assert d["stv"] == pytest.approx(0.12 * 0.20, abs=1e-3) and d["sav"] == pytest.approx(0.0, abs=1e-3)
+    assert rt._stored_change == 0.0

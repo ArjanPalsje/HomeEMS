@@ -107,9 +107,6 @@
       "battery_test_step": {
         "default": "mdi:percent"
       },
-      "battery_curve_test_step": {
-        "default": "mdi:percent"
-      },
       "ev_max_current": {
         "default": "mdi:current-ac"
       },
@@ -142,9 +139,6 @@
       },
       "battery_efficiency_test": {
         "default": "mdi:battery-sync"
-      },
-      "battery_curve_test": {
-        "default": "mdi:chart-bell-curve"
       },
       "battery_efficiency_learning": {
         "default": "mdi:school"

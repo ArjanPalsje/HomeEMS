@@ -2012,7 +2012,6 @@
         "state": {
           "internet": "Gepubliceerde curve (internet)",
           "roundtrip": "Round-trip-test",
-          "curve": "Losse laad- en ontlaadtest",
           "manual": "Eigen tabel"
         }
       },
@@ -2083,9 +2082,6 @@
       "battery_test_step": {
         "name": "Round-trip-test: stap"
       },
-      "battery_curve_test_step": {
-        "name": "Losse laad- en ontlaadtest: stap"
-      },
       "ev_max_current": {
         "name": "Maximale laadstroom"
       },
@@ -2130,9 +2126,6 @@
       },
       "battery_efficiency_test": {
         "name": "Round-trip-test"
-      },
-      "battery_curve_test": {
-        "name": "Losse laad- en ontlaadtest"
       },
       "battery_efficiency_learning": {
         "name": "Rendement bijleren uit gebruik"

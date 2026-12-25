@@ -83,7 +83,7 @@ from .const import (
     CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP, CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN,
     CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W,
     CONF_USE_SURPLUS, KIND_DEFAULTS, KIND_PROGRAM,
-    CONF_ROUNDTRIP_EFF, EFF_MODE_CURVE, EFF_MODE_INTERNET, EFF_MODE_MANUAL, EFF_MODES, check_roundtrip_table, CONF_SETPOINT_ENTITY, roundtrip_setting,
+    CONF_ROUNDTRIP_EFF, EFF_MODE_INTERNET, EFF_MODE_MANUAL, EFF_MODE_ROUNDTRIP, EFF_MODES, check_roundtrip_table, CONF_SETPOINT_ENTITY, roundtrip_setting,
 )
 from .core.appliance import (
     ACTIVE_STATES, JOB_CANCELLED, JOB_DONE, JOB_IDLE, JOB_RUNNING, JOB_STARTING, JOB_WAITING, Job, JobTracker,
@@ -125,10 +125,10 @@ from .core.phases import FULL, KEEP, POWER, SUN, PhaseSwitcher
 from .core.price_forecast import PriceForecaster
 from .core.measurement import FusedChannel, SignalBuffer
 from .core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult, make_plan
-from .core.timeline import interp_curve
+from .core.timeline import expected_roundtrip, interp_curve
 from .core.battery_models import find_model
 from .core.response_test import ResponseRefused, ResponseTest
-from .core.efficiency_test import KIND_CURVE, KIND_ROUNDTRIP, TEST_PCT, TEST_RUN_DELTA, EfficiencyTest, TestRefused
+from .core.efficiency_test import KIND_ROUNDTRIP, TEST_PCT, TEST_RUN_DELTA, EfficiencyTest, TestRefused
 from .core.tariff import DynamicTariff, Tariff
 
 _LOGGER = logging.getLogger(__name__)
@@ -257,7 +257,6 @@ class BatteryRuntime:
     power_io: list = field(default_factory=lambda: [0.0, 0.0])  # the battery's own power added up, in and out (kWh)
     test_results: dict = field(default_factory=dict)  # per kind of test (roundtrip, curve): what it last measured
     test_pct: float = TEST_PCT  # % state of charge per part of the round-trip test
-    curve_pct: float = TEST_PCT  # ... and of the charge and discharge test
     eff_mode: str = EFF_MODE_INTERNET  # which efficiency the plan uses: internet, roundtrip or curve
     eff_learning: bool = True  # adjust it with what everyday use measures
     eff_table: list = field(default_factory=list)  # the user's own round trip per power: [(W, share), ...]
@@ -860,6 +859,7 @@ class HomeEMSRuntime:
         self.plan_runs = 0  # plans made: a dashboard sees a short run that fell between two of its polls
         self.solar_failed: list[str] = []
         self._ledger_gap = 0.0  # seconds not measured since the last booked step
+        self._stored_change = 0.0  # what the energy in the battery became worth more (what it cost) since the last booked step
         self._bat_counters_prev: tuple[float, float] | None = None  # the battery's own kWh counters at the last step
         self._dev_counters: dict[str, float] = {}  # per device counted with its own kWh counter: its last reading
         self.phases_measured = False  # the phase currents come from phase meters (else estimated from the grid power)
@@ -1613,7 +1613,8 @@ class HomeEMSRuntime:
             self._track_health(now)
             self._update_issues()
             self._net_metering_issue()
-            for step in (self._price_notices, self._plug_reminders, self._surplus_notices, self._month_notice):
+            for step in (self._price_notices, self._plug_reminders, self._surplus_notices, self._month_notice,
+                         self._efficiency_notice):
                 try:
                     step(now)
                 except Exception:  # noqa: BLE001 - a notice must never stop the control
@@ -2423,8 +2424,8 @@ class HomeEMSRuntime:
             return c_in, c_out, "counter"
         return bat.power_io[0], bat.power_io[1], "power"
 
-    def start_efficiency_test(self, kind: str = KIND_ROUNDTRIP) -> None:
-        """Start a round-trip or curve test; raises :class:`TestRefused` (``shadow``, ``no_battery``, ...)."""
+    def start_efficiency_test(self) -> None:
+        """Start the round-trip test; raises :class:`TestRefused` (``shadow``, ``no_battery``, ...)."""
         bat = self.battery
         if bat is None:
             raise TestRefused("no_battery")
@@ -2437,7 +2438,7 @@ class HomeEMSRuntime:
         r = bat.adapter.reading()
         if r.soc is None:
             raise TestRefused("soc_unknown")
-        if bat.test is not None and bat.test.state == "paused" and bat.test.kind == kind:
+        if bat.test is not None and bat.test.state == "paused":
             bat.test.resume(time.time())  # turning a paused test on again: it goes on
             self._schedule_save()
             self._notify()
@@ -2446,9 +2447,9 @@ class HomeEMSRuntime:
             raise TestRefused("running")
         bat.test = EfficiencyTest.plan(time.time(), r.soc, r.min_soc, r.max_soc, r.max_charge_w or 0.0,
                                        r.max_discharge_w or 0.0, r.capacity_kwh, self._has_plug(bat),
-                                       pct=bat.curve_pct if kind == KIND_CURVE else bat.test_pct,
-                                       source=self._test_energy(bat)[2], kind=kind)
-        _LOGGER.info("Battery %s test started: %s", kind, bat.test.plan_steps)
+                                       pct=bat.test_pct,
+                                       source=self._test_energy(bat)[2])
+        _LOGGER.info("Battery round-trip test started: %s", bat.test.plan_steps)
         self._schedule_save()
         self._notify()
 
@@ -2488,16 +2489,12 @@ class HomeEMSRuntime:
         self._schedule_save()
         self._notify()
 
-    def set_test_pct(self, pct: float, kind: str = KIND_ROUNDTRIP) -> None:
-        """How much state of charge each part of a test charges or discharges (%), per test."""
+    def set_test_pct(self, pct: float) -> None:
+        """How much state of charge each part of the test charges or discharges (%)."""
         bat = self.battery
         if bat is None:
             return
-        pct = min(20.0, max(2.0, float(pct)))
-        if kind == KIND_CURVE:
-            bat.curve_pct = pct
-        else:
-            bat.test_pct = pct
+        bat.test_pct = min(20.0, max(2.0, float(pct)))
         self._schedule_save()
         self._notify()
 
@@ -2522,7 +2519,7 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is None or bat.test is None or bat.test.state != "paused":
             raise TestRefused("not_paused")
-        self.start_efficiency_test(bat.test.kind)
+        self.start_efficiency_test()
 
     def _track_sale(self, bat: BatteryRuntime, r, decision: BatteryDecision) -> None:
         """Remember a sale until the battery is clearly recharged above the buffer."""
@@ -2914,15 +2911,9 @@ class HomeEMSRuntime:
         return [(w, min(1.0, max(0.3, v))) for w, v in curve], seen
 
     def battery_eff_curves(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
-        """The (charge, discharge) efficiency against AC power as the plan uses it. After a charge and discharge
-        curve test each has its own shape; otherwise the round trip at that power, split evenly."""
-        curve, _seen, src, k = self._rt_curve_parts()
-        res = self.battery.test_results.get(EFF_MODE_CURVE) if self.battery else None
-        cv = (res or {}).get("curves")
-        if src == EFF_MODE_CURVE and cv and cv.get("charge") and cv.get("discharge"):
-            half = k ** 0.5
-            clip = lambda pts: [(float(w), min(1.0, max(0.3, e * half))) for w, e in pts]  # noqa: E731
-            return clip(cv["charge"]), clip(cv["discharge"])
+        """The (charge, discharge) efficiency against AC power as the plan uses it: the round trip at that power,
+        split evenly."""
+        curve = self._rt_curve_parts()[0]
         half = [(w, min(1.0, max(0.3, v)) ** 0.5) for w, v in curve]
         return half, list(half)
 
@@ -2953,6 +2944,18 @@ class HomeEMSRuntime:
         if not self._has_plug(bat) and cs and cs.get("roundtrip") is not None:
             return float(cs["roundtrip"])
         return None
+
+    def battery_proven_roundtrip(self) -> float | None:
+        """The measured round trip once enough energy went through to hold it against the settings: the battery's
+        counters over the last weeks, else at least three whole cycles."""
+        bat = self.battery
+        if bat is None:
+            return None
+        cs, cap = bat.counter_stats, bat.adapter.reading().capacity_kwh or 0.0
+        if not self._has_plug(bat) and cs and cs.get("roundtrip") is not None and cap \
+                and float(cs.get("in_kwh") or 0.0) >= 3 * cap:
+            return float(cs["roundtrip"])
+        return self.battery_measured_roundtrip() if bat.roundtrip.cycles >= 3 else None
 
     def battery_roundtrip(self, discharge_w: float | None = None) -> float:
         """Share of a kWh taken from the grid that comes back out: charged at full power (as the plan does when it
@@ -3014,7 +3017,7 @@ class HomeEMSRuntime:
                         "open": [_r3(bat.roundtrip.e_in), _r3(bat.roundtrip.e_out)]}
             if self._has_plug(bat) or (bat.conf.get(CONF_BAT_CHARGE_ENERGY) and bat.conf.get(CONF_BAT_DISCHARGE_ENERGY))
             else None,
-            "test_results": bat.test_results, "test_pct": bat.test_pct, "curve_pct": bat.curve_pct,
+            "test_results": bat.test_results, "test_pct": bat.test_pct,
             "health": self.battery_health(),
             # what using the battery costs in lifetime, per kWh in or out (a full cycle: twice the capacity)
             "wear": {"cost": round(self.battery_wear()[0], 4), "source": self.battery_wear()[1],
@@ -4395,7 +4398,7 @@ class HomeEMSRuntime:
         bat = self.battery
         if bat is None:
             return
-        kwh = abs(battery_w) * dt / 3_600_000
+        kwh, cost0 = abs(battery_w) * dt / 3_600_000, bat.ledger.cost
         if battery_w > 0:
             surplus = max(0.0, -without)
             solar_part = min(battery_w, surplus) / battery_w
@@ -4403,6 +4406,10 @@ class HomeEMSRuntime:
             bat.ledger.charge(kwh * (1 - solar_part), imp)
         elif battery_w < 0:
             bat.ledger.discharge(kwh)
+        self._stored_change += bat.ledger.cost - cost0
+        r = bat.adapter.reading()
+        if r.soc is not None and r.capacity_kwh:
+            self._stored_change += bat.ledger.follow(r.soc / 100 * r.capacity_kwh, r.capacity_kwh)
 
     # ------------------------------------------------------------- measured history (for the cards)
     def _restore_running_quarter(self, h: Any) -> None:
@@ -4476,6 +4483,7 @@ class HomeEMSRuntime:
         local = dt_util.as_local(dt_util.utc_from_timestamp(now))
         day = local.date().isoformat()
         gap, self._ledger_gap = min(self._ledger_gap, 7 * 86400.0), 0.0
+        stored, self._stored_change = self._stored_change, 0.0
         # the energy of the day as each device is set to count it: its power (slow or fast meter) or its own counter
         src = self.battery_energy_source()
         self.ledger.use_counters = src == ENERGY_COUNTER
@@ -4486,7 +4494,7 @@ class HomeEMSRuntime:
         self.ledger.add(day, dt, ctl_grid, led_bat,
                         solar_raw, self.import_price, self.export_price,
                         self.export_price_nonet, self._ledger_devices(dict(devices), dt),
-                        curtailed=self.active and self.pv_limited, hour=local.hour, gap_s=gap)
+                        curtailed=self.active and self.pv_limited, hour=local.hour, gap_s=gap, stored=stored)
         if src == ENERGY_COUNTER:
             self._book_battery_counters(day, local.hour, dt)
         else:
@@ -5614,6 +5622,25 @@ class HomeEMSRuntime:
                     del self.notifier.sent[:-20]
                     self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
 
+    def _efficiency_notice(self, now: float) -> None:
+        """The plan counts with another round trip than the energy meters measured: then charging can look like it
+        earns while it costs, or the other way round. Not while the efficiency follows what everyday use measures."""
+        bat, nid = self.battery, "efficiency"
+        meas = self.battery_proven_roundtrip()
+        if bat is None or meas is None or (bat.eff_learning and bat.eff_mode != EFF_MODE_MANUAL):
+            self.notices.clear(nid)
+            return
+        plan = expected_roundtrip(*self.battery_eff_curves(), [q["bat"] for q in self.history if q.get("bat") is not None])
+        if plan is None:
+            return  # hardly used these days: nothing to compare the power with
+        off = plan - meas
+        if abs(off) < (0.03 if nid in self.notices.items else 0.05):
+            self.notices.clear(nid)
+            return
+        self.notices.post(nid, "efficiency", now, "warning" if off > 0 else "info",
+                          {"plan": round(plan, 3), "measured": round(meas, 3), "mode": bat.eff_mode},
+                          key=[bat.eff_mode, bat.eff_table if bat.eff_mode == EFF_MODE_MANUAL else None])
+
     def _month_notice(self, now: float) -> None:
         """In the first week of a month: what the month before saved."""
         local = dt_util.now()
@@ -6423,18 +6450,23 @@ class HomeEMSRuntime:
                 self.battery.trading = bool(b.get("trading", self.battery.trading))
                 self.battery.trade_margin = float(b.get("trade_margin", self.battery.trade_margin))
                 self.battery.trade_reserve = float(b.get("trade_reserve", self.battery.trade_reserve))
-            mode = b.get("eff_mode") if b.get("eff_mode") in EFF_MODES else EFF_MODE_INTERNET
+            mode = EFF_MODE_ROUNDTRIP if b.get("eff_mode") == "curve" else b.get("eff_mode")  # "curve": see below
+            mode = mode if mode in EFF_MODES else EFF_MODE_INTERNET
             if not same:
                 b = {}  # another battery than these were measured of: its health, its tests, what its energy cost
                 self.battery.test = None
             self.battery.test_results = dict(b.get("test_results") or {})
-            if b.get("test"):
+            # the separate charge and discharge test is gone: the round trip per power it measured stays
+            old = self.battery.test_results.pop("curve", None)
+            if old and old.get("points") and KIND_ROUNDTRIP not in self.battery.test_results:
+                self.battery.test_results[KIND_ROUNDTRIP] = {
+                    k: v for k, v in old.items() if k not in ("matrix", "curves", "agreement")} | {"kind": KIND_ROUNDTRIP}
+            if b.get("test") and b["test"].get("kind", KIND_ROUNDTRIP) == KIND_ROUNDTRIP:
                 try:
                     self.battery.test = EfficiencyTest.from_dict(b["test"], time.time())
                 except (TypeError, ValueError, KeyError):
                     _LOGGER.warning("Could not restore the unfinished battery test")
             self.battery.test_pct = float(b.get("test_pct") or TEST_PCT)
-            self.battery.curve_pct = float(b.get("curve_pct") or TEST_PCT)
             self.battery.health.restore(b.get("health") or {})
             pc = b.get("plug_check") or {}
             if pc.get("entity") == self.battery.conf.get(CONF_AC_POWER):  # judged again for another plug
@@ -6588,7 +6620,7 @@ class HomeEMSRuntime:
                 "loads": {sid: fl.power.to_dict() for sid, fl in self.loads.items()},
             },
             "battery": {"mode": self.battery.mode, "trading": self.battery.trading,
-                        "test_results": self.battery.test_results, "test_pct": self.battery.test_pct, "curve_pct": self.battery.curve_pct,
+                        "test_results": self.battery.test_results, "test_pct": self.battery.test_pct,
                         "test": self.battery.test.to_dict() if self.battery.test and self.battery.test.active else None,
                         "plug_check": {**self.battery.plug_check.to_dict(), "entity": self.battery.conf.get(CONF_AC_POWER)},
                         "health": self.battery.health.to_dict(),

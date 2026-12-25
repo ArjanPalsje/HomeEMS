@@ -155,3 +155,20 @@ def test_battery_energy_falls_back_to_power_when_the_counters_cover_too_little()
             led.add_battery_counters("2026-12-17", 10, 5.0, 0.001, 0.0)
     d = led.day("2026-12-17")
     assert d["bat_src"] == "power" and abs(d["bin"] - 1.1) < 1e-6
+
+
+def test_what_is_still_in_the_battery_counts_with_the_savings():
+    """A day that ends with a fuller battery is no loss: charging costs money now and earns the next day."""
+    led = EnergyLedger()
+    led.add("2026-11-03", 3600, 2500.0, 2000.0, 0.0, 0.15, 0.05, None, stored=0.27)  # 2 kWh at 0.15, a tenth lost
+    led.add("2026-11-04", 3600, -10.0, -1800.0, 0.0, 0.30, 0.10, None, stored=-0.27)
+    a, b, m = led.day("2026-11-03"), led.day("2026-11-04"), led.month(2026, 11)
+    assert abs(a["sav"] - (-0.30 + 0.27)) < 1e-9 and a["stv"] == 0.27 and a["tsav"] == a["sav"]
+    assert b["sav"] > 0.2 and abs(m["sav"] - a["sav"] - b["sav"]) < 1e-9 and abs(m["stv"]) < 1e-9
+    assert [r["sav"] for r in m["rows"]] == [a["sav"], b["sav"]] and led.day("2026-11-03")["sav"] == a["sav"]
+    back = EnergyLedger()
+    back.restore(led.to_dict())
+    assert abs(back.day("2026-11-03")["sav"] - a["sav"]) < 1e-9
+    old = {"days": {"2026-11-03": {k: v for k, v in led.to_dict()["days"]["2026-11-03"].items() if k != "stv"}}}
+    back.restore(old)  # kept by an older version: as it was
+    assert abs(back.day("2026-11-03")["sav"] + 0.30) < 1e-9

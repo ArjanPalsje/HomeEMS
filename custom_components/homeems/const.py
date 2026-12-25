@@ -280,12 +280,11 @@ CONF_DIRECTION_DISCHARGE = "direction_discharge_option"
 CONF_MAX_CHARGE_W = "max_charge_w"
 CONF_MAX_DISCHARGE_W = "max_discharge_w"
 CONF_ROUNDTRIP_EFF = "roundtrip_efficiency"
-# which efficiency the plan uses: the published curve, or what the round-trip or charge and discharge test measured
+# which efficiency the plan uses: the published curve, or what the round-trip test measured
 EFF_MODE_INTERNET = "internet"
 EFF_MODE_ROUNDTRIP = "roundtrip"
-EFF_MODE_CURVE = "curve"
 EFF_MODE_MANUAL = "manual"  # the user's own table: round trip per power
-EFF_MODES = [EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODE_CURVE, EFF_MODE_MANUAL]
+EFF_MODES = [EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODE_MANUAL]
 TABLE_MAX_ROWS = 20
 
 

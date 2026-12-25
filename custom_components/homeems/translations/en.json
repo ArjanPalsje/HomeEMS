@@ -161,7 +161,6 @@
           "history_days": "History",
           "weekday_weight": "Weight of same weekday",
           "recent_weight": "Weight of recent days",
-          "extra_pct": "Extra margin",
           "fallback_w": "Fallback consumption"
         },
         "data_description": {
@@ -219,6 +218,8 @@
           "meters": "Meters and delays",
           "tariff_type": "Electricity price",
           "forecast": "Consumption forecast",
+          "planning": "Smart planning",
+          "notify": "Messages and looking back",
           "control": "Control and planning",
           "display": "Display"
         }
@@ -407,12 +408,62 @@
           "history_days": "History",
           "weekday_weight": "Weight of same weekday",
           "recent_weight": "Weight of recent days",
-          "extra_pct": "Extra margin",
           "fallback_w": "Fallback consumption"
         },
         "data_description": {
           "house_exclude_planned": "Subtract EV chargers and planned appliances from the history, so they are not counted twice.",
           "fallback_w": "Used when there is no history."
+        }
+      },
+      "planning": {
+        "title": "Smart planning",
+        "data": {
+          "reserve_mode": "Evening reserve",
+          "extra_pct": "Fixed margin",
+          "weather_learn": "Learn the weather's influence",
+          "outdoor_temperature_entity": "Outdoor temperature",
+          "weather_entity": "Weather forecast",
+          "peak_guard": "Guard the monthly peak",
+          "peak_floor_w": "Always allowed",
+          "peak_price": "Price per kW per month",
+          "co2_mode": "Plan on CO₂",
+          "co2_entity": "CO₂ per kWh",
+          "co2_price": "Price per kg CO₂"
+        },
+        "data_description": {
+          "reserve_mode": "How much more than expected the battery keeps. Learned: one reserve from your own use. Learned per part of the day: night, morning, afternoon and evening apart, so a restless evening gets more than a quiet night.",
+          "extra_pct": "On top of the expected use. Counts with a fixed reserve, and while too little is learned.",
+          "weather_learn": "Learns how much more your house uses when it is colder or warmer. HomeEMS uses it only when the forecast demonstrably improves. With Open-Meteo only your location, rounded to about a kilometre, goes to open-meteo.com.",
+          "outdoor_temperature_entity": "A sensor with a few weeks of history. The thermal model of your heating or boiler uses it too.",
+          "weather_entity": "For the temperature of the coming days. The same weather entity is shown behind the house on the overview.",
+          "peak_guard": "Keeps the month's highest quarter-hour mean low, for a capacity tariff as in Belgium. A car that would not be charged in time goes first; so does what you ask to charge at once.",
+          "peak_floor_w": "Below this peak you pay nothing extra. In Belgium that is 2500 W.",
+          "peak_price": "Only to show in the notice what a new peak costs. 0: not shown.",
+          "co2_mode": "Price and CO₂: weighs the emissions with a price per kilo. As clean as possible: the cleanest hours go first and the price only decides between equal ones. All amounts stay what you really pay.",
+          "co2_entity": "A sensor with the emissions of electricity in g/kWh, for example from Electricity Maps. Without a forecast of its own HomeEMS learns the daily pattern in about a week.",
+          "co2_price": "Higher: cleaner hours win from cheaper ones sooner."
+        }
+      },
+      "notify": {
+        "title": "Messages and looking back",
+        "data": {
+          "notify_people": "Who gets messages",
+          "notify_buttons": "Buttons in charging messages",
+          "week_report": "Week report",
+          "week_report_day": "Day",
+          "week_report_time": "Time",
+          "anomaly_notice": "Watch standby use",
+          "anomaly_sensitivity": "Sensitivity",
+          "decision_log": "Keep track of why",
+          "lookback": "Look back"
+        },
+        "data_description": {
+          "notify_people": "The week report and the notices about use go to these people's phones with the Home Assistant app. Empty: only under the bell in HomeEMS.",
+          "notify_buttons": "Under a message about a charger: charge now, not until tomorrow, or skip an appointment.",
+          "week_report": "Once a week: use, costs, savings, what stood out and at most one tip.",
+          "anomaly_notice": "Tells when your house uses more at night, or a measured device uses more than normal. Compares with the weeks before and so needs about two weeks of measurements.",
+          "decision_log": "Keeps for a week what HomeEMS decided and why. Shown under History.",
+          "lookback": "Works out from your own measurements what another contract or battery would have saved. Shown under History."
         }
       },
       "control": {
@@ -507,7 +558,9 @@
       "control_needs_thermostat": "With thermostat control, choose a climate or water heater entity, or a number with the set temperature.",
       "temperature_required": "With a switch, HomeEMS needs a temperature sensor.",
       "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
-      "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
+      "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device.",
+      "co2_entity_required": "Choose a sensor with the CO₂ per kWh.",
+      "outdoor_required": "Choose an outdoor temperature sensor with history, or learn with Open-Meteo."
     }
   },
   "config_subentries": {
@@ -755,14 +808,18 @@
                 "ev_charge_efficiency": "Charging efficiency",
                 "ev_solar_priority": "Solar surplus to the car first",
                 "battery_may_supply": "Home battery may charge the car",
-                "ev_negative_charge": "Charge on at a price below zero"
+                "ev_negative_charge": "Charge on at a price below zero",
+                "ev_hard_limit": "Hard charge limit",
+                "ev_hard_limit_trip": "More for a long trip"
               },
               "data_description": {
                 "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value.",
                 "ev_capacity_entity": "Optional. The usable capacity the car reports (kWh or Wh), e.g. from the car's own integration; while it has no value the capacity above counts.",
                 "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge.",
                 "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take.",
-                "ev_negative_charge": "On (default): when the import price is below zero the car charges at full power from the grid, and when the export price is below zero it takes what would be delivered, also past its target (up to full). The general setting for prices below zero must be on as well."
+                "ev_negative_charge": "On (default): when the import price is below zero the car charges at full power from the grid, and when the export price is below zero it takes what would be delivered, also past its target (up to full). The general setting for prices below zero must be on as well.",
+                "ev_hard_limit": "Never charges above this state of charge, also not with free power, sun or charging on. 100%: no limit. Without a known state of charge the limit cannot be watched; extra charging then stops at the energy target.",
+                "ev_hard_limit_trip": "A trip from your calendar that needs more may go above the limit."
               }
             },
             "trips": {
@@ -1037,7 +1094,8 @@
                 "surplus_only": "Only on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
-                "surplus_temperature": "Setpoint on solar surplus"
+                "surplus_temperature": "Setpoint on solar surplus",
+                "learn_thermal": "Learn the thermal behaviour"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
@@ -1046,7 +1104,8 @@
                 "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
-                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
+                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts.",
+                "learn_thermal": "Learns how fast it warms up and cools down, and then heats ahead in cheap hours for as long as the warmth stays. Stays within your comfort temperature with the boost and eco below. Usually takes a few days; until then it works as now."
               }
             },
             "advanced": {
@@ -1118,7 +1177,8 @@
                 "surplus_only": "Only on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
-                "surplus_temperature": "Setpoint on solar surplus"
+                "surplus_temperature": "Setpoint on solar surplus",
+                "learn_thermal": "Learn the thermal behaviour"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
@@ -1127,7 +1187,8 @@
                 "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
-                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
+                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts.",
+                "learn_thermal": "Learns how fast it warms up and cools down, and then heats ahead in cheap hours for as long as the warmth stays. Stays within your comfort temperature with the boost and eco below. Usually takes a few days; until then it works as now."
               }
             },
             "advanced": {
@@ -1201,7 +1262,8 @@
                 "battery_bridge_w": "Battery may help up to",
                 "daily_hours": "Running time per day",
                 "ready_by_time": "Ready by",
-                "surplus_temperature": "Setpoint on solar surplus"
+                "surplus_temperature": "Setpoint on solar surplus",
+                "learn_thermal": "Learn the thermal behaviour"
               },
               "data_description": {
                 "cheap_share_pct": "Share of the coming 24 hours in which the device may go a bit further (pre-heat, pre-cool, hotter water).",
@@ -1211,7 +1273,8 @@
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.",
-                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts."
+                "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts.",
+                "learn_thermal": "Learns how fast it warms up and cools down, and then heats ahead in cheap hours for as long as the warmth stays. Stays within your comfort temperature with the boost and eco below. Usually takes a few days; until then it works as now."
               }
             },
             "advanced": {
@@ -1452,7 +1515,8 @@
             "vehicle_plug_entity": "Plug sensor of the car",
             "vehicle_own_settings": "Own charging settings",
             "vehicle_v2x": "May give power back",
-            "vehicle_v2x_min_soc": "Keep in this car at least"
+            "vehicle_v2x_min_soc": "Keep in this car at least",
+            "ev_hard_limit": "Hard charge limit"
           },
           "data_description": {
             "vehicle_tag_entity": "The entity that says which tag started the charging. go-e: \"Authorize Loading\" (select …_trx).",
@@ -1463,7 +1527,8 @@
             "vehicle_plug_entity": "Optional. On when this car is plugged in; it goes on at about the same moment as the charger.",
             "vehicle_own_settings": "On: the charging mode, target, departure time and limits belong to this car and come back each time it is plugged in.",
             "vehicle_v2x": "Only at a charger that is set up for it.",
-            "vehicle_v2x_min_soc": "Empty: as set for the charger."
+            "vehicle_v2x_min_soc": "Empty: as set for the charger.",
+            "ev_hard_limit": "This car's own limit. Empty: the charger's."
           }
         }
       },
@@ -1864,6 +1929,34 @@
         "off": "Off",
         "home": "For the house",
         "grid": "For the house, and sell to the grid"
+      }
+    },
+    "reserve_mode": {
+      "options": {
+        "fixed": "Fixed margin",
+        "learned": "Learned",
+        "by_part": "Learned per part of the day"
+      }
+    },
+    "weather_learn": {
+      "options": {
+        "off": "Off",
+        "entities": "From Home Assistant",
+        "open_meteo": "From Open-Meteo"
+      }
+    },
+    "co2_mode": {
+      "options": {
+        "off": "Off",
+        "mix": "Price and CO₂",
+        "clean": "As clean as possible"
+      }
+    },
+    "anomaly_sensitivity": {
+      "options": {
+        "low": "Low, only large rises",
+        "normal": "Normal",
+        "high": "High, small rises too"
       }
     }
   },

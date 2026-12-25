@@ -31,6 +31,7 @@ CNT_KEYS = ("cbin", "cbout", "c_s")  # the battery's own counters: kWh in, kWh o
 # the same counters per hour from the recorder's statistics (the whole day, also before HomeEMS ran or was updated):
 # kWh in and out with the power for the hours they miss, the hours they know and the hours with energy they miss
 REC_KEYS = ("rbin", "rbout", "r_n", "r_u")
+PRICE_HOUR_KEYS = ("ip", "ep", "en")  # per hour the import and export price, and the export price without net metering (None: not known)
 REC_HOUR_KEYS = ("rcin", "rcout")  # per hour: kWh, or -1 for an hour the statistics do not know
 UNKNOWN_HOUR_KWH = 0.05  # an hour without statistics that had less battery energy than this does not matter
 COUNTER_COVER = 0.9  # the battery's own counters must cover this share of the measured time to be the source
@@ -68,6 +69,8 @@ class EnergyLedger:
             return
         if hour is not None:
             self._add_hour(day, min(23, max(0, hour)), dt, grid_w, battery_w, solar_w, devices, gap_s)
+            if dt > 0:
+                self._add_hour_price(day, min(23, max(0, hour)), dt, import_price, export_price, export_nonet)
         d = self.days.get(day)
         if d is None:
             d = self.days[day] = {k: 0.0 for k in KEYS}
@@ -166,6 +169,16 @@ class EnergyLedger:
             if w and w > 0:
                 h["dev"].setdefault(sid, [0.0] * 24)[hour] += w * dt / H
 
+    def _add_hour_price(self, day: str, hour: int, dt: float, *prices: float | None) -> None:
+        """The mean price of the hour, over the time it was known."""
+        h = self.hours[day]
+        for k, v in zip(PRICE_HOUR_KEYS, prices):
+            if v is None:
+                continue
+            row, n = h.setdefault(k, [None] * 24), h.setdefault("_" + k, [0.0] * 24)
+            n[hour] += dt
+            row[hour] = v if row[hour] is None else row[hour] + (v - row[hour]) * dt / n[hour]
+
     def add_battery_counters(self, day: str, hour: int | None, dt: float, kin: float, kout: float) -> None:
         """What the battery's own energy counters say went in and out in a step of ``dt`` seconds (kWh): the
         battery's energy of the day comes from these (its own measurement) once they cover the day, not from its
@@ -223,7 +236,7 @@ class EnergyLedger:
         counted = _counters_cover(d) and self.use_counters
         out = _derived(_battery_energy({k: v for k, v in d.items() if k != "dev"}, self.use_counters))
         out["dev"] = dict(d.get("dev") or {})
-        out["hours"] = {k: list(v) for k, v in h.items() if k != "dev"} | {"dev": {s: list(v) for s, v in h["dev"].items()}} if h else None
+        out["hours"] = {k: list(v) for k, v in h.items() if k != "dev" and k[0] != "_"} | {"dev": {s: list(v) for s, v in h["dev"].items()}} if h else None
         if out["hours"] is not None and merged is not None and out["bat_src"] == "counter" and _recorder_covers(d) \
                 and self.use_counters:
             out["hours"]["bin"], out["hours"]["bout"] = list(merged[0]), list(merged[1])
@@ -248,6 +261,7 @@ class EnergyLedger:
         def rnd(v: list[float]) -> list[float]:
             return [round(x, 4) for x in v]
         return {day: {**{k: rnd(h[k]) for k in HOUR_KEYS + HOUR_COV_KEYS + ("cbin", "cbout") + REC_HOUR_KEYS if k in h},
+                      **{k: [None if v is None else round(v, 5) for v in h[k]] for k in PRICE_HOUR_KEYS if k in h},
                       "dev": {s: rnd(v) for s, v in h["dev"].items()}}
                 for day, h in self.hours.items()}
 
@@ -259,6 +273,10 @@ class EnergyLedger:
                 for k in HOUR_COV_KEYS + ("cbin", "cbout") + REC_HOUR_KEYS:  # kept before the coverage: unknown, so left out
                     if isinstance(h.get(k), list) and len(h[k]) == 24:
                         row[k] = [float(x) for x in h[k]]
+                for k in PRICE_HOUR_KEYS:
+                    if isinstance(h.get(k), list) and len(h[k]) == 24:
+                        row[k] = [None if x is None else float(x) for x in h[k]]
+                        row["_" + k] = [0.0 if x is None else 3600.0 for x in row[k]]  # weighed as a whole hour
                 self.hours[day] = row
 
     # ------------------------------------------------------------- totals

@@ -147,3 +147,49 @@ test('a field with a remark always shows; a section with nothing left goes; an u
   assert.equal(shown('appliance', [{ name: 'actuator' }, { name: 'a', type: 'expandable', schema: [{ name: 'ready_states' }] }], {}, {}, ctx()).length, 1);
   assert.equal(shown('tariff_type', FORMS.tariff_type, {}, {}, ctx()).length, FORMS.tariff_type.length);
 });
+
+// the start page, the switches and the search
+const { GENERAL, GROUPS, SMART, TEXT, indexOf, norm } = window.__homeemsSettings;
+const lang = l => { const out = {}; const walk = (o, at) => { for (const [k, v] of Object.entries(o)) typeof v === 'string' ? (out[at + k] = v) : walk(v, at + k + '.'); };
+  walk(JSON.parse(fs.readFileSync(path.join(__dirname, `../../custom_components/homeems/translations/${l}.json`), 'utf8')), 'component.homeems.'); return out; };
+
+test('every part of the settings is in the menu once, with a name and an explanation in both languages', () => {
+  const items = GROUPS.flatMap(g => g[1]);
+  assert.deepStrictEqual(items.filter(x => x.startsWith('g:')).map(x => x.slice(2)).sort(), [...GENERAL].sort());
+  assert.equal(new Set(items).size, items.length);
+  assert.deepStrictEqual(Object.keys(TEXT.nl).sort(), Object.keys(TEXT.en).sort());
+  for (const [g, list] of GROUPS) { assert.ok(TEXT.en[g]); for (const x of list) assert.ok(TEXT.en['a_' + x.replace('g:', '')], x); }
+});
+test('each switch sets a field its form has, turns on and off, and has its texts', () => {
+  for (const x of SMART) {
+    const names = flat(FORMS[x.step]);
+    for (const k of [x.field, ...Object.keys(x.on), ...Object.keys(x.off), ...(x.need ? [x.need] : [])]) assert.ok(names.includes(k), `${x.key}: ${k}`);
+    assert.ok(x.is(x.on) && !x.is(x.off), x.key);
+    for (const f of FORMS[x.step]) for (const set of [x.on, x.off]) if (f.name in set && f.selector.select) assert.ok(f.selector.select.options.includes(set[f.name]), `${x.key}: ${set[f.name]}`);
+    for (const k of ['f_' + x.key, `f_${x.key}_d`, ...(x.when ? [`f_${x.key}_n`] : [])]) assert.ok(TEXT.nl[k], k);
+  }
+});
+test('the search finds every field of every form, in both languages', () => {
+  for (const l of ['en', 'nl']) {
+    const idx = indexOf(lang(l));
+    for (const [form, schema] of Object.entries(FORMS)) {
+      const [part, step] = form.split(':'), general = !['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'].includes(part);
+      for (const name of flat(schema)) {
+        const hit = idx.find(x => x.field === name && (general ? x.step === 'g:' + (part.startsWith('tariff') ? 'tariff_type' : part) : x.type === part && (!step || x.step === step)));
+        assert.ok(hit && hit.label, `${l}: ${form} ${name}`);
+      }
+    }
+  }
+  assert.equal(norm('CO₂ Één'), 'co2 een');
+});
+test('smart planning and messages: only what goes with the choices', () => {
+  has(fields('planning', {}, ctx([], { thermal: false })), ['extra_pct', 'weather_learn', 'peak_guard', 'co2_mode'], ['reserve_mode', 'outdoor_temperature_entity', 'weather_entity', 'peak_floor_w', 'peak_price', 'co2_entity', 'co2_price']);
+  has(fields('planning', { weather_learn: 'entities', peak_guard: true, co2_mode: 'mix' }), ['reserve_mode', 'outdoor_temperature_entity', 'weather_entity', 'peak_floor_w', 'peak_price', 'co2_entity', 'co2_price'], []);
+  has(fields('planning', { co2_mode: 'clean' }), ['co2_entity'], ['co2_price']);
+  has(fields('notify', {}, ctx([])), ['notify_people', 'week_report', 'decision_log', 'lookback'], ['notify_buttons', 'week_report_day', 'week_report_time', 'anomaly_sensitivity']);
+  has(fields('notify', { week_report: true, anomaly_notice: true }), ['notify_buttons', 'week_report_day', 'week_report_time', 'anomaly_sensitivity'], []);
+  has(fields('ev_charger', { ev_hard_limit: 80 }), ['ev_hard_limit'], ['ev_hard_limit_trip']);
+  has(fields('ev_charger', { ev_hard_limit: 80, ev_calendar: 'calendar.x' }), ['ev_hard_limit_trip'], []);
+  has(fields('appliance:heating', { flex_control: 'thermostat' }), ['learn_thermal'], []);
+  has(fields('appliance:heating', { flex_control: 'thermostat', surplus_only: true }), [], ['learn_thermal']);
+});

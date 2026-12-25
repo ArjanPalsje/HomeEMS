@@ -451,14 +451,14 @@ async def test_the_planner_gets_a_snapshot_of_the_consumption(hass: HomeAssistan
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
     seen = []
-    import custom_components.homeems.runtime as runtime_mod
-    real = runtime_mod.make_plan
+    import custom_components.homeems.extras as extras_mod
+    real = extras_mod.make_plan
 
     def spy(now, tariff, consumption, *a, **kw):
         seen.append(consumption)
         return real(now, tariff, consumption, *a, **kw)
 
-    with patch.object(runtime_mod, "make_plan", spy):
+    with patch.object(extras_mod, "make_plan", spy):
         rt.request_replan()
         await rt.async_plan()
     assert seen and seen[0] is not rt.consumption
@@ -974,7 +974,7 @@ async def test_diagnostics_hold_no_personal_data(hass: HomeAssistant, freezer: F
     from custom_components.homeems.diagnostics import async_get_config_entry_diagnostics
 
     secrets = ["https://cal.example/private/SECRET-TOKEN-8F3A.ics", "Client Zwolle 42", "04A1B2C3D4", "Jansen-Familie",
-               "Dorpsstraat 7, Ergens", "person.arjan_x", "PLATE-XY-99"]
+               "Dorpsstraat 7, Ergens", "person.someone_x", "PLATE-XY-99"]
     charger = {**CHARGER, "ev_calendar_url": secrets[0], "ev_calendar_filter": secrets[1],
                "ev_plug_reminder_people": [secrets[5]], "name": secrets[3]}
     car = {"name": secrets[6], "vehicle_tag_entity": "sensor.charger_tag", "vehicle_tag": [secrets[2]],

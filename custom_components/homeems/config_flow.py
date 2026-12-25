@@ -23,7 +23,13 @@ from homeassistant.util import dt as dt_util
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from . import ownership
+from .core.co2 import MODE_OFF, MODES as CO2_MODES
+from .core.consumption import RESERVE_MODES
 from .const import (
+    CONF_ANOMALY_NOTICE, CONF_ANOMALY_SENSITIVITY, CONF_CO2_ENTITY, CONF_CO2_MODE, CONF_CO2_PRICE, CONF_DECISION_LOG,
+    CONF_EV_HARD_LIMIT, CONF_EV_HARD_LIMIT_TRIP, CONF_LEARN_THERMAL, CONF_LOOKBACK, CONF_NOTIFY_BUTTONS, CONF_NOTIFY_PEOPLE,
+    CONF_OUTDOOR_TEMP, CONF_PEAK_FLOOR_W, CONF_PEAK_GUARD, CONF_PEAK_PRICE, CONF_RESERVE_MODE, CONF_WEATHER_LEARN,
+    CONF_WEEK_REPORT, CONF_WEEK_REPORT_DAY, CONF_WEEK_REPORT_TIME, SENSITIVITIES, WEATHER_ENTITIES, WEATHER_MODES,
     CONF_IMPORT_LIMIT_W, CONF_PRICE_PERIODS, CONF_SOLAR_PLANES, TARIFF_PERIODS, WEEKDAYS,
     CONF_GRID_FAST_INVERT,
     CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, DISPLAY_METERS, CONF_DEBUG_TAB, CONF_HOUSE_METERS, HOUSE_METERS, with_old_choices, CONF_AUTO_DELAYS,
@@ -371,8 +377,39 @@ def forecast_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_HISTORY_DAYS, c): _num(1, 60, 1, "d"),
         _req(CONF_WEEKDAY_WEIGHT, c): _num(1, 10, 0.5),
         _req(CONF_RECENT_WEIGHT, c): _num(1, 10, 0.5),
-        _req(CONF_EXTRA_PCT, c): _num(0, 100, 1, "%"),
         _req(CONF_FALLBACK_W, c): _num(0, 20000, 10, "W"),
+    })
+
+
+def planning_schema(c: dict[str, Any]) -> vol.Schema:
+    """What the plan weighs beyond the price: each off until chosen."""
+    return vol.Schema({
+        _req(CONF_RESERVE_MODE, c): _choice(RESERVE_MODES, "reserve_mode"),
+        _req(CONF_EXTRA_PCT, c): _num(0, 100, 1, "%"),
+        _req(CONF_WEATHER_LEARN, c): _choice(WEATHER_MODES, "weather_learn"),
+        _opt(CONF_OUTDOOR_TEMP, c): _ent(["sensor"], device_class="temperature"),
+        _opt(CONF_WEATHER_ENTITY, c): _ent(["weather"]),
+        _req(CONF_PEAK_GUARD, c): BOOL,
+        _req(CONF_PEAK_FLOOR_W, c): _num(0, 100000, 100, "W"),
+        _req(CONF_PEAK_PRICE, c): _num(0, 100000, 0.01),
+        _req(CONF_CO2_MODE, c): _choice(CO2_MODES, "co2_mode"),
+        _opt(CONF_CO2_ENTITY, c): _ent(["sensor"]),
+        _req(CONF_CO2_PRICE, c): _num(0, 10000, 0.01),
+    })
+
+
+def notify_schema(c: dict[str, Any]) -> vol.Schema:
+    """What HomeEMS tells, to whom, and what it keeps to look back on."""
+    return vol.Schema({
+        _opt(CONF_NOTIFY_PEOPLE, c): _ent(["person"], multiple=True),
+        _req(CONF_NOTIFY_BUTTONS, c): BOOL,
+        _req(CONF_WEEK_REPORT, c): BOOL,
+        _req(CONF_WEEK_REPORT_DAY, c): _choice(WEEKDAYS, "weekday"),
+        _req(CONF_WEEK_REPORT_TIME, c): TIME,
+        _req(CONF_ANOMALY_NOTICE, c): BOOL,
+        _req(CONF_ANOMALY_SENSITIVITY, c): _choice(SENSITIVITIES, "anomaly_sensitivity"),
+        _req(CONF_DECISION_LOG, c): BOOL,
+        _req(CONF_LOOKBACK, c): BOOL,
     })
 
 
@@ -534,7 +571,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
         return self.async_create_entry(data=self._conf)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "control", "display"])
+        return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "planning", "notify", "control", "display"])
 
     async def _simple(self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         if user_input is not None:
@@ -547,6 +584,22 @@ class HomeEMSOptionsFlow(OptionsFlow):
 
     async def async_step_meters(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._simple("meters", meters_schema(self._conf), user_input)
+
+    async def async_step_planning(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        schema, errors = planning_schema(self._conf), {}
+        if user_input is not None:
+            if user_input.get(CONF_CO2_MODE) != MODE_OFF and not user_input.get(CONF_CO2_ENTITY):
+                errors[CONF_CO2_ENTITY] = "co2_entity_required"
+            elif user_input.get(CONF_WEATHER_LEARN) == WEATHER_ENTITIES and not user_input.get(CONF_OUTDOOR_TEMP):
+                errors[CONF_OUTDOOR_TEMP] = "outdoor_required"  # its history is what there is to learn from
+            else:
+                self._store(user_input, schema)
+                return self._finish()
+            schema = planning_schema(_merged(self._conf, schema, user_input))
+        return self.async_show_form(step_id="planning", data_schema=schema, errors=errors)
+
+    async def async_step_notify(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("notify", notify_schema(self._conf), user_input)
 
     async def async_step_control(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._simple("control", control_schema(self._conf), user_input)
@@ -974,6 +1027,8 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_DEFAULT_TARGET_SOC, c): _num(10, 100, 1, "%"),
                 _req(CONF_DEFAULT_DEPARTURE, c): TIME,
                 **({} if self._has_cars() else {_req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01)}),
+                _req(CONF_EV_HARD_LIMIT, c): _num(50, 100, 1, "%"),
+                _req(CONF_EV_HARD_LIMIT_TRIP, c): BOOL,
                 _req(CONF_EV_NEGATIVE_CHARGE, c): BOOL,
             }, False),
             ("trips", {
@@ -1121,6 +1176,8 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
             _opt(CONF_EV_CAPACITY_ENTITY, c): _ent(SENSOR),
             _opt(CONF_EV_RANGE_ENTITY, c): _ent(["sensor"]),
             _req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01),
+            # its own limit, before the charger's; empty: the charger's
+            _opt(CONF_EV_HARD_LIMIT, {CONF_EV_HARD_LIMIT: c.get(CONF_EV_HARD_LIMIT) or []}): _num(50, 100, 1, "%"),
             _req(CONF_VEHICLE_OWN_SETTINGS, c): BOOL,
             # only with a charger that can discharge a car
             **({_req(CONF_VEHICLE_V2X, c): BOOL, _opt(CONF_VEHICLE_V2X_MIN_SOC, c): _num(5, 100, 1, "%")}
@@ -1343,6 +1400,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         top = (194 if hot else 104) if f else (90 if hot else 40)  # 90 / 40 °C
         span = (30 if hot else 5) * (1.8 if f else 1)
         price: dict[Any, Any] = {
+            _req(CONF_LEARN_THERMAL, c): BOOL,
             _req(CONF_SUN_ONLY, c): BOOL,
             _req(CONF_CHEAP_PCT, c): _num(0, 100, 5, "%"),
             _req(CONF_BOOST_OFFSET, c): _num(0, span, 0.5, u),

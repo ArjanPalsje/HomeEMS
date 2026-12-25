@@ -17,7 +17,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -28,7 +28,7 @@ const I18N = {
     dy_cov: 'Measured {p} of the time: gaps (no grid meter, a restart) are not in these totals.', dy_money: 'Not all energy had a known price: the amounts are incomplete.', dy_bat_src: 'Battery energy from the battery\'s own counters.', lim_cannot_pause: 'This charger cannot pause: at its minimum instead', lim_pause_ignored: 'The charger keeps charging despite the pause: it is sent again', lim_write_failed: 'The charger did not take the last command', lim_safe_state_failed: 'The safe setting was not confirmed', lim_no_energy_proof: 'No state of charge, kWh meter or power: charging ends at the departure', tab_overview: 'Now', tab_planning: 'Plan', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', dy_bat_sun: 'of which solar {v} ({p})', 
     ins_review: 'Looking back', ins_review_sub: 'plan against what really happened', ins_learn: 'Self-learning and sensors',
     ins_learn_sub: 'what HomeEMS learned about this home and how the meters behave', ins_devices: 'Per device',
-    ins_devices_sub: 'efficiency and reaction tests', fold_settings: 'Settings', fold_tests: 'Settings and tests', fold_eff: 'Efficiency by power and capacity', rt_not_yet: 'Not measured yet.', rt_not_avail: 'Not available for this device.', sect_goal: 'Goal', sect_plan: 'Plan',
+    ins_devices_sub: 'efficiency and reaction as measured', fold_settings: 'Settings', fold_tests: 'Settings and tests', fold_eff: 'Efficiency by power and capacity', rt_not_yet: 'Not measured yet.', rt_not_avail: 'Not available for this device.', sect_goal: 'Goal', sect_plan: 'Plan',
     st_charging: 'Charging', t_ev_react: '{n}: reaction', t_ev_react_v: '{v} s (learned)', more_on_tab: 'More on the EV charger tab', adv_battery: 'Home battery', adv_solar: 'Solar panels', adv_charger: 'EV charger', adv_appliance: 'Appliance', adv_load: 'Controlled device', adv_monitor: 'Measured device', adv_none: 'No technical details for this device yet.', adv_empty: 'No devices yet: add them in the HomeEMS settings.',
     subtitle: 'Home energy management', live: 'Live', today_v: 'Today: {v}', today_imp: 'Today: {i} import', today_exp: ' · {e} export',
     today_charged: 'Today: {v} charged', en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
@@ -159,7 +159,7 @@ const I18N = {
     dy_cov: '{p} van de tijd gemeten: gaten (geen netmeter, een herstart) zitten niet in deze totalen.', dy_money: 'Niet alle energie had een bekende prijs: de bedragen zijn onvolledig.', dy_bat_src: 'Batterij-energie uit de eigen tellers van de batterij.', lim_cannot_pause: 'Deze laadpaal kan niet pauzeren: in plaats daarvan op zijn minimum', lim_pause_ignored: 'De laadpaal laadt door ondanks de pauze: die wordt opnieuw gestuurd', lim_write_failed: 'De laadpaal nam de laatste opdracht niet over', lim_safe_state_failed: 'De veilige stand is niet bevestigd', lim_no_energy_proof: 'Geen laadstand, kWh-meter of vermogen: het laden stopt bij vertrek', tab_overview: 'Nu', tab_planning: 'Plan', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', dy_bat_sun: 'waarvan zon {v} ({p})', 
     ins_review: 'Terugblik', ins_review_sub: 'het plan tegenover wat er echt gebeurde', ins_learn: 'Zelflerend en sensoren',
     ins_learn_sub: 'wat HomeEMS van dit huis leerde en hoe de meters zich gedragen', ins_devices: 'Per apparaat',
-    ins_devices_sub: 'rendement en reactietests', fold_settings: 'Instellingen', fold_tests: 'Instellingen en tests', fold_eff: 'Rendement per vermogen en capaciteit', rt_not_yet: 'Nog niet gemeten.', rt_not_avail: 'Niet beschikbaar voor dit apparaat.', sect_goal: 'Doel', sect_plan: 'Plan',
+    ins_devices_sub: 'rendement en reactie zoals gemeten', fold_settings: 'Instellingen', fold_tests: 'Instellingen en tests', fold_eff: 'Rendement per vermogen en capaciteit', rt_not_yet: 'Nog niet gemeten.', rt_not_avail: 'Niet beschikbaar voor dit apparaat.', sect_goal: 'Doel', sect_plan: 'Plan',
     st_charging: 'Laadt', t_ev_react: '{n}: reactie', t_ev_react_v: '{v} s (geleerd)', more_on_tab: 'Meer op het tabblad Laadpaal', adv_battery: 'Thuisbatterij', adv_solar: 'Zonnepanelen', adv_charger: 'Laadpaal', adv_appliance: 'Apparaat', adv_load: 'Gestuurd apparaat', adv_monitor: 'Gemeten apparaat', adv_none: 'Nog geen technische details voor dit apparaat.', adv_empty: 'Nog geen apparaten: voeg ze toe in de instellingen van HomeEMS.',
     subtitle: 'Energie Management Systeem', live: 'Live', today_v: 'Vandaag: {v}', today_imp: 'Vandaag: {i} afname', today_exp: ' · {e} terug',
     today_charged: 'Vandaag: {v} geladen', en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
@@ -1258,7 +1258,7 @@ class HomeEMSBase extends HTMLElement {
     // folded sections keep their state when the card is rebuilt
     this._folds = this._folds || {};
     for (const el of this._card.querySelectorAll('details[data-fold]')) {
-      if (this._folds[el.dataset.fold]) el.open = true;
+      if (this._folds[el.dataset.fold] ?? this._config.open) el.open = true;
       el.addEventListener('toggle', () => { this._folds[el.dataset.fold] = el.open; });
     }
     if (d && !d.error && this.afterRender) this.afterRender(d, f);
@@ -3157,6 +3157,9 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     // the fixed target: shown with the fixed target, and following the calendar while it gives no distance
     // following the calendar: the fixed target is set under "Fixed target" (the notes say when it applies)
     const showFixed = !byCal, showDep = !(byCal && trip);
+    if (byCal && trip) appt += `<div class="btns"><button class="btn" data-skip="1">${esc(f.s('skip_b'))}</button></div>`;
+    if (byCal && c.trip_skipped) appt = row(f.s('skip_l'), `${esc(c.trip_skipped.title || '')} <button class="btn" data-skip="0">${esc(f.s('skip_undo'))}</button>`) + appt;
+    if (c.hard_limit) appt += row(f.s('hard_l'), esc(f.pct(c.hard_limit)));
     const goal = `<div class="grp">${cars}${tagRow}${socRow}${srcSeg}${appt}
       ${showFixed && kmOn ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['percent', f.s('unit_pct')], ['km', f.s('unit_km')]], unit, `select|${e.ev_target_unit}`)}</div>` : ''}
       ${!showFixed ? '' : unit === 'km' && kmOn ? row(f.s(byCal ? 'appt_fixed_l' : 'target_km_l'), this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`))
@@ -3268,6 +3271,11 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     this._afterTrips();
     this._ntLoad();
     const c = pickDevice(d.chargers || [], this._config);
+    this.shadowRoot.querySelectorAll('[data-skip]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await this._hass.callWS({ type: 'homeems/trip_skip', charger: c.id, skip: b.dataset.skip === '1', ...(this.entryId ? { entry_id: this.entryId } : {}) }); } catch (e) { /* shown again as it is */ }
+      await Store.fetch(this._hass, this.entryId, true); this.rerender();
+    }));
     for (const btn of this.shadowRoot.querySelectorAll('[data-nt]')) btn.addEventListener('click', () => {
       const n = this._nt, [kind, tag, x] = btn.dataset.nt.split('|'), ch = c && n && (n.chargers || []).find(q => q.id === c.id);
       const row = ch && ch.tags.find(t => t.tag === tag);
@@ -3608,7 +3616,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     return `${this._head(this._config.title || f.s('eff_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(f.s(k))}</span>`)}
       <div class="one">${this._config.details
         ? this._fold('eff-chart', f.s('fold_eff'), `${effChart(e, f, this.pal, true)}${plug}${this._lifeRows(e, f)}`) + this._fold('eff-tests', f.s('fold_tests'), this._testRows(d, b, f))
-        : `${effChart(e, f, this.pal, true)}${plug}${this._lifeRows(e, f)}${this._inPanel ? `<div class="btns"><button class="btn" id="effadv">${esc(f.s('et_details'))} ›</button></div>` : ''}`}</div>`;
+        : `${effChart(e, f, this.pal, true)}${plug}${this._lifeRows(e, f)}${this._inPanel && (!this._hass.user || this._hass.user.is_admin) ? `<div class="btns"><button class="btn" id="effadv">${esc(f.s('mt_link'))} ›</button></div>` : ''}`}</div>`;
   }
   // what using the battery costs in lifetime, and how much of its capacity is left
   _lifeRows(e, f) {
@@ -3768,7 +3776,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     super.afterRender(d, f);
     wireEffTestCharts(this.shadowRoot, f, this.pal);
     const adv = this.shadowRoot.getElementById('effadv'), show = this.shadowRoot.getElementById('effshow');
-    if (adv) adv.addEventListener('click', () => this.dispatchEvent(new CustomEvent('homeems-nav', { detail: { tab: 'advanced' }, bubbles: true, composed: true })));
+    if (adv) adv.addEventListener('click', () => navTo(this, { tab: 'settings', sel: 'tests:battery' }));
     if (show) show.addEventListener('click', () => { this._etShow = !this._etShow; this.rerender(); });
     const wrap = this.shadowRoot.querySelector('.etwrap'), cur = this.shadowRoot.getElementById('etcur');
     // every refresh draws the table anew: keep where it was scrolled to, or follow the running step
@@ -4984,6 +4992,8 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
     this.style.display = '';
     const head = this._head(this._config.title || f.s('rt_title'));
     const about = `<div class="why" style="font-size:.85em">${esc(f.s('rt_about_' + (dev === 'battery' || dev === 'solar' ? dev : 'charger')))}</div>`;
+    const inSettings = this._config.tests === false, admin0 = !this._hass.user || this._hass.user.is_admin;
+    if (x.unavailable && inSettings) { this.style.display = 'none'; return ''; }
     if (x.unavailable) return `${head}<div class="one"><div class="why">${esc(f.s('rt_not_avail'))}</div>${this._fold('rt-' + dev, f.s('fold_tests'), `${about}<div class="why">ⓘ ${esc(f.s('rt_why_' + x.unavailable))}</div>`)}</div>`;
     const run = x.running, last = run || x.last;
     const rows = [], res = [];
@@ -5019,6 +5029,7 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
     }
     const msg = this._rtMsg ? `<div class="why" style="color:${this._rtMsg.bad ? 'var(--error-color,#db4437)' : 'inherit'}">${esc(this._rtMsg.text)}</div>` : '';
     if (!res.length) res.push(`<div class="why">${esc(f.s('rt_not_yet'))}</div>`);
+    if (inSettings) return `${head}<div class="one">${res.join('')}${admin0 ? `<div class="btns"><button class="btn" data-totests>${esc(f.s('mt_link'))} ›</button></div>` : ''}</div>`;
     return `${head}<div class="one">${res.join('')}${msg}${this._fold('rt-' + dev, f.s('fold_tests'), `${about}${rows.join('')}<div class="btns">${btns.join('')}</div>`)}</div>`;
   }
   get css() { return super.css + `.rt{width:100%;border-collapse:collapse;font-size:.85em;margin:6px 0;font-variant-numeric:tabular-nums}
@@ -5027,6 +5038,7 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
     .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}`; }
   afterRender(d, f) {
     if (super.afterRender) super.afterRender(d, f);
+    this.shadowRoot.querySelectorAll('[data-totests]').forEach(b => b.addEventListener('click', () => navTo(this, { tab: 'settings', sel: `tests:${this._config.device || 'battery'}` })));
     this.shadowRoot.querySelectorAll('[data-rt]').forEach(b => b.addEventListener('click', async () => {
       const action = b.dataset.rt;
       b.disabled = true;
@@ -5338,7 +5350,12 @@ const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advance
 class HomeEMSPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
-    this._onNav = ev => { if (ev.detail && TABS.includes(ev.detail.tab)) this._go(ev.detail.tab); };
+    this._onNav = ev => {
+      const x = ev.detail;
+      if (!x || !TABS.includes(x.tab)) return;
+      if (x.tab === 'settings' && x.sel) { if (this._set) this._set.show(x.sel); else this._setSel = x.sel; }
+      this._go(x.tab);
+    };
   }
   set hass(h) { this._hass = h; if (!this._built) this._build(); this._theme(); for (const c of this._cards) c.hass = h; this._update(); }
   // light or dark: as Home Assistant shows it (its theme setting, or the device's when set to automatic)
@@ -5503,11 +5520,14 @@ class HomeEMSPanel extends HTMLElement {
     add('homeems-devices-card', { tuning: false }, 'p-devices');
     // History: one day looked back on (any day HomeEMS counted, or the recorder still has)
     add('homeems-day-card', {}, 'p-history');
+    add('homeems-why-card', {}, 'p-history');
+    add('homeems-backtest-card', {}, 'p-history');
     // Insights: looking back, what was learned, per device the technical details
     add('homeems-review-card', {}, 'ins-review');
     add('homeems-usage-card', {}, 'ins-review');
+    add('homeems-smart-card', {}, 'ins-learn');
     add('homeems-tuning-card', {}, 'ins-learn');
-    this._advEff = add('homeems-efficiency-card', { hide_missing: true, details: true }, 'ins-devs');
+    this._advEff = add('homeems-efficiency-card', { hide_missing: true }, 'ins-devs');
     this.shadowRoot.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => this._go(b.dataset.tab)));
     this.shadowRoot.getElementById('bell').addEventListener('click', () => this._go(this._tab === 'notices' ? 'overview' : 'notices'));
     this.shadowRoot.getElementById('gear').addEventListener('click', () => {
@@ -5673,7 +5693,8 @@ class HomeEMSPanel extends HTMLElement {
     if (admin && this._tab === 'settings' && !this._set) {
       if (customElements.get('homeems-settings')) {
         const el = document.createElement('homeems-settings');
-        el.entryId = this._entry;
+        el.entryId = this._entry; el._navy = this._isDark;
+        if (this._setSel) el.start = this._setSel;
         this.shadowRoot.getElementById('p-settings').appendChild(el); this._cards.push(el); el.hass = this._hass; this._set = el;
       } else if (!this._setWait && window.customElements.whenDefined) {
         this._setWait = true;
@@ -5740,6 +5761,10 @@ HomeEMSPanel.prototype._notices = function (d, f) {
           x.evsav ? f.s('nb_m_ev', { v: f.money(x.evsav) }) : ''].filter(Boolean).join(' · ');
         return [f.s('nb_month', { m: lbl, v: f.money(x.tsav) }), [parts, f.s('nb_month_b', { n: f.money(x.net) })].filter(Boolean).join(' · ')];
       }
+      case 'peak': return [f.s('nb_peak', { v: f.kw(x.w) }), [f.s('nb_peak_b', { v: f.kw(x.w), b: f.kw(x.before_w), t: f.when(x.at * 1000, now) }), x.cost ? f.s('nb_peak_c', { c: f.money(x.cost) }) : ''].filter(Boolean).join(' ')];
+      case 'standby': return [f.s('nb_standby'), f.s('nb_standby_b', { w: f.watt(x.w), b: f.watt(x.before_w), y: f.money(x.year) })];
+      case 'device_use': return [f.s('nb_device', { n: x.name || '' }), f.s('nb_device_b', { a: f.n1(x.kwh), b: f.n1(x.before) })];
+      case 'week': return weekText(x, f);
       case 'issue': {
         const loc = typeof this._issueLoc === 'function' ? this._issueLoc : null, ph = Object.assign({}, x);
         delete ph.key;
@@ -5763,9 +5788,10 @@ HomeEMSPanel.prototype._advanced = function (d, f) {
   const devs = [];
   if (d.battery) devs.push({ id: 'battery', kind: 'adv_battery', name: d.battery.name, card: this._advEff });
   if (d.live && d.live.has_solar) devs.push({ id: 'solar', kind: 'adv_solar' });
-  const seen = new Set();
-  for (const [list, kind] of [[d.chargers, 'adv_charger'], [d.appliances, 'adv_appliance'], [d.loads, 'adv_load'], [d.monitors, 'adv_monitor']])
-    for (const x of list || []) if (x && x.id && !seen.has(x.id)) { seen.add(x.id); devs.push({ id: x.id, kind, name: x.name }); }
+  for (const x of d.chargers || []) devs.push({ id: x.id, kind: 'adv_charger', name: x.name });
+  // only what was measured or can be: a device without either has nothing to tell here
+  const has = id => !!((d.response || {})[id] && !d.response[id].unavailable);
+  devs.splice(0, devs.length, ...devs.filter(x => x.kind === 'adv_battery' ? d.battery.efficiency || has('battery') : has(x.id)));
   const key = JSON.stringify([f.lang, devs.map(x => [x.id, x.name]), Object.keys(d.response || {})]);
   if (key === this._advKey) return;
   this._advKey = key;
@@ -5790,13 +5816,12 @@ HomeEMSPanel.prototype._advanced = function (d, f) {
       if (!rc) {
         rc = document.createElement('homeems-response-card');
         rc._navy = this._isDark; rc._inPanel = true;
-        rc.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { device: rid }));
+        rc.setConfig(Object.assign(this._entry ? { entry_id: this._entry } : {}, { device: rid, tests: false }));
         this._cards.push(rc); rc.hass = this._hass; this._advResp[rid] = rc;
       }
       if (x.card) rc.style.marginTop = '12px';
       body.appendChild(rc);
     }
-    if (!body.children.length) body.innerHTML = `<p class="none">${esc(f.s('adv_none'))}</p>`;
     sec.appendChild(body);
     pane.appendChild(sec);
   }
@@ -6352,6 +6377,256 @@ class HomeEMSPriceHeatmapCard extends HomeEMSSingleCard {
     return `${head}<div class="hm" style="grid-template-columns:auto repeat(24,1fr) auto">${hdr}${rows}</div>${key}`;
   }
 }
+/* ======================================================================= why, looking back and the smart functions */
+Object.assign(I18N.en, {
+  r_peak_guard: 'Keeping this quarter below the peak of the month: supplying the house for a moment.', c_hard_limit: 'The hard charge limit is reached: it does not charge further.', hard_l: 'Hard limit',
+  nb_peak: 'New monthly peak: {v}', nb_peak_b: 'The highest quarter of this month was {b}, at {t} it became {v}.', nb_peak_c: 'That costs about {c} a month more.',
+  nb_standby: 'Standby use has gone up', nb_standby_b: 'At night your house now uses about {w}, before {b}. That is about {y} a year. Is something on that could be off?',
+  nb_device: '{n} uses more than normal', nb_device_b: '{a} kWh per day of use lately, {b} kWh before.',
+  nb_week: 'Your energy week {a} – {b}', nb_week_b: '{k} kWh used, {p}, {s} saved.', nb_paid: '{v} paid', nb_got: '{v} received', nb_week_n: 'Notable: {n} {a} kWh, {b} kWh the week before.',
+  tip_standby: 'Tip: find what uses {w} more at night, it costs {g} a week.', tip_dear_hours: 'Tip: {k} kWh came from the grid in the dearest hours. Moving half of it saves {g} a week.',
+  tip_use_sun: 'Tip: {k} kWh of solar went to the grid. Using more yourself saves up to {g} a week.', tip_efficiency: 'Tip: the battery reaches another efficiency than the plan uses. Updating it saves up to {g} a week.',
+  skip_b: 'Skip this event', skip_undo: 'Count it again', skip_l: 'Event skipped', skip_v: 'The planning goes on without it.',
+  wy_title: 'Why does it do this?', wy_sub: 'Every decision with its reason, newest first', wy_all: 'Everything', wy_none: 'No decisions kept for this day.', wy_since: 'since {t}', wy_more: 'Show all ({n})',
+  wy_away: 'No car connected.', wy_free: 'The solar panels may give all they can.', wy_limited: 'The solar panels are limited: feeding in costs money now.', wy_setp: 'set to {v}', wy_price: 'price {v}', wy_soc: 'charge {v}', wy_goal: 'goal {v}', wy_next: 'charges from {t}', wy_start: 'starts at {t}',
+  wy_ap_idle: 'Nothing planned.', wy_ap_waiting: 'Waiting for its planned start.', wy_ap_starting: 'Being started: the cheapest moment is now.', wy_ap_running: 'Running.', wy_ap_done: 'Finished.', wy_ap_uncertain: 'Started, but whether it runs cannot be seen.', wy_ap_failed: 'Starting did not work.', wy_ap_cancelled: 'The planned run was cancelled.', wy_ap_expired: 'The planned start passed without a run.',
+  bt_title: 'Look back: what if?', bt_sub: 'Your own measured days, worked out again with another contract or battery', bt_contract: 'Contract', bt_c_current: 'As it was', bt_c_fixed: 'Fixed price', bt_c_day_night: 'High and low rate', bt_c_dynamic: 'Price per hour',
+  bt_battery: 'Battery', bt_b_current: 'As it is', bt_b_none: 'No battery', bt_b_custom: 'Another size', bt_price: 'Price per kWh', bt_high: 'High rate', bt_low: 'Low rate', bt_from: 'Low from', bt_to: 'until', bt_weekend: 'Low rate all weekend', bt_export: 'Paid for export', bt_export_ph: 'as now', bt_net: 'Net metering', bt_net_same: 'As now', bt_yes: 'Yes', bt_no: 'No',
+  bt_add: 'Surcharge per kWh', bt_fixed: 'Difference in fixed costs per year', bt_kwh: 'Capacity', bt_w: 'Power', bt_trade: 'Sell from the battery', bt_go: 'Work it out', bt_busy: 'Working it out…', bt_period: 'Days',
+  bt_saves: '{v} cheaper', bt_costs: '{v} more expensive', bt_same: 'No difference', bt_over: 'over {n} measured days ({a} – {b})', bt_year: 'About {v} per year (between {a} and {b}).', bt_year_m: 'About {v} more per year (between {a} and {b}).',
+  bt_year_s: 'This is not a whole year: summer and winter differ, so take the figure per year as a rough guess.', bt_r_meas: 'Measured: what you really paid', bt_r_base: 'Calculated: as it is now', bt_r_alt: 'Calculated: the choice above',
+  bt_assume: 'What this counts with', bt_a1: 'Both calculated lines use the same method, so the difference between them is fair. The measured line only shows how close the method is.', bt_a2: 'The calculated battery knows the prices, the sun and the use beforehand. In real life it does somewhat worse.', bt_a3: 'The car and the devices ran when they really ran. With other prices HomeEMS would have moved them, so a contract with prices per hour can do better than this.', bt_a4: 'It counts per hour, and only days that were measured whole.',
+  bt_e_few: 'Too few whole days measured: {n} of the {m} needed.', bt_e_hourly: 'HomeEMS only knows hourly prices with a contract that has them, so this comparison is not possible.', bt_e_size: 'Fill in a capacity and a power above zero.', bt_e_busy: 'Another one is still being worked out.', bt_e_other: 'It did not work: {e}',
+  sm_title: 'Smart functions', sm_sub: 'What each one learned and does now', sm_none: 'No smart functions are on. Turn them on in the settings.', sm_set: 'Settings', sm_peak: 'Monthly peak', sm_peak_v: '{v} · limit now {l}', sm_peak_no: 'below {l}', sm_peak_help: 'The battery now takes {v} off the peak.', sm_peak_up: 'Raised for a car that otherwise is not charged in time.', sm_peak_q: 'This quarter so far {v}.',
+  sm_reserve: 'Evening reserve', sm_res_v: '{v} on top', sm_res_fixed: 'Fixed margin.', sm_res_wait: 'Still learning: the fixed margin counts until then.', sm_res_parts: 'Night {a} · morning {b} · afternoon {c} · evening {d}.', sm_res_one: 'Learned from how far your use was above the forecast.',
+  sm_wx: 'Weather', sm_wx_used: 'In use: the forecast is {v} better with it.', sm_wx_not: 'Learned, but the forecast does not improve with it. So it is not used.', sm_wx_wait: 'Learning: {n} of {m} days.', sm_wx_err: 'The temperature cannot be read: {e}', sm_wx_heat: '{v} kWh a day more per degree colder than {t}.', sm_wx_cool: '{v} kWh a day more per degree warmer.', sm_wx_out: '{t} outside',
+  sm_co2: 'CO₂', sm_co2_now: '{v} g/kWh now', sm_co2_plan: 'Planned use: {a} g/kWh. Without planning about {b} g/kWh.', sm_co2_wait: 'Learning the daily pattern: until then only the price counts.',
+  sm_th: '{n}: thermal behaviour', sm_th_ready: 'Warms up {a}° an hour, cools down {b}° an hour.', sm_th_ready_c: 'Cools {a}° an hour, warms up {b}° an hour.', sm_th_wait: 'Learning: {a} of {n} times off and {b} of {n} times on seen.', sm_learned: 'learned', sm_learning: 'learning',
+  sm_standby: 'Standby use', sm_sb_v: '{v} at night', sm_sb_ok: 'No rise found.', sm_sb_up: 'Since {t} about {v} more than before.', sm_sb_wait: 'Measuring: {n} nights so far, about 17 are needed.', sm_dev_up: '{n}: {a} kWh per day of use, {b} kWh before.',
+  mt_note: 'The tests and measurements of this device.', mt_none: 'There is nothing to measure or test for this device.', mt_link: 'Measure and test', hs_why: 'why', hs_whatif: 'what if', temp_exp: 'expected {a} – {b}',
+});
+Object.assign(I18N.nl, {
+  r_peak_guard: 'Houdt dit kwartier onder de piek van de maand: levert even aan het huis.', c_hard_limit: 'De harde laadgrens is bereikt: laadt niet verder.', hard_l: 'Harde grens',
+  nb_peak: 'Nieuwe maandpiek: {v}', nb_peak_b: 'Het hoogste kwartier van deze maand was {b}, om {t} werd het {v}.', nb_peak_c: 'Dat kost ongeveer {c} per maand extra.',
+  nb_standby: 'Sluipverbruik is gestegen', nb_standby_b: '\'s Nachts gebruikt je huis nu ongeveer {w}, eerder {b}. Dat is zo\'n {y} per jaar. Staat er iets aan dat uit kan?',
+  nb_device: '{n} gebruikt meer dan normaal', nb_device_b: 'De laatste dagen {a} kWh per dag dat het draait, eerder {b} kWh.',
+  nb_week: 'Je energieweek {a} – {b}', nb_week_b: '{k} kWh gebruikt, {p}, {s} bespaard.', nb_paid: '{v} betaald', nb_got: '{v} ontvangen', nb_week_n: 'Opvallend: {n} {a} kWh, een week eerder {b} kWh.',
+  tip_standby: 'Tip: zoek uit wat er \'s nachts {w} extra gebruikt, dat kost {g} per week.', tip_dear_hours: 'Tip: {k} kWh kwam in de duurste uren van het net. De helft verschuiven scheelt {g} per week.',
+  tip_use_sun: 'Tip: {k} kWh zon ging naar het net. Meer zelf gebruiken scheelt tot {g} per week.', tip_efficiency: 'Tip: de accu haalt een ander rendement dan de planning gebruikt. Bijwerken scheelt tot {g} per week.',
+  skip_b: 'Deze afspraak overslaan', skip_undo: 'Weer meetellen', skip_l: 'Afspraak overgeslagen', skip_v: 'De planning gaat verder zonder deze afspraak.',
+  wy_title: 'Waarom doet hij dit?', wy_sub: 'Elke beslissing met de reden, de nieuwste bovenaan', wy_all: 'Alles', wy_none: 'Van deze dag zijn geen beslissingen bewaard.', wy_since: 'sinds {t}', wy_more: 'Toon alles ({n})',
+  wy_away: 'Geen auto aangesloten.', wy_free: 'De zonnepanelen mogen alles leveren.', wy_limited: 'De zonnepanelen zijn beperkt: terugleveren kost nu geld.', wy_setp: 'ingesteld op {v}', wy_price: 'prijs {v}', wy_soc: 'lading {v}', wy_goal: 'doel {v}', wy_next: 'laadt vanaf {t}', wy_start: 'start om {t}',
+  wy_ap_idle: 'Niets gepland.', wy_ap_waiting: 'Wacht op de geplande start.', wy_ap_starting: 'Wordt gestart: dit is het goedkoopste moment.', wy_ap_running: 'Draait.', wy_ap_done: 'Klaar.', wy_ap_uncertain: 'Gestart, maar of hij draait is niet te zien.', wy_ap_failed: 'Starten lukte niet.', wy_ap_cancelled: 'De geplande beurt is geannuleerd.', wy_ap_expired: 'De geplande start ging voorbij zonder beurt.',
+  bt_title: 'Terugrekenen: wat als?', bt_sub: 'Je eigen gemeten dagen, opnieuw uitgerekend met een ander contract of een andere accu', bt_contract: 'Contract', bt_c_current: 'Zoals het was', bt_c_fixed: 'Vaste prijs', bt_c_day_night: 'Dal- en normaaltarief', bt_c_dynamic: 'Prijs per uur',
+  bt_battery: 'Accu', bt_b_current: 'Zoals nu', bt_b_none: 'Geen accu', bt_b_custom: 'Andere maat', bt_price: 'Prijs per kWh', bt_high: 'Normaaltarief', bt_low: 'Daltarief', bt_from: 'Dal vanaf', bt_to: 'tot', bt_weekend: 'Hele weekend daltarief', bt_export: 'Vergoeding teruglevering', bt_export_ph: 'zoals nu', bt_net: 'Salderen', bt_net_same: 'Zoals nu', bt_yes: 'Ja', bt_no: 'Nee',
+  bt_add: 'Opslag per kWh', bt_fixed: 'Verschil in vaste kosten per jaar', bt_kwh: 'Capaciteit', bt_w: 'Vermogen', bt_trade: 'Verkopen uit de accu', bt_go: 'Reken uit', bt_busy: 'Aan het rekenen…', bt_period: 'Dagen',
+  bt_saves: '{v} goedkoper', bt_costs: '{v} duurder', bt_same: 'Geen verschil', bt_over: 'over {n} gemeten dagen ({a} – {b})', bt_year: 'Ongeveer {v} per jaar (tussen {a} en {b}).', bt_year_m: 'Ongeveer {v} per jaar meer (tussen {a} en {b}).',
+  bt_year_s: 'Dit is nog geen heel jaar: zomer en winter verschillen, dus zie het bedrag per jaar als een grove schatting.', bt_r_meas: 'Gemeten: wat je echt betaalde', bt_r_base: 'Berekend: zoals het nu is', bt_r_alt: 'Berekend: de keuze hierboven',
+  bt_assume: 'Waar dit mee rekent', bt_a1: 'De twee berekende regels gebruiken dezelfde methode, dus het verschil daartussen is eerlijk. De gemeten regel laat alleen zien hoe dicht de methode erbij zit.', bt_a2: 'De berekende accu kent de prijzen, de zon en het verbruik vooraf. In het echt doet hij het iets minder goed.', bt_a3: 'De auto en de apparaten draaiden wanneer ze echt draaiden. Bij andere prijzen had HomeEMS ze verschoven, dus een contract met prijzen per uur kan het beter doen dan hier staat.', bt_a4: 'Er wordt per uur gerekend, en alleen met dagen die helemaal gemeten zijn.',
+  bt_e_few: 'Te weinig hele dagen gemeten: {n} van de {m} die nodig zijn.', bt_e_hourly: 'HomeEMS kent uurprijzen alleen bij een contract dat ze heeft, dus deze vergelijking kan niet.', bt_e_size: 'Vul een capaciteit en een vermogen boven nul in.', bt_e_busy: 'Er loopt nog een andere berekening.', bt_e_other: 'Het lukte niet: {e}',
+  sm_title: 'Slimme functies', sm_sub: 'Wat elke functie leerde en nu doet', sm_none: 'Er staan geen slimme functies aan. Zet ze aan bij de instellingen.', sm_set: 'Instellingen', sm_peak: 'Maandpiek', sm_peak_v: '{v} · grens nu {l}', sm_peak_no: 'onder {l}', sm_peak_help: 'De accu haalt nu {v} van de piek af.', sm_peak_up: 'Verhoogd voor een auto die anders niet op tijd vol is.', sm_peak_q: 'Dit kwartier tot nu toe {v}.',
+  sm_reserve: 'Avondreserve', sm_res_v: '{v} extra', sm_res_fixed: 'Vaste marge.', sm_res_wait: 'Nog aan het leren: tot dan geldt de vaste marge.', sm_res_parts: 'Nacht {a} · ochtend {b} · middag {c} · avond {d}.', sm_res_one: 'Geleerd van hoe ver je verbruik boven de voorspelling lag.',
+  sm_wx: 'Weer', sm_wx_used: 'In gebruik: de voorspelling is er {v} beter door.', sm_wx_not: 'Geleerd, maar de voorspelling wordt er niet beter van. Daarom telt het niet mee.', sm_wx_wait: 'Aan het leren: {n} van {m} dagen.', sm_wx_err: 'De temperatuur is niet te lezen: {e}', sm_wx_heat: '{v} kWh per dag meer per graad kouder dan {t}.', sm_wx_cool: '{v} kWh per dag meer per graad warmer.', sm_wx_out: 'buiten {t}',
+  sm_co2: 'CO₂', sm_co2_now: 'nu {v} g/kWh', sm_co2_plan: 'Gepland verbruik: {a} g/kWh. Zonder plannen ongeveer {b} g/kWh.', sm_co2_wait: 'Leert het dagpatroon: tot dan telt alleen de prijs.',
+  sm_th: '{n}: warmtegedrag', sm_th_ready: 'Warmt {a}° per uur op, koelt {b}° per uur af.', sm_th_ready_c: 'Koelt {a}° per uur, warmt {b}° per uur op.', sm_th_wait: 'Aan het leren: {a} van {n} keer uit en {b} van {n} keer aan gezien.', sm_learned: 'geleerd', sm_learning: 'leert',
+  sm_standby: 'Sluipverbruik', sm_sb_v: '\'s nachts {v}', sm_sb_ok: 'Geen stijging gevonden.', sm_sb_up: 'Sinds {t} ongeveer {v} meer dan daarvoor.', sm_sb_wait: 'Aan het meten: {n} nachten tot nu toe, er zijn er ongeveer 17 nodig.', sm_dev_up: '{n}: {a} kWh per dag dat het draait, eerder {b} kWh.',
+  mt_note: 'De tests en metingen van dit apparaat.', mt_none: 'Bij dit apparaat valt niets te meten of te testen.', mt_link: 'Meten en testen', hs_why: 'waarom', hs_whatif: 'wat als', temp_exp: 'verwacht {a} – {b}',
+});
+const navTo = (el, detail) => el.dispatchEvent(new CustomEvent('homeems-nav', { detail, bubbles: true, composed: true }));
+const ymdText = (s, f) => new Intl.DateTimeFormat(f.lang, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(s + 'T12:00:00Z'));
+const weekText = (x, f) => {
+  const day = s => ymdText(s, f), a = x.advice;
+  return [f.s('nb_week', { a: day(x.first), b: day(x.last) }), [f.s('nb_week_b', { k: f._n0.format(x.use), p: f.s(x.net >= 0 ? 'nb_paid' : 'nb_got', { v: f.money(Math.abs(x.net)) }), s: f.money(x.saved) }),
+    x.note ? f.s('nb_week_n', { n: x.note.name, a: f.n1(x.note.kwh), b: f.n1(x.note.before) }) : '',
+    a ? f.s('tip_' + a.key, { g: f.money(a.gain), k: f.n1(a.kwh), w: f.watt(a.w) }) : ''].filter(Boolean).join(' ')];
+};
+
+// one decision as a sentence: what the device does and why
+function whyText(x, f, d) {
+  const r = x.reason, kind = ((d.loads || []).find(l => l.id === x.dev) || {}).kind;
+  if (x.kind === 'battery') return f.has('r_' + r) ? f.s('r_' + r) : f.s('a_' + x.act);
+  if (x.kind === 'charger') return x.act === 'away' ? f.s('wy_away') : f.has('c_' + r) ? f.s('c_' + r) : f.s('wy_all');
+  if (x.kind === 'solar') return f.s(x.act === 'limited' ? 'wy_limited' : 'wy_free');
+  if (x.kind === 'appliance') return f.has('wy_ap_' + x.act) ? f.s('wy_ap_' + x.act) : x.act;
+  if (r && f.has('lr_' + r)) return f.s('lr_' + r);
+  const lv = { on: 'l_on', surplus: 'l_surplus', free: 'l_free', off: 'l_off' }[x.act];
+  return f.s(lv || (f.has(`l_${kind}_${x.act}`) ? `l_${kind}_${x.act}` : 'l_heating_normal'));
+}
+function whyFacts(x, f) {
+  const v = x.v || {}, out = [];
+  if (x.kind === 'battery' && Math.abs(v.w || 0) >= 20) out.push(f.watt(Math.abs(v.w)));
+  if (x.kind === 'charger' && v.a > 0) out.push(`${f.n1(v.a)} A`);
+  if (v.price != null) out.push(f.s('wy_price', { v: f.price(v.price) }));
+  if (v.soc != null) out.push(f.s('wy_soc', { v: f.pct(v.soc) }));
+  if (x.kind === 'charger' && x.act !== 'away') { if (v.goal != null) out.push(f.s('wy_goal', { v: f.pct(v.goal) })); if (x.act === 'wait' && v.next) out.push(f.s('wy_next', { t: f.when(v.next * 1000, x.t) })); }
+  if (x.kind === 'appliance' && v.start && x.act === 'waiting') out.push(f.s('wy_start', { t: f.when(v.start * 1000, x.t) }));
+  if (x.kind === 'load' && v.target != null) out.push(f.s('wy_setp', { v: f.temp(v.target) }));
+  return out;
+}
+const WHY_CSS = `
+  .wf{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
+  .wf button{border:none;background:rgba(127,127,127,.12);color:var(--primary-text-color);font:inherit;font-size:.84em;padding:5px 12px;border-radius:999px;cursor:pointer}
+  .wf button.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+  .wl{list-style:none;margin:6px 0 0;padding:0} .wl li{display:grid;grid-template-columns:52px 14px minmax(0,1fr);gap:0 10px;padding:0 0 14px;position:relative}
+  .wl .t{font-variant-numeric:tabular-nums;font-size:.9em;color:var(--secondary-text-color);text-align:right;line-height:1.5}
+  .wl .p{position:relative} .wl .p i{position:absolute;left:2px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--c)}
+  .wl li:not(:last-child) .p::after{content:"";position:absolute;left:6px;top:20px;bottom:-18px;width:2px;background:var(--divider-color,rgba(127,127,127,.25))}
+  .wl b{font-weight:600;font-size:.92em} .wl p{margin:1px 0 0;line-height:1.4} .wl small{display:block;color:var(--secondary-text-color);font-size:.84em;margin-top:2px}
+`;
+class HomeEMSWhyCard extends HomeEMSSingleCard {
+  get slow() { return true; }
+  static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
+  get css() { return super.css + ENERGY_CSS + WHY_CSS; }
+  extraKey() { return `${this._day || ''}|${this._dev || ''}|${this._all ? 1 : 0}|${this._log ? this._log.t : 0}`; }
+  _load(d, f, day) {
+    const min = Math.floor(d.now / 60000);
+    if (!this._hass || this._asked === day + min) return;
+    this._asked = day + min;
+    const today = f.midnight(d.now), start = day === 'today' ? today : f.midnight(today - 3600000), end = day === 'today' ? d.now + 60000 : today;
+    this._hass.callWS({ type: 'homeems/decisions', start, end, ...(this.entryId ? { entry_id: this.entryId } : {}) })
+      .then(r => { if ((this._day || 'today') === day) { this._log = { ...r, day, t: Date.now() }; this.rerender(); } }).catch(() => {});
+  }
+  body(d, f) {
+    if (!(d.extras || {}).decisions) { this.style.display = 'none'; return ''; }
+    this.style.display = '';
+    const day = this._day || 'today', log = this._log && this._log.day === day ? this._log.items : null, p = this.pal;
+    this._load(d, f, day);
+    const head = `<div class="eh"><div><div class="title">${esc(this._config.title || f.s('wy_title'))}</div><div class="sub s">${esc(f.s('wy_sub'))}</div></div><div class="pills">${['today', 'yesterday'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('rv_' + k))}</button>`).join('')}</div></div>`;
+    if (!log) return `${head}<div class="empty">…</div>`;
+    const name = x => x.kind === 'solar' ? f.s('adv_solar') : x.name || f.s('adv_' + (x.kind === 'load' ? 'load' : x.kind)), devs = [...new Map(log.map(x => [x.dev, name(x)])).entries()];
+    const dev = devs.some(([k]) => k === this._dev) ? this._dev : null, items = log.filter(x => !dev || x.dev === dev), some = this._all ? items : items.slice(0, 14);
+    const color = { battery: p.battery, charger: '#0a84ff', solar: p.solar, load: '#bf5af2', appliance: '#64d2ff' }, from = f.midnight(day === 'today' ? d.now : f.midnight(d.now) - 3600000);
+    return `${head}${devs.length > 1 ? `<div class="wf">${[[null, f.s('wy_all')], ...devs].map(([k, n]) => `<button data-dev="${esc(k || '')}" class="${k === dev ? 'on' : ''}" aria-pressed="${k === dev}">${esc(n)}</button>`).join('')}</div>` : ''}
+      ${some.length ? `<ol class="wl">${some.map(x => `<li style="--c:${color[x.kind] || '#8e8e93'}"><span class="t">${esc(f.time(Math.max(x.t, from)))}</span><span class="p"><i></i></span><div><b>${esc(name(x))}</b><p>${esc(whyText(x, f, d))}</p><small>${esc([...(x.t < from ? [f.s('wy_since', { t: f.when(x.t, d.now) })] : []), ...whyFacts(x, f)].join(' · '))}</small></div></li>`).join('')}</ol>` : `<div class="empty">${esc(f.s('wy_none'))}</div>`}
+      ${items.length > some.length ? `<div class="btns"><button class="btn" id="wyall">${esc(f.s('wy_more', { n: items.length }))}</button></div>` : ''}`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    const $ = s => this.shadowRoot.querySelectorAll(s);
+    $('[data-day]').forEach(b => b.addEventListener('click', () => { this._day = b.dataset.day; this._all = false; this.rerender(); }));
+    $('[data-dev]').forEach(b => b.addEventListener('click', () => { this._dev = b.dataset.dev || null; this._all = false; this.rerender(); }));
+    $('#wyall').forEach(b => b.addEventListener('click', () => { this._all = true; this.rerender(); }));
+  }
+  getCardSize() { return 6; }
+}
+
+const BACK_CSS = `
+  .bf{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0 4px}
+  .bf label{display:flex;flex-direction:column;gap:5px;font-size:.86em;color:var(--secondary-text-color)}
+  .bf input,.bf select{font:inherit;font-size:1.12em;color:var(--primary-text-color);background:rgba(127,127,127,.12);border:1px solid transparent;border-radius:10px;padding:8px 10px;min-width:0;width:100%;box-sizing:border-box}
+  .bf select option{color:#111;background:#fff}
+  .bf input:focus,.bf select:focus{outline:none;border-color:var(--primary-color)}
+  .bf .ck{flex-direction:row;align-items:center;gap:9px;align-self:end;padding:8px 0} .bf .ck input{width:18px;height:18px;flex:none}
+  .bh{margin:16px 0 4px} .bh b{display:block;font-size:1.9em;font-weight:700;letter-spacing:-.02em} .bh span{color:var(--secondary-text-color);font-size:.9em}
+  .bh.good b{color:var(--success-color,#30d158)} .bh.bad b{color:var(--warning-color,#ff9f0a)}
+  .br{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;margin:12px 0;align-items:center} .br span{font-variant-numeric:tabular-nums;text-align:right}
+  .br .m{grid-column:1/-1;height:7px;border-radius:4px;background:rgba(127,127,127,.18);overflow:hidden;margin-bottom:6px} .br .m i{display:block;height:100%;border-radius:4px}
+  .ba{margin:4px 0 0;padding-left:18px;color:var(--secondary-text-color);font-size:.88em;line-height:1.45} .ba li{margin-bottom:5px}
+`;
+class HomeEMSBacktestCard extends HomeEMSSingleCard {
+  get slow() { return true; }
+  static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
+  get css() { return super.css + ENERGY_CSS + BACK_CSS; }
+  extraKey() { return JSON.stringify([this._ask || 0, this._res ? this._res.t : 0, !!this._run]); }
+  body(d, f) {
+    const x = d.extras || {}, bat = d.battery;
+    if (!x.lookback) { this.style.display = 'none'; return ''; }
+    this.style.display = '';
+    const day = (d.slots || []).slice(0, 96), mean = day.length ? day.reduce((a, s) => a + s.ip, 0) / day.length : 0.25;
+    const a = this._ask = this._ask || { contract: 'fixed', battery: 'current', price: +mean.toFixed(3), low: +(mean * 0.9).toFixed(3), low_start: '23:00', low_end: '07:00', weekend_low: true, export: '', net_metering: '', add: 0, fixed_year: 0,
+      capacity_kwh: Math.round(((bat && bat.capacity_kwh) || 5) * 2), power_w: Math.round((bat && bat.max_charge_w) || 2500), days: 365, trading: !!(bat && bat.trading) };
+    const sel = (k, label, opts) => `<label>${esc(label)}<select data-k="${k}">${opts.map(([v, l]) => `<option value="${v}"${String(a[k]) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const num = (k, label, step, ph) => `<label>${esc(label)}<input type="number" inputmode="decimal" data-k="${k}" step="${step}" value="${esc(a[k])}"${ph ? ` placeholder="${esc(ph)}"` : ''}></label>`;
+    const chk = (k, label) => `<label class="ck"><input type="checkbox" data-k="${k}"${a[k] ? ' checked' : ''}>${esc(label)}</label>`;
+    const c = a.contract, cont = c === 'current' ? '' : [c === 'fixed' ? num('price', `${f.s('bt_price')} (${f.cur})`, 0.001) : '',
+      c === 'day_night' ? num('price', `${f.s('bt_high')} (${f.cur})`, 0.001) + num('low', `${f.s('bt_low')} (${f.cur})`, 0.001) + `<label>${esc(f.s('bt_from'))}<input type="time" data-k="low_start" value="${esc(a.low_start)}"></label><label>${esc(f.s('bt_to'))}<input type="time" data-k="low_end" value="${esc(a.low_end)}"></label>` + chk('weekend_low', f.s('bt_weekend')) : '',
+      c === 'dynamic' ? num('add', `${f.s('bt_add')} (${f.cur})`, 0.001) : '',
+      num('export', `${f.s('bt_export')} (${f.cur}/kWh)`, 0.001, f.s('bt_export_ph')), sel('net_metering', f.s('bt_net'), [['', f.s('bt_net_same')], ['1', f.s('bt_yes')], ['0', f.s('bt_no')]]), num('fixed_year', `${f.s('bt_fixed')} (${f.cur})`, 1)].join('');
+    const contracts = ['current', 'fixed', 'day_night', ...(x.dynamic ? ['dynamic'] : [])];
+    const form = `<div class="bf">${sel('contract', f.s('bt_contract'), contracts.map(k => [k, f.s('bt_c_' + k)]))}${sel('battery', f.s('bt_battery'), ['current', ...(bat ? ['none'] : []), 'custom'].map(k => [k, k === 'current' && !bat ? f.s('bt_b_none') : f.s('bt_b_' + k)]))}${num('days', f.s('bt_period'), 1)}</div>
+      ${cont ? `<div class="bf">${cont}</div>` : ''}${a.battery === 'custom' ? `<div class="bf">${num('capacity_kwh', f.s('bt_kwh') + ' (kWh)', 0.5)}${num('power_w', f.s('bt_w') + ' (W)', 100)}${chk('trading', f.s('bt_trade'))}</div>` : ''}
+      <div class="btns"><button class="btn pri" id="btgo"${this._run ? ' disabled' : ''}>${esc(f.s(this._run ? 'bt_busy' : 'bt_go'))}</button></div>`;
+    return `<div class="eh"><div><div class="title">${esc(this._config.title || f.s('bt_title'))}</div><div class="sub s">${esc(f.s('bt_sub'))}</div></div></div>${form}${this._result(f)}`;
+  }
+  _result(f) {
+    const r = this._res;
+    if (!r) return '';
+    if (r.error) {
+      const t = { too_few_days: ['bt_e_few', { n: r.days, m: r.need }], no_hourly_prices: ['bt_e_hourly'], battery_size: ['bt_e_size'], busy: ['bt_e_busy'] }[r.error] || ['bt_e_other', { e: r.error }];
+      return `<div class="why" role="status">ⓘ ${esc(f.s(...t))}</div>`;
+    }
+    const s = r.saves, near = Math.abs(s) < 0.5, day = x => new Intl.DateTimeFormat(f.lang, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(x + 'T12:00:00Z'));
+    const alt = r.alt.cost + (r.alt.fixed || 0), money0 = v => new Intl.NumberFormat(f.lang, { style: 'currency', currency: f.cur, maximumFractionDigits: 0 }).format(v), lines = [...(r.measured != null ? [['bt_r_meas', r.measured, 'rgba(127,127,127,.6)']] : []), ['bt_r_base', r.base.cost, '#64d2ff'], ['bt_r_alt', alt, 'var(--primary-color)']];
+    const top = Math.max(0.01, ...lines.map(l => Math.abs(l[1]))), up = r.year >= 0;
+    return `<div class="bh ${near ? '' : s > 0 ? 'good' : 'bad'}" role="status"><b>${esc(near ? f.s('bt_same') : f.s(s > 0 ? 'bt_saves' : 'bt_costs', { v: f.money(Math.abs(s)) }))}</b><span>${esc(f.s('bt_over', { n: r.days, a: day(r.first), b: day(r.last) }))}</span></div>
+      <div>${esc(f.s(up ? 'bt_year' : 'bt_year_m', up ? { v: money0(r.year), a: money0(r.year_low), b: money0(r.year_high) } : { v: money0(-r.year), a: money0(-r.year_high), b: money0(-r.year_low) }))}</div>${r.seasons ? '' : `<div class="why">${esc(f.s('bt_year_s'))}</div>`}
+      <div class="br">${lines.map(([k, v, c]) => `<div>${esc(f.s(k))}</div><span>${esc(f.money(v))}</span><div class="m"><i style="width:${(Math.abs(v) / top * 100).toFixed(1)}%;background:${c}"></i></div>`).join('')}</div>
+      ${this._fold('bt-as', f.s('bt_assume'), `<ul class="ba">${[1, 2, 3, 4].map(i => `<li>${esc(f.s('bt_a' + i))}</li>`).join('')}</ul>`)}`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    this.shadowRoot.querySelectorAll('[data-k]').forEach(i => i.addEventListener('change', () => {
+      this._ask = { ...this._ask, [i.dataset.k]: i.type === 'checkbox' ? i.checked : i.value };
+      if (i.tagName === 'SELECT' && i.dataset.k !== 'net_metering') { this._res = null; this.rerender(); }
+    }));
+    const go = this.shadowRoot.getElementById('btgo');
+    if (go) go.addEventListener('click', () => this._go());
+  }
+  // only the questions the choice asks; an empty one is left out (as now)
+  _msg() {
+    const a = this._ask, out = { type: 'homeems/backtest', contract: a.contract, battery: a.battery }, n = k => { if (a[k] !== '' && a[k] != null && Number.isFinite(Number(a[k]))) out[k] = Number(a[k]); };
+    if (Number(a.days) >= 3) out.days = Math.min(800, Math.round(Number(a.days)));
+    if (a.contract !== 'current') { ({ fixed: ['price'], day_night: ['price', 'low'], dynamic: ['add'] }[a.contract] || []).concat(['export', 'fixed_year']).forEach(n); if (a.net_metering !== '') out.net_metering = a.net_metering === '1'; }
+    if (a.contract === 'day_night') Object.assign(out, { low_start: a.low_start, low_end: a.low_end, weekend_low: !!a.weekend_low });
+    if (a.battery === 'custom') { n('capacity_kwh'); n('power_w'); out.trading = !!a.trading; }
+    if (this.entryId) out.entry_id = this.entryId;
+    return out;
+  }
+  async _go() {
+    if (this._run) return;
+    this._run = true; this.rerender();
+    try { this._res = { ...await this._hass.callWS(this._msg()), t: Date.now() }; } catch (e) { this._res = { error: (e && (e.code || e.message)) || '?', t: Date.now() }; }
+    this._run = false; this.rerender();
+  }
+  getCardSize() { return 7; }
+}
+
+const SMART_CSS = `
+  .sm{display:flex;flex-direction:column} .smi{padding:12px 0;border-top:1px solid var(--divider-color,rgba(127,127,127,.2))} .smi:first-child{border-top:none;padding-top:6px}
+  .smh{display:flex;justify-content:space-between;gap:12px;align-items:baseline} .smh b{font-weight:600} .smh span{font-variant-numeric:tabular-nums;color:var(--primary-text-color);text-align:right}
+  .smi p{margin:3px 0 0;font-size:.9em;color:var(--secondary-text-color);line-height:1.45} .smi p.w{color:var(--warning-color,#ff9f0a)}
+  .smb{display:flex;align-items:flex-end;gap:3px;height:42px;margin-top:9px} .smb i{flex:1;max-width:26px;border-radius:3px 3px 0 0;background:rgba(127,127,127,.35);min-height:2px} .smb i.hi{background:var(--primary-color)}
+`;
+class HomeEMSSmartCard extends HomeEMSSingleCard {
+  get slow() { return true; }
+  static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
+  get css() { return super.css + SMART_CSS; }
+  body(d, f) {
+    const x = d.extras || {}, out = [], t2 = v => f._n1.format(Math.abs(v)), one = (k, v, lines, extra = '') => out.push(`<div class="smi"><div class="smh"><b>${esc(k)}</b><span>${esc(v)}</span></div>${lines.filter(Boolean).map(l => `<p${l.warn ? ' class="w"' : ''}>${esc(l.warn || l)}</p>`).join('')}${extra}</div>`);
+    const bars = (list, hi) => { const m = Math.max(1, ...list.map(b => b.v)); return `<div class="smb" aria-hidden="true">${list.map(b => `<i class="${hi(b) ? 'hi' : ''}" style="height:${Math.max(4, b.v / m * 100).toFixed(0)}%" title="${esc(b.t)}"></i>`).join('')}</div>`; };
+    const r = x.reserve, q = x.peak, w = x.weather, c = x.co2, s = x.watch, pc = v => `${v > 0 ? '+' : ''}${f._n0.format(v)}%`;
+    if (r) { const learned = r.mode !== 'fixed' && r.learned; one(f.s('sm_reserve'), f.s('sm_res_v', { v: pc(r.pct) }), [r.mode === 'fixed' ? f.s('sm_res_fixed') : !learned ? f.s('sm_res_wait') : r.parts ? f.s('sm_res_parts', { a: pc(r.parts[0]), b: pc(r.parts[1]), c: pc(r.parts[2]), d: pc(r.parts[3]) }) : f.s('sm_res_one')]); }
+    if (q) one(f.s('sm_peak'), q.peak_w > q.floor_w ? f.s('sm_peak_v', { v: f.kw(q.peak_w), l: f.kw(q.limit_w) }) : f.s('sm_peak_no', { l: f.kw(q.limit_w) }), [f.s('sm_peak_q', { v: f.kw(q.quarter_w) }) + (q.helping_w ? ' ' + f.s('sm_peak_help', { v: f.watt(q.helping_w) }) : ''), q.raised && f.s('sm_peak_up')],
+      q.months.length > 1 ? bars(q.months.map(m => ({ v: m.w, t: `${m.m}: ${f.kw(m.w)}` })), b => b.t.startsWith(q.months[q.months.length - 1].m)) : '');
+    if (c) one(f.s('sm_co2'), c.now_g != null ? f.s('sm_co2_now', { v: f._n0.format(c.now_g) }) : '—', [c.source ? c.plan_g != null && c.mean_g != null && f.s('sm_co2_plan', { a: f._n0.format(c.plan_g), b: f._n0.format(c.mean_g) }) : f.s('sm_co2_wait')]);
+    if (w) one(f.s('sm_wx'), w.outdoor != null ? f.s('sm_wx_out', { t: f.temp(f.tu === '°F' ? w.outdoor * 1.8 + 32 : w.outdoor) }) : '—', [w.error && { warn: f.s('sm_wx_err', { e: w.error }) },
+      w.used ? f.s('sm_wx_used', { v: f.pct((w.gain || 0) * 100) }) : w.need_days && (w.days || 0) < w.need_days ? f.s('sm_wx_wait', { n: w.days || 0, m: w.need_days }) : w.days ? f.s('sm_wx_not') : '',
+      w.used && w.heat_kwh_per_k > 0.05 && f.s('sm_wx_heat', { v: f.n1(w.heat_kwh_per_k), t: `${f.n1(w.heat_base)} °C` }), w.used && w.cool_kwh_per_k > 0.05 && f.s('sm_wx_cool', { v: f.n1(w.cool_kwh_per_k) })]);
+    for (const l of d.loads || []) {
+      const m = (x.models || {})[l.id];
+      if (m) one(f.s('sm_th', { n: l.name }), f.s(m.ready ? 'sm_learned' : 'sm_learning'), [m.ready ? f.s(l.kind === 'cooling' ? 'sm_th_ready_c' : 'sm_th_ready', { a: t2(m.rate), b: t2(m.drift) }) : f.s('sm_th_wait', { a: m.off_seen, b: m.on_seen, n: m.need }),
+        l.temps && l.temps.length ? f.s('temp_exp', { a: f.temp(Math.min(...l.temps.map(t => t[1]))), b: f.temp(Math.max(...l.temps.map(t => t[1]))) }) : '']);
+    }
+    if (s) { const last = s.nights[s.nights.length - 1], up = s.standby, from = up && up.since;
+      one(f.s('sm_standby'), last ? f.s('sm_sb_v', { v: f.watt(last[1]) }) : '—', [up ? { warn: f.s('sm_sb_up', { t: ymdText(from, f), v: f.watt(up.more_w) }) } : s.nights.length < 17 ? f.s('sm_sb_wait', { n: s.nights.length }) : f.s('sm_sb_ok'), ...(s.devices || []).map(v => ({ warn: f.s('sm_dev_up', { n: v.name, a: f.n1(v.kwh), b: f.n1(v.before) }) }))],
+        s.nights.length > 2 ? bars(s.nights.map(([k, v]) => ({ v, t: `${k}: ${f.watt(v)}`, k })), b => !!from && b.k >= from) : ''); }
+    const admin = this._inPanel && this._hass.user && this._hass.user.is_admin;
+    return `${this._head(this._config.title || f.s('sm_title'), admin ? `<button class="btn" id="smset">${esc(f.s('sm_set'))} ›</button>` : '')}<div class="sm">${out.join('') || `<p class="s">${esc(f.s('sm_none'))}</p>`}</div>`;
+  }
+  afterRender(d, f) { super.afterRender(d, f); const b = this.shadowRoot.getElementById('smset'); if (b) b.addEventListener('click', () => navTo(this, { tab: 'settings', sel: 'home' })); }
+  getCardSize() { return 5; }
+}
+
 /* ======================================================================= light cards for wall panels */
 // Made for a slow screen that is always on: the card is built once and after that only the texts, bar lengths and
 // colours that changed are written. No charts, shadows, blur, gradients or animations, and at most one update per
@@ -6536,6 +6811,9 @@ const CARDS = [
   ['homeems-efficiency-card', HomeEMSEfficiencyCard, 'HomeEMS battery efficiency', 'The battery\'s charge, discharge and round-trip efficiency against power, as learned and used in the plan.'],
   ['homeems-price-card', HomeEMSPriceCard, 'HomeEMS electricity price', 'The price now and in the coming hours, cheap to expensive.'],
   ['homeems-review-card', HomeEMSReviewCard, 'HomeEMS look-back', 'Plan against reality: what the battery and the house did compared with the plan, and what stood out.'],
+  ['homeems-why-card', HomeEMSWhyCard, 'HomeEMS why', 'Every decision of today or yesterday with the reason, newest first.'],
+  ['homeems-backtest-card', HomeEMSBacktestCard, 'HomeEMS what if', 'Your measured days worked out again with another contract or battery.'],
+  ['homeems-smart-card', HomeEMSSmartCard, 'HomeEMS smart functions', 'Evening reserve, monthly peak, CO₂, weather, thermal behaviour and standby use: what each learned and does now.'],
   ['homeems-day-card', HomeEMSDayCard, 'HomeEMS day in review', 'Pick a day: solar, house use, the car, the grid and the battery, per hour and per device.'],
   ['homeems-usage-card', HomeEMSUsageCard, 'HomeEMS use per device', 'How much each device used today or yesterday, and the rest of the house.'],
   ['homeems-debug-card', HomeEMSDebugCard, 'HomeEMS debug', 'Every sensor with its value and what looks wrong, the flow, the control and a log (with the debug tab turned on).'],

@@ -7,6 +7,7 @@ messages go to the person's phones with the Companion app (the mobile_app notify
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 from typing import Any
@@ -91,6 +92,7 @@ class EvNotifier:
         self.prefs: dict[str, dict[str, list[str]]] = {}  # person -> tag_key -> events
         self.seen: dict[str, list[str]] = {}  # charger id -> tags seen there (to link them before any car has them)
         self._sessions: dict[str, _Session] = {}
+        self.buttons: Callable[[str], list[dict]] = lambda _charger_id: []  # set by the runtime: the buttons under a message
         self.sent: list[tuple[str, str, str]] = []  # (service, title, message), the last few: for tests and diagnostics
 
     # ------------------------------------------------------------- settings
@@ -202,6 +204,25 @@ class EvNotifier:
         return f" ({text})" if text else ""
 
     # ------------------------------------------------------------- sending
+    def push(self, person: str, title: str, message: str, tag: str) -> None:
+        """A message to someone's phones, in the place of an earlier one with the same ``tag``; without buttons."""
+        for service in self.phones(person):
+            self.sent.append((service, title, message))
+            del self.sent[:-20]
+            self.hass.async_create_task(self._call(service, title, message, tag, buttons=False))
+
+    def devices(self, person: str) -> set[str]:
+        """The ids their phones give themselves (as in the event of a button)."""
+        st = self.hass.states.get(person)
+        ent_reg, dev_reg = er.async_get(self.hass), dr.async_get(self.hass)
+        out: set[str] = set()
+        for tracker in (st.attributes.get("device_trackers") or []) if st is not None else []:
+            ent = ent_reg.async_get(tracker)
+            dev = dev_reg.async_get(ent.device_id) if ent is not None and ent.device_id else None
+            if dev is not None:
+                out |= {dev.id, *(x[1] for x in dev.identifiers)}
+        return out
+
     def phones(self, person: str) -> list[str]:
         """The person's notify services: the Companion app on each of their phones (device trackers of mobile_app)."""
         st = self.hass.states.get(person)
@@ -232,12 +253,13 @@ class EvNotifier:
                 del self.sent[:-20]
                 self.hass.async_create_task(self._call(service, title, message, charger_id))
 
-    async def _call(self, service: str, title: str, message: str, charger_id: str) -> None:
+    async def _call(self, service: str, title: str, message: str, charger_id: str, buttons: bool = True) -> None:
+        actions = self.buttons(charger_id) if buttons else []
         try:
             await self.hass.services.async_call("notify", service, {
                 "title": title, "message": message,
                 # one notification per charger on the phone: a newer one replaces the older
-                "data": {"tag": f"homeems_{charger_id}", "group": "homeems"},
+                "data": {"tag": f"homeems_{charger_id}", "group": "homeems", **({"actions": actions} if actions else {})},
             }, blocking=True)
         except Exception as err:  # noqa: BLE001 - a phone that is gone must not stop the control
             _LOGGER.warning("Sending a HomeEMS notification via notify.%s failed: %s", service, err)

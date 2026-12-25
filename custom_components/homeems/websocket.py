@@ -13,15 +13,20 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 
+from .core.backtest import CONTRACTS
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
 from .ev_notify import EVENTS as EV_EVENTS
+from .const import (
+    CONF_ANOMALY_NOTICE, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_EV_HARD_LIMIT, CONF_KIND, CONF_LEARN_THERMAL, CONF_LOOKBACK,
+    CONF_NOTIFY_BUTTONS, CONF_PEAK_GUARD, CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_WEEK_REPORT,
+)
 from .const import TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
@@ -136,6 +141,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "range_target_km": _r(ch.goal_soc * ch.km_per_pct()) if ch.km_ready and ch.goal_soc is not None else None,
             # what it charges to: the target, as range when set in km, at least what the calendar's next trip needs
             "goal_soc": _r(ch.goal_soc, 1), "target_km": ch.target_km, "target_unit": ch.target_unit,
+            "hard_limit": _r(ch.hard_limit, 1) if ch.hard_limit < 100 else None, "trip_skipped": rt.extras.skips.get(ch.subentry_id),
             "goal_source": ch.goal_source, "has_calendar": ch.has_calendar, "follows_calendar": ch.follows_calendar,
             "km_ready": ch.km_ready,
             # which car is plugged in is known; else a % for km (the calendar's trip) is an estimate for estimate_car
@@ -211,7 +217,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "enabled": fl.enabled, "on": fl.adapter.is_on(), "power_w": _r(fl.adapter.power_w()),
             "run_today_h": _r(fl.run_today_s / 3600, 2), "daily_hours": fl.daily_hours,
             "planned_h": _r(fl.planned_s / 3600, 2), "shortfall_h": _r(fl.shortfall_s / 3600, 2),
-            "period_end": _ms(fl.period_end),
+            "period_end": _ms(fl.period_end), "temps": [[_ms(s), t] for s, t in fl.temps] or None,
             "bridge": fl.bridge.state if _f_conf(fl.conf) else None, "bridge_w": _r(fl.bridge.help_w),
         })
 
@@ -242,7 +248,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         }
 
     return {
-        "response": response, "profiles": rt.profiles.info(),
+        "response": response, "profiles": rt.profiles.info(), "extras": rt.extras.info(),
         "entities": entities,
         "weather_entity": rt.conf.get(CONF_WEATHER_ENTITY),
         "house_style": rt.conf.get(CONF_HOUSE_STYLE),
@@ -292,6 +298,8 @@ def _hide_calendar(payload: dict[str, Any], user: Any) -> dict[str, Any]:
         if not ent or user.permissions.check_entity(ent, POLICY_READ):
             continue
         hidden = True
+        if c.get("trip_skipped"):
+            c["trip_skipped"] = {**c["trip_skipped"], "title": None}
         if not trip:
             continue
         c["trip"] = {**trip, "title": None, "location": None,
@@ -421,6 +429,81 @@ async def ws_day_power(hass: HomeAssistant, connection: websocket_api.ActiveConn
         connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
         return
     connection.send_result(msg["id"], await rt.day_power(msg["day"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/decisions", vol.Optional("entry_id"): str,
+                                  vol.Required("start"): vol.Coerce(int), vol.Required("end"): vol.Coerce(int)})
+@callback
+def ws_decisions(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What HomeEMS decided between two moments (ms), newest first, with the reason."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    out = rt.extras.decisions(msg["start"] / 1000, msg["end"] / 1000)
+    connection.send_result(msg["id"], {**out, "items": [{**x, "t": _ms(x["t"]), "end": _ms(x["end"])} for x in out["items"]]})
+
+
+# what the switches on the settings page show
+SMART_KEYS = (CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_PEAK_GUARD, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_LOOKBACK, CONF_WEEK_REPORT,
+              CONF_ANOMALY_NOTICE, CONF_NOTIFY_BUTTONS)
+
+_AMOUNT = vol.All(vol.Coerce(float), vol.Range(min=-100000, max=100000))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/backtest", vol.Optional("entry_id"): str,
+    vol.Optional("days"): vol.All(vol.Coerce(int), vol.Range(min=3, max=800)),
+    vol.Optional("contract"): vol.In(CONTRACTS), vol.Optional("battery"): vol.In(["current", "none", "custom"]),
+    **{vol.Optional(k): vol.Any(None, _AMOUNT) for k in ("price", "low", "export", "add", "fixed_year")},
+    vol.Optional("low_start"): str, vol.Optional("low_end"): str, vol.Optional("weekend_low"): bool,
+    vol.Optional("net_metering"): vol.Any(None, bool), vol.Optional("trading"): vol.Any(None, bool),
+    vol.Optional("capacity_kwh"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1000)),
+    vol.Optional("power_w"): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+})
+@websocket_api.async_response
+async def ws_backtest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The measured days worked out again with another contract or battery. One at a time: it takes some computing."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    if not rt.conf.get(CONF_LOOKBACK):
+        connection.send_error(msg["id"], "disabled", "Looking back is off (HomeEMS settings)")
+        return
+    if rt.extras.busy:
+        connection.send_error(msg["id"], "busy", "Another one is being worked out")
+        return
+    rt.extras.busy = True
+    try:
+        connection.send_result(msg["id"], await rt.extras.async_backtest(msg))
+    finally:
+        rt.extras.busy = False
+
+
+def _may_control(hass: HomeAssistant, connection: websocket_api.ActiveConnection, rt: HomeEMSRuntime, sid: str) -> bool:
+    """An administrator, or a user who may control one of the device's entities."""
+    user = connection.user
+    return user.is_admin or any(
+        user.permissions.check_entity(e.entity_id, POLICY_CONTROL)
+        for e in er.async_entries_for_config_entry(er.async_get(hass), rt.entry.entry_id) if e.config_subentry_id == sid)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/trip_skip", vol.Optional("entry_id"): str,
+                                  vol.Required("charger"): str, vol.Required("skip"): bool})
+@callback
+def ws_trip_skip(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Leave the next appointment out of a charger's planning, or take it in again."""
+    rt = _entry_rt(hass, msg)
+    ch = rt.chargers.get(msg["charger"]) if rt is not None else None
+    if ch is None:
+        connection.send_error(msg["id"], "not_found", "Unknown charger")
+        return
+    if not _may_control(hass, connection, rt, ch.subentry_id):
+        connection.send_error(msg["id"], "unauthorized", "Not allowed for this charger")
+        return
+    rt.extras.skip_trip(ch, msg["skip"])
+    connection.send_result(msg["id"])
 
 
 def dt_util_now_month() -> str:
@@ -740,6 +823,17 @@ def ws_settings_context(hass: HomeAssistant, connection: websocket_api.ActiveCon
         "phases": rt.grid.phases, "fast": rt.grid_fast is not None,
         "v2x": any(ch.v2x is not None for ch in rt.chargers.values()),
         "thermal": any(load.thermal for load in rt.loads.values()),
+        # for its start page: which smart functions are on, per car or room too, and what can be measured
+        "smart": {k: rt.conf.get(k, DEFAULTS.get(k)) for k in SMART_KEYS},
+        "limits": [{"id": ch.subentry_id, "type": "ev_charger", "name": ch.name,
+                    "value": float(ch.conf.get(CONF_EV_HARD_LIMIT) or 100)} for ch in rt.chargers.values()] + [
+                   {"id": v.subentry_id, "type": "vehicle", "name": v.name, "value": v.hard_limit}
+                   for v in rt.vehicles.values()],
+        "thermals": [{"id": x.subentry_id, "name": x.name, "on": bool(x.conf.get(CONF_LEARN_THERMAL))}
+                     for x in rt.loads.values() if x.thermal],
+        "kinds": {sid: sub.data.get(CONF_KIND, DEFAULTS[CONF_KIND]) for sid, sub in rt.entry.subentries.items()
+                  if sub.subentry_type == "appliance"},
+        "tests": [*(["battery"] if rt.battery is not None else []), *(["solar"] if rt.conf.get(CONF_SOLAR_POWER) else []), *rt.chargers],
     })
 
 
@@ -751,6 +845,9 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_history_minutes)
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_day)
+    websocket_api.async_register_command(hass, ws_decisions)
+    websocket_api.async_register_command(hass, ws_backtest)
+    websocket_api.async_register_command(hass, ws_trip_skip)
     websocket_api.async_register_command(hass, ws_day_power)
     websocket_api.async_register_command(hass, ws_battery_table)
     websocket_api.async_register_command(hass, ws_response_test)

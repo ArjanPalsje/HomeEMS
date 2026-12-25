@@ -21,6 +21,17 @@ const TEXT = {
     gorder_none: 'Add a home battery and an EV charger to set this order.', gorder_auto: 'Not set: this follows the solar surplus order (the home battery above every car there: the battery first here).',
     order_default: 'Back to the default', order_none: 'Nothing uses the solar surplus yet: a home battery, an EV charger, or a device with "Use solar surplus" on.',
     order_auto: 'Default order: cars with solar priority, the home battery, the other cars, then the devices.', order_saved: 'Saved. The new order counts right away.',
+home: 'Overview', smart: 'Smart functions', smart_d: 'Everything here works on its own and can be turned on and off separately. Press a name for its settings.', all: 'All settings', as_charger: 'as the charger', on: 'On', off: 'Off',
+    g_house: 'House and connection', g_plan: 'Planning', g_msg: 'Messages', g_adv: 'Display and advanced', settings_t: 'Settings', tests: 'Measure and test', tests_w: 'reaction test, battery efficiency, capacity',
+    tests_d: 'Measure how this device behaves. HomeEMS uses the result in the plan and the control.', find: 'Search all settings', f_none: 'Nothing found for “{q}”.', f_new: 'With a new device: {t}', choose: 'Choose “{f}” and save: then it is on.', f_hidden: '“{f}” does not apply to the choices made here now, so it is not shown.',
+    a_grid: 'Phases, main fuse and the most you may use', a_meters: 'The meters HomeEMS steers by', a_tariff_type: 'Contract, prices, export and net metering', a_gorder: 'Who goes first when the connection is full', a_order: 'Who gets the solar surplus first',
+    a_forecast: 'Where the expected use comes from', a_planning: 'Reserve, weather, monthly peak and CO₂', a_notify: 'Who gets messages, week report, standby use, looking back', a_control: 'How fast and how strongly it controls', a_display: 'What the dashboard shows', a_add: 'Battery, charger, car, solar panels, device or profile',
+    f_reserve: 'Learning evening reserve', f_reserve_d: 'Keeps enough in the battery for evenings that turn out busier than expected, learned from your own use.', f_reserve_n: 'Needs a home battery.',
+    f_weather: 'Use follows the weather', f_weather_d: 'Expects more use on cold or hot days. Counts only when the forecast demonstrably improves.', f_peak: 'Guard the monthly peak', f_peak_d: 'Keeps the highest quarter of the month low, for a capacity tariff as in Belgium.',
+    f_co2: 'Plan on CO₂', f_co2_d: 'Prefers clean hours, next to the price.', f_buttons: 'Buttons in messages', f_buttons_d: 'Charge now, not until tomorrow or skip an appointment, from your phone.', f_buttons_n: 'Needs an EV charger.',
+    f_week: 'Week report', f_week_d: 'Use, costs, savings and at most one tip, once a week.', f_standby: 'Watch standby use', f_standby_d: 'Tells when your house uses more at night or a device uses more than normal.',
+    f_why: 'Why does it do this?', f_why_d: 'Keeps every decision with its reason for a week, under History.', f_back: 'Look back', f_back_d: 'Works out what another contract or battery would have saved, under History.',
+    f_hard_limit: 'Hard charge limit', f_hard_limit_d: 'Never charges above it, whatever the price. Set per car or charger.', f_hard_limit_n: 'Needs an EV charger.', f_thermal: 'Learn the thermal behaviour', f_thermal_d: 'Heats ahead in cheap hours for as long as the warmth stays. Set per room or boiler.', f_thermal_n: 'Needs a heating, air conditioning or hot water device.',
     up: 'Up', down: 'Down', drag: 'Drag to move', k_heating: 'Heating', k_cooling: 'Air conditioning', k_hot_water: 'Hot water', k_switched: 'Switched device',
   },
   nl: {
@@ -35,12 +46,23 @@ const TEXT = {
     gorder_none: 'Voeg een thuisaccu en een laadpaal toe om deze volgorde in te stellen.', gorder_auto: 'Niet ingesteld: dit volgt de volgorde van het zonne-overschot (staat de thuisaccu daar boven alle auto\'s, dan gaat hij hier voor).',
     order_default: 'Standaard herstellen', order_none: 'Nog niets gebruikt het zonne-overschot: een thuisaccu, een laadpaal of een apparaat met "Zonne-overschot gebruiken" aan.',
     order_auto: 'Standaardvolgorde: auto\'s met zonvoorrang, de thuisaccu, de andere auto\'s en dan de apparaten.', order_saved: 'Opgeslagen. De nieuwe volgorde geldt meteen.',
+home: 'Overzicht', smart: 'Slimme functies', smart_d: 'Alles hier werkt los van elkaar en kun je apart aan- en uitzetten. Druk op een naam voor de instellingen erbij.', all: 'Alle instellingen', as_charger: 'als de laadpaal', on: 'Aan', off: 'Uit',
+    g_house: 'Huis en aansluiting', g_plan: 'Planning', g_msg: 'Meldingen', g_adv: 'Weergave en geavanceerd', settings_t: 'Instellingen', tests: 'Meten en testen', tests_w: 'reactietest, rendement van de accu, capaciteitstest',
+    tests_d: 'Meet hoe dit apparaat zich gedraagt. HomeEMS gebruikt de uitkomst in de planning en de regeling.', find: 'Zoek in alle instellingen', f_none: 'Niets gevonden voor “{q}”.', f_new: 'Bij een nieuw apparaat: {t}', choose: 'Kies “{f}” en sla op: dan staat het aan.', f_hidden: '“{f}” is bij de keuzes die hier nu staan niet van toepassing en staat er daarom niet.',
+    a_grid: 'Fasen, hoofdzekering en hoeveel je maximaal mag gebruiken', a_meters: 'De meters waar HomeEMS op stuurt', a_tariff_type: 'Contract, prijzen, teruglevering en salderen', a_gorder: 'Wie voorgaat als de aansluiting vol is', a_order: 'Wie het zonne-overschot het eerst krijgt',
+    a_forecast: 'Waar het verwachte verbruik vandaan komt', a_planning: 'Reserve, weer, maandpiek en CO₂', a_notify: 'Wie berichten krijgt, weekbericht, sluipverbruik, terugkijken', a_control: 'Hoe snel en hoe sterk er wordt bijgestuurd', a_display: 'Wat het dashboard laat zien', a_add: 'Accu, laadpaal, auto, zonnepanelen, apparaat of profiel',
+    f_reserve: 'Lerende avondreserve', f_reserve_d: 'Houdt genoeg in de accu voor avonden die drukker uitvallen dan verwacht, geleerd uit je eigen verbruik.', f_reserve_n: 'Heeft een thuisbatterij nodig.',
+    f_weather: 'Verbruik volgt het weer', f_weather_d: 'Verwacht meer verbruik op koude of warme dagen. Telt alleen mee als de voorspelling er aantoonbaar beter van wordt.', f_peak: 'Maandpiek bewaken', f_peak_d: 'Houdt het hoogste kwartier van de maand laag, voor een capaciteitstarief zoals in België.',
+    f_co2: 'Plannen op CO₂', f_co2_d: 'Geeft schone uren voorrang, naast de prijs.', f_buttons: 'Knoppen in meldingen', f_buttons_d: 'Nu laden, morgen pas of een afspraak overslaan, vanaf je telefoon.', f_buttons_n: 'Heeft een laadpaal nodig.',
+    f_week: 'Weekbericht', f_week_d: 'Eens per week je verbruik, kosten, besparing en hooguit één tip.', f_standby: 'Sluipverbruik bewaken', f_standby_d: 'Meldt als je huis \'s nachts meer gebruikt, of een apparaat meer dan normaal.',
+    f_why: 'Waarom doet hij dit?', f_why_d: 'Bewaart een week lang elke beslissing met de reden, te zien bij Historie.', f_back: 'Terugrekenen', f_back_d: 'Rekent uit wat een ander contract of een andere accu had gescheeld, te zien bij Historie.',
+    f_hard_limit: 'Harde laadgrens', f_hard_limit_d: 'Laadt nooit boven deze grens, wat de prijs ook is. Per auto of laadpaal in te stellen.', f_hard_limit_n: 'Heeft een laadpaal nodig.', f_thermal: 'Warmtegedrag leren', f_thermal_d: 'Verwarmt vooraf in goedkope uren zolang de warmte blijft hangen. Per ruimte of boiler in te stellen.', f_thermal_n: 'Heeft een verwarming, airco of warm water nodig.',
     up: 'Omhoog', down: 'Omlaag', drag: 'Sleep om te verplaatsen', k_heating: 'Verwarming', k_cooling: 'Airco', k_hot_water: 'Warm water', k_switched: 'Geschakeld apparaat',
   },
 };
 const DOMAIN = 'homeems';
 // the integration's own options, in the order of its menu
-const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'control', 'display'];
+const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'display'];
 const TYPES = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'];
 // steps after which more follow (the button says Next)
 const MORE = new Set(['user', 'tariff_type', 'tariff_current', 'tariff_blocks']);
@@ -58,8 +80,49 @@ const ICON = {
   appliance: 'M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM8 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4 16a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm-2.8-3.2a4 4 0 0 0 5.6 0z',
   profile: 'M12 2 1 9l11 7 9-5.7V17h2V9zM5 13.2V17c0 1.7 3.1 4 7 4s7-2.3 7-4v-3.8l-7 4.5z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+  home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+  planning: 'M9 21c0 .6.4 1 1 1h4c.6 0 1-.4 1-1v-1H9zm3-19a7 7 0 0 0-4 12.7V17c0 .6.4 1 1 1h6c.6 0 1-.4 1-1v-2.3A7 7 0 0 0 12 2z',
+  notify: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z',
   order: 'M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z',
 };
+// the parts in groups, as in the menu; the devices come after the third
+const GROUPS = [['g_house', ['g:grid', 'g:meters', 'g:tariff_type', 'gorder']], ['g_plan', ['g:planning', 'g:forecast', 'order']], ['g_msg', ['g:notify']], ['g_adv', ['g:display', 'g:control']]];
+// the smart functions with a switch: the form and field each belongs to, when it is on, what on and off set, and the
+// field that must be chosen first
+const flag = (key, step, field, when) => ({ key, step, field, is: v => !!v[field], on: { [field]: true }, off: { [field]: false }, when });
+const SMART = [
+  { key: 'reserve', step: 'planning', field: 'reserve_mode', is: v => v.reserve_mode !== 'fixed', on: { reserve_mode: 'by_part' }, off: { reserve_mode: 'fixed' }, when: c => c.has('battery') },
+  { key: 'weather', step: 'planning', field: 'weather_learn', is: v => v.weather_learn !== 'off', on: { weather_learn: 'entities' }, off: { weather_learn: 'off' }, need: 'outdoor_temperature_entity' },
+  flag('peak', 'planning', 'peak_guard'),
+  { key: 'co2', step: 'planning', field: 'co2_mode', is: v => v.co2_mode !== 'off', on: { co2_mode: 'mix' }, off: { co2_mode: 'off' }, need: 'co2_entity' },
+  flag('why', 'notify', 'decision_log'), flag('back', 'notify', 'lookback'), flag('week', 'notify', 'week_report'), flag('standby', 'notify', 'anomaly_notice'),
+  flag('buttons', 'notify', 'notify_buttons', c => c.has('ev_charger')),
+];
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/₂/g, '2');
+// every field of every form out of the integration's texts: {kind, step or type, field, section, label, help}
+function indexOf(res) {
+  const out = [], get = k => String(res[`component.${DOMAIN}.${k}`] || '');
+  for (const full of Object.keys(res)) {
+    const k = full.replace(`component.${DOMAIN}.`, '');
+    const m = k.match(/^(?:options|config_subentries\.(\w+))\.step\.(\w+)(?:\.sections\.(\w+))?\.data\.(\w+)$/);
+    if (!m) continue;
+    const [, type, step, sec, field] = m, at = k.slice(0, k.length - `data.${field}`.length), part = type ? null : step.startsWith('tariff') ? 'tariff_type' : step;
+    if (type ? step === 'user' || step === 'program' : !GENERAL.includes(part)) continue; // asked only when adding
+    out.push({ kind: type ? 'sub' : 'options', type, step: !type ? `g:${part}` : type === 'appliance' && step === 'details' ? 'program' : step, field, label: get(k), help: get(`${at}data_description.${field}`), section: sec ? get(`${at}name`) : '' });
+  }
+  return out;
+}
+// the element of a field in Home Assistant's form (its parts sit in shadow roots of their own)
+function fieldIn(root, name, depth = 0) {
+  for (const base of [root.shadowRoot, root]) {
+    if (!base) continue;
+    for (const el of base.querySelectorAll('*')) {
+      if (el.name === name && !el.schema?.schema && el.localName !== 'ha-form') return el;
+      if (el.shadowRoot && depth < 6) { const x = fieldIn(el, name, depth + 1); if (x) return x; }
+    }
+  }
+  return null;
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
 
@@ -113,6 +176,13 @@ const RULES = {
   tariff_blocks: priceRules,
   tariff_export: exportRules, tariff_fixed: exportRules, tariff_day_night: exportRules, tariff_periods: exportRules,
   forecast: v => ({ house_entity: () => v.house_source === 'sensor' }),
+  planning: (v, c) => {
+    const peak = () => !!v.peak_guard, co2 = () => v.co2_mode && v.co2_mode !== 'off', wx = () => v.weather_learn === 'entities' || c.thermal;
+    return { reserve_mode: () => c.has('battery'), outdoor_temperature_entity: wx, weather_entity: wx,
+      peak_floor_w: peak, peak_price: peak, co2_entity: co2, co2_price: () => v.co2_mode === 'mix' };
+  },
+  notify: (v, c) => ({ notify_buttons: () => c.has('ev_charger'), week_report_day: () => !!v.week_report, week_report_time: () => !!v.week_report,
+    anomaly_sensitivity: () => !!v.anomaly_notice }),
   control: (v, c) => {
     const bat = () => c.has('battery');
     return { pi_kp: bat, pi_ki: bat, pi_max_step_w_per_s: bat, pi_target_w: bat, pi_deadband_w: bat, settle_s: bat,
@@ -147,7 +217,7 @@ const RULES = {
     const sun = () => c.has('solar') && !!v.ev_surplus_notify, sw = () => !!v.phase_switch_entity;
     const words = () => sw() && !/^(switch|input_boolean)$/.test(domain(v.phase_switch_entity)), give = () => (v.v2x_mode || 'off') !== 'off';
     const out = { charger_phase: () => Number(v.charger_phases) < c.phases || sw(),
-      energy_source: meter, charger_house_exclude: meter,
+      energy_source: meter, charger_house_exclude: meter, ev_hard_limit_trip: () => cal() && Number(v.ev_hard_limit) < 100,
       ev_plug_reminder_time: () => !!v.ev_plug_reminder, ev_plug_reminder_people: () => !!v.ev_plug_reminder || sun(),
       ev_surplus_notify: () => c.has('solar'), ev_surplus_notify_w: sun, ev_surplus_notify_kwh: sun,
       ev_calendar_filter: cal, ev_calendar_lead_min: cal, ev_calendar_distance: cal, ev_trip_reserve_km: cal,
@@ -180,6 +250,7 @@ const RULES = {
       Object.assign(out, {
         comfort_temperature: () => !sun, comfort_entity: () => !sun,
         cheap_share_pct: levels, boost_offset: levels, expensive_share_pct: levels,
+        learn_thermal: () => thermal && levels(),
         eco_offset: () => levels() && Number(v.expensive_share_pct) > 0,
         use_solar_surplus: () => !sun, surplus_temperature: () => uses() && !(thermal && daily),
         surplus_threshold_w: uses, surplus_delay_s: uses, battery_bridge_w: () => uses() && c.has('battery'),
@@ -218,19 +289,23 @@ class HomeEMSSettings extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._subs = [];
-    this._sel = 'g:grid';
+    this._sel = 'home';
     this._flow = null; // {kind: 'options'|'sub', type, sub, id, step, schema, data, start, errors, placeholders, last}
     this._msg = null;
   }
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
+    for (const c of this._testEls || []) c.hass = h;
     if (this._form) this._form.hass = h;
     if (first) this._start();
     else if (this._lang !== this.lang) { this._lang = this.lang; this._loc = null; this._loadText().then(() => this._render()); }
   }
   get hass() { return this._hass; }
   set entryId(v) { this._entryId = v; }
+  set start(sel) { this._sel = sel; }
+  // opened from elsewhere in the app at one of its parts
+  show(sel) { if (this._busy && !this._flow) this._sel = sel; else this._pick(sel); }
   connectedCallback() { if (this._hass && !this._busy && !this._flow) this._open(this._sel); }
   disconnectedCallback() { this._abort(); }
   get lang() {
@@ -296,6 +371,7 @@ class HomeEMSSettings extends HTMLElement {
   }
   _pick(sel) {
     if (sel === this._sel && this._flow) return;
+    if (sel.split('#')[0] === this._sel && this._flow) { this._focus = sel.split('#')[1]; this._form = null; this._render(); return; }
     if (this.dirty && !window.confirm(this.t('leave_q'))) return;
     this._msg = null;
     this._open(sel);
@@ -310,7 +386,13 @@ class HomeEMSSettings extends HTMLElement {
   }
   async _open(sel) {
     this._abort();
+    [sel, this._focus] = sel.split('#');
+    if (sel.startsWith('tests:')) { // of a device by what it is (the battery, the solar panels) or its id
+      const w = sel.slice(6), s = this._subs.find(x => x.subentry_id === w) || this._subs.find(x => x.subentry_type === w);
+      sel = s ? `t:${s.subentry_id}:${s.subentry_type}` : 'home';
+    }
     this._sel = sel;
+    if (sel === 'home' || sel.startsWith('t:')) { this._render(); await this._tell(); if (this._sel === sel) this._render(); return; }
     if (sel === 'add') { this._render(); return; }
     if (sel === 'order' || sel === 'gorder') { await this._openOrder(); return; }
     const [kind, arg, extra] = sel.split(':');
@@ -429,7 +511,7 @@ class HomeEMSSettings extends HTMLElement {
       await this._hass.callWS({ type: 'config_entries/subentries/delete', entry_id: this._entryId, subentry_id: s.subentry_id });
       await this._loadSubs();
       this._busy = false;
-      await this._open('g:grid');
+      await this._open('home');
       this._msg = { text: this.t('removed') };
     } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; this._busy = false; }
     this._render();
@@ -524,15 +606,185 @@ class HomeEMSSettings extends HTMLElement {
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     }));
   }
-  _nav() {
-    const item = (sel, icon, label, sub) => `<button class="it${this._sel === sel || (sel !== 'add' && this._sel.startsWith(sel + ':')) ? ' on' : ''}" data-sel="${esc(sel)}">
-      <span class="ic">${svg(ICON[icon] || ICON.appliance)}</span><span class="nm">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
-    const gen = GENERAL.map(s => item('g:' + s, s, this._generalName(s))).join('') + item('order', 'order', this.t('order')) + item('gorder', 'order', this.t('gorder'));
-    const devs = this._subs.map(s => item(`s:${s.subentry_id}:${s.subentry_type}`, s.subentry_type, s.title, this._typeName(s.subentry_type))).join('');
-    return `<nav class="side"><div class="grp">${esc(this.t('general'))}</div>${gen}
-      <div class="grp">${esc(this.t('devices'))}</div>${devs}${item('add', 'add', this.t('add'))}</nav>`;
+  // the parts, grouped by what they are about; every one of them is on the start page too
+  _groups() {
+    const g = GROUPS.map(([key, items]) => ({ key, title: this.t(key), items: items.map(x => x.startsWith('g:')
+      ? { sel: x, icon: x.slice(2), label: this._generalName(x.slice(2)), about: this.t('a_' + x.slice(2)) }
+      : { sel: x, icon: 'order', label: this.t(x), about: this.t('a_' + x) }) }));
+    const devs = this._subs.map(s => ({ sel: `s:${s.subentry_id}:${s.subentry_type}`, icon: s.subentry_type, label: s.title, about: this._typeName(s.subentry_type), small: true }));
+    g.splice(3, 0, { key: 'devices', title: this.t('devices'), items: [...devs, { sel: 'add', icon: 'add', label: this.t('add'), about: this.t('a_add') }] });
+    return g;
   }
+  _nav() {
+    const on = sel => this._sel === sel || (sel.startsWith('s:') && this._sel.split(':')[1] === sel.split(':')[1] && /^[st]:/.test(this._sel));
+    const item = x => `<button class="it${on(x.sel) ? ' on' : ''}" data-sel="${esc(x.sel)}"${on(x.sel) ? ' aria-current="page"' : ''}>
+      <span class="ic">${svg(ICON[x.icon] || ICON.appliance)}</span><span class="nm">${esc(x.label)}${x.small ? `<small>${esc(x.about)}</small>` : ''}</span></button>`;
+    return `<nav class="side">${item({ sel: 'home', icon: 'home', label: this.t('home') })}
+      ${this._groups().map(g => `<div class="grp">${esc(g.title)}</div>${g.items.map(item).join('')}`).join('')}</nav>`;
+  }
+
+  // ---- the start page: the smart functions with a switch each, and every part with what is in it
+  _smartRows() {
+    const T = this._told || {}, v = T.smart, c = setup(this._subs, T);
+    if (!v) return null;
+    const rows = SMART.map(x => ({ ...x, on: x.is(v), able: !x.when || x.when(c) }));
+    const per = (key, list, value, sel) => ({ key, list: (list || []).map(d => ({ name: d.name, sel: sel(d), text: value(d) })) });
+    return { rows, devs: [
+      per('hard_limit', T.limits, d => d.value == null ? this.t('as_charger') : d.value < 100 ? `${Math.round(d.value)}%` : this.t('off'), d => `s:${d.id}:${d.type}#ev_hard_limit`),
+      per('thermal', T.thermals, d => this.t(d.on ? 'on' : 'off'), d => `s:${d.id}:appliance#learn_thermal`)] };
+  }
+  _homePane() {
+    const S = this._smartRows();
+    const smart = !S ? `<p class="desc">${esc(this.t('loading'))}</p>` : `<ul class="fn">${S.rows.map(x => `<li class="${x.able ? '' : 'dis'}"><button class="ft" data-sel="g:${x.step}#${x.field}"><b>${esc(this.t('f_' + x.key))}</b><small>${esc(this.t(x.able ? 'f_' + x.key + '_d' : 'f_' + x.key + '_n'))}</small></button>
+        <button class="sw${x.on ? ' on' : ''}" role="switch" aria-checked="${x.on}" aria-label="${esc(this.t('f_' + x.key))}" data-smart="${x.key}"${x.able && !this._busy ? '' : ' disabled'}><i></i></button></li>`).join('')}
+      ${S.devs.map(g => `<li class="${g.list.length ? '' : 'dis'}"><div class="ft"><b>${esc(this.t('f_' + g.key))}</b><small>${esc(this.t('f_' + g.key + (g.list.length ? '_d' : '_n')))}</small>
+        ${g.list.length ? `<span class="chips">${g.list.map(d => `<button class="chip" data-sel="${esc(d.sel)}">${esc(d.name)} <em>${esc(d.text)}</em></button>`).join('')}</span>` : ''}</div></li>`).join('')}</ul>`;
+    return `<h2>${esc(this.t('smart'))}</h2><p class="desc">${esc(this.t('smart_d'))}</p>${smart}
+      <h2 class="sec">${esc(this.t('all'))}</h2>
+      ${this._groups().map(g => `<h3>${esc(g.title)}</h3><div class="types">${g.items.map(x => `<button class="ty" data-sel="${esc(x.sel)}"><span class="ic">${svg(ICON[x.icon] || ICON.appliance)}</span><span class="tx">${esc(x.label)}<small>${esc(x.about)}</small></span></button>`).join('')}</div>`).join('')}`;
+  }
+  // a switch: saved at once with the form it belongs to. What needs a choice first opens that form, with the switch already on.
+  async _toggle(key) {
+    const x = SMART.find(y => y.key === key), v = this._told && this._told.smart;
+    if (!x || !v || this._busy) return;
+    const change = x.is(v) ? x.off : x.on;
+    this._busy = true; this._msg = null; this._render();
+    const flow = { kind: 'options', target: x.step };
+    try {
+      let r = await this._api('POST', this._base(flow), { handler: this._entryId, show_advanced_options: true });
+      flow.id = r.flow_id;
+      r = await this._api('POST', `${this._base(flow)}/${flow.id}`, { next_step_id: x.step });
+      const data = { ...initialData(r.data_schema), ...change }, need = !x.is(v) && x.need && !data[x.need] ? x.need : null;
+      if (!need) {
+        const saved = await this._api('POST', `${this._base(flow)}/${flow.id}`, data);
+        if (saved.type === 'create_entry') {
+          Object.assign(v, change);
+          this._msg = { text: this.t('saved') };
+          this._busy = false; this._render();
+          setTimeout(() => this._tell().then(() => { if (this._sel === 'home') this._render(); }), 1500); // reloaded by then
+          return;
+        }
+        r = saved;
+      }
+      // the form itself, for what is still missing
+      this._sel = 'g:' + x.step; this._flow = flow; this._focus = need || x.field;
+      await this._needForm();
+      this._result(r);
+      flow.data = data;
+      if (need) this._msg = { text: this.t('choose', { f: this.L(`options.step.${x.step}.data.${need}`) || need }) };
+    } catch (e) {
+      if (flow.id) this._api('DELETE', `${this._base(flow)}/${flow.id}`).catch(() => {});
+      this._flow = null; this._sel = 'home';
+      this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) };
+    }
+    this._busy = false; this._render();
+  }
+
+  // ---- search: every field of every form, by its name, its explanation and its section
+  _loadIndex() {
+    if (this._idxLang !== this.lang) { this._idxLang = this.lang; this._idxRead = this._readIndex(); }
+    return this._idxRead;
+  }
+  async _readIndex() {
+    const all = {};
+    for (const category of ['options', 'config_subentries']) {
+      try { Object.assign(all, (await this._hass.callWS({ type: 'frontend/get_translations', language: this.lang, category, integration: [DOMAIN] })).resources); } catch (e) { /* less to find */ }
+    }
+    this._idx = indexOf(all);
+  }
+  _find(q) {
+    const T = this._told || {}, out = [], words = norm(q).split(/\s+/).filter(Boolean);
+    if (!words.length) return out;
+    const add = (sel, label, where, help) => {
+      const a = norm(label), b = norm(where), c = norm(help);
+      if (!words.every(w => a.includes(w) || b.includes(w) || c.includes(w))) return;
+      out.push({ sel, label, where, n: words.reduce((k, w) => k + (a.startsWith(w) ? 5 : a.includes(w) ? 3 : b.includes(w) ? 1 : 0), 0) });
+    };
+    for (const g of this._groups()) for (const x of g.items) add(x.sel, x.label, g.title, x.about);
+    for (const s of this._subs) if (this._tests(s.subentry_id)) add(`t:${s.subentry_id}:${s.subentry_type}`, this.t('tests'), s.title, this.t('tests_w'));
+    for (const x of this._idx || []) {
+      if (x.kind === 'options') { add(`${x.step}#${x.field}`, x.label, this._generalName(x.step.slice(2)) + (x.section ? ` › ${x.section}` : ''), x.help); continue; }
+      const devs = this._subs.filter(s => s.subentry_type === x.type && (x.type !== 'appliance' || !(T.kinds || {})[s.subentry_id] || T.kinds[s.subentry_id] === x.step));
+      for (const s of devs) add(`s:${s.subentry_id}:${x.type}#${x.field}`, x.label, s.title + (x.section ? ` › ${x.section}` : ''), x.help);
+      if (!devs.length && !this._subs.some(s => s.subentry_type === x.type)) add(`new:${x.type}`, x.label, this.t('f_new', { t: this._typeName(x.type) }), x.help);
+    }
+    const seen = new Set();
+    return out.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).filter(x => { const k = `${x.sel}|${x.label}|${x.where}`; return seen.has(k) ? false : seen.add(k); }).slice(0, 40);
+  }
+  _drawFound() {
+    const box = this.shadowRoot.querySelector('.res'), q = this._q || '';
+    if (!box) return;
+    box.hidden = !q.trim();
+    if (box.hidden) { box.innerHTML = ''; return; }
+    const list = this._find(q);
+    box.innerHTML = list.length ? list.map(x => `<button data-hit="${esc(x.sel)}"><b>${esc(x.label)}</b><small>${esc(x.where)}</small></button>`).join('') : `<p>${esc(this._idx ? this.t('f_none', { q }) : this.t('loading'))}</p>`;
+    box.querySelectorAll('[data-hit]').forEach(b => b.addEventListener('click', () => { this._q = ''; this._pick(b.dataset.hit); }));
+  }
+  _wireFind() {
+    const i = this.shadowRoot.querySelector('.find input');
+    if (!i) return;
+    i.addEventListener('focus', () => this._loadIndex().then(() => this._drawFound()));
+    i.addEventListener('input', () => { this._q = i.value; this._drawFound(); if (!this._idx) this._loadIndex().then(() => this._drawFound()); });
+    i.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') { this._q = i.value = ''; this._drawFound(); }
+      const first = this.shadowRoot.querySelector('.res button');
+      if (ev.key === 'Enter' && first) first.click();
+      if (ev.key === 'ArrowDown' && first) { ev.preventDefault(); first.focus(); }
+    });
+    if (this._q) this._drawFound();
+  }
+  // the field that was looked for: brought into view and marked for a moment (the form may still be drawing)
+  _toField(n = 0) {
+    const name = this._focus, form = this._form;
+    if (!name || !form) return;
+    const el = fieldIn(form, name);
+    if (el) {
+      this._focus = null;
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.style.borderRadius = '10px'; el.style.transition = 'box-shadow .4s'; el.style.boxShadow = '0 0 0 3px var(--primary-color)';
+      setTimeout(() => { el.style.boxShadow = 'none'; }, 2200);
+    } else if (n < 12) setTimeout(() => this._toField(n + 1), 150);
+    else this._focus = null;
+  }
+
+  // ---- measuring and testing a device: with its settings, as it changes how HomeEMS uses it
+  _tests(id) {
+    const s = this._subs.find(x => x.subentry_id === id), T = (this._told || {}).tests;
+    if (!s || !T) return null;
+    const dev = s.subentry_type === 'battery' || s.subentry_type === 'solar' ? s.subentry_type : id;
+    return T.includes(dev) ? dev : null;
+  }
+  _tabs(id, type, tests) {
+    if (!this._tests(id)) return '';
+    return `<div class="tabs" role="tablist">${[['s', 'settings_t'], ['t', 'tests']].map(([k, l]) => `<button role="tab" aria-selected="${tests === (k === 't')}" class="${tests === (k === 't') ? 'on' : ''}" data-sel="${k}:${esc(id)}:${esc(type)}">${esc(this.t(l))}</button>`).join('')}</div>`;
+  }
+  _testPane() {
+    const [, id, type] = this._sel.split(':'), s = this._subs.find(x => x.subentry_id === id);
+    if (!s) return '';
+    return `<h2><span class="ic">${svg(ICON[type] || ICON.appliance)}</span>${esc(s.title)}<small>${esc(this._typeName(type))}</small></h2>${this._tabs(id, type, true)}
+      <p class="desc">${esc(this.t('tests_d'))}</p><div class="tst"></div>`;
+  }
+  _testCards(host) {
+    const id = this._sel.split(':')[1], dev = this._tests(id);
+    if (!dev) return;
+    if (this._testFor !== id) {
+      this._testFor = id;
+      const make = (tag, conf) => {
+        if (!customElements.get(tag)) return null;
+        const el = document.createElement(tag);
+        el._navy = this._navy; el._inPanel = true;
+        el.setConfig({ ...(this._entryId ? { entry_id: this._entryId } : {}), ...conf });
+        el.hass = this._hass;
+        return el;
+      };
+      this._testEls = [dev === 'battery' && make('homeems-efficiency-card', { details: true, hide_missing: true, open: true }), make('homeems-response-card', { device: dev, open: true })].filter(Boolean);
+    }
+    host.append(...this._testEls);
+  }
+
   _pane() {
+    if (this._sel === 'home') return this._homePane();
+    if (this._sel.startsWith('t:')) return this._testPane();
     if (this._sel === 'order' || this._sel === 'gorder') return this._orderPane();
     if (this._sel === 'add') {
       // one of each kind for solar and battery: not offered again once there
@@ -546,7 +798,7 @@ class HomeEMSSettings extends HTMLElement {
     const p = this._prefix(f), ph = f.placeholders;
     const sub = f.sub && this._subs.find(s => s.subentry_id === f.sub);
     const title = sub ? sub.title : (f.kind === 'options' ? (this.L(`${p}.title`) || this._generalName(f.step)) : (this.L(`${p}.title`) || this._typeName(f.type)));
-    const desc = this.L(`${p}.description`, ph);
+    const desc = this.L(`${p}.description`, ph), tabs = sub ? this._tabs(sub.subentry_id, f.type, false) : '';
     let body;
     if (f.menu && !f.schema) {
       body = `<div class="types">${f.menu.map(o => `<button class="ty" data-menu="${esc(o)}">${esc(this.L(`${p}.menu_options.${o}`) || o)}</button>`).join('')}</div>`;
@@ -562,7 +814,7 @@ class HomeEMSSettings extends HTMLElement {
     }
     return `<h2>${sub ? `<span class="ic">${svg(ICON[f.type] || ICON.appliance)}</span>` : ''}${esc(title)}${sub ? `<small>${esc(this._typeName(f.type))}</small>` : ''}</h2>
       ${f.kind === 'options' && f.step !== f.target && f.step !== 'init' ? `<div class="stp">${esc(this.L(`${p}.title`) || f.step)}</div>` : ''}
-      ${desc ? `<div class="desc md"></div>` : ''}${body}`;
+      ${tabs}${desc ? `<div class="desc md"></div>` : ''}${body}`;
   }
   _render() {
     const root = this.shadowRoot;
@@ -573,6 +825,8 @@ class HomeEMSSettings extends HTMLElement {
       return;
     }
     root.innerHTML = `<style>${CSS}</style><div class="wrap">
+      <div class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>
+        <input type="search" autocomplete="off" placeholder="${esc(this.t('find'))}" aria-label="${esc(this.t('find'))}" value="${esc(this._q || '')}"><div class="res" hidden></div></div>
       <div class="lay">${this._nav()}<section class="card pane">
         ${this._msg ? `<div class="msg${this._msg.bad ? ' bad' : ' ok'}" role="status">${esc(this._msg.text)}</div>` : ''}
         ${this._busy ? '<div class="prog"><i></i></div>' : ''}
@@ -589,7 +843,10 @@ class HomeEMSSettings extends HTMLElement {
       else if (a === 'odefault') this._saveOrder(true);
       else if (a === 'oreset') { this._order.keys = this._order.start.split(','); this._render(); }
     }));
-    this._wireOrder();
+    root.querySelectorAll('[data-smart]').forEach(b => b.addEventListener('click', () => this._toggle(b.dataset.smart)));
+    this._wireOrder(); this._wireFind();
+    const tst = root.querySelector('.tst');
+    if (tst) this._testCards(tst);
     const f = this._flow;
     const md = root.querySelector('.desc.md');
     if (md && f) {
@@ -598,7 +855,15 @@ class HomeEMSSettings extends HTMLElement {
       else md.textContent = text;
     }
     const host = root.querySelector('.form');
-    if (host && f && f.schema) host.appendChild(this._makeForm(f));
+    if (host && f && f.schema) {
+      host.appendChild(this._makeForm(f));
+      if (this._focus && !this._form._has(this._focus)) { // hidden by a choice in this form (or in a later step)
+        const at = f.kind === 'options' ? `options.step.${f.step}` : null, name = this._focus, x = (this._idx || []).find(y => y.field === name);
+        const label = (at && this.L(`${at}.data.${name}`)) || (x && x.label);
+        this._focus = null;
+        if (label && !MORE.has(f.step)) host.insertAdjacentHTML('beforebegin', `<div class="msg ok">${esc(this.t('f_hidden', { f: label }))}</div>`);
+      } else if (this._focus) this._toField();
+    }
     const pane = root.querySelector('.pane');
     if (pane) pane.scrollTop = keepScroll;
     // narrow: the tabs scroll sideways; the chosen one stays in view
@@ -618,10 +883,12 @@ class HomeEMSSettings extends HTMLElement {
     const errBase = f.kind === 'options' ? 'options.error' : `config_subentries.${f.type}.error`;
     form._flow = f;
     form.hass = this._hass;
+    const open = this._focus && secs[this._focus]; // the section of the field looked for
+    form._has = n => (form._fields || []).some(x => x.name === n || (x.schema || []).some(y => y.name === n));
     const names = s => JSON.stringify(s.map(x => [x.name, (x.schema || []).map(y => y.name)]));
     const fit = () => { // only when the fields change: a new schema draws the form again
       const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s);
-      if (k !== form._shown) { form._shown = k; form.schema = s; }
+      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = open ? s.map(x => x.name === open ? { ...x, expanded: true } : x) : s; }
     };
     form._fit = fit;
     fit();
@@ -655,6 +922,23 @@ class HomeEMSSettings extends HTMLElement {
 const CSS = `
   :host{display:block}
   .wrap{max-width:1200px;margin:0 auto}
+  .find{position:relative;margin:0 0 14px} .find>svg{position:absolute;left:14px;top:12px;width:22px;height:22px;fill:var(--secondary-text-color);pointer-events:none}
+  .find input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;color:var(--primary-text-color);background:var(--ha-card-background,var(--card-background-color,#fff));
+    border:1px solid var(--divider-color,rgba(127,127,127,.2));border-radius:14px;padding:12px 14px 12px 46px;outline:none} .find input:focus{border-color:var(--primary-color)}
+  .res{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 6px);max-height:min(60vh,460px);overflow:auto;border-radius:14px;padding:6px;box-shadow:0 12px 36px rgba(0,0,0,.35);
+    background:var(--ha-card-background,var(--card-background-color,#fff));border:1px solid var(--divider-color,rgba(127,127,127,.2))} .res[hidden]{display:none}
+  .res button{display:block;width:100%;border:0;background:none;color:var(--primary-text-color);font:inherit;font-size:15px;text-align:left;padding:9px 12px;border-radius:10px;cursor:pointer}
+  .res button:hover,.res button:focus{background:var(--secondary-background-color,rgba(127,127,127,.12));outline:none} .res b{font-weight:600;display:block} .res small{color:var(--secondary-text-color);font-size:13px} .res p{margin:10px 12px;color:var(--secondary-text-color)}
+  h2.sec{margin-top:28px} h3{margin:18px 0 0;font-size:13px;font-weight:600;color:var(--secondary-text-color)}
+  .fn{list-style:none;margin:6px 0 0;padding:0} .fn li{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--divider-color,rgba(127,127,127,.2))} .fn li:first-child{border-top:0}
+  .ft{flex:1;min-width:0;border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left} button.ft{cursor:pointer} button.ft:hover b{color:var(--primary-color)}
+  .ft b{display:block;font-size:15.5px;font-weight:600;color:var(--primary-text-color)} .ft small{display:block;font-size:13.5px;line-height:1.4;color:var(--secondary-text-color);margin-top:2px} .fn .dis b{opacity:.55}
+  .sw{flex:none;width:51px;height:31px;border-radius:999px;border:0;background:rgba(127,127,127,.35);position:relative;cursor:pointer;padding:0;transition:background .2s} .sw i{position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.25);transition:transform .2s}
+  .sw.on{background:var(--success-color,#34c759)} .sw.on i{transform:translateX(20px)} .sw[disabled]{opacity:.45;cursor:default} .sw:focus-visible,.ft:focus-visible,.chip:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px} .chip{border:0;border-radius:999px;background:var(--secondary-background-color,rgba(127,127,127,.12));color:var(--primary-text-color);font:inherit;font-size:13.5px;padding:7px 13px;cursor:pointer} .chip em{font-style:normal;color:var(--primary-color);font-weight:600;margin-left:4px}
+  .tabs{display:inline-flex;padding:2px;border-radius:10px;background:var(--secondary-background-color,rgba(127,127,127,.14));margin:8px 0 14px} .tabs button{border:0;background:none;color:var(--primary-text-color);font:inherit;font-size:14px;padding:7px 16px;border-radius:8px;cursor:pointer}
+  .tabs button.on{background:var(--ha-card-background,var(--card-background-color,#fff));font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.2)} .tst{display:flex;flex-direction:column;gap:16px;--ha-card-background:var(--secondary-background-color)}
+  .ty .tx{min-width:0} .ty small{display:block;font-weight:400;font-size:12.5px;line-height:1.35;color:var(--secondary-text-color);margin-top:2px}
   .lay{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
   .card{background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,16px);
     border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,rgba(127,127,127,.2)));box-shadow:var(--ha-card-box-shadow,none)}
@@ -669,7 +953,7 @@ const CSS = `
   .it.on{background:rgba(var(--rgb-primary-color,3,169,244),.14);color:var(--primary-color);font-weight:600}
   .it .nm{display:flex;flex-direction:column;min-width:0}
   .it .nm small{font-size:12px;font-weight:400;color:var(--secondary-text-color)}
-  .it .nm,.it .nm small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .it .nm{line-height:1.25;overflow-wrap:anywhere} .it .nm small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ic{display:inline-flex;flex:none}
   .ic svg{width:20px;height:20px;fill:currentColor}
   .it .ic{width:32px;height:32px;border-radius:9px;align-items:center;justify-content:center;background:var(--secondary-background-color,rgba(127,127,127,.12))}
@@ -705,7 +989,7 @@ const CSS = `
   .mv:hover:not([disabled]){background:rgba(127,127,127,.15)} .mv[disabled]{opacity:.3;cursor:default}
   .mv svg{width:22px;height:22px;fill:currentColor}
   .desc.sm{font-size:13px;margin-top:10px}
-  .types{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:8px}
+  .types{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px;margin-top:8px}
   .ty{display:flex;align-items:center;gap:10px;font:inherit;font-size:14.5px;font-weight:600;color:var(--primary-text-color);text-align:left;
     background:var(--secondary-background-color,rgba(127,127,127,.1));border:1px solid transparent;border-radius:12px;padding:14px;cursor:pointer}
   .ty:hover{border-color:var(--primary-color)}
@@ -725,11 +1009,11 @@ const CSS = `
     .grp{display:none}
     .it{width:auto;flex:none;padding:6px 12px 6px 6px;min-height:36px;border-radius:999px}
     .it .ic{width:26px;height:26px;border-radius:999px} .it .ic svg{width:16px;height:16px}
-    .it .nm small{display:none}
+    .it .nm small{display:none} .it .nm{white-space:nowrap}
     .pane{padding:16px}
   }
 `;
 
 if (!customElements.get('homeems-settings')) customElements.define('homeems-settings', HomeEMSSettings);
-window.__homeemsSettings = { initialData, sectionsOf, shown, setup, RULES };
+window.__homeemsSettings = { initialData, sectionsOf, shown, setup, RULES, GENERAL, GROUPS, SMART, TEXT, indexOf, norm };
 })();

@@ -365,6 +365,41 @@
    "selector": {
     "number": {
      "min": 0.0,
+     "max": 20000.0,
+     "step": 10.0,
+     "mode": "box",
+     "unit_of_measurement": "W"
+    }
+   },
+   "name": "fallback_w",
+   "required": true,
+   "default": 400
+  }
+ ],
+ "planning": [
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "fixed",
+      "learned",
+      "by_part"
+     ],
+     "translation_key": "reserve_mode",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "reserve_mode",
+   "required": true,
+   "default": "learned"
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
      "max": 100.0,
      "step": 1.0,
      "mode": "box",
@@ -377,17 +412,240 @@
   },
   {
    "selector": {
+    "select": {
+     "options": [
+      "off",
+      "entities",
+      "open_meteo"
+     ],
+     "translation_key": "weather_learn",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "weather_learn",
+   "required": true,
+   "default": "off"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "device_class": [
+      "temperature"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "outdoor_temperature_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "weather"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "weather_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "peak_guard",
+   "required": true,
+   "default": false
+  },
+  {
+   "selector": {
     "number": {
      "min": 0.0,
-     "max": 20000.0,
-     "step": 10.0,
+     "max": 100000.0,
+     "step": 100.0,
      "mode": "box",
      "unit_of_measurement": "W"
     }
    },
-   "name": "fallback_w",
+   "name": "peak_floor_w",
    "required": true,
-   "default": 400
+   "default": 2500.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 100000.0,
+     "step": 0.01,
+     "mode": "box"
+    }
+   },
+   "name": "peak_price",
+   "required": true,
+   "default": 0.0
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "off",
+      "mix",
+      "clean"
+     ],
+     "translation_key": "co2_mode",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "co2_mode",
+   "required": true,
+   "default": "off"
+  },
+  {
+   "selector": {
+    "entity": {
+     "multiple": false,
+     "domain": [
+      "sensor"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "co2_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 10000.0,
+     "step": 0.01,
+     "mode": "box"
+    }
+   },
+   "name": "co2_price",
+   "required": true,
+   "default": 0.1
+  }
+ ],
+ "notify": [
+  {
+   "selector": {
+    "entity": {
+     "multiple": true,
+     "domain": [
+      "person"
+     ],
+     "reorder": false
+    }
+   },
+   "name": "notify_people",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "notify_buttons",
+   "required": true,
+   "default": false
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "week_report",
+   "required": true,
+   "default": false
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat",
+      "sun"
+     ],
+     "translation_key": "weekday",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "week_report_day",
+   "required": true,
+   "default": "mon"
+  },
+  {
+   "selector": {
+    "time": {}
+   },
+   "name": "week_report_time",
+   "required": true,
+   "default": "08:00:00"
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "anomaly_notice",
+   "required": true,
+   "default": false
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "low",
+      "normal",
+      "high"
+     ],
+     "translation_key": "anomaly_sensitivity",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "anomaly_sensitivity",
+   "required": true,
+   "default": "normal"
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "decision_log",
+   "required": true,
+   "default": false
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "lookback",
+   "required": true,
+   "default": false
   }
  ],
  "control": [
@@ -3110,6 +3368,28 @@
     },
     {
      "selector": {
+      "number": {
+       "min": 50.0,
+       "max": 100.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "ev_hard_limit",
+     "required": true,
+     "default": 100.0
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "ev_hard_limit_trip",
+     "required": true,
+     "default": true
+    },
+    {
+     "selector": {
       "boolean": {}
      },
      "name": "ev_negative_charge",
@@ -3875,6 +4155,20 @@
    "name": "ev_charge_efficiency",
    "required": true,
    "default": 0.9
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 50.0,
+     "max": 100.0,
+     "step": 1.0,
+     "mode": "box",
+     "unit_of_measurement": "%"
+    }
+   },
+   "name": "ev_hard_limit",
+   "required": false,
+   "optional": true
   },
   {
    "selector": {
@@ -4663,6 +4957,14 @@
      "selector": {
       "boolean": {}
      },
+     "name": "learn_thermal",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
      "name": "surplus_only",
      "required": true,
      "default": false
@@ -5107,6 +5409,14 @@
      "selector": {
       "boolean": {}
      },
+     "name": "learn_thermal",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
      "name": "surplus_only",
      "required": true,
      "default": false
@@ -5547,6 +5857,14 @@
   {
    "type": "expandable",
    "schema": [
+    {
+     "selector": {
+      "boolean": {}
+     },
+     "name": "learn_thermal",
+     "required": true,
+     "default": false
+    },
     {
      "selector": {
       "boolean": {}

@@ -32,7 +32,7 @@ COMPOSITION = {"price_scale": 1, "price_all_in": True, "markup_pct": 0, "markup_
 EXPORT = {"export_mode": "import_minus", "export_fixed_price": 0, "export_below_import": 0.02, "export_adjust": 0,
           "export_include_vat": False, "export_floor_zero": False, "net_metering": True, "net_metering_end": "2027-01-01"}
 FORECAST = {"house_exclude_planned": True, "history_days": 14, "weekday_weight": 2, "recent_weight": 2,
-            "extra_pct": 10, "fallback_w": 400}
+            "fallback_w": 400}
 
 
 async def test_flow_price_blocks(recorder_mock, hass: HomeAssistant) -> None:

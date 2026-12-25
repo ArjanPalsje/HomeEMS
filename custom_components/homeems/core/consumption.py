@@ -52,6 +52,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date as Date, datetime
 from zoneinfo import ZoneInfo
 
+from .weather_use import WeatherEffect
+
 
 @dataclass(frozen=True)
 class ConsumptionSettings:
@@ -69,9 +71,15 @@ class ConsumptionSettings:
     parts: tuple = ()
     # the same time of year in earlier years (0 = not used)
     year_weight: float = 0.0
+    # the same ratios apart per part of the day (RESERVE_PARTS), each sorted
+    reserve_by_part: tuple[tuple[float, ...], ...] = ()
 
 
 RESERVE_BLOCK_H = 6
+RESERVE_PARTS = ((0, 6), (6, 12), (12, 17), (17, 24))  # night, morning, afternoon, evening
+RESERVE_PART_MIN = 10  # days measured before a part of the day gets a reserve of its own
+RESERVE_FIXED, RESERVE_LEARNED, RESERVE_BY_PART = "fixed", "learned", "by_part"
+RESERVE_MODES = [RESERVE_FIXED, RESERVE_LEARNED, RESERVE_BY_PART]
 RESERVE_Q_MIN, RESERVE_Q_MAX = 0.5, 0.9
 RESERVE_FACTOR_MAX = 2.0
 
@@ -197,6 +205,9 @@ class ConsumptionForecast:
     max_deviation_w: float = 3000.0
     reserve_ratios: tuple[float, ...] = ()
     reserve_q: float | None = None  # share of blocks to cover, set before each plan (None: use extra_pct)
+    reserve_by_part: tuple[tuple[float, ...], ...] = ()
+    reserve_mode: str = RESERVE_LEARNED
+    weather: WeatherEffect | None = None  # what colder or warmer days than those of the profile make different
     # (local date, hour) -> mean W
     _hours: dict[tuple[str, int], float] = field(default_factory=dict)
     # separately measured devices: id -> (local date, hour) -> mean W; and their weighting when the split is used
@@ -211,14 +222,14 @@ class ConsumptionForecast:
     def settings(self) -> ConsumptionSettings:
         return ConsumptionSettings(self.window_days, self.half_life_days, self.group, self.weekday_weight,
                                    self.recent_weight, self.persist_half_life_h, self.reserve_ratios,
-                                   tuple(self.part_settings.items()), self.year_weight)
+                                   tuple(self.part_settings.items()), self.year_weight, self.reserve_by_part)
 
     def apply(self, s: ConsumptionSettings) -> None:
         self.window_days, self.half_life_days, self.group = s.window_days, s.half_life_days, s.group
         self.weekday_weight, self.recent_weight = s.group_weight, s.recent_weight
         self.persist_half_life_h = s.persist_half_life_h
         self.year_weight = s.year_weight
-        self.reserve_ratios = s.reserve_ratios
+        self.reserve_ratios, self.reserve_by_part = s.reserve_ratios, s.reserve_by_part
         # a split only for devices that still have history
         self.part_settings = {k: v for k, v in s.parts if k in self._parts}
         self._cache.clear()
@@ -226,9 +237,26 @@ class ConsumptionForecast:
     @property
     def margin_factor(self) -> float:
         """What planning multiplies the expectation by: the learned reserve, else ``extra_pct``."""
-        if self.reserve_ratios and self.reserve_q is not None:
+        if self.reserve_ratios and self.reserve_q is not None and self.reserve_mode != RESERVE_FIXED:
             return max(1.0, min(RESERVE_FACTOR_MAX, quantile(self.reserve_ratios, self.reserve_q)))
         return 1 + self.extra_pct / 100
+
+    def part_factors(self) -> list[float] | None:
+        """The factor per part of the day (RESERVE_PARTS); None: one for the whole day. A part with few days measured
+        takes that of the whole day."""
+        if self.reserve_mode != RESERVE_BY_PART or self.reserve_q is None or len(self.reserve_by_part) != len(RESERVE_PARTS):
+            return None
+        whole = self.margin_factor
+        return [max(1.0, min(RESERVE_FACTOR_MAX, quantile(r, self.reserve_q))) if len(r) >= RESERVE_PART_MIN else whole
+                for r in self.reserve_by_part]
+
+    def margin_at(self, ts: float) -> float:
+        """The margin for the moment planned: an evening that varies a lot gets more than a quiet night."""
+        parts = self.part_factors()
+        if parts is None:
+            return self.margin_factor
+        hour = datetime.fromtimestamp(ts, ZoneInfo(self.timezone)).hour
+        return next(f for f, (a, b) in zip(parts, RESERVE_PARTS) if a <= hour < b)
 
     # ------------------------------------------------------------- history
     def load_history(self, rows: Iterable[tuple[float, float | None]],
@@ -295,7 +323,9 @@ class ConsumptionForecast:
         """Forecast mean power (W) from history only, for the hour containing ``ts``."""
         local = datetime.fromtimestamp(ts, ZoneInfo(self.timezone))
         value = self.profile(local.date().isoformat())[local.hour]
-        return self.fallback_w if value is None else value
+        if value is None:
+            return self.fallback_w
+        return max(0.0, value + self.weather.delta_w(ts)) if self.weather is not None else value
 
     def observe(self, start: float, end: float, measured_w: float | None) -> None:
         """What the house really used in [start, end) (W); the next hours follow it when learned so."""
@@ -328,7 +358,7 @@ class ConsumptionForecast:
 
     def power_at(self, ts: float) -> float:
         """Power to plan with (W): the expectation times the margin."""
-        return self.expected_power_at(ts) * self.margin_factor
+        return self.expected_power_at(ts) * self.margin_at(ts)
 
     def mean_power(self, start: float, end: float, margin: bool = True) -> float:
         """Mean power over [start, end) in quarter-hour steps: to plan with, or (``margin=False``) expected."""
@@ -474,7 +504,16 @@ class ConsumptionForecast:
                 if expected > 0:
                     ratios.append(sum(actual[h] for h in hours) / expected)
         ratios.sort()
-        best = replace(best, persist_half_life_h=best_p, reserve_ratios=tuple(round(r, 4) for r in ratios))
+        by_part = []
+        for a, b in RESERVE_PARTS:
+            own = []
+            for d, actual in tests:
+                prof = best_fc[d]
+                if all(actual[h] is not None and prof[h] is not None for h in range(a, b)) and sum(prof[a:b]) > 0:
+                    own.append(round(sum(actual[a:b]) / sum(prof[a:b]), 4))
+            by_part.append(tuple(sorted(own)))
+        best = replace(best, persist_half_life_h=best_p, reserve_ratios=tuple(round(r, 4) for r in ratios),
+                       reserve_by_part=tuple(by_part))
         info = {
             "days": len(days), "tested_days": len(tests),
             "window_days": best.window_days, "half_life_days": best.half_life_days, "group": best.group,

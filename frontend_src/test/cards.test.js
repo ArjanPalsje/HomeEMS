@@ -116,3 +116,45 @@ test('a device only on surplus: every level and reason has its text in both lang
   const src = fs.readFileSync(path.join(__dirname, '../../custom_components/homeems/frontend/homeems-cards.js'), 'utf8');
   for (const k of ['l_free', 'l_surplus', 'lr_other_mode', 'lr_min_on_time']) assert.equal(src.split(k + ': ').length - 1, 2, k);
 });
+
+// why, looking back and the smart functions: drawn in both languages without a text missing
+const smart = { reserve: { mode: 'by_part', pct: 20, learned: true, parts: [5, 10, 15, 30] }, decisions: true, lookback: true, dynamic: true,
+  peak: { floor_w: 2500, limit_w: 3900, peak_w: 3900, quarter_w: 900, helping_w: 400, raised: true, months: [{ m: '2026-11', w: 3000 }, { m: '2026-12', w: 3900 }] },
+  co2: { mode: 'mix', now_g: 300, plan_g: 200, mean_g: 260, source: 'forecast' },
+  weather: { mode: 'entities', used: true, gain: 0.1, days: 50, need_days: 21, heat_base: 15, heat_kwh_per_k: 0.4, cool_kwh_per_k: 0.2, error: 'x', outdoor: 4 },
+  models: { h: { ready: true, rate: 1.2, drift: -0.4, off_seen: 5, on_seen: 5, need: 4 } },
+  watch: { nights: Array.from({ length: 20 }, (_, i) => ['2026-12-' + String(i + 1).padStart(2, '0'), 100 + i]), standby: { more_w: 90, since: '2026-12-18' }, devices: [{ name: 'Fridge', kwh: 2, before: 1 }] } };
+const card = (tag, lang, extra, set) => {
+  const el = new cards[tag](), h = { ...hass, language: lang, locale: { language: lang }, callWS: async () => ({}) }, d = plan({ extras: smart, loads: [{ id: 'h', name: 'Room', kind: 'heating', temps: [[1, 19], [2, 21]] }], ...extra });
+  el.style = {}; el._hass = h; el._config = {}; el.rerender = () => {}; Object.assign(el, set);
+  return el.body(d, new Store.Fmt(h, d));
+};
+const RAW = />\s*(?:wy|bt|sm|r|c|l|lr|a|mt)_[a-z_]+/; // a key instead of its text
+for (const lang of ['en', 'nl']) {
+  test(`smart functions, why and looking back (${lang})`, () => {
+    const all = card('homeems-smart-card', lang);
+    assert.doesNotMatch(all, RAW); assert.doesNotMatch(all, /undefined|NaN|\{\w\}/);
+    assert.equal((all.match(/class="smi"/g) || []).length, 6);
+    assert.match(card('homeems-smart-card', lang, { extras: {} }), /class="s"/);
+    const line = (kind, act, reason, v) => ({ t: T0, end: T0 + 1000, dev: kind === 'load' ? 'h' : kind, kind, act, reason, name: 'N', v: v || {} });
+    const items = [line('battery', 'discharge', 'peak_guard', { w: -900, soc: 50, price: 0.3 }), line('charger', 'wait', 'hard_limit', { goal: 80, next: T0 / 1000 }), line('charger', 'away', null),
+      line('load', 'boost', null, { target: 21 }), line('load', 'eco', null), line('solar', 'limited', null), ...['idle', 'waiting', 'starting', 'running', 'done', 'uncertain', 'expired', 'failed', 'cancelled'].map(s => line('appliance', s, null, { start: T0 / 1000 }))];
+    const why = card('homeems-why-card', lang, {}, { _log: { items, day: 'today' }, _asked: 'today' + Math.floor((T0 + 60000) / 60000), _all: true });
+    assert.doesNotMatch(why, RAW); assert.doesNotMatch(why, /undefined|NaN|\{\w\}/);
+    assert.equal((why.match(/<li /g) || []).length, items.length);
+    const res = { days: 40, first: '2026-11-01', last: '2026-12-10', base: { cost: 50 }, alt: { cost: 40, fixed: 5 }, measured: 52, saves: 5, year: 45, year_low: 20, year_high: 70, seasons: false };
+    for (const [ask, out] of [[{ contract: 'fixed' }, res], [{ contract: 'day_night', battery: 'custom' }, { ...res, saves: -5, year: -45 }], [{ contract: 'dynamic' }, { ...res, saves: 0 }],
+      ...['too_few_days', 'no_hourly_prices', 'battery_size', 'busy', 'x'].map(error => [{ contract: 'current' }, { error, days: 1, need: 3 }])]) {
+      const html = card('homeems-backtest-card', lang, {}, { _ask: { battery: 'current', price: 0.2, low: 0.18, low_start: '23:00', low_end: '07:00', ...ask }, _res: out, _fold: (k, t, x) => t + x });
+      assert.doesNotMatch(html, RAW); assert.doesNotMatch(html, /undefined|NaN|\{\w\}/);
+    }
+  });
+}
+test('off: the cards are not there; the question of looking back holds only what was chosen', () => {
+  for (const tag of ['homeems-why-card', 'homeems-backtest-card']) assert.equal(card(tag, 'en', { extras: {} }), '');
+  const el = new cards['homeems-backtest-card'](); el._config = {};
+  el._ask = { contract: 'fixed', battery: 'none', price: '0.21', low: 0.1, export: '', net_metering: '', add: 1, fixed_year: '12', days: '30', capacity_kwh: 9 };
+  assert.deepEqual(el._msg(), { type: 'homeems/backtest', contract: 'fixed', battery: 'none', days: 30, price: 0.21, fixed_year: 12 });
+  el._ask = { contract: 'current', battery: 'custom', capacity_kwh: '10', power_w: 3000, trading: true, days: 365, price: 1 };
+  assert.deepEqual(el._msg(), { type: 'homeems/backtest', contract: 'current', battery: 'custom', days: 365, capacity_kwh: 10, power_w: 3000, trading: true });
+});

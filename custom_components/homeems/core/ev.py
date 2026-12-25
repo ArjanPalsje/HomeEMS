@@ -413,7 +413,7 @@ class EVPlan:
 
 
 def _under_cap(s: Slot, req: EVPlanRequest) -> bool:
-    return req.price_cap is None or s.import_price <= req.price_cap
+    return req.price_cap is None or s.paid_price <= req.price_cap
 
 
 def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> EVPlan:
@@ -533,7 +533,7 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
                 continue
             total = pre + post
             power[k] = q
-            cost += (sum(delivered()) - total) * s.import_price
+            cost += (sum(delivered()) - total) * s.paid_price
         pre, post = delivered()
         short = max(0.0, req.energy_kwh - pre)
     charge_s = []

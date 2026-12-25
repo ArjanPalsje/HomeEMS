@@ -29,10 +29,15 @@ class Slot:
     expected_w: float | None = None  # the house use expected, without planning margin (for display)
     predicted: float | None = None  # a predicted import price (no known price yet); ``import_price`` adds caution
     solar_free: bool = False  # self-consumption: own solar power counts as free in the plan (not as export missed)
+    extra: float = 0.0  # what ``import_price`` holds on top of the price paid, only to steer the plan (CO₂)
 
     @property
     def hours(self) -> float:
         return (self.end - self.start) / HOUR
+
+    @property
+    def paid_price(self) -> float:
+        return self.import_price - self.extra
 
     @property
     def solar_price(self) -> float:

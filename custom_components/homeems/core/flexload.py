@@ -21,10 +21,11 @@ Everything here is pure Python; the adapter writes to Home Assistant.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 
-from .timeline import Slot
+from .thermal_model import ThermalInput, plan as plan_thermal
+from .timeline import Slot, average_over
 
 KIND_PROGRAM = "program"
 KIND_HEATING = "heating"
@@ -63,6 +64,7 @@ class FlexSpec:
     window_s: float = 24 * 3600.0  # thermal: rank prices within this window from now
     sun_only: bool = False  # only on solar surplus; the rest of the time the device is left alone
     run_negative: bool = False  # boost / run extra whenever running it would earn money (a price below zero)
+    model: ThermalInput | None = None  # how fast it warms up and cools down, when that is learned (thermal)
 
 
 @dataclass
@@ -71,6 +73,7 @@ class FlexPlan:
     power_w: list[float] = field(default_factory=list)  # extra expected load per slot
     planned_s: float = 0.0  # daily loads: planned running time before ready_by
     shortfall_s: float = 0.0
+    temps: list[float] = field(default_factory=list)  # with a learned model: the temperature expected per slot
 
 
 def _surplus(s: Slot) -> float:
@@ -153,6 +156,28 @@ def _pick_blocks(slots: Sequence[Slot], idx: list[int], need_s: float, block_n: 
     return chosen
 
 
+def _plan_model(slots: Sequence[Slot], spec: FlexSpec) -> FlexPlan:
+    """Heating or cooling with a learned model: on in the cheapest hours that keep it comfortable, ahead of the dear
+    ones as far as the warmth lasts. Running past the comfort temperature is a boost, waiting below it eco."""
+    x = spec.model
+    x = replace(x, outdoor=[v if (v := average_over(x.outdoor_blocks, s.start, s.end)) is not None else x.outdoor_now
+                            for s in slots])
+    prices = [_effective_price(s, spec.power_w) for s in slots]
+    shares, temps = plan_thermal([s.hours for s in slots], prices, spec.power_w, x)
+    sign = -1.0 if x.rate < 0 else 1.0
+    # the house's use holds what this device usually takes: only what a slot takes above that is extra
+    usual = sum(share * s.hours for share, s in zip(shares, slots)) / sum(s.hours for s in slots)
+    out = FlexPlan(power_w=[spec.power_w * max(0.0, share - usual) for share in shares], temps=[round(t, 2) for t in temps])
+    for s, share, t, p in zip(slots, shares, temps, prices):
+        if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or spec.run_negative and p < 0:
+            out.levels.append(LEVEL_BOOST)
+        elif share <= 0:
+            out.levels.append(LEVEL_ECO)  # not started now, unless it gets below the eco temperature
+        else:
+            out.levels.append(LEVEL_BOOST if sign * (t - x.comfort) > 0.15 else LEVEL_NORMAL)
+    return out
+
+
 def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: float = math.inf) -> FlexPlan:
     """Levels and expected extra power per slot for one flexible load."""
     plan = FlexPlan()
@@ -164,6 +189,8 @@ def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: f
         w = spec.power_w * (spec.boost_duty if spec.kind in THERMAL_KINDS else 1.0)
         plan.power_w = [w if lv == LEVEL_SURPLUS else 0.0 for lv in plan.levels]
         return plan
+    if spec.kind in THERMAL_KINDS and spec.daily_s <= 0 and spec.model is not None and spec.power_w > 0:
+        return _plan_model(slots, spec)
     if spec.kind in THERMAL_KINDS and spec.daily_s <= 0:
         plan.levels = thermal_levels(slots, spec, now)
         plan.power_w = [spec.power_w * spec.boost_duty if lv == LEVEL_BOOST else 0.0 for lv in plan.levels]

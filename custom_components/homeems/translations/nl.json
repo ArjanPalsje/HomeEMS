@@ -161,7 +161,6 @@
           "history_days": "Historie",
           "weekday_weight": "Gewicht zelfde weekdag",
           "recent_weight": "Gewicht recente dagen",
-          "extra_pct": "Extra marge",
           "fallback_w": "Standaardverbruik"
         },
         "data_description": {
@@ -219,6 +218,8 @@
           "meters": "Meters en vertragingen",
           "tariff_type": "Stroomprijs",
           "forecast": "Verbruiksvoorspelling",
+          "planning": "Slim plannen",
+          "notify": "Meldingen en terugkijken",
           "control": "Regeling en planning",
           "display": "Weergave"
         }
@@ -407,12 +408,62 @@
           "history_days": "Historie",
           "weekday_weight": "Gewicht zelfde weekdag",
           "recent_weight": "Gewicht recente dagen",
-          "extra_pct": "Extra marge",
           "fallback_w": "Standaardverbruik"
         },
         "data_description": {
           "house_exclude_planned": "EV-laadpalen en geplande apparaten van de historie aftrekken, zodat ze niet dubbel tellen.",
           "fallback_w": "Gebruikt als er geen historie is."
+        }
+      },
+      "planning": {
+        "title": "Slim plannen",
+        "data": {
+          "reserve_mode": "Avondreserve",
+          "extra_pct": "Vaste marge",
+          "weather_learn": "Weersinvloed leren",
+          "outdoor_temperature_entity": "Buitentemperatuur",
+          "weather_entity": "Weersverwachting",
+          "peak_guard": "Maandpiek bewaken",
+          "peak_floor_w": "Altijd toegestaan",
+          "peak_price": "Prijs per kW per maand",
+          "co2_mode": "Plannen op CO₂",
+          "co2_entity": "CO₂ per kWh",
+          "co2_price": "Prijs per kg CO₂"
+        },
+        "data_description": {
+          "reserve_mode": "Hoeveel meer dan verwacht de accu vasthoudt. Geleerd: één reserve uit je eigen verbruik. Geleerd per dagdeel: nacht, ochtend, middag en avond apart, zodat een onrustige avond meer krijgt dan een rustige nacht.",
+          "extra_pct": "Bovenop het verwachte verbruik. Telt bij een vaste reserve, en zolang er nog te weinig geleerd is.",
+          "weather_learn": "Leert hoeveel meer je huis verbruikt als het kouder of warmer is. HomeEMS gebruikt het alleen als de voorspelling er aantoonbaar beter van wordt. Bij Open-Meteo gaat alleen je locatie, afgerond op ongeveer een kilometer, naar open-meteo.com.",
+          "outdoor_temperature_entity": "Een sensor met een paar weken geschiedenis. Ook het warmtemodel van je verwarming of boiler gebruikt deze.",
+          "weather_entity": "Voor de temperatuur van de komende dagen. Dezelfde weer-entiteit staat ook achter het huis op het overzicht.",
+          "peak_guard": "Houdt je hoogste kwartiergemiddelde van de maand laag, voor een capaciteitstarief zoals in België. In Nederland levert dit niets op. Een auto die anders niet op tijd vol is, gaat voor; wat je zelf direct laat laden ook.",
+          "peak_floor_w": "Onder deze piek betaal je niets extra. In België is dat 2500 W.",
+          "peak_price": "Alleen om in de melding te laten zien wat een nieuwe piek kost. 0: niet tonen.",
+          "co2_mode": "Prijs en CO₂: weegt de uitstoot mee met een prijs per kilo. Zo schoon mogelijk: de schoonste uren gaan voor en de prijs beslist alleen bij gelijke uitstoot. Alle bedragen blijven wat je echt betaalt.",
+          "co2_entity": "Een sensor met de uitstoot van stroom in g/kWh, bijvoorbeeld van Electricity Maps. Zonder eigen voorspelling leert HomeEMS het dagpatroon in ongeveer een week.",
+          "co2_price": "Hoger: schonere uren winnen eerder van goedkopere."
+        }
+      },
+      "notify": {
+        "title": "Meldingen en terugkijken",
+        "data": {
+          "notify_people": "Wie krijgt berichten",
+          "notify_buttons": "Knoppen in laadmeldingen",
+          "week_report": "Weekbericht",
+          "week_report_day": "Dag",
+          "week_report_time": "Tijd",
+          "anomaly_notice": "Sluipverbruik bewaken",
+          "anomaly_sensitivity": "Gevoeligheid",
+          "decision_log": "Bijhouden waarom",
+          "lookback": "Terugrekenen"
+        },
+        "data_description": {
+          "notify_people": "Het weekbericht en de meldingen over verbruik gaan naar de telefoons van deze personen met de Home Assistant-app. Leeg: alleen onder de bel in HomeEMS.",
+          "notify_buttons": "Onder een melding over een laadpaal: nu laden, morgen pas, of een afspraak overslaan.",
+          "week_report": "Eens per week: verbruik, kosten, besparing, wat opviel en hooguit één tip.",
+          "anomaly_notice": "Meldt als je huis 's nachts meer gaat gebruiken, of als een gemeten apparaat meer gebruikt dan normaal. Vergelijkt met de weken ervoor en heeft daarom ongeveer twee weken metingen nodig.",
+          "decision_log": "Houdt een week lang bij wat HomeEMS besloot en waarom. Te zien bij Historie.",
+          "lookback": "Rekent met je eigen metingen uit wat een ander contract of een andere accu had gescheeld. Te zien bij Historie."
         }
       },
       "control": {
@@ -507,7 +558,9 @@
       "control_needs_thermostat": "Kies bij thermostaatsturing een klimaat- of boilerentiteit, of een getal met de ingestelde temperatuur.",
       "temperature_required": "Bij een schakelaar heeft HomeEMS een temperatuursensor nodig.",
       "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
-      "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
+      "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft.",
+      "co2_entity_required": "Kies een sensor met de CO₂ per kWh.",
+      "outdoor_required": "Kies een buitentemperatuursensor met geschiedenis, of leer met Open-Meteo."
     }
   },
   "config_subentries": {
@@ -755,14 +808,18 @@
                 "ev_charge_efficiency": "Laadrendement",
                 "ev_solar_priority": "Zonne-overschot eerst naar de auto",
                 "battery_may_supply": "Thuisaccu mag de auto laden",
-                "ev_negative_charge": "Doorladen bij een prijs onder nul"
+                "ev_negative_charge": "Doorladen bij een prijs onder nul",
+                "ev_hard_limit": "Harde laadgrens",
+                "ev_hard_limit_trip": "Meer voor een lange rit"
               },
               "data_description": {
                 "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd.",
                 "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh), bijv. uit de integratie van de auto; zolang die geen waarde heeft telt de capaciteit hierboven.",
                 "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
                 "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt.",
-                "ev_negative_charge": "Aan (standaard): bij een afnameprijs onder nul laadt de auto op vol vermogen uit het net, bij een terugleverprijs onder nul neemt hij wat anders teruggeleverd zou worden, ook voorbij het doel (tot vol). De algemene instelling voor prijzen onder nul moet ook aan staan."
+                "ev_negative_charge": "Aan (standaard): bij een afnameprijs onder nul laadt de auto op vol vermogen uit het net, bij een terugleverprijs onder nul neemt hij wat anders teruggeleverd zou worden, ook voorbij het doel (tot vol). De algemene instelling voor prijzen onder nul moet ook aan staan.",
+                "ev_hard_limit": "Boven deze laadtoestand wordt nooit geladen, ook niet bij gratis stroom, zon of doorladen. 100%: geen grens. Is de laadtoestand onbekend, dan kan de grens niet bewaakt worden; extra laden stopt dan bij het laaddoel in kWh.",
+                "ev_hard_limit_trip": "Een rit uit je agenda die meer nodig heeft mag boven de grens."
               }
             },
             "trips": {
@@ -1037,7 +1094,8 @@
                 "surplus_only": "Alleen bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
-                "surplus_temperature": "Setpoint bij zonne-overschot"
+                "surplus_temperature": "Setpoint bij zonne-overschot",
+                "learn_thermal": "Warmtegedrag leren"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
@@ -1046,7 +1104,8 @@
                 "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
-                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
+                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur.",
+                "learn_thermal": "Leert hoe snel het opwarmt en afkoelt, en verwarmt dan vooraf in goedkope uren zolang de warmte blijft hangen. Blijft binnen je comforttemperatuur met de boost en eco hieronder. Duurt meestal enkele dagen; tot dan werkt het zoals nu."
               }
             },
             "advanced": {
@@ -1118,7 +1177,8 @@
                 "surplus_only": "Alleen bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
-                "surplus_temperature": "Setpoint bij zonne-overschot"
+                "surplus_temperature": "Setpoint bij zonne-overschot",
+                "learn_thermal": "Warmtegedrag leren"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
@@ -1127,7 +1187,8 @@
                 "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
-                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
+                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur.",
+                "learn_thermal": "Leert hoe snel het opwarmt en afkoelt, en verwarmt dan vooraf in goedkope uren zolang de warmte blijft hangen. Blijft binnen je comforttemperatuur met de boost en eco hieronder. Duurt meestal enkele dagen; tot dan werkt het zoals nu."
               }
             },
             "advanced": {
@@ -1201,7 +1262,8 @@
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "daily_hours": "Draaitijd per dag",
                 "ready_by_time": "Klaar om",
-                "surplus_temperature": "Setpoint bij zonne-overschot"
+                "surplus_temperature": "Setpoint bij zonne-overschot",
+                "learn_thermal": "Warmtegedrag leren"
               },
               "data_description": {
                 "cheap_share_pct": "Deel van de komende 24 uur waarin het apparaat iets verder mag (voorverwarmen, voorkoelen, heter water).",
@@ -1211,7 +1273,8 @@
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon.",
-                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur."
+                "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur.",
+                "learn_thermal": "Leert hoe snel het opwarmt en afkoelt, en verwarmt dan vooraf in goedkope uren zolang de warmte blijft hangen. Blijft binnen je comforttemperatuur met de boost en eco hieronder. Duurt meestal enkele dagen; tot dan werkt het zoals nu."
               }
             },
             "advanced": {
@@ -1452,7 +1515,8 @@
             "vehicle_plug_entity": "Stekkersensor van de auto",
             "vehicle_own_settings": "Eigen laadinstellingen",
             "vehicle_v2x": "Mag terugleveren",
-            "vehicle_v2x_min_soc": "Minimaal in deze auto houden"
+            "vehicle_v2x_min_soc": "Minimaal in deze auto houden",
+            "ev_hard_limit": "Harde laadgrens"
           },
           "data_description": {
             "vehicle_tag_entity": "De entiteit die zegt welke tag het laden startte. go-e: \"Authorize Loading\" (select …_trx).",
@@ -1463,7 +1527,8 @@
             "vehicle_plug_entity": "Optioneel. Aan als deze auto is aangesloten; hij gaat ongeveer tegelijk met de laadpaal aan.",
             "vehicle_own_settings": "Aan: laadmodus, laaddoel, vertrektijd en grenzen horen bij deze auto en komen terug zodra hij wordt aangesloten.",
             "vehicle_v2x": "Alleen aan een laadpaal waar dat is ingesteld.",
-            "vehicle_v2x_min_soc": "Leeg: zoals bij de laadpaal ingesteld."
+            "vehicle_v2x_min_soc": "Leeg: zoals bij de laadpaal ingesteld.",
+            "ev_hard_limit": "De grens van deze auto. Leeg: die van de laadpaal."
           }
         }
       },
@@ -1864,6 +1929,34 @@
         "off": "Uit",
         "home": "Voor het huis",
         "grid": "Voor het huis, en verkopen aan het net"
+      }
+    },
+    "reserve_mode": {
+      "options": {
+        "fixed": "Vaste marge",
+        "learned": "Geleerd",
+        "by_part": "Geleerd per dagdeel"
+      }
+    },
+    "weather_learn": {
+      "options": {
+        "off": "Uit",
+        "entities": "Uit Home Assistant",
+        "open_meteo": "Van Open-Meteo"
+      }
+    },
+    "co2_mode": {
+      "options": {
+        "off": "Uit",
+        "mix": "Prijs en CO₂",
+        "clean": "Zo schoon mogelijk"
+      }
+    },
+    "anomaly_sensitivity": {
+      "options": {
+        "low": "Laag, alleen grote stijgingen",
+        "normal": "Normaal",
+        "high": "Hoog, ook kleine stijgingen"
       }
     }
   },

@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -169,6 +169,37 @@ SOLAR_SELF = "self_consumption"
 SOLAR_CHEAP = "cheap"
 SOLAR_VALUES = [SOLAR_SELF, SOLAR_CHEAP]
 CONF_WEATHER_ENTITY = "weather_entity"
+
+# ---------------------------------------------------------------- smart planning, each off until chosen
+CONF_RESERVE_MODE = "reserve_mode"  # how much more than expected the battery keeps for: fixed, learned, learned per part of the day
+CONF_WEATHER_LEARN = "weather_learn"  # learn how the use follows the outdoor temperature, and where that comes from
+WEATHER_OFF = "off"
+WEATHER_ENTITIES = "entities"
+WEATHER_OPEN_METEO = "open_meteo"
+WEATHER_MODES = [WEATHER_OFF, WEATHER_ENTITIES, WEATHER_OPEN_METEO]
+CONF_OUTDOOR_TEMP = "outdoor_temperature_entity"
+CONF_PEAK_GUARD = "peak_guard"  # keep the month's highest quarter hour low
+CONF_PEAK_FLOOR_W = "peak_floor_w"  # what is charged anyway
+CONF_PEAK_PRICE = "peak_price"  # per kW per month, for the notice
+CONF_CO2_MODE = "co2_mode"
+CONF_CO2_ENTITY = "co2_entity"
+CONF_CO2_PRICE = "co2_price"  # per kg, for the mix of price and CO₂
+CONF_LEARN_THERMAL = "learn_thermal"  # per room or boiler: learn how it warms up and cools down
+CONF_EV_HARD_LIMIT = "ev_hard_limit"  # never charge above this state of charge (%; 100: no limit)
+CONF_EV_HARD_LIMIT_TRIP = "ev_hard_limit_trip"  # except for a trip that needs more
+
+# ---------------------------------------------------------------- messages and looking back
+CONF_NOTIFY_PEOPLE = "notify_people"
+CONF_NOTIFY_BUTTONS = "notify_buttons"
+ACTIONS = ("now", "later", "skip")  # the buttons under a message about a charger
+CONF_WEEK_REPORT = "week_report"
+CONF_WEEK_REPORT_DAY = "week_report_day"
+CONF_WEEK_REPORT_TIME = "week_report_time"
+CONF_ANOMALY_NOTICE = "anomaly_notice"
+CONF_ANOMALY_SENSITIVITY = "anomaly_sensitivity"
+SENSITIVITIES = ["low", "normal", "high"]
+CONF_DECISION_LOG = "decision_log"
+CONF_LOOKBACK = "lookback"
 CONF_HOUSE_STYLE = "house_style"
 # roller shutters on the windows of the house picture: (window key, option); the picture follows their position
 COVER_WINDOWS = ("down", "up1", "up2", "up3")
@@ -597,6 +628,24 @@ DEFAULTS: dict[str, object] = {
     CONF_WEEKDAY_WEIGHT: 2.0,
     CONF_RECENT_WEIGHT: 2.0,
     CONF_EXTRA_PCT: 10.0,
+    CONF_RESERVE_MODE: "learned",
+    CONF_WEATHER_LEARN: WEATHER_OFF,
+    CONF_PEAK_GUARD: False,
+    CONF_PEAK_FLOOR_W: 2500.0,
+    CONF_PEAK_PRICE: 0.0,
+    CONF_CO2_MODE: "off",
+    CONF_CO2_PRICE: 0.10,
+    CONF_LEARN_THERMAL: False,
+    CONF_EV_HARD_LIMIT: 100.0,
+    CONF_EV_HARD_LIMIT_TRIP: True,
+    CONF_NOTIFY_BUTTONS: False,
+    CONF_WEEK_REPORT: False,
+    CONF_WEEK_REPORT_DAY: "mon",
+    CONF_WEEK_REPORT_TIME: "08:00:00",
+    CONF_ANOMALY_NOTICE: False,
+    CONF_ANOMALY_SENSITIVITY: "normal",
+    CONF_DECISION_LOG: False,
+    CONF_LOOKBACK: False,
     CONF_FALLBACK_W: 400.0,
     CONF_SOLAR_COMBINE: "mean",
     CONF_PV_LIMIT_ON: True,

@@ -45,7 +45,7 @@ async def _forms(hass: HomeAssistant) -> dict:
         flow = await options.async_init(entry.entry_id)
         return await options.async_configure(flow["flow_id"], {"next_step_id": step})
 
-    for step in ("grid", "meters", "forecast", "control", "display", "tariff_type"):
+    for step in ("grid", "meters", "forecast", "planning", "notify", "control", "display", "tariff_type"):
         keep(step, await menu(step), step)
     for kind, step in TARIFFS.items():
         flow = await menu("tariff_type")
@@ -88,7 +88,13 @@ async def test_what_is_set_up(hass: HomeAssistant, hass_ws_client) -> None:
     await hass.async_block_till_done()
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": "homeems/settings_context", "entry_id": entry.entry_id})
-    assert (await ws.receive_json())["result"] == {"phases": 3, "fast": True, "v2x": False, "thermal": True}
+    r = (await ws.receive_json())["result"]
+    assert {k: r[k] for k in ("phases", "fast", "v2x", "thermal")} == {"phases": 3, "fast": True, "v2x": False, "thermal": True}
+    # the start page: every smart function off but the reserve, which always learned
+    assert {k: v for k, v in r["smart"].items() if v not in (False, "off")} == {"reserve_mode": "learned"} and len(r["smart"]) == 9
+    sid = next(iter(entry.subentries))
+    assert r["thermals"] == [{"id": sid, "name": "Heater", "on": False}] and r["kinds"] == {sid: "heating"}
+    assert r["limits"] == [] and r["tests"] == []
 
 
 @pytest.mark.parametrize(("change", "errors"), [

@@ -17,11 +17,11 @@ in ``fixed_load_w``; the others in ``load_w``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 
-from .appliance import Job, RunProfile, StartOption, best_start
+from .appliance import Job, RunProfile, StartOption, best_start, run_cost
 from .battery_plan import BatteryPlan, BatterySpec, optimise
 from .consumption import ConsumptionForecast
 from .ev import EVPlan, EVPlanRequest, plan_ev
@@ -29,7 +29,7 @@ from .flexload import FlexPlan, FlexSpec, plan_flex
 from .grid import GridConnection
 from .solar import SolarForecast
 from .tariff import Tariff
-from .timeline import Slot, build_grid, overlap
+from .timeline import Slot, average_over, build_grid, overlap
 from .v2x import V2XPlan, V2XSpec, give, plan_v2x
 
 
@@ -97,6 +97,8 @@ class PlannerConfig:
     car_goal_first: bool = False  # but not when a car would miss its charging goal by it
     ahead_s: float = 0.0  # how far the cars may plan with predicted prices (0: only known prices)
     solar_free: bool = False  # self-consumption: own solar power is free in the plan; off (cheap): worth the export price
+    # (start, end, amount per kWh): what counts next to the price of the grid's power (its CO₂); never in the costs
+    surcharge: Sequence[tuple[float, float, float]] = ()
 
 
 SHORT_KWH = 0.05  # a goal missed by less is met
@@ -156,7 +158,8 @@ def make_plan(
             house = consumption.mean_power(s0, s1)
             sun = solar.mean_power(s0, s1) if solar else 0.0
             predicted = fc_from is not None and s0 >= fc_from - 1
-            every.append(Slot(s0, s1, imp + margin if predicted else imp, exp, load_w=house, solar_w=sun,
+            extra = (average_over(cfg.surcharge, s0, s1) or 0.0) if cfg.surcharge else 0.0
+            every.append(Slot(s0, s1, (imp + margin if predicted else imp) + extra, exp, extra=extra, load_w=house, solar_w=sun,
                               loads={"house": house}, expected_w=consumption.mean_power(s0, s1, margin=False),
                               predicted=imp if predicted else None, solar_free=cfg.solar_free))
     if not every:
@@ -241,6 +244,9 @@ def make_plan(
     for a in sorted((a for a in appliances if not a.locked), key=lambda x: x.job.finish_by):
         earliest = max(now, a.job.earliest_start)
         best, first = best_start(slots, a.profile, earliest, a.job.finish_by, max_import, cfg.appliance_step_s)
+        if cfg.surcharge:  # the amounts shown are what is paid
+            paid = [replace(s, import_price=s.paid_price, extra=0.0) for s in slots]
+            best, first = (replace(o, cost=run_cost(paid, a.profile, o.start, max_import).cost) if o else o for o in (best, first))
         result.appliances[a.key] = (best, first)
         if best is not None:
             _add_run(slots, a.key, a.profile, best.start, a.protected)
@@ -251,4 +257,27 @@ def make_plan(
     # 6. battery
     if battery is not None:
         result.battery = optimise(slots, battery, max_import, grid.max_export_w)
+    if cfg.surcharge:
+        for s in every:  # it steered; from here on only the price paid counts
+            s.import_price, s.extra = s.paid_price, 0.0
     return result
+
+
+def goal_import_w(plan: Callable[[float], PlanResult], limit_w: float, max_w: float, step_w: float = 100.0) -> float | None:
+    """The lowest import limit (W) at which every car with a goal gets as far as it does without that limit; None: the
+    limit now does. ``plan``: a plan (without the battery, for speed) at a given limit."""
+    def short(w: float) -> float:
+        res = plan(w)
+        return sum(p.shortfall_kwh for p in res.ev.values()) if res.valid else 0.0
+
+    best = short(max_w)
+    if short(limit_w) <= best + SHORT_KWH:
+        return None
+    lo, hi = limit_w, max_w
+    while hi - lo > step_w:
+        mid = (lo + hi) / 2
+        if short(mid) <= best + SHORT_KWH:
+            hi = mid
+        else:
+            lo = mid
+    return hi

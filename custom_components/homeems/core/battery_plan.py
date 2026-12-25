@@ -148,7 +148,7 @@ def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: 
     """What the grid exchange costs; with self-consumption (``s.solar_free``) the plan counts the sun exported at its
     solar price (nothing), so it keeps the sun at home; ``real``: what it really costs, for the totals shown."""
     if grid_w >= 0:
-        cost = grid_w * h / 1000 * s.import_price
+        cost = grid_w * h / 1000 * (s.paid_price if real else s.import_price)
         if grid_w > max_import:
             cost += (grid_w - max_import) * h / 1000 * penalty
         return cost
@@ -474,7 +474,7 @@ def _optimise(
             action = "idle"
         energy = end
         dispatch.append(DispatchSlot(
-            s.start, s.end, s.import_price, s.export_price, s.load_w, s.fixed_load_w, s.solar_w,
+            s.start, s.end, s.paid_price, s.export_price, s.load_w, s.fixed_load_w, s.solar_w,
             bw, grid, grid_charge, solar_charge, 100 * (low + energy) / b.capacity_kwh, action,
             *(care_soc[k] if care_soc else (b.min_soc, b.max_soc)),
         ))

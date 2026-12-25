@@ -35,41 +35,115 @@ test('each field knows its section', () => {
   assert.deepStrictEqual(initialData([]), {});
 });
 
-// what a device's form shows, with the real forms (tests/ha/test_device_forms.py keeps them equal to the integration)
-const { shown } = window.__homeemsSettings;
-const FORMS = JSON.parse(fs.readFileSync(path.join(__dirname, 'device-forms.json'), 'utf8'));
+// what each form shows, with the real forms (tests/ha/test_settings_forms.py keeps them equal to the integration)
+const { shown, setup, RULES } = window.__homeemsSettings;
+const FORMS = JSON.parse(fs.readFileSync(path.join(__dirname, 'forms.json'), 'utf8'));
 const flat = s => s.flatMap(f => f.type === 'expandable' ? f.schema.map(g => g.name) : [f.name]);
-function fields(kind, set = {}, errors = {}, battery = true) {
-  const d = initialData(FORMS[kind]), sec = sectionsOf(FORMS[kind]);
+const ALL = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance'];
+const ctx = (types = ALL, told) => setup(types.map(t => ({ subentry_type: t })), told);
+function fields(form, set = {}, c = ctx(), errors = {}) {
+  const schema = FORMS[form], d = initialData(schema), sec = sectionsOf(schema);
+  for (const k of Object.keys(set)) assert.ok(flat(schema).includes(k), form + ' has no field ' + k);
   for (const [k, v] of Object.entries(set)) { if (sec[k]) d[sec[k]][k] = v; else d[k] = v; }
-  return new Set(flat(shown(FORMS[kind], d, errors, battery)));
+  return new Set(flat(shown(form.split(':')[0], schema, d, errors, c)));
 }
 const has = (s, yes, no) => { for (const k of yes) assert.ok(s.has(k), 'missing ' + k); for (const k of no) assert.ok(!s.has(k), 'shown ' + k); };
 const PRICE = ['cheap_share_pct', 'boost_offset', 'expensive_share_pct', 'eco_offset'];
 
+test('every rule is about a field that its form has, and can be told', () => {
+  for (const [form, rules] of Object.entries(RULES)) {
+    const keys = Object.keys(FORMS).filter(k => k.split(':')[0] === form);
+    assert.ok(keys.length, 'no form ' + form);
+    const all = new Set(Object.keys(FORMS).filter(k => RULES[k.split(':')[0]] === rules).flatMap(k => flat(FORMS[k]))), seen = new Set(); // all: of the forms that share these rules
+    for (const k of keys) for (const [name, on] of Object.entries(rules({}, ctx([]), new Set(flat(FORMS[k]))))) { assert.ok(all.has(name), form + ': ' + name); on(); seen.add(name); }
+    assert.ok(seen.size, form);
+  }
+});
+test('what is needed is never hidden: every form as it starts keeps its fields without a default', () => {
+  const needed = { grid: ['grid_power_entity'], battery: ['soc_entity', 'setpoint_entity', 'capacity_kwh'], ev_charger: ['current_entity', 'charger_phases'], solar: ['solar_power_entity'],
+    tariff_current: ['price_entity', 'price_forecast'], tariff_blocks: ['price_entity', 'price_all_in'], tariff_export: ['export_mode'], profile: ['profile_trigger'], vehicle: ['vehicle_tag_entity', 'ev_capacity_kwh'] };
+  for (const [form, keys] of Object.entries(needed)) has(fields(form, {}, ctx([], { phases: 1, fast: false, v2x: false, thermal: false })), keys, []);
+});
+test('nothing told by an older integration: the fields it would tell about show', () => {
+  has(fields('meters'), ['phase_estimate'], []); has(fields('control'), ['pi_fast_step_w'], []); has(fields('profile'), ['profile_no_v2x', 'profile_setback'], []);
+});
+
+test('grid, meters, control, display: by what is set up', () => {
+  has(fields('grid', {}, ctx(['ev_charger'])), ['negative_price_loads'], ['car_goal_first']);
+  has(fields('grid', {}, ctx([])), [], ['negative_price_loads', 'car_goal_first']);
+  has(fields('grid'), ['car_goal_first'], []);
+  has(fields('meters', {}, ctx(ALL, { phases: 1 })), ['grid_fast_power_entity', 'phase_current_entities'], ['grid_fast_invert', 'grid_fast_delay_s', 'phase_estimate']);
+  has(fields('meters', { grid_fast_power_entity: 'sensor.f', phase_current_entities: ['sensor.l1'] }), ['grid_fast_invert', 'grid_fast_delay_s'], ['phase_estimate']);
+  has(fields('control', {}, ctx([])), ['control_interval_s', 'plan_interval_s', 'slot_minutes'], ['pi_kp', 'settle_s', 'terminal_factor', 'economic_gate']);
+  has(fields('control', {}, ctx(ALL, { fast: false })), ['pi_kp', 'terminal_factor'], ['pi_fast_step_w']);
+  has(fields('display', {}, ctx(['solar'])), ['display_grid', 'display_solar'], ['display_battery']);
+});
+test('the tariff: the parts of the price and the way of paying for export', () => {
+  has(fields('tariff_current', { price_all_in: true, price_forecast: 'flat' }), ['vat_pct', 'price_scale'], ['markup_pct', 'markup_fixed', 'energy_tax', 'price_history_days']);
+  has(fields('tariff_current', { price_all_in: false, price_forecast: 'history' }), ['markup_pct', 'energy_tax', 'price_history_days'], []);
+  const E = ['export_fixed_price', 'export_below_import', 'export_adjust', 'export_include_vat', 'export_entities', 'export_value_key'];
+  for (const [mode, yes] of Object.entries({ fixed: E.slice(0, 1), import_minus: E.slice(1, 2), import: [], market: E.slice(2, 4), entity: [E[0], ...E.slice(4)] }))
+    has(fields('tariff_export', { export_mode: mode, net_metering: false }), [...yes, 'export_cost', 'net_metering'], [...E.filter(k => !yes.includes(k)), 'net_metering_end']);
+  for (const f of ['tariff_fixed', 'tariff_day_night', 'tariff_periods']) has(fields(f, { export_mode: 'import_minus', net_metering: true }), ['export_below_import', 'net_metering_end'], ['export_fixed_price']);
+  has(fields('forecast', { house_source: 'derived' }), ['history_days'], ['house_entity']);
+  has(fields('forecast', { house_source: 'sensor' }), ['house_entity'], []);
+});
+test('solar panels: the forecast and the limit', () => {
+  has(fields('solar'), ['solar_power_entity', 'solar_value', 'pv_limit_on'], ['solar_forecast_entries', 'solar_kwp', 'solar_scale', 'solar_delay_s', 'pv_peak_w']);
+  has(fields('solar', { solar_power_entity: 'sensor.pv', solar_forecast_entities: ['sensor.a'] }), ['solar_models', 'solar_scale', 'solar_learn', 'solar_delay_s'], ['solar_combine', 'solar_kwp', 'solar_tilt', 'solar_planes', 'solar_fast_delay_s']);
+  has(fields('solar', { solar_power_entity: 'sensor.pv', solar_models: ['a', 'b'], pv_limit_entity: 'number.x', pv_limit_on: true }), ['solar_combine', 'solar_kwp', 'solar_tilt', 'solar_planes', 'pv_limit_switch_entity', 'pv_peak_w'], []);
+  has(fields('solar', { pv_limit_entity: 'number.x', pv_limit_on: false }), ['pv_limit_on'], ['pv_limit_entity', 'pv_limit_switch_entity', 'pv_peak_w']);
+});
+test('home battery', () => {
+  const DIR = ['direction_entity', 'direction_charge_option', 'direction_discharge_option', 'discharge_setpoint_entity'], TRADE = ['trade_min_margin', 'trade_reserve_soc', 'trade_max_export_w'];
+  has(fields('battery', { control_type: 'signed_number', allow_export: false, care_mode: false, grid_guard: false, battery_price: 0 }), ['setpoint_invert', 'mode_entity', 'stall_s', 'wear_cost', 'battery_power_entity', 'charge_power_entity'],
+    [...DIR, ...TRADE, 'care_min_soc', 'care_max_soc', 'grid_guard_a', 'mode_option', 'stop_option', 'mode_restore_s', 'battery_cycles', 'battery_power_invert', 'battery_delay_s', 'battery_fast_invert', 'energy_source']);
+  has(fields('battery', { control_type: 'number_direction', allow_export: true, care_mode: true, grid_guard: true, battery_price: 3000, battery_cycles: 6000, battery_power_entity: 'sensor.b', mode_entity: 'select.m', mode_option: 'api' }),
+    [...DIR, ...TRADE, 'care_min_soc', 'grid_guard_a', 'stop_option', 'mode_restore_s', 'stall_kick_option', 'battery_cycles', 'battery_power_invert', 'energy_source'], ['setpoint_invert', 'wear_cost', 'charge_power_entity', 'discharge_power_entity']);
+  has(fields('battery', { battery_power_entity: 'sensor.b', charge_power_entity: 'sensor.c' }), ['charge_power_entity', 'discharge_power_entity'], []); // set: it stands in when the other is out
+});
+test('EV charger', () => {
+  const V = ['v2x_setpoint_entity', 'v2x_max_w', 'v2x_margin', 'v2x_option_entity'], CAL = ['ev_calendar_filter', 'ev_calendar_lead_min', 'ev_calendar_distance', 'ev_trip_reserve_km'];
+  has(fields('ev_charger', { charger_phases: '3', ev_surplus_notify: false, ev_plug_reminder: false }), ['v2x_mode', 'ev_calendar', 'ev_calendar_url', 'enable_entity', 'phase_switch_entity', 'ev_consumption', 'pause_by_current'],
+    [...V, ...CAL, 'charger_phase', 'energy_source', 'connected_states', 'enable_on_option', 'phase_option_one', 'phase_interval_min', 'ev_plug_reminder_time', 'ev_plug_reminder_people', 'ev_surplus_notify_w', 'v2x_option_charge']);
+  has(fields('ev_charger', { charger_phases: '1', ev_plug_reminder: true, enable_entity: 'select.x', connected_entity: 'sensor.car', ev_calendar: 'calendar.x', ev_calendar_distance: true, v2x_mode: 'home', v2x_option_entity: 'select.y' }),
+    [...V, ...CAL, 'charger_phase', 'connected_states', 'enable_on_option', 'enable_off_option', 'ev_plug_reminder_time', 'ev_plug_reminder_people', 'ev_calendar_route', 'ev_calendar_geocode', 'v2x_option_charge'], ['phase_switch_entity']);
+  has(fields('ev_charger', { charger_phases: '3', phase_switch_entity: 'switch.p', enable_entity: 'switch.x', connected_entity: 'binary_sensor.c', ev_surplus_notify: true }), ['charger_phase', 'phase_interval_min', 'ev_surplus_notify_kwh', 'ev_plug_reminder_people'], ['phase_option_one', 'enable_on_option', 'connected_states']);
+  has(fields('ev_charger', { phase_switch_entity: 'number.p' }), ['phase_option_one', 'phase_option_many'], []);
+  has(fields('ev_charger', { ev_surplus_notify: true }, ctx(['ev_charger'])), [], ['ev_surplus_notify', 'ev_surplus_notify_w']);
+});
+test('car and profile', () => {
+  has(fields('vehicle', { vehicle_v2x: false }), ['vehicle_tag_entity'], ['vehicle_tag', 'vehicle_v2x_min_soc']);
+  has(fields('vehicle', { vehicle_v2x: true, vehicle_tag: ['a'] }), ['vehicle_tag', 'vehicle_v2x_min_soc'], []); // a tag left alone shows, or its remark would be a riddle
+  has(fields('profile', {}, ctx([], { v2x: false, thermal: false })), ['name', 'profile_trigger'], ['profile_battery_mode', 'profile_reserve_soc', 'profile_trading', 'profile_solar_value', 'profile_ev_mode', 'profile_ev_target_soc', 'profile_no_v2x', 'profile_setback', 'profile_trigger_states']);
+  has(fields('profile', { profile_trigger: 'person.x' }), ['profile_battery_mode', 'profile_ev_mode', 'profile_setback', 'profile_trigger_states'], []);
+});
+
 test('a thermostat only on surplus: no comfort, prices or interval', () => {
-  const s = fields('heating', { flex_control: 'thermostat', control_entity: 'climate.x', surplus_only: true, power_entity: 'sensor.p' });
+  const s = fields('appliance:heating', { flex_control: 'thermostat', control_entity: 'climate.x', surplus_only: true, power_entity: 'sensor.p' });
   has(s, ['name', 'control_entity', 'hvac_on_mode', 'surplus_only', 'surplus_temperature', 'surplus_threshold_w', 'surplus_delay_s', 'min_temperature', 'max_temperature', 'running_threshold_w'],
     [...PRICE, 'comfort_temperature', 'comfort_entity', 'use_solar_surplus', 'setpoint_interval_min', 'hysteresis', 'min_on_min']);
 });
 test('a switch only on surplus: no running hours', () => {
-  has(fields('switched', { surplus_only: true, control_entity: 'switch.x' }), ['surplus_threshold_w', 'surplus_delay_s', 'battery_bridge_w', 'min_on_min', 'min_off_min', 'rated_power_w'],
+  has(fields('appliance:switched', { surplus_only: true, control_entity: 'switch.x' }), ['surplus_threshold_w', 'surplus_delay_s', 'battery_bridge_w', 'min_on_min', 'min_off_min', 'rated_power_w'],
     ['daily_hours', 'ready_by_time', 'use_solar_surplus', 'hvac_on_mode', 'running_threshold_w', 'energy_source']);
-  has(fields('switched', { use_solar_surplus: true, daily_hours: 3 }), ['daily_hours', 'ready_by_time', 'use_solar_surplus', 'surplus_only', 'surplus_threshold_w'], []);
-  has(fields('switched', { use_solar_surplus: false, daily_hours: 0 }, {}, false), ['daily_hours', 'use_solar_surplus', 'surplus_only'],
+  has(fields('appliance:switched', { use_solar_surplus: true, daily_hours: 3 }), ['daily_hours', 'ready_by_time', 'use_solar_surplus', 'surplus_only', 'surplus_threshold_w'], []);
+  has(fields('appliance:switched', { use_solar_surplus: false, daily_hours: 0 }, ctx(['solar'])), ['daily_hours', 'use_solar_surplus', 'surplus_only'],
     ['ready_by_time', 'surplus_threshold_w', 'surplus_delay_s', 'battery_bridge_w', 'protected']);
 });
 test('thermostat or switch, hours a day for hot water, no surplus', () => {
-  has(fields('heating', { flex_control: 'thermostat', use_solar_surplus: false }), [...PRICE, 'comfort_temperature', 'setpoint_interval_min'], ['surplus_temperature', 'surplus_threshold_w', 'hysteresis', 'min_on_min']);
-  has(fields('heating', { flex_control: 'switch' }), ['hysteresis', 'min_on_min', 'min_off_min'], ['setpoint_interval_min']);
-  has(fields('hot_water', { flex_control: 'switch', daily_hours: 3 }), ['daily_hours', 'ready_by_time'], [...PRICE, 'surplus_temperature', 'hysteresis']);
-  has(fields('hot_water', { flex_control: 'thermostat', daily_hours: 3 }), PRICE, ['daily_hours', 'ready_by_time']);
+  has(fields('appliance:heating', { flex_control: 'thermostat', use_solar_surplus: false }), [...PRICE, 'comfort_temperature', 'setpoint_interval_min'], ['surplus_temperature', 'surplus_threshold_w', 'hysteresis', 'min_on_min']);
+  has(fields('appliance:cooling', { flex_control: 'switch' }), ['hysteresis', 'min_on_min', 'min_off_min'], ['setpoint_interval_min']);
+  has(fields('appliance:hot_water', { flex_control: 'switch', daily_hours: 3 }), ['daily_hours', 'ready_by_time'], [...PRICE, 'surplus_temperature', 'hysteresis']);
+  has(fields('appliance:hot_water', { flex_control: 'thermostat', daily_hours: 3 }), PRICE, ['daily_hours', 'ready_by_time']);
 });
-test('a program: only what belongs to the way it starts and is detected', () => {
-  has(fields('program', { actuator: 'none' }), ['ready_entity', 'state_entity'], ['start_entity', 'ready_states', 'running_states', 'switch_off_after_run', 'running_threshold_w']);
-  has(fields('program', { actuator: 'switch', ready_entity: 'binary_sensor.r', power_entity: 'sensor.p' }), ['start_entity', 'ready_states', 'switch_off_after_run', 'running_threshold_w'], ['running_states']);
+test('a program and a measured device', () => {
+  has(fields('appliance:program', { actuator: 'none' }), ['ready_entity', 'state_entity'], ['start_entity', 'ready_states', 'running_states', 'switch_off_after_run', 'running_threshold_w']);
+  has(fields('appliance:program', { actuator: 'switch', ready_entity: 'binary_sensor.r', power_entity: 'sensor.p' }), ['start_entity', 'ready_states', 'switch_off_after_run', 'running_threshold_w'], ['running_states']);
+  has(fields('appliance:monitor'), ['power_entity', 'energy_entity'], ['energy_source']);
 });
-test('a field with a remark always shows; a section with nothing left goes', () => {
-  assert.ok(fields('switched', { surplus_only: true }, { daily_hours: 'x' }).has('daily_hours'));
-  assert.equal(shown([{ name: 'actuator' }, { name: 'a', type: 'expandable', schema: [{ name: 'ready_states' }] }], {}, {}).length, 1);
+test('a field with a remark always shows; a section with nothing left goes; an unknown form shows all', () => {
+  assert.ok(fields('appliance:switched', { surplus_only: true }, ctx(), { daily_hours: 'x' }).has('daily_hours'));
+  assert.equal(shown('appliance', [{ name: 'actuator' }, { name: 'a', type: 'expandable', schema: [{ name: 'ready_states' }] }], {}, {}, ctx()).length, 1);
+  assert.equal(shown('tariff_type', FORMS.tariff_type, {}, {}, ctx()).length, FORMS.tariff_type.length);
 });

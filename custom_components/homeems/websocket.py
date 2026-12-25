@@ -727,6 +727,22 @@ def ws_grid_order_set(hass: HomeAssistant, connection: websocket_api.ActiveConne
     connection.send_result(msg["id"], rt.grid_order_info())
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings_context", vol.Optional("entry_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_settings_context(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What is set up, for the settings page: it shows only the fields that apply to it."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    connection.send_result(msg["id"], {
+        "phases": rt.grid.phases, "fast": rt.grid_fast is not None,
+        "v2x": any(ch.v2x is not None for ch in rt.chargers.values()),
+        "thermal": any(load.thermal for load in rt.loads.values()),
+    })
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_plan)
@@ -746,5 +762,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_surplus_order_set)
     websocket_api.async_register_command(hass, ws_grid_order)
     websocket_api.async_register_command(hass, ws_grid_order_set)
+    websocket_api.async_register_command(hass, ws_settings_context)
     websocket_api.async_register_command(hass, ws_ev_tag_people)
     websocket_api.async_register_command(hass, ws_ev_notify_prefs)

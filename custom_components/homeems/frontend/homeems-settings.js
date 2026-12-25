@@ -81,40 +81,133 @@ function sectionsOf(schema) {
   return m;
 }
 
-// a device's form shows only what does something with the choices made in it. What is hidden keeps its value (it comes
-// back with the choice), and a field the server has a remark on always shows.
-function shown(schema, data, errors, battery = true) {
-  const v = {}, has = new Set();
+// Every form shows only what does something with the choices made in it and with what is set up. What is hidden keeps its
+// value (it comes back with the choice), and a field the server has a remark on always shows.
+//
+// RULES: per form (a step of the general settings, or the type of a device) the fields that do not always apply, each
+// with when it does. ``v``: the values of the form, sections flattened; ``c``: what is set up: ``has(type)`` a device of
+// that type, and ``phases``, ``fast`` (a fast grid meter), ``v2x`` (a charger that gives back), ``thermal`` (heating,
+// cooling or hot water). A field that holds a value of its own is not hidden for another field it could replace.
+const domain = e => String(e || '').split('.')[0];
+const some = (...x) => x.some(y => Array.isArray(y) ? y.length : y);
+const isSelect = e => /select$/.test(domain(e));
+const exportRules = v => ({
+  export_fixed_price: () => v.export_mode === 'fixed' || v.export_mode === 'entity', // next to a sensor: when it has no price
+  export_below_import: () => v.export_mode === 'import_minus',
+  export_adjust: () => v.export_mode === 'market', export_include_vat: () => v.export_mode === 'market',
+  export_entities: () => v.export_mode === 'entity', export_value_key: () => v.export_mode === 'entity',
+  net_metering_end: () => !!v.net_metering,
+});
+const priceRules = v => ({ markup_pct: () => !v.price_all_in, markup_fixed: () => !v.price_all_in, energy_tax: () => !v.price_all_in });
+const RULES = {
+  grid: (v, c) => ({
+    negative_price_loads: () => c.has('appliance') || c.has('ev_charger'),
+    car_goal_first: () => c.has('battery') && c.has('ev_charger'),
+  }),
+  meters: (v, c) => ({
+    grid_fast_invert: () => !!v.grid_fast_power_entity,
+    grid_fast_delay_s: () => some(v.grid_fast_power_entity, v.phase_current_fast_entities),
+    phase_estimate: () => c.phases > 1 && !some(v.phase_current_entities, v.phase_current_fast_entities),
+  }),
+  tariff_current: v => ({ price_history_days: () => v.price_forecast === 'history', ...priceRules(v) }),
+  tariff_blocks: priceRules,
+  tariff_export: exportRules, tariff_fixed: exportRules, tariff_day_night: exportRules, tariff_periods: exportRules,
+  forecast: v => ({ house_entity: () => v.house_source === 'sensor' }),
+  control: (v, c) => {
+    const bat = () => c.has('battery');
+    return { pi_kp: bat, pi_ki: bat, pi_max_step_w_per_s: bat, pi_target_w: bat, pi_deadband_w: bat, settle_s: bat,
+      pi_fast_step_w: () => bat() && c.fast, economic_gate: bat, terminal_factor: bat };
+  },
+  display: (v, c) => ({ display_solar: () => c.has('solar'), display_battery: () => c.has('battery') }),
+  solar: v => {
+    const n = ['solar_forecast_entries', 'solar_forecast_entities', 'solar_models'].reduce((k, x) => k + (v[x] || []).length, 0);
+    const pv = !!v.solar_power_entity, src = () => pv || n > 0, model = () => some(v.solar_models), lim = () => v.pv_limit_on !== false;
+    return { solar_forecast_entries: src, solar_forecast_entities: src, solar_models: src,
+      solar_kwp: model, solar_tilt: model, solar_azimuth: model, solar_planes: model,
+      solar_combine: () => n > 1, solar_scale: () => n > 0, solar_learn: () => n > 0,
+      pv_limit_entity: lim, pv_limit_switch_entity: () => lim() && !!v.pv_limit_entity, pv_peak_w: () => lim() && !!v.pv_limit_entity,
+      solar_delay_s: () => pv, solar_fast_power_entity: () => pv, solar_fast_delay_s: () => pv && !!v.solar_fast_power_entity };
+  },
+  battery: v => {
+    const dir = () => v.control_type === 'number_direction', care = () => !!v.care_mode, trade = () => !!v.allow_export;
+    const mode = () => !!v.mode_entity, fast = () => !!v.battery_fast_power_entity;
+    const two = some(v.charge_power_entity, v.discharge_power_entity), priced = Number(v.battery_price) > 0;
+    return { care_min_soc: care, care_max_soc: care, grid_guard_a: () => !!v.grid_guard,
+      trade_min_margin: trade, trade_reserve_soc: trade, trade_max_export_w: trade,
+      battery_power_invert: () => !!v.battery_power_entity, battery_delay_s: () => some(v.battery_power_entity, two),
+      battery_fast_invert: fast, battery_fast_delay_s: fast,
+      charge_power_entity: () => !v.battery_power_entity || two, discharge_power_entity: () => !v.battery_power_entity || two,
+      energy_source: () => some(v.battery_power_entity, two, v.ac_power_entity, v.battery_fast_power_entity, v.charge_energy_entity, v.discharge_energy_entity),
+      setpoint_invert: () => !dir(), direction_entity: dir, direction_charge_option: dir, direction_discharge_option: dir, discharge_setpoint_entity: dir,
+      mode_option: mode, stop_option: mode, mode_restore_s: () => mode() && !!v.mode_option, stall_kick_option: () => mode() && !!v.mode_option,
+      battery_cycles: () => priced, wear_cost: () => !(priced && Number(v.battery_cycles) > 0) };
+  },
+  ev_charger: (v, c) => {
+    const meter = () => some(v.charger_power_entity, v.charger_energy_entity), cal = () => some(v.ev_calendar, v.ev_calendar_url);
+    const sun = () => c.has('solar') && !!v.ev_surplus_notify, sw = () => !!v.phase_switch_entity;
+    const words = () => sw() && !/^(switch|input_boolean)$/.test(domain(v.phase_switch_entity)), give = () => (v.v2x_mode || 'off') !== 'off';
+    const out = { charger_phase: () => Number(v.charger_phases) < c.phases || sw(),
+      energy_source: meter, charger_house_exclude: meter,
+      ev_plug_reminder_time: () => !!v.ev_plug_reminder, ev_plug_reminder_people: () => !!v.ev_plug_reminder || sun(),
+      ev_surplus_notify: () => c.has('solar'), ev_surplus_notify_w: sun, ev_surplus_notify_kwh: sun,
+      ev_calendar_filter: cal, ev_calendar_lead_min: cal, ev_calendar_distance: cal, ev_trip_reserve_km: cal,
+      ev_calendar_route: () => cal() && !!v.ev_calendar_distance, ev_calendar_geocode: () => cal() && !!v.ev_calendar_distance,
+      enable_on_option: () => isSelect(v.enable_entity), enable_off_option: () => isSelect(v.enable_entity),
+      connected_states: () => !!v.connected_entity && (domain(v.connected_entity) !== 'binary_sensor' || some(v.connected_states)),
+      phase_switch_entity: () => Number(v.charger_phases) > 1 || sw(), phase_option_one: words, phase_option_many: words, phase_interval_min: sw,
+      v2x_option_discharge: () => give() && !!v.v2x_option_entity, v2x_option_charge: () => give() && !!v.v2x_option_entity };
+    for (const k of ['v2x_setpoint_entity', 'v2x_setpoint_invert', 'v2x_option_entity', 'v2x_power_entity', 'v2x_max_w', 'v2x_min_soc', 'v2x_margin', 'v2x_wear_cost', 'v2x_efficiency']) out[k] = give;
+    return out;
+  },
+  vehicle: v => ({ vehicle_tag: () => some(v.vehicle_tag_entity, v.vehicle_tag), vehicle_v2x_min_soc: () => !!v.vehicle_v2x }),
+  profile: (v, c) => {
+    const bat = () => c.has('battery'), ev = () => c.has('ev_charger');
+    return { profile_battery_mode: bat, profile_reserve_soc: bat, profile_trading: bat, profile_solar_value: () => c.has('solar'),
+      profile_ev_mode: ev, profile_ev_target_soc: ev, profile_no_v2x: () => c.v2x, profile_setback: () => c.thermal,
+      profile_trigger_states: () => !!v.profile_trigger };
+  },
+  appliance: (v, c, inForm) => {
+    const out = {
+      hvac_on_mode: () => domain(v.control_entity) === 'climate',
+      energy_source: () => some(v.power_entity, v.energy_entity),
+      running_threshold_w: () => !!v.power_entity, protected: () => c.has('battery'),
+    };
+    if (inForm.has('surplus_only')) {
+      const thermal = inForm.has('comfort_temperature'), sun = !!v.surplus_only, uses = () => sun || !!v.use_solar_surplus;
+      const sw = inForm.has('flex_control') ? v.flex_control === 'switch' : true; // switched on and off (else: gets a setpoint)
+      const daily = !sun && Number(v.daily_hours) > 0 && sw; // a number of hours a day in the cheapest hours
+      const levels = () => !sun && !(thermal && daily); // the setpoint follows the price
+      Object.assign(out, {
+        comfort_temperature: () => !sun, comfort_entity: () => !sun,
+        cheap_share_pct: levels, boost_offset: levels, expensive_share_pct: levels,
+        eco_offset: () => levels() && Number(v.expensive_share_pct) > 0,
+        use_solar_surplus: () => !sun, surplus_temperature: () => uses() && !(thermal && daily),
+        surplus_threshold_w: uses, surplus_delay_s: uses, battery_bridge_w: () => uses() && c.has('battery'),
+        daily_hours: () => !sun && sw, ready_by_time: () => daily,
+        hysteresis: () => sw && !(thermal && daily), min_on_min: () => sw, min_off_min: () => sw,
+        setpoint_interval_min: () => !sw && !sun,
+      });
+    }
+    if (inForm.has('actuator')) Object.assign(out, {
+      start_entity: () => v.actuator !== 'none',
+      ready_states: () => !!v.ready_entity, running_states: () => !!v.state_entity,
+      switch_off_after_run: () => v.actuator === 'switch',
+    });
+    return out;
+  },
+};
+// what is set up, from the devices and what the integration tells; not told: everything may apply
+function setup(subs, told) {
+  const types = new Set((subs || []).map(x => x.subentry_type));
+  return { has: t => types.has(t), phases: 3, fast: true, v2x: true, thermal: true, ...(told || {}) };
+}
+function shown(form, schema, data, errors, c) {
+  const v = {}, inForm = new Set();
   for (const f of schema || []) for (const g of f.type === 'expandable' ? f.schema || [] : [f]) {
-    has.add(g.name);
+    inForm.add(g.name);
     v[g.name] = f.type === 'expandable' ? ((data || {})[f.name] || {})[g.name] : (data || {})[g.name];
   }
-  const thermal = has.has('comfort_temperature'), sun = !!v.surplus_only, uses = sun || !!v.use_solar_surplus;
-  const sw = has.has('flex_control') ? v.flex_control === 'switch' : true; // switched on and off (else: gets a setpoint)
-  const daily = !sun && Number(v.daily_hours) > 0 && sw; // a number of hours a day in the cheapest hours
-  const levels = !sun && !(thermal && daily); // the setpoint follows the price
-  const rules = {
-    hvac_on_mode: () => /^climate\./.test(v.control_entity || ''),
-    energy_source: () => !!(v.power_entity || v.energy_entity),
-    running_threshold_w: () => !!v.power_entity,
-    protected: () => battery,
-  };
-  if (has.has('surplus_only')) Object.assign(rules, {
-    comfort_temperature: () => !sun, comfort_entity: () => !sun,
-    cheap_share_pct: () => levels, boost_offset: () => levels, expensive_share_pct: () => levels,
-    eco_offset: () => levels && Number(v.expensive_share_pct) > 0,
-    use_solar_surplus: () => !sun,
-    surplus_temperature: () => uses && !(thermal && daily),
-    surplus_threshold_w: () => uses, surplus_delay_s: () => uses, battery_bridge_w: () => uses && battery,
-    daily_hours: () => !sun && sw, ready_by_time: () => daily,
-    hysteresis: () => sw && !(thermal && daily), min_on_min: () => sw, min_off_min: () => sw,
-    setpoint_interval_min: () => !sw && !sun,
-  });
-  if (has.has('actuator')) Object.assign(rules, {
-    start_entity: () => v.actuator !== 'none',
-    ready_states: () => !!v.ready_entity, running_states: () => !!v.state_entity,
-    switch_off_after_run: () => v.actuator === 'switch',
-  });
+  const rules = RULES[form] ? RULES[form](v, c, inForm) : {};
   const on = g => (errors && errors[g.name]) || !rules[g.name] || rules[g.name]();
   return (schema || []).map(f => f.type === 'expandable' ? { ...f, schema: (f.schema || []).filter(on) } : f)
     .filter(f => f.type === 'expandable' ? f.schema.length : on(f));
@@ -188,6 +281,9 @@ class HomeEMSSettings extends HTMLElement {
     const list = await this._hass.callWS({ type: 'config_entries/subentries/list', entry_id: this._entryId });
     this._subs = (list || []).slice().sort((a, b) => TYPES.indexOf(a.subentry_type) - TYPES.indexOf(b.subentry_type) || String(a.title).localeCompare(String(b.title)));
   }
+  // what is set up (see RULES), asked with each form: saving may have changed it; while the integration reloads the last
+  // answer holds, and one that does not know the question: everything shows
+  async _tell() { try { this._told = await this._ws('settings_context'); } catch (e) { /* kept */ } }
   _why(e) { return (e && (e.body && (e.body.message || e.body.error) || e.message || e.error)) || String(e); }
   _api(method, path, body) { return this._hass.callApi(method, path, body); }
   _base(f) { return f.kind === 'options' ? 'config/config_entries/options/flow' : 'config/config_entries/subentries/flow'; }
@@ -222,7 +318,7 @@ class HomeEMSSettings extends HTMLElement {
     this._flow = flow;
     this._busy = true; this._render();
     try {
-      await this._needForm();
+      await Promise.all([this._needForm(), this._tell()]);
       let r;
       if (flow.kind === 'options') {
         r = await this._api('POST', this._base(flow), { handler: this._entryId, show_advanced_options: true });
@@ -524,7 +620,7 @@ class HomeEMSSettings extends HTMLElement {
     form.hass = this._hass;
     const names = s => JSON.stringify(s.map(x => [x.name, (x.schema || []).map(y => y.name)]));
     const fit = () => { // only when the fields change: a new schema draws the form again
-      const s = f.type === 'appliance' ? shown(f.schema, f.data, f.errors, this._subs.some(x => x.subentry_type === 'battery')) : f.schema, k = names(s);
+      const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s);
       if (k !== form._shown) { form._shown = k; form.schema = s; }
     };
     form._fit = fit;
@@ -635,5 +731,5 @@ const CSS = `
 `;
 
 if (!customElements.get('homeems-settings')) customElements.define('homeems-settings', HomeEMSSettings);
-window.__homeemsSettings = { initialData, sectionsOf, shown };
+window.__homeemsSettings = { initialData, sectionsOf, shown, setup, RULES };
 })();

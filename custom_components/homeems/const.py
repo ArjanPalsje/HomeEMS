@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -370,6 +370,9 @@ CONF_CHARGER_PHASE = "charger_phase"
 # grid connection guard: the battery discharges to keep the current on its phase below a limit
 CONF_GRID_GUARD = "grid_guard"
 CONF_GRID_GUARD_A = "grid_guard_a"  # empty: the main fuse + GRID_GUARD_OVER_A
+CONF_GUARD_REFILL = "guard_refill"  # nearly empty after a peak: charge between the peaks, for the next one
+CONF_GUARD_REFILL_LOW = "guard_refill_low"  # % left above the lowest state of charge: below it that starts
+CONF_GUARD_REFILL_TO = "guard_refill_to"  # ... and up to here
 CONF_BATTERY_PHASE = "battery_phase"
 # Battery Care Mode: keep the state of charge between two values when that costs nothing
 CONF_CARE_MODE = "care_mode"
@@ -701,6 +704,9 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_CYCLES: 6000,
     CONF_ALLOW_GRID_CHARGE: True,
     CONF_GRID_GUARD: False,
+    CONF_GUARD_REFILL: False,
+    CONF_GUARD_REFILL_LOW: 5.0,
+    CONF_GUARD_REFILL_TO: 15.0,
     CONF_CARE_MODE: False,
     CONF_CARE_MIN_SOC: 20.0,
     CONF_CARE_MAX_SOC: 80.0,

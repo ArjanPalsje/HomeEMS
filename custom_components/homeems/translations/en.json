@@ -631,11 +631,17 @@
               "data": {
                 "grid_guard": "Battery helps against overload",
                 "grid_guard_a": "Most current per phase",
+                "guard_refill": "Charge between peaks",
+                "guard_refill_low": "Start when less is left than",
+                "guard_refill_to": "Charge up to",
                 "battery_phase": "Phase of the battery"
               },
               "data_description": {
                 "grid_guard": "When the house asks more than the connection allows, the EV charger goes down first and the car may stop (it charges on later). If the current on the battery's phase is then still above the limit below, the battery discharges extra, also outside a discharge window and when that costs more. If three phases are set under Grid connection, you also choose the battery's phase here.",
                 "grid_guard_a": "The current the battery keeps its phase below, e.g. 27 A on a 1x25 A connection. Empty: the main fuse + 2 A.",
+                "guard_refill": "Once the battery is nearly empty from helping the connection, it charges from the grid in the quiet moments in between, with the room the connection has left, so that it can help with the next peak too. Also when that costs a little more. It then supplies nothing else to the house.",
+                "guard_refill_low": "Counted from the lowest state of charge above, e.g. 5 %.",
+                "guard_refill_to": "Also counted from the lowest state of charge, e.g. 15 %. Higher: more in hand for long peaks, but more charged at the price of that moment.",
                 "battery_phase": "With three phases coming in: the phase the battery is connected to, or all three for a three-phase (hybrid) inverter. A battery on one phase can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection is set to three phases."
               }
             },

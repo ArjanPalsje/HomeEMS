@@ -340,3 +340,68 @@ async def test_a_battery_that_charges_goes_down_first(hass: HomeAssistant, freez
         seen.append(round(bat.setpoint_w))
     assert max(seen[20:40]) > 1000  # it charged
     assert min(seen[40:]) >= 0 and 0 < seen[-1] <= 600, seen[38:]
+
+
+# ------------------------------------------------------------- charging between peaks, and a charger without a card
+async def _peaks(hass, freezer, conf: dict, minutes: int = 12):
+    """The real control loop with a battery that follows its setpoint 3 s later, and a cook on the same phase."""
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[ConfigSubentryData(
+        subentry_type="battery", title="Battery", unique_id=None,
+        data={**BATTERY, "capacity_kwh": 1.2, "min_soc": 0, "max_charge_w": 3500, "max_discharge_w": 3500, "grid_guard": True, **conf})])
+    e.add_to_hass(hass)
+    rt = await _start(hass, e, freezer, sensor__bat_soc=4)
+    bat, soc, sent, reasons, covered = rt.battery, 4.0, [0.0] * 3, set(), 0
+    mono = [time.monotonic()]
+    with patch("time.monotonic", lambda: mono[0]):
+        for t in range(minutes * 60):
+            mono[0] += 1
+            w = sent.pop(0)
+            w = max(0.0, w) if soc <= 0 else w
+            soc = max(0.0, soc + w / 3.6e6 / 1.2 * 100)
+            house = 7500 if t % 300 < 90 else 1500
+            await _run(hass, freezer, 1, grid=house + w, sensor__bat_soc=round(soc, 1),
+                       sensor__bat_power=(round(w), {"unit_of_measurement": "W"}))
+            sent.append(bat.setpoint_w)
+            reasons.add(bat.decision.reason)
+            covered += t % 300 in range(30, 90) and house + w < 27.5 * 230
+    return rt, soc, reasons, covered
+
+
+async def test_a_nearly_empty_battery_charges_between_the_peaks(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt, soc, reasons, covered = await _peaks(hass, freezer, {"guard_refill": True})
+    assert "guard_refill" in reasons and "grid_guard" in reasons
+    assert covered > 0.9 * 60 * 3, covered  # each of the three peaks (what was in it covers one)
+
+
+async def test_without_the_setting_nothing_changes(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt, _soc, reasons, _covered = await _peaks(hass, freezer, {}, minutes=3)
+    assert rt.battery.refill is None and "guard_refill" not in reasons
+
+
+async def test_no_charging_between_peaks_when_grid_charging_is_off(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt, _soc, reasons, _covered = await _peaks(hass, freezer, {"guard_refill": True, "allow_grid_charge": False}, minutes=1)
+    assert rt.battery.refill is None and "guard_refill" not in reasons
+
+
+async def test_told_when_the_charger_waits_for_a_card(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    from custom_components.homeems.websocket import plan_payload
+
+    car = ConfigSubentryData(subentry_type="vehicle", title="Car", unique_id=None, data={
+        "name": "Car", "vehicle_tag_entity": "select.goe_trx", "vehicle_tag": ["1"], "ev_capacity_kwh": 50})
+    text = {"unit_of_measurement": ""}
+    rt = await _start(hass, _entry(hass, battery=False, subs=(car,)), freezer, select__goe_trx=("1", text))
+    ch = next(iter(rt.chargers.values()))
+    rt.notifier.link(ch.subentry_id, "1", "person.someone", True)
+    rt.notifier.set_prefs("person.someone", ch.subentry_id, "1", ["connect"])
+    told = []
+    rt.notifier.push = lambda *a: told.append(a)
+    kinds = lambda: [n["kind"] for n in rt.notice_list()]
+    await _run(hass, freezer, 20, 10, select__goe_trx=("1", text))
+    assert "tag" not in kinds() and not told
+    await _run(hass, freezer, 6, 10, select__goe_trx=("null", text))
+    assert "tag" not in kinds()  # a moment without it is nothing
+    await _run(hass, freezer, 20, 10, select__goe_trx=("null", text))
+    assert "tag" in kinds() and [t[0] for t in told] == ["person.someone"]  # once
+    assert plan_payload(rt)["chargers"][0]["limitation"] == "no_tag"
+    await _run(hass, freezer, 3, 10, select__goe_trx=("1", text))
+    assert "tag" not in kinds() and plan_payload(rt)["chargers"][0]["limitation"] != "no_tag"

@@ -186,7 +186,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "session_kwh": _r(ch.session_kwh, 2), "battery_helps": rt.battery_may_charge_car(ch),
             # why HomeEMS cannot do all it wants with this charger (None: nothing), and what proves the energy
             # without any proof of energy a kWh target never shows as reached: only the departure ends charging
-            "limitation": getattr(ch, "limitation", None) or ("no_energy_proof" if ch.energy_proof is None else None),
+            "limitation": ("no_tag" if ch.tag_missing else getattr(ch, "limitation", None)) or ("no_energy_proof" if ch.energy_proof is None else None),
             "energy_proof": ch.energy_proof,
             "energy_source": ch.session_energy.source,
         })

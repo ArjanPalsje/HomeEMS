@@ -88,6 +88,7 @@ from .const import (
     CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_SUN_ONLY, CONF_BRIDGE_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
     KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
     CONF_ROUNDTRIP_EFF, roundtrip_setting, CONF_BATTERY_PHASE, CONF_GRID_GUARD, CONF_GRID_GUARD_A,
+    CONF_GUARD_REFILL, CONF_GUARD_REFILL_LOW, CONF_GUARD_REFILL_TO,
     CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE, CONF_BATTERY_CHARGES_CAR,
 )
 from .core.battery_control import BATTERY_MODES
@@ -928,6 +929,9 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
             ("grid_guard", {
                 _req(CONF_GRID_GUARD, c): BOOL,
                 _opt(CONF_GRID_GUARD_A, c): _num(1, 200, 1, "A"),
+                _req(CONF_GUARD_REFILL, c): BOOL,
+                _req(CONF_GUARD_REFILL_LOW, c): _num(1, 90, 1, "%"),
+                _req(CONF_GUARD_REFILL_TO, c): _num(2, 100, 1, "%"),
                 # with one phase coming in there is nothing to choose
                 **({_req(CONF_BATTERY_PHASE, c): _choice(["1", "2", "3", "0"], "battery_phase")} if self._hub_phases() > 1 else {}),
             }, True),

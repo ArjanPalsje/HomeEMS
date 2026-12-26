@@ -155,11 +155,25 @@ class ChargerAdapter:
             return True if state.state == on else False if state.state == off else None
         return state.state == "on"
 
+    def _shows_neither(self) -> bool:
+        """The select shows a choice of its own that is neither on nor off (go-e: "neutral", which it goes back to an
+        hour after the car left): not paused, a car plugged in now starts by itself."""
+        entity = self.conf.get(CONF_ENABLE_ENTITY)
+        state = self.hass.states.get(entity or "")
+        if state is None or domain_of(entity) not in ("select", "input_select"):
+            return False
+        options, off = state.attributes.get("options") or [], self.conf.get(CONF_ENABLE_OFF)
+        return off in options and state.state in options and state.state not in (off, self.conf.get(CONF_ENABLE_ON))
+
     async def _set_enabled(self, enabled: bool) -> None:
         entity = self.conf.get(CONF_ENABLE_ENTITY)
         if not entity:
             return
         shown = self._enabled_now()
+        if shown is None and not enabled and self._shows_neither():
+            # sent again before a car comes: one that starts by itself and is stopped seconds later can lose its
+            # card (go-e ends the session), and then does not charge when the plan wants it to
+            shown = True
         now = time.monotonic()
         # sent before and the charger shows it (or cannot say): nothing to do; after a reboot, the maker's app or a
         # schedule it shows something else: send it again. A pause it shows while the car goes on charging is not

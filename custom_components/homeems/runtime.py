@@ -65,7 +65,7 @@ from .const import (
     CONF_SOC_ENTITY, CONF_CHARGE_POWER, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_PHASE_ENTITY, CONF_PHASE_INTERVAL_MIN, CONF_V2X_EFFICIENCY, CONF_V2X_POWER, CONF_BATTERY_PHASE, CONF_GRID_GUARD,
     CONF_BATTERY_CHARGES_CAR, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_DELAY_S, CONF_BATTERY_FAST_POWER,
     CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_FAST_POWER,
-    CONF_GRID_GUARD_A, GRID_GUARD_OVER_A, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
+    CONF_GRID_GUARD_A, CONF_GUARD_REFILL, CONF_GUARD_REFILL_LOW, CONF_GUARD_REFILL_TO, GRID_GUARD_OVER_A, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
     CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH,
     CONF_DEFAULT_TARGET_SOC, CONF_DISCHARGE_POWER, CONF_DURATION_MIN,
     CONF_ECONOMIC_GATE, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY,
@@ -91,7 +91,7 @@ from .core.appliance import (
     LearnedProfile, RunProfile, TrackerConfig, TrackerInputs, replaceable,
 )
 from .core.battery_control import (
-    MODE_AUTO, MODE_OFF, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
+    MODE_AUTO, MODE_OFF, MODE_ZERO_GRID, BatteryDecision, BatteryInputs, ChargeCostLedger, PIConfig, ZeroGridController, decide,
 )
 from .core.autotune import BatteryEnergyLearner, Gains, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner, fits_from_history, hold_merge
 from .core.battery_health import BatteryHealth
@@ -99,6 +99,7 @@ from .core.solar import SolarForecast, SolarLearner, SourceTracker
 from .debug import DebugMonitor
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.grid_guard import GridGuard
+from .core.guard_refill import GuardRefill
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
 from .core.report import EnergyLedger, month_back
 from .core.battery_plan import BatterySpec
@@ -266,6 +267,7 @@ class BatteryRuntime:
     sold: bool = False  # energy was sold since the last recharge: keep the buffer for the house
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
     guard: GridGuard | None = None  # keeps the current on its phase below a limit (when set up)
+    refill: GuardRefill | None = None  # charges it between peaks when nearly empty (when set up)
     guard_base: float | None = None  # the setpoint when the guard started helping (the PI rests meanwhile)
     grid_capped: bool = False  # charging from the grid less than it wants: the connection has no more room
 
@@ -329,6 +331,8 @@ class ChargerRuntime:
     start_lag_s: float | None = None  # how long the car took to draw power after a start (learned)
     draw_t: float | None = None  # when the car last drew power
     device_max_a: float | None = None  # the highest current the charger's setting takes now
+    tag_wait_t: float | None = None  # plugged in, and the charger has no tag (card) for it: since when
+    tag_missing: bool = False  # ... for so long that it waits for one
     limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
     base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
@@ -710,6 +714,7 @@ GRID_GRACE_S = 20.0  # grid meter gone: the devices hold their last setting this
 BAT_SOC_STALE_S = 1800.0  # a state of charge not reported again (not even unchanged) for this long is unknown
 BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this long before it goes to 0 W
 BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long
+TAG_MISSING_S = 120.0  # plugged in without a tag (card) this long: the charger waits for one
 UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
 # a start (from a pause): how long a charger and car take until the car draws power (go-e: the simulated unplugging,
@@ -1036,6 +1041,8 @@ class HomeEMSRuntime:
         if conf.get(CONF_GRID_GUARD):
             limit = conf.get(CONF_GRID_GUARD_A) or self.grid.fuse_a + GRID_GUARD_OVER_A
             rt.guard = GridGuard(float(limit), self.grid.voltage)
+            if conf.get(CONF_GUARD_REFILL) and conf.get(CONF_ALLOW_GRID_CHARGE, True):
+                rt.refill = GuardRefill(_f(conf, CONF_GUARD_REFILL_LOW), _f(conf, CONF_GUARD_REFILL_TO))
         sample_s = max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S))
         # the gains belong to this plant and this measurement: grid meter, sign, delays, setpoint and power entities,
         # the write filter and the sample time; another one of these starts from the configured gains
@@ -1644,7 +1651,7 @@ class HomeEMSRuntime:
             self._track_health(now)
             self._update_issues()
             self._net_metering_issue()
-            for step in (self._price_notices, self._plug_reminders, self._surplus_notices, self._month_notice,
+            for step in (self._price_notices, self._plug_reminders, self._tag_notices, self._surplus_notices, self._month_notice,
                          self._efficiency_notice):
                 try:
                     step(now)
@@ -1930,6 +1937,7 @@ class HomeEMSRuntime:
         want = decide(replace(inputs, grid_headroom_w=1e9)) if decision.reason in (
             "plan_grid_charge", "manual_charge") else None
         bat.want_w = want.setpoint_w if want is not None and want.kind == "fixed" and want.setpoint_w > 0 else 0.0
+        decision = self._refill_decision(bat, r, decision, headroom)
         guarding = bat.guard is not None and bat.guard.active and bat.guard_base is not None
         bat.pi.fast = False  # set by this step's PI only
         if decision.kind == "off":
@@ -2117,6 +2125,24 @@ class HomeEMSRuntime:
                 return True
         return False
 
+    def _refill_decision(self, bat: BatteryRuntime, r, decision: BatteryDecision, headroom_w: float) -> BatteryDecision:
+        """Nearly empty after helping the connection: charge in the quiet moments, so the next peak is covered too.
+        Meanwhile the house gets nothing from it. Not when it charges by the plan already, nor in a mode or a test
+        that says what the battery does."""
+        f = bat.refill
+        if f is None:
+            return decision
+        if bat.mode not in (MODE_AUTO, MODE_ZERO_GRID) or r.soc >= r.max_soc or decision.kind == "off" or decision.reason in (
+                "plan_grid_charge", "efficiency_test", "response_test"):
+            f.filling, f.power_w = False, 0.0
+            return decision
+        max_w = float(r.max_charge_w or 0.0)
+        power = f.step(time.monotonic(), r.soc - r.min_soc, headroom_w, max_w)
+        if power is None:
+            return decision
+        bat.want_w = max_w  # the chargers leave the room to it, as for other grid charging
+        return BatteryDecision("fixed", power, reason="guard_refill", details={"to_soc": min(r.max_soc, r.min_soc + f.target_pct)})
+
     def _guard_battery(self, now: float, bat: BatteryRuntime, r, setpoint: float, decision: BatteryDecision,
                        grid_w: float, phase_i: list[float]) -> tuple[float, BatteryDecision]:
         """The grid connection guard: when the current on the battery's phase goes above the limit (and the car
@@ -2140,6 +2166,12 @@ class HomeEMSRuntime:
             # the sun not measured now counts at its highest for the room of a charger; a guess is no overload to
             # empty the battery for
             phase_a -= self._sun_guess_w / self._voltage()
+        if bat.refill is not None:
+            if decision.reason == "guard_refill":
+                phase_a -= bat.refill.leaving_w(time.monotonic(), self._bat_measured(r), setpoint) / self._voltage() / (
+                    len(phase_i) if self._battery_three_phase(len(phase_i)) else 1)
+            if phase_a > g.limit_a or g.active:
+                bat.refill.peak(time.monotonic())
         can_dis = r.soc is not None and r.soc > r.min_soc
         max_dis = float(r.max_discharge_w or 0.0) if can_dis else 0.0
         fleet = self.fleet
@@ -5586,6 +5618,38 @@ class HomeEMSRuntime:
                     self.notifier.sent.append((service, title, msg))
                     del self.notifier.sent[:-20]
                     self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
+
+    def _tag_notices(self, now: float) -> None:
+        """Plugged in and the charger waits for a tag (card): told at once, not found out the next morning."""
+        nl = (self.hass.config.language or "").lower().startswith("nl")
+        for sid, ch in self.chargers.items():
+            nid = f"tag_{sid}"
+            ent, _tag = self.charger_tag(ch)
+            st = self.hass.states.get(ent) if ent else None
+            empty = st is not None and st.state.strip().lower() in ("null", "none", "")
+            on = ch.current_a >= ch.controller.limits.min_current_a
+            # a go-e has no tag only when it asks for one; elsewhere it may be gone between two charging runs, so
+            # there only when it was switched on and nothing happens
+            waits = (empty and ch.connected and not ch.paused and ch.mode != EV_MODE_OFF and (on or str(ent).endswith("_trx"))
+                     and (ch.adapter.power_w() or 0.0) <= CHARGING_W and ch.reason not in ("target_reached", "hard_limit", "full"))
+            if not waits:
+                ch.tag_wait_t, ch.tag_missing = None, False
+                self.notices.clear(nid)
+                continue
+            ch.tag_wait_t = ch.tag_wait_t or now
+            if now - ch.tag_wait_t < TAG_MISSING_S:
+                continue
+            ch.tag_missing = True
+            if not self.notices.post(nid, "tag", now, "warning", {"charger": ch.name, "car": ch.car.name if ch.car else None}):
+                continue
+            self._schedule_save()
+            people = self.notifier.people_of(sid, ch.car.tags if ch.car else []) or (
+                ch.conf.get(CONF_EV_PLUG_REMINDER_PEOPLE) or [] if ch.conf.get(CONF_EV_PLUG_REMINDER) else [])
+            title = f"{ch.name}: " + ("laadpas nodig" if nl else "charging card needed")
+            msg = ("De auto is aangesloten, maar de laadpaal wacht op een laadpas. Houd de pas ervoor, anders laadt hij niet." if nl
+                   else "The car is plugged in, but the charger waits for a card. Hold the card to it, or it will not charge.")
+            for person in people:
+                self.notifier.push(person, title, msg, nid)
 
     def _surplus_expected(self, now: float, min_w: float, max_w: float, seen_w: float) -> float:
         """What a car could still take of the solar surplus today (kWh): the quarters with enough of it to charge."""

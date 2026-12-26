@@ -2545,6 +2545,42 @@
     },
     {
      "selector": {
+      "boolean": {}
+     },
+     "name": "guard_refill",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 90.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "guard_refill_low",
+     "required": true,
+     "default": 5.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 2.0,
+       "max": 100.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "guard_refill_to",
+     "required": true,
+     "default": 15.0
+    },
+    {
+     "selector": {
       "select": {
        "options": [
         "1",

@@ -141,6 +141,12 @@ class EvNotifier:
         key = tag_key(charger_id, tag)
         return [p for p in self.tag_people.get(key, []) if event in self.prefs.get(p, {}).get(key, [])]
 
+    def people_of(self, charger_id: str, tags: list[str]) -> list[str]:
+        """Who hears of the car plugged in now (its tag this session, else ``tags``), whatever they chose to hear."""
+        s = self._sessions.get(charger_id)
+        keys = [tag_key(charger_id, t) for t in ([s.tag] if s is not None and s.tag else tags)]
+        return sorted({p for k in keys for p in self.tag_people.get(k, []) if self.prefs.get(p, {}).get(k)})
+
     # ------------------------------------------------------------- sessions
     def step(self, now: float, charger_id: str, charger: str, connected: bool, tag: str | None, car: str | None,
              amps: float, kw: float, reason: str | None, grid_limited: bool, kwh: float, cost: str | None) -> list[tuple[str, str, str, str]]:

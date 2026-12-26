@@ -219,3 +219,38 @@ async def test_a_charger_without_on_off_goes_back_to_its_lowest_current(hass: Ho
     hass.states.async_set("number.amp", "16", {"min": 6, "max": 16})
     await ad.async_apply(0, force=True)
     assert len(calls) == 2 and calls[-1][1]["value"] == 6
+
+
+async def test_a_pause_the_charger_let_go_of_is_sent_again_before_a_car_comes(hass: HomeAssistant, monkeypatch) -> None:
+    """go-e: an hour after the car left it goes back from "off" to "neutral". A car plugged in then starts by itself, is
+    stopped seconds later and loses its card. So the pause is sent again at once, not when the car already charges."""
+    import custom_components.homeems.adapters.charger as mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    calls = _record(hass, "select.select_option", "number.set_value")
+    opts = {"options": ["0", "1", "2"]}
+    hass.states.async_set("number.amp", "6", {"min": 6, "max": 16})
+    hass.states.async_set("select.frc", "2", opts)
+    hass.states.async_set("sensor.power", "0")
+    ad = ChargerAdapter(hass, {"current_entity": "number.amp", "enable_entity": "select.frc", "enable_on_option": "2",
+                               "enable_off_option": "1", "charger_power_entity": "sensor.power"})
+    pause = ("select.select_option", {"entity_id": "select.frc", "option": "1"})
+    await ad.async_apply(0, force=True)
+    hass.states.async_set("select.frc", "1", opts)
+    clock[0] += 3600
+    await ad.async_apply(0, force=True)
+    assert calls == [pause]
+    hass.states.async_set("select.frc", "0", opts)  # neutral
+    await ad.async_apply(0, force=True)
+    assert calls == [pause, pause]
+    # it does not take it: again, ever less often
+    for _ in range(600):
+        clock[0] += 1
+        await ad.async_apply(0, force=True)
+    assert 3 <= len(calls) <= 8
+    hass.states.async_set("select.frc", "unavailable", opts)
+    n = len(calls)
+    clock[0] += 900
+    await ad.async_apply(0, force=True)
+    assert len(calls) == n  # says nothing: nothing sent

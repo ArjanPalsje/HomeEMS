@@ -631,11 +631,17 @@
               "data": {
                 "grid_guard": "Accu helpt bij overbelasting",
                 "grid_guard_a": "Maximale stroom per fase",
+                "guard_refill": "Bijladen tussen pieken",
+                "guard_refill_low": "Begin als er minder over is dan",
+                "guard_refill_to": "Bijladen tot",
                 "battery_phase": "Fase van de accu"
               },
               "data_description": {
                 "grid_guard": "Vraagt het huis meer dan de aansluiting toelaat, dan gaat eerst de laadpaal omlaag en mag de auto stoppen met laden (die laadt later verder). Komt de stroom op de fase van de accu daarna nog boven de grens hieronder, dan ontlaadt de accu extra, ook buiten een ontlaadvenster en als dat duurder is. Staan bij Netaansluiting drie fasen ingesteld, dan kies je hier ook de fase van de accu.",
                 "grid_guard_a": "De stroom waar de accu zijn fase onder houdt, bijv. 27 A bij een aansluiting van 1x25 A. Leeg: de hoofdzekering + 2 A.",
+                "guard_refill": "Is de accu bijna leeg door het helpen van de aansluiting, dan laadt hij in de rustige momenten tussendoor bij van het net, met de ruimte die de aansluiting overheeft. Zo kan hij ook bij de volgende piek helpen. Ook als dat iets meer kost. Verder levert hij dan niets aan het huis.",
+                "guard_refill_low": "Geteld vanaf de laagste laadtoestand hierboven, bijv. 5 %.",
+                "guard_refill_to": "Ook geteld vanaf de laagste laadtoestand, bijv. 15 %. Hoger: meer achter de hand voor lange pieken, maar ook meer geladen tegen de prijs van dat moment.",
                 "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten, of alle drie bij een driefase (hybride) omvormer. Een accu op één fase kan alleen die fase ontlasten, dus zet de laadpaal op dezelfde fase (of gebruik een driefase-laadpaal). Alleen zichtbaar als de netaansluiting op drie fasen staat."
               }
             },

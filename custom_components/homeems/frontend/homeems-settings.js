@@ -202,7 +202,10 @@ const RULES = {
     const dir = () => v.control_type === 'number_direction', care = () => !!v.care_mode, trade = () => !!v.allow_export;
     const mode = () => !!v.mode_entity, fast = () => !!v.battery_fast_power_entity;
     const two = some(v.charge_power_entity, v.discharge_power_entity), priced = Number(v.battery_price) > 0;
+    const refill = v.allow_grid_charge !== false;
     return { care_min_soc: care, care_max_soc: care, grid_guard_a: () => !!v.grid_guard,
+      guard_refill: () => !!v.grid_guard && refill, guard_refill_low: () => !!v.grid_guard && refill && !!v.guard_refill,
+      guard_refill_to: () => !!v.grid_guard && refill && !!v.guard_refill,
       trade_min_margin: trade, trade_reserve_soc: trade, trade_max_export_w: trade,
       battery_power_invert: () => !!v.battery_power_entity, battery_delay_s: () => some(v.battery_power_entity, two),
       battery_fast_invert: fast, battery_fast_delay_s: fast,

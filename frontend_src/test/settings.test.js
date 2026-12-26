@@ -100,7 +100,10 @@ test('home battery', () => {
     [...DIR, ...TRADE, 'care_min_soc', 'care_max_soc', 'grid_guard_a', 'mode_option', 'stop_option', 'mode_restore_s', 'battery_cycles', 'battery_power_invert', 'battery_delay_s', 'battery_fast_invert', 'energy_source']);
   has(fields('battery', { control_type: 'number_direction', allow_export: true, care_mode: true, grid_guard: true, battery_price: 3000, battery_cycles: 6000, battery_power_entity: 'sensor.b', mode_entity: 'select.m', mode_option: 'api' }),
     [...DIR, ...TRADE, 'care_min_soc', 'grid_guard_a', 'stop_option', 'mode_restore_s', 'stall_kick_option', 'battery_cycles', 'battery_power_invert', 'energy_source'], ['setpoint_invert', 'wear_cost', 'charge_power_entity', 'discharge_power_entity']);
-  has(fields('battery', { battery_power_entity: 'sensor.b', charge_power_entity: 'sensor.c' }), ['charge_power_entity', 'discharge_power_entity'], []); // set: it stands in when the other is out
+  has(fields('battery', { battery_power_entity: 'sensor.b', charge_power_entity: 'sensor.c' }), ['charge_power_entity', 'discharge_power_entity'], ['guard_refill']);
+  has(fields('battery', { grid_guard: true }), ['guard_refill'], ['guard_refill_low', 'guard_refill_to']);
+  has(fields('battery', { grid_guard: true, guard_refill: true }), ['guard_refill_low', 'guard_refill_to'], []);
+  has(fields('battery', { grid_guard: true, guard_refill: true, allow_grid_charge: false }), ['grid_guard_a'], ['guard_refill', 'guard_refill_low']); // set: it stands in when the other is out
 });
 test('EV charger', () => {
   const V = ['v2x_setpoint_entity', 'v2x_max_w', 'v2x_margin', 'v2x_option_entity'], CAL = ['ev_calendar_filter', 'ev_calendar_lead_min', 'ev_calendar_distance', 'ev_trip_reserve_km'];

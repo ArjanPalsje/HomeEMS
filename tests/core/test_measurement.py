@@ -87,3 +87,31 @@ def test_fused_channel_falls_back_to_fast_when_the_calibration_is_stale():
     assert ch3.value(299) == 6100 and ch3.quality(299) == "fused"
     # nothing fresh at all: quality none
     assert ch3.quality(2000) == "none"
+
+
+def test_a_battery_that_swings_never_shows_more_than_it_can():
+    def channel(limits):
+        slow, fast = SignalBuffer(1.0), SignalBuffer(0.0)
+        fast.add(0, 3500)  # charging
+        fast.add(10, -3500)  # turned round; the slow meter (thought 1 s late) had it first
+        slow.add(10.5, -3500)
+        ch = FusedChannel(slow, fast)
+        ch.limits = limits
+        return ch
+
+    assert channel((None, None)).value(11) == -10500  # what it was
+    assert channel((-3500, 3500)).value(11) == -3500
+    ch = channel((-3000, 3000))
+    assert ch.value(11) == -3500  # a meter really reads more: that is what it does
+    ch.fast.add(12, -2500)
+    assert ch.value(12) == -3500
+
+
+def test_the_limit_leaves_an_ordinary_change_alone():
+    slow, fast = SignalBuffer(1.0), SignalBuffer(0.0)
+    fast.add(0, -900)
+    slow.add(5, -1000)
+    fast.add(6, -1900)
+    ch = FusedChannel(slow, fast)
+    ch.limits = (-3500, 3500)
+    assert ch.value(6) == -2000

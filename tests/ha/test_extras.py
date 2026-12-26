@@ -391,6 +391,84 @@ async def test_no_charging_between_peaks_when_grid_charging_is_off(hass: HomeAss
     assert rt.battery.refill is None and "guard_refill" not in reasons
 
 
+async def test_never_asked_for_more_than_the_battery_can(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    from custom_components.homeems.websocket import plan_payload
+
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[ConfigSubentryData(
+        subentry_type="battery", title="Battery", unique_id=None,
+        data={**BATTERY, "min_soc": 0, "max_charge_w": 3500, "max_discharge_w": 3500, "grid_guard": True})])
+    e.add_to_hass(hass)
+    rt = await _start(hass, e, freezer)
+    bat, power = rt.battery, {"unit_of_measurement": "W"}
+    most = 2000  # set up for 3500 W, but the device's own number goes no further
+    rt.set_battery_mode("charge")
+    mono = [time.monotonic()]
+    with patch("time.monotonic", lambda: mono[0]):
+        for house in [500] * 5 + [15000] * 40:  # charging by hand, then far more than the connection takes
+            mono[0] += 1
+            await _run(hass, freezer, 1, grid=house, sensor__bat_power=("0", power))
+            shown = plan_payload(rt)["battery"]
+            assert abs(bat.setpoint_w) <= most and (shown["guard_w"] or 0) <= max(0, -shown["setpoint_w"])
+        assert bat.setpoint_w == -most and shown["guard_w"] == most
+        bat.guard.help_w = 2.0 * most  # counted from full charging: what stopped charging is no discharge
+        assert plan_payload(rt)["battery"]["guard_w"] == most
+        with patch.object(bat, "setpoint_w", 500.0):
+            assert plan_payload(rt)["battery"]["guard_w"] is None
+        # whatever a function asks for: the last limit holds
+        for ask, limit in ((-10000.0, -most), (10000.0, most)):
+            with patch.object(rt.extras, "battery_setpoint", lambda *_a, ask=ask: (ask, False)):
+                bat.guard.reset()
+                mono[0] += 1
+                await _run(hass, freezer, 1, grid=500, sensor__bat_power=("0", power))
+                assert bat.setpoint_w == limit
+
+
+async def test_the_power_shown_is_what_the_battery_can_do(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A battery that turns round while its two meters are out of step (it showed -10 kW for a battery of 3.5 kW)."""
+    from custom_components.homeems.websocket import plan_payload
+
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[ConfigSubentryData(
+        subentry_type="battery", title="Battery", unique_id=None,
+        data={**BATTERY, "max_charge_w": 3500, "max_discharge_w": 3500, "battery_delay_s": 3, "battery_fast_delay_s": 0,
+              "battery_power_entity": "sensor.bat_own", "battery_fast_power_entity": "sensor.bat_plug"})])
+    e.add_to_hass(hass)
+    w = {"unit_of_measurement": "W"}
+    rt = await _start(hass, e, freezer, sensor__bat_own=("0", w), sensor__bat_plug=("0", w))
+    seen, sums = [], []
+    for k in range(40):  # the plug turns round every 5 s, the battery's own meter at the same moment (thought 3 s late)
+        p = str(3500 if k // 5 % 2 else -3500)
+        await _run(hass, freezer, 1, sensor__bat_own=(p, w), sensor__bat_plug=(p, w))
+        seen.append(plan_payload(rt)["battery"]["power_w"])
+        ch = rt.battery.adapter.channel
+        sums.append(ch.accurate_value() + ch.change_since_accurate(time.time()))
+    assert max(map(abs, sums)) > 10000  # the plain sum: what it showed
+    assert max(map(abs, seen)) <= 3500
+
+
+@pytest.mark.parametrize(("period", "seconds", "turns", "charges"), [(20, 120, 1, False), (90, 200, 5, True)])
+async def test_a_pulsing_plate_does_not_turn_the_battery_round(hass: HomeAssistant, freezer: FrozenDateTimeFactory,
+                                                               period: int, seconds: int, turns: int, charges: bool) -> None:
+    """Charging by hand while a cooking plate goes on and off: it turned round at every pulse. Now it charges only in
+    a real pause."""
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[ConfigSubentryData(
+        subentry_type="battery", title="Battery", unique_id=None, data={**BATTERY, "min_soc": 0, "grid_guard": True})])
+    e.add_to_hass(hass)
+    rt = await _start(hass, e, freezer)
+    bat, sent, asked, mono = rt.battery, [0.0] * 3, [], [time.monotonic()]
+    rt.set_battery_mode("charge")
+    with patch("time.monotonic", lambda: mono[0]):
+        for t in range(seconds):
+            mono[0] += 1
+            w, house = sent.pop(0), 1000 if t < 10 else 9000 if t % period < period / 2 else 3000
+            await _run(hass, freezer, 1, grid=house + w, sensor__bat_power=(round(w), {"unit_of_measurement": "W"}))
+            sent.append(bat.setpoint_w)
+            asked.append(bat.setpoint_w)
+    assert max(asked[:10]) == 2000 and min(asked) == -2000  # charges at once, and helps when needed
+    ways = [x > 0 for x in asked if abs(x) > 50]
+    assert sum(a != b for a, b in zip(ways, ways[1:])) <= turns
+    assert (max(asked[20:]) == 2000) is charges
+
+
 async def test_told_when_the_charger_waits_for_a_card(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     from custom_components.homeems.websocket import plan_payload
 

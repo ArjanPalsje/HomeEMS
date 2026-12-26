@@ -58,7 +58,7 @@ from .const import (
     DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
-    CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
+    CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR, CONF_SOLAR_VALUE, SOLAR_SELF,
     CONF_IMPORT_LIMIT_W, CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -99,7 +99,7 @@ from .core.solar import SolarForecast, SolarLearner, SourceTracker
 from .debug import DebugMonitor
 from .core.bridge import BRIDGING, BatteryBridge, BridgeInputs
 from .core.grid_guard import GridGuard
-from .core.guard_refill import GuardRefill
+from .core.guard_refill import ChargePause, GuardRefill
 from .core.curtail import FREE, CurtailInputs, SolarLimiter
 from .core.report import EnergyLedger, month_back
 from .core.battery_plan import BatterySpec
@@ -226,6 +226,9 @@ def next_occurrence(t: dtime, now: datetime, days_later: int = 0) -> datetime:
 # ======================================================================= devices
 
 
+GRID_CHARGING = ("plan_grid_charge", "manual_charge")  # reasons to charge from the grid
+
+
 @dataclass
 class BatteryRuntime:
     subentry_id: str
@@ -268,6 +271,7 @@ class BatteryRuntime:
     buffer: tuple[float, float, float, float] | None = None  # (time, reserve soc, extra kWh, trend)
     guard: GridGuard | None = None  # keeps the current on its phase below a limit (when set up)
     refill: GuardRefill | None = None  # charges it between peaks when nearly empty (when set up)
+    pause: ChargePause = field(default_factory=ChargePause)  # grid charging waits a moment after it helped
     guard_base: float | None = None  # the setpoint when the guard started helping (the PI rests meanwhile)
     grid_capped: bool = False  # charging from the grid less than it wants: the connection has no more room
 
@@ -326,6 +330,7 @@ class ChargerRuntime:
     own_ref_load: float = 0.0  # the load on its phase that is not the charger (A), as far as its readings explain
     own_ref_a: float = 0.0  # the charger's own current in that reading (A)
     rise_since: float | None = None  # since when the phase is higher than then
+    rise_load: float = 0.0  # the load on its phase a moment ago, while the car took nothing (A)
     raise_t: float | None = None  # when HomeEMS last sent a higher current (the car may still be starting on it)
     start_sent_t: float | None = None  # when HomeEMS last started it from a pause, until the car draws power
     start_lag_s: float | None = None  # how long the car took to draw power after a start (learned)
@@ -1035,6 +1040,8 @@ class HomeEMSRuntime:
         if conf.get(CONF_BATTERY_FAST_POWER):
             rt.adapter.channel = FusedChannel(SignalBuffer(_f(conf, CONF_BATTERY_DELAY_S)),
                                               SignalBuffer(_f(conf, CONF_BATTERY_FAST_DELAY_S), max_age=10))
+            most_in, most_out = _f(conf, CONF_MAX_CHARGE_W), _f(conf, CONF_MAX_DISCHARGE_W)
+            rt.adapter.channel.limits = (-most_out if most_out > 0 else None, most_in if most_in > 0 else None)
         rt.trading = bool(conf.get(CONF_ALLOW_EXPORT))
         rt.trade_margin = _f(conf, CONF_TRADE_MIN_MARGIN)
         rt.trade_reserve = _f(conf, CONF_TRADE_RESERVE_SOC)
@@ -1938,6 +1945,10 @@ class HomeEMSRuntime:
             "plan_grid_charge", "manual_charge") else None
         bat.want_w = want.setpoint_w if want is not None and want.kind == "fixed" and want.setpoint_w > 0 else 0.0
         decision = self._refill_decision(bat, r, decision, headroom)
+        if bat.guard is not None and decision.reason in GRID_CHARGING:
+            decision = replace(decision, setpoint_w=bat.pause.step(time.monotonic(), max(0.0, decision.setpoint_w)))
+        else:
+            bat.pause.idle(time.monotonic())
         guarding = bat.guard is not None and bat.guard.active and bat.guard_base is not None
         bat.pi.fast = False  # set by this step's PI only
         if decision.kind == "off":
@@ -1988,9 +1999,12 @@ class HomeEMSRuntime:
                                                              measured)
             if helps:
                 decision = replace(decision, reason="peak_guard")
+        # the last word, whatever asked for it: never more than the battery can do
+        setpoint = max(-float(r.max_discharge_w or 0.0), min(float(r.max_charge_w or 0.0), setpoint))
         # held back only while it wants to charge from the grid (want_w 0: not charging from the grid at all, e.g. it
         # supplies the house; a discharge setpoint is no "charging less than it wants")
-        bat.grid_capped = bat.want_w > 50 and bat.want_w > max(0.0, setpoint) + 50 and decision.reason != "grid_guard"
+        bat.grid_capped = bat.want_w > 50 and bat.want_w > max(0.0, setpoint) + 50 and (
+            decision.reason != "grid_guard" or setpoint >= 0)
         bat.decision = decision
         self._track_sale(bat, r, decision)
         if self.active and setpoint > max(0.0, bat.setpoint_w) + 50:
@@ -2166,12 +2180,12 @@ class HomeEMSRuntime:
             # the sun not measured now counts at its highest for the room of a charger; a guess is no overload to
             # empty the battery for
             phase_a -= self._sun_guess_w / self._voltage()
-        if bat.refill is not None:
-            if decision.reason == "guard_refill":
-                phase_a -= bat.refill.leaving_w(time.monotonic(), self._bat_measured(r), setpoint) / self._voltage() / (
-                    len(phase_i) if self._battery_three_phase(len(phase_i)) else 1)
-            if phase_a > g.limit_a or g.active:
-                bat.refill.peak(time.monotonic())
+        cut = (bat.refill if decision.reason == "guard_refill" else bat.pause if decision.reason in GRID_CHARGING else None)
+        if cut is not None:
+            phase_a -= cut.leaving_w(time.monotonic(), self._bat_measured(r), setpoint) / self._voltage() / (
+                len(phase_i) if self._battery_three_phase(len(phase_i)) else 1)
+        if bat.refill is not None and (phase_a > g.limit_a or g.active):
+            bat.refill.peak(time.monotonic())
         can_dis = r.soc is not None and r.soc > r.min_soc
         max_dis = float(r.max_discharge_w or 0.0) if can_dis else 0.0
         fleet = self.fleet
@@ -2182,6 +2196,8 @@ class HomeEMSRuntime:
         was = g.active
         help_w = share * g.step(time.monotonic(), phase_a, self._charger_can_reduce(now, p, len(phase_i)),
                                 (max(0.0, setpoint) + max_dis) / share)
+        if g.active:
+            bat.pause.peak(time.monotonic())
         if not g.active:
             if was:
                 bat.guard_base = None
@@ -3775,6 +3791,18 @@ class HomeEMSRuntime:
             if load_a - ch.own_ref_load < 0.5:
                 ch.rise_since = None
                 return 0.0
+        grace = max(CHARGER_RISE_GRACE_S, 2 * ch.controller.config.response_s)
+        if own_a < 0.5 and room >= ch.controller.limits.min_current_a:
+            # the car takes nothing (yet) of what it is offered, and a meter at 0 W may say nothing more: what the
+            # house does meanwhile is no start of the car. Else a kettle uses up the grace time, and the car that
+            # starts a moment later (its card was shown) is stopped as an overload
+            if load_a < ch.own_ref_load:
+                ch.own_ref_load, ch.rise_since = load_a, None
+            elif ch.rise_since is not None and load_a >= ch.rise_load + ch.controller.limits.min_current_a / 2:
+                ch.rise_since = now  # up again: this may be the car
+            elif ch.rise_since is not None and now - ch.rise_since > grace:
+                ch.own_ref_load, ch.rise_since = load_a, None  # it was the house
+            ch.rise_load = load_a
         rise = load_a - ch.own_ref_load
         window = max(CHARGER_RAISE_WINDOW_S, 4 * ch.controller.config.response_s)
         # the car's own: a higher current was just sent, or the car drew power a moment ago and stopped by itself
@@ -3788,7 +3816,6 @@ class HomeEMSRuntime:
             return 0.0
         if ch.rise_since is None:
             ch.rise_since = now
-        grace = max(CHARGER_RISE_GRACE_S, 2 * ch.controller.config.response_s)
         return min(rise, room) if now - ch.rise_since <= grace else 0.0
 
     async def _apply_charger(self, ch: ChargerRuntime, amps: float, force: bool = False) -> bool:

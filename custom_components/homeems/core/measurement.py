@@ -153,6 +153,8 @@ class FusedChannel:
         self.fast = fast
         self.step_threshold = step_threshold
         self.cal_max_age = self.CAL_MAX_AGE if cal_max_age is None else cal_max_age
+        # the lowest and highest power the device on this circuit can have (W); None: not known
+        self.limits: tuple[float | None, float | None] = (None, None)
 
     def fresh(self, now: float) -> bool:
         # the fast meter carries the circuit for a while when the accurate one is quiet (not when it is down)
@@ -218,7 +220,19 @@ class FusedChannel:
                 last = self.fast.last()
                 return None if last is None else last.value
             return base
-        return base + self.change_since_accurate(now)
+        return self._possible(base + self.change_since_accurate(now), base)
+
+    def _possible(self, value: float, base: float) -> float:
+        """Within what the device can do. A power that swings while the two meters are out of step adds a whole swing
+        twice: 3500 W out plus a change of 7000 W is no 10500 W. What a meter itself reads always holds."""
+        lo, hi = self.limits
+        last = self.fast.last() if self.fast is not None else None
+        read = (base,) if last is None else (base, last.value)
+        if hi is not None:
+            value = min(value, max(hi, *read))
+        if lo is not None:
+            value = max(value, min(lo, *read))
+        return value
 
 
 @dataclass

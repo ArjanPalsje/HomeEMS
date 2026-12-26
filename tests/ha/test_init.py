@@ -2122,6 +2122,48 @@ async def test_a_car_starting_again_by_itself_is_not_another_load(hass: HomeAssi
         ch.power_buffer = buf
 
 
+@pytest.mark.parametrize("before", [60, 16, 15, 10, 3, None])
+async def test_a_kettle_just_before_the_car_starts(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory,
+                                                   before: int | None) -> None:
+    """As measured: the car waits for its card on the 11 A it is offered (its meter says 0 W and then nothing more), the
+    house takes 8 A more, and ``before`` seconds later the car starts. 22 A on a connection of 25 A is no overload."""
+    from custom_components.homeems.core.measurement import SignalBuffer
+
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    buf, ch.power_buffer = ch.power_buffer, SignalBuffer()
+    delay, rt.grid_accurate.delay = rt.grid_accurate.delay, 1.0
+    try:
+        ch.controller.current_a, ch.controller.over_since = 11.0, None
+        ch.controller.config.response_s = 7.7
+        ch.raise_t = ch.own_ref_t = ch.rise_since = None
+        rt.phases_measured = True
+        t0 = 10_000.0
+        ch.draw_t = t0 - 10
+        ch.power_buffer.add(t0 - 60, 11 * 230.0)
+        ch.power_buffer.add(t0 - 5, 0.0)  # it stopped: the last thing the charger's meter said
+        start = t0 + 200
+        for k in range(-200, 12):
+            now = start + k + 0.5
+            if k == 0:
+                ch.power_buffer.add(start + 0.05, 1052.0)
+            if k == 2:
+                ch.power_buffer.add(start + 2.2, 2273.0)
+            house = 11.0 if before is not None and k >= -before else 3.0
+            car = 0.0 if k < 0 else 8.0 if k == 0 else 11.0
+            free = rt._free_for_charger(now, ch, [house + car])
+            new = ch.controller.step(now, free_a=free, wanted_a=11.0, charger_a_measured=None)
+            assert new == 11.0, (k, free)
+        # a real overload is still cut: the house goes up while the car charges
+        for k in range(12, 40):
+            ch.power_buffer.add(start + k, 11 * 230.0)
+            new = ch.controller.step(start + k + 0.5, free_a=rt._free_for_charger(start + k + 0.5, ch, [31.0]), wanted_a=11.0)
+        assert new == 0.0
+    finally:
+        ch.power_buffer, rt.grid_accurate.delay = buf, delay
+
+
 def _sun_load(key: str, watts: float, on: bool = False):
     """A device on the solar surplus, like a heater on a switch."""
     from unittest.mock import MagicMock

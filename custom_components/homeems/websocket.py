@@ -103,10 +103,10 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "capacity_kwh": _r(r.capacity_kwh, 2), "min_soc": r.min_soc, "max_soc": r.max_soc,
             "power_w": _r(r.power_w), "setpoint_w": _r(b.setpoint_w),
             "reason": b.decision.reason if b.decision else None,
-            # the grid connection: charging held below what it wants, or extra discharge to protect it (and the
-            # time until that is given back, at the rate it goes back now)
+            # the grid connection: charging held below what it wants, or extra discharge to protect it (what it
+            # really gives: charging that stopped is no discharge; and the time until that is given back, at the rate it goes back now)
             "grid_capped": b.grid_capped, "want_w": _r(b.want_w),
-            "guard_w": _r(b.guard.help_w) if b.guard is not None and b.guard.active else None,
+            "guard_w": _r(min(b.guard.help_w, max(0.0, -b.setpoint_w))) or None if b.guard is not None and b.guard.active else None,
             "guard_back_s": (round(b.guard.help_w / b.guard.release_w * max(0.5, float(rt.conf.get(CONF_CONTROL_INTERVAL_S) or 1))) if b.guard is not None and b.guard.active
                              and b.guard.release_w > 0 else None),
             "budget": _budget(rt.battery_budget(time.time())),

@@ -10,6 +10,7 @@ from freezegun.api import FrozenDateTimeFactory
 import pytest
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant, SupportsResponse
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
@@ -190,8 +191,15 @@ async def test_a_learned_room_plans_with_its_model(hass: HomeAssistant, freezer:
 
 
 # ------------------------------------------------------------- why, and looking back
+async def _early_client(hass: HomeAssistant, hass_ws_client):
+    """A client from before the clock is set back (its token is of today). HomeEMS adds its pages to the web server
+    first: once the test server runs it may take no more."""
+    assert await async_setup_component(hass, DOMAIN, {})
+    return await hass_ws_client(hass)
+
+
 async def test_the_timeline(hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_ws_client) -> None:
-    ws = await hass_ws_client(hass)  # before the clock is set back: its token is of today
+    ws = await _early_client(hass, hass_ws_client)
     rt = await _start(hass, _entry(hass, {"decision_log": True}), freezer)
     await _run(hass, freezer, 80)
     now = int(time.time() * 1000)
@@ -203,7 +211,7 @@ async def test_the_timeline(hass: HomeAssistant, freezer: FrozenDateTimeFactory,
 
 
 async def test_what_another_contract_would_have_cost(hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_ws_client) -> None:
-    ws = await hass_ws_client(hass)
+    ws = await _early_client(hass, hass_ws_client)
     e = _entry(hass)
     rt = await _start(hass, e, freezer)
     for d in range(1, 7):

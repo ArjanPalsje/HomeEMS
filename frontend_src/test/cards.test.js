@@ -289,16 +289,28 @@ test('an unknown power is a dash, not a battery or grid at rest', () => {
   assert.ok(!/Idle/i.test(dash) && !/—/.test(full));
 });
 
-test('nothing is redrawn while the page scrolls; what was held back is drawn once it stands still', async () => {
+test('every house of the settings can be chosen on the card, has a name in each language and a drawing', () => {
+  const read = p => fs.readFileSync(path.join(dir, '..', p), 'utf8');
+  const list = [...read('const.py').match(/HOUSE_STYLES = \[([^\]]+)\]/)[1].matchAll(/"(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual([...list].sort(), Object.keys(window.__homeemsTest.EXTRA_HOUSES).sort());
+  const styles = ['detached', 'semi_detached', 'semi_detached_front', 'terraced', ...list], card = customElements.get('homeems-flow-card');
+  assert.deepEqual(card.getConfigForm().schema.find(f => f.name === 'house').selector.select.options.map(o => o.value).sort(), [...styles].sort());
+  for (const f of ['strings.json', 'translations/en.json', 'translations/nl.json']) assert.deepEqual(Object.keys(JSON.parse(read(f)).selector.house_style.options).sort(), [...styles].sort(), f);
+});
+
+test('with the option on nothing is redrawn while the page scrolls; what was held back is drawn once it stands still', async () => {
   const { Scrolling } = window.__homeemsTest;
   const cls = new Set(), card = { classList: { add: c => cls.add(c), remove: c => cls.delete(c) } };
   let drawn = 0, seen = 0;
-  const c = { _card: card, _late: true, _render() { drawn++; this._late = false; }, _onSeen() { seen++; } };
+  const free = new Set(), other = { _card: { classList: { add: c => free.add(c), remove: () => 0 } }, still: false };
+  Store.cards.add(other); // a card without the option goes on
+  const c = { _card: card, still: true, _late: true, _render() { drawn++; this._late = false; }, _onSeen() { seen++; } };
   Store.cards.add(c);
   for (let i = 0; i < 8; i++) { Scrolling.seen(); assert.ok(Scrolling.on && cls.has('x-still')); await new Promise(r => setTimeout(r, 60)); }
   assert.equal(drawn + seen, 0); // longer than the rest time, but it kept moving
   await new Promise(r => setTimeout(r, 400));
   assert.ok(!Scrolling.on && !cls.size);
   assert.deepEqual([drawn, seen], [1, 1]);
-  Store.cards.delete(c);
+  assert.equal(free.size, 0);
+  Store.cards.delete(c); Store.cards.delete(other);
 });

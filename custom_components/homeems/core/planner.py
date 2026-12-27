@@ -105,6 +105,7 @@ class PlannerConfig:
     # (start, end, amount per kWh): what counts next to the price of the grid's power (its CO₂); never in the costs
     surcharge: Sequence[tuple[float, float, float]] = ()
     sun_ways: Callable[[Sequence[Slot]], list[Curve]] | None = None  # the ways the sun can go (None: only the forecast)
+    sun_room_level: str = "normal"  # how much room to keep for them (sun_room.ROOM_LEVELS)
 
 
 SHORT_KWH = 0.05  # a goal missed by less is met
@@ -184,7 +185,7 @@ def make_plan(
     result = PlanResult(True, None, now, slots, horizon_end=slots[-1].end, ahead=every[len(slots):])
 
     max_import = grid.max_import_w
-    sun_days = sun_runs(slots, cfg.sun_ways(slots)) if cfg.sun_ways and battery is not None else []
+    sun_days = sun_runs(slots, cfg.sun_ways(slots), level=cfg.sun_room_level) if cfg.sun_ways and battery is not None else []
     # 2. locked / running appliance jobs first
     for a in appliances:
         if a.locked and a.job.planned_start is not None:

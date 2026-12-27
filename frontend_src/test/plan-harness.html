@@ -383,7 +383,20 @@ if (location.search.includes('set')) {
   const conf = window.conf = { phases: 3, fuse_a: 25, battery_first: true, solar_value: 'cheap', solar_power_entity: 'sensor.pv', solar_scale: 1 };
   const flows = window.flows = {};
   let fid = 1;
+  // ``guide``: the step-by-step setup for the screenshots: every form as the integration makes it, filled in like a real home
+  const guide = location.search.includes('guide');
+  const DEMO = { phases: '3', fuse_a: 25, grid_power_entity: 'sensor.smart_meter_power', name_battery: 'Home battery', soc_entity: 'sensor.home_battery_charge', capacity_kwh: 10, setpoint_entity: 'number.home_battery_power', max_charge_w: 5000, max_discharge_w: 5000,
+    keep_sun_room: true, sun_room_level: 'little', price_entity: 'sensor.electricity_prices', solar_power_entity: 'sensor.solar_power', solar_forecast_entities: ['sensor.solar_forecast'], tariff_type: 'blocks' };
+  const demo = list => list.map(x => x.schema ? { ...x, schema: demo(x.schema) } : DEMO[x.name] !== undefined ? { ...x, description: { suggested_value: DEMO[x.name] } } : x);
+  if (guide) {
+    const names = { s1: 'Solar panels', b1: 'Home battery', c1: 'Driveway charger', v1: 'Family car', d1: 'Heat pump', d2: 'Pool pump', d3: 'Dishwasher' };
+    subs.forEach(x => (x.title = names[x.subentry_id]));
+    window.sunItems = { c1: { key: 'c1', name: names.c1, kind: 'ev_charger' }, battery: { key: 'battery', name: names.b1, kind: 'battery' }, k1: { key: 'k1', name: names.d1, kind: 'heating' }, f1: { key: 'f1', name: names.d2, kind: 'switched' }, b2: { key: 'b2', name: 'Boiler', kind: 'hot_water' } };
+    window.sunOrder = ['battery', 'c1', 'b2', 'k1', 'f1'];
+  }
   const formFor = (kind, step) => {
+    if (guide && deviceForms) { const k = step.replace(/^details_/, ''), real = deviceForms[k === 'details' ? 'solar' : k];
+      if (real) return { type: 'form', step_id: step.startsWith('details') ? 'details' : step, data_schema: demo(real).map(x => smart[x.name] !== undefined ? { ...x, description: { suggested_value: smart[x.name] } } : x) }; }
     if (step === 'grid') return { type: 'form', step_id: 'grid', data_schema: [
       { name: 'phases', required: true, default: 1, selector: { select: { options: ['1', '3'] } }, description: { suggested_value: conf.phases } },
       { name: 'fuse_a', required: true, selector: { number: { min: 6, max: 80 } }, description: { suggested_value: conf.fuse_a } },
@@ -451,14 +464,27 @@ if (location.search.includes('set')) {
       const fld = (f, val, path) => {
         const lab = this.computeLabel(f), help = this.computeHelper ? this.computeHelper(f) : '', err = this._e && this._e[f.name] ? this.computeError(this._e[f.name], f) : '';
         const sel = f.selector || {};
+        const S = sel.select, E = sel.entity, unit = sel.number && sel.number.unit_of_measurement, many = Array.isArray(val), foot = (help ? `<small>${help}</small>` : '') + (err ? `<small class="e">${err}</small>` : '');
+        const opt = o => (o && o.value !== undefined ? o.value : o), name = o => (S.translation_key && this.localizeValue(S.translation_key + '.options.' + opt(o))) || (o && o.label) || opt(o);
+        if (sel.boolean) return `<label data-f="${f.name}" class="tg"><span><b>${lab}</b>${foot}</span><input type="checkbox" data-p="${path}" ${val ? 'checked' : ''}></label>`;
         let inp;
-        if (sel.boolean) inp = `<input type="checkbox" data-p="${path}" ${val ? 'checked' : ''}>`;
-        else if (sel.select) inp = `<select data-p="${path}">${sel.select.options.map(o => `<option value="${o}" ${String(val) === String(o) ? 'selected' : ''}>${(sel.select.translation_key && this.localizeValue(sel.select.translation_key + '.options.' + o)) || o}</option>`).join('')}</select>`;
-        else inp = `<input data-p="${path}" ${sel.number ? 'type="number"' : ''} value="${val ?? ''}" placeholder="${sel.entity ? 'entity…' : ''}">`;
-        return `<label data-f="${f.name}" style="display:block;margin:10px 0"><b>${lab}</b><br>${inp}${help ? `<br><small>${help}</small>` : ''}${err ? `<br><span style="color:#d33">${err}</span>` : ''}</label>`;
+        if (S && (S.multiple || many)) inp = `<div class="chips">${S.options.map(o => `<span class="${(val || []).includes(opt(o)) ? 'on' : ''}">${name(o)}</span>`).join('')}</div>`;
+        else if (S) inp = `<select data-p="${path}">${f.required ? '' : '<option></option>'}${S.options.map(o => `<option value="${opt(o)}" ${String(val) === String(opt(o)) ? 'selected' : ''}>${name(o)}</option>`).join('')}</select>`;
+        else if (E && (many || E.multiple)) inp = `<div class="chips">${(val || []).map(x => `<span class="on">${(hass.states[x] || {}).attributes?.friendly_name || x}</span>`).join('')}<span>+ Add entity</span></div>`;
+        else inp = `<input data-p="${path}" ${sel.number ? 'type="number"' : ''} value="${val ?? ''}" placeholder="${E ? 'Select an entity' : ''}">`;
+        return `<label data-f="${f.name}" class="fd${err ? ' bad' : ''}"><span class="bx"><b>${lab}${f.required ? '*' : ''}</b>${inp}${unit ? `<i>${unit}</i>` : ''}</span>${foot}</label>`;
       };
-      this.innerHTML = (this._e && this._e.base ? `<div style="color:#d33">${this.computeError(this._e.base)}</div>` : '') + this._s.map(f => f.type === 'expandable'
-        ? `<details ${f.expanded ? 'open' : ''} style="border:1px solid #8884;border-radius:8px;padding:6px 10px;margin:10px 0"><summary><b>${this.computeLabel(f)}</b></summary>${f.schema.map(g => fld(g, (this._d[f.name] || {})[g.name], f.name + '.' + g.name)).join('')}</details>`
+      const css = `<style>ha-form{display:block;font-size:14px}ha-form .fd,ha-form .tg{display:block;margin:0 0 18px}ha-form small{display:block;color:var(--secondary-text-color,#727272);font-size:12px;line-height:1.4;padding:4px 14px 0}ha-form small.e{color:#db4437}
+        ha-form .bx{display:block;position:relative;background:color-mix(in srgb,currentColor 5%,transparent);border-bottom:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:6px 6px 0 0;padding:7px 14px 8px}ha-form .bad .bx{border-color:#db4437}
+        ha-form .bx b{display:block;font-weight:400;font-size:12px;color:var(--secondary-text-color,#727272)}ha-form .bx i{position:absolute;right:14px;bottom:10px;font-style:normal;color:var(--secondary-text-color,#727272)}
+        ha-form .bx input,ha-form .bx select{all:unset;box-sizing:border-box;display:block;width:100%;font-size:16px;line-height:24px}ha-form .bx select{background:linear-gradient(45deg,transparent 50%,currentColor 50%) right 5px center/5px 5px no-repeat,linear-gradient(-45deg,transparent 50%,currentColor 50%) right 0 center/5px 5px no-repeat}
+        ha-form .tg{display:flex;align-items:center;gap:16px;padding:4px 14px}ha-form .tg span{flex:1}ha-form .tg b{font-weight:400;font-size:16px}ha-form .tg small{padding:2px 0 0}
+        ha-form .tg input{appearance:none;flex:none;margin:0;width:44px;height:26px;border-radius:13px;background:radial-gradient(circle at 13px 50%,#fff 9px,transparent 10px) color-mix(in srgb,currentColor 30%,transparent)}ha-form .tg input:checked{background:radial-gradient(circle at 31px 50%,#fff 9px,transparent 10px) var(--primary-color,#03a9f4)}
+        ha-form .chips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0}ha-form .chips span{border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;padding:3px 10px;font-size:13px}ha-form .chips .on{background:color-mix(in srgb,var(--primary-color,#03a9f4) 18%,transparent);border-color:transparent}
+        ha-form details{border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;margin:0 0 14px}ha-form summary{list-style:none;cursor:pointer;padding:13px 16px;font-size:16px}ha-form summary::after{content:'';float:right;margin-top:4px;width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}ha-form details>div{padding:6px 16px 4px}</style>`;
+      const open = new Set([...this.querySelectorAll('details[open]')].map(x => x.dataset.s)), first = !this._was; this._was = true;
+      this.innerHTML = css + (this._e && this._e.base ? `<small class="e">${this.computeError(this._e.base)}</small>` : '') + this._s.map(f => f.type === 'expandable'
+        ? `<details data-s="${f.name}" ${(first ? f.expanded : open.has(f.name)) ? 'open' : ''}><summary>${this.computeLabel(f)}</summary><div>${f.schema.map(g => fld(g, (this._d[f.name] || {})[g.name], f.name + '.' + g.name)).join('')}</div></details>`
         : fld(f, this._d[f.name], f.name)).join('');
       this.querySelectorAll('[data-f]').forEach(l => (l.name = l.dataset.f));
       this.querySelectorAll('[data-p]').forEach(i => i.addEventListener('change', () => {
@@ -484,8 +510,9 @@ s.onload = () => {
     hass.states['weather.home'] = { entity_id: 'weather.home', state: wxm[1], attributes: { temperature: q.includes('cold') ? 4 : 15, temperature_unit: '°C' } };
     hass.states['sun.sun'] = { entity_id: 'sun.sun', state: q.includes('night') ? 'below_horizon' : 'above_horizon', attributes: {} };
   }
-  if (q.includes('semi')) plan.house_style = 'semi_detached';
-  if (q.includes('terraced')) plan.house_style = 'terraced';
+  { const hs = q.match(/house=(\w+)/); if (hs) plan.house_style = hs[1]; }
+  if (/[?&]semi/.test(q)) plan.house_style = 'semi_detached';
+  if (/[?&]terraced/.test(q)) plan.house_style = 'terraced';
   if (q.includes('front')) plan.house_style = 'semi_detached_front';
   if (q.includes('covers')) { // roller shutters: downstairs half closed, upstairs left closed, middle open, right closing
     plan.covers = { down: 'cover.living', up1: 'cover.bed1', up2: 'cover.bed2', up3: 'cover.bed3' };

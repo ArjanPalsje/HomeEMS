@@ -33,6 +33,28 @@ Everything is set up from the UI. Nothing is tied to one brand or one country: a
 </tr>
 </table>
 
+### Choose the picture of your house
+
+The live picture on the *Now* tab and on the flow card comes in thirteen kinds: the detached, semi-detached (two views) and terraced house shown above, and these. You choose one under *Settings → Display*; a card can have its own.
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/images/house-modern.png" alt="Modern villa"><br><sub>Modern villa (<code>modern</code>)</sub></td>
+<td width="33%" align="center"><img src="docs/images/house-barn.png" alt="Barn house"><br><sub>Barn house (<code>barn</code>)</sub></td>
+<td width="33%" align="center"><img src="docs/images/house-brick.png" alt="Brick house, with more detail"><br><sub>Brick house, with more detail (<code>brick</code>)</sub></td>
+</tr>
+<tr>
+<td width="33%" align="center"><img src="docs/images/house-small.png" alt="Small cottage"><br><sub>Small cottage (<code>small</code>)</sub></td>
+<td width="33%" align="center"><img src="docs/images/house-semi_brick.png" alt="Semi-detached, brick"><br><sub>Semi-detached, brick (<code>semi_brick</code>)</sub></td>
+<td width="33%" align="center"><img src="docs/images/house-semi_modern.png" alt="Semi-detached, modern"><br><sub>Semi-detached, modern (<code>semi_modern</code>)</sub></td>
+</tr>
+<tr>
+<td width="33%" align="center"><img src="docs/images/house-terraced_brick.png" alt="Terraced, brick"><br><sub>Terraced, brick (<code>terraced_brick</code>)</sub></td>
+<td width="33%" align="center"><img src="docs/images/house-terraced_modern.png" alt="Terraced, modern"><br><sub>Terraced, modern (<code>terraced_modern</code>)</sub></td>
+<td width="33%" align="center"><img src="docs/images/house-apartment.png" alt="Apartment"><br><sub>Apartment (<code>apartment</code>)</sub></td>
+</tr>
+</table>
+
 ---
 
 ## Contents
@@ -244,12 +266,11 @@ type: custom:homeems-flow-card           # right now as a picture: a house at du
 status: false                            #   optional: only the picture
 weather: weather.home                    #   optional: the weather in the sky (sun, moon and stars, clouds, rain, snow, fog,
                                          #   lightning); default: the weather entity under Configure → Display
-house: semi_detached                     #   optional: detached (default), semi_detached (a pair under one roof, yours on the
-                                         #   right with an open carport; the meter cupboard on the front wall, the charger
-                                         #   right of the big window with the car beside it, the battery in the carport,
-                                         #   the grid from the street) or terraced (yours in
-                                         #   the middle of a row; the battery and charger by the front door, the car on the
-                                         #   paved front garden); default: the house under Configure → Display
+house: semi_detached                     #   optional, default: the house under Settings → Display. detached, semi_detached (seen from
+                                         #   the street), semi_detached_front, semi_brick, semi_modern, terraced, terraced_brick,
+                                         #   terraced_modern, modern, barn, brick, small or apartment
+scroll_still: true                       #   optional, for every card: no new values and no movement while the page scrolls;
+                                         #   only useful when a page scrolls unevenly (default: false)
 ```
 ```yaml
 type: custom:homeems-stats-card          # one tile per part (solar, battery, house, grid, charger): power now and today's energy;
@@ -299,13 +320,44 @@ Copy `custom_components/homeems` to `<config>/custom_components/homeems` and res
 
 ## Setup
 
-Go to *Settings → Devices & services → Add integration → HomeEMS*.
+Go to *Settings → Devices & services → Add integration → HomeEMS* and enter your grid connection and price. After that, everything is set up on the **Settings** page of the HomeEMS dashboard. No YAML is needed.
 
-1. **Grid connection**: the number of phases, the main fuse, a safety margin, and the grid power sensor (positive = import).
-2. **Electricity price**: current price, price blocks (today and optionally tomorrow), one fixed price or a day/night tariff; then the export compensation, net metering and its end date. The wizard checks that the sensor delivers prices. If not, it shows which attributes contain lists.
-3. **Consumption and solar forecast**: how house use is determined, and the solar forecast sources.
+### Step by step
 
-Then add devices on the integration page, or from the **Settings** page of the dashboard, with **Add home battery**, **Add EV charger** and **Add appliance**. Pick a known device to have the entities filled in, or choose *Other / manual*. An appliance can be:
+When nothing is set up yet, the step-by-step setup opens by itself. You can also start it from *Settings*, stop at any moment and go on later. Each step says what it is for, and a step that does not apply to you can be skipped.
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>1. Your grid connection.</b> The phases, the main fuse and the sensor of your smart meter.<br><img src="docs/images/setup-grid.png" alt="Step 1: the grid connection"></td>
+<td width="50%" valign="top"><b>2. Your energy contract.</b> Price blocks, a day/night tariff, one fixed price, or the current price only.<br><img src="docs/images/setup-tariff.png" alt="Step 3: the energy contract"></td>
+</tr>
+<tr>
+<td valign="top"><b>3. What do you have?</b> Solar panels, a battery, a charger, a car, other devices: one question each.<br><img src="docs/images/setup-question.png" alt="A question: do you have a home battery?"></td>
+<td valign="top"><b>4. The device itself.</b> After <i>Yes, add</i> you choose its entities. Known brands are filled in for you.<br><img src="docs/images/setup-battery.png" alt="The form of the home battery"></td>
+</tr>
+<tr>
+<td valign="top"><b>5. Who gets the sun first?</b> Drag the devices into your order.<br><img src="docs/images/setup-order.png" alt="Dragging the devices into the solar surplus order"></td>
+<td valign="top"><b>6. Smart functions.</b> Turn on what you like; each works on its own.<br><img src="docs/images/setup-smart.png" alt="Switches for the smart functions"></td>
+</tr>
+<tr>
+<td valign="top"><b>7. Check.</b> At the end you see what HomeEMS measures now, so a wrong sensor stands out.<br><img src="docs/images/setup-done.png" alt="The end: the live values and all steps"></td>
+<td valign="top" align="center"><b>On your phone too.</b><br><img src="docs/images/setup-phone.png" alt="The step-by-step setup on a phone" width="260"></td>
+</tr>
+</table>
+
+### Change it later
+
+Everything you set stays available on the **Settings** page, with a search box and with explanations. Fields appear only when they apply: *How much room* (very little, little or normal), for example, shows only while *Keep room for unexpected sun* is on.
+
+<img src="docs/images/settings.png" alt="The Settings page: search, smart functions and everything by subject">
+
+<img src="docs/images/settings-battery.png" alt="Charge limits of the home battery, with the choice how much room is kept for unexpected sun">
+
+The same forms are also in Home Assistant itself, under **Configure** (grid & meters, tariff, forecasts, control tuning) and under **Reconfigure** on each device.
+
+### Which devices
+
+Add devices with **Add home battery**, **Add EV charger** and **Add appliance**. Pick a known device to have the entities filled in, or choose *Other / manual*. An appliance can be:
 
 | Type | Examples | How HomeEMS controls it |
 |---|---|---|
@@ -334,8 +386,6 @@ The forms are split into sections. The advanced settings are folded away and hav
 The newer presets were mapped from each integration's source code and not tested on the devices, so check the suggested entities and the sign settings before saving. These are not covered, because their integrations have no power setting HomeEMS can write: Growatt (only percentage limits and time slots), Huawei (forced charging only through services), Easee (current only through services) and EcoFlow.
 
 </details>
-
-Everything can be changed later on the dashboard's **Settings** page, under **Configure** (grid & meters, tariff, forecasts, control tuning), or under **Reconfigure** on each device.
 
 ### Shadow mode (start here)
 

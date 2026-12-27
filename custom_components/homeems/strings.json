@@ -615,6 +615,7 @@
                 "max_soc_entity": "Highest state of charge from the battery",
                 "allow_grid_charge": "Charge from the grid when cheap",
                 "keep_sun_room": "Keep room for unexpected sun",
+                "sun_room_level": "How much room",
                 "battery_charges_car": "Charge car using battery",
                 "care_mode": "Battery Care Mode",
                 "care_min_soc": "Battery Care Mode: lower limit",
@@ -626,6 +627,7 @@
                 "max_soc": "HomeEMS never charges above this.",
                 "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above.",
                 "keep_sun_room": "When charging from the grid, HomeEMS then does not reckon with one solar forecast, but with several ways the day can go: what each forecast source says and how far off the forecast was on past days. It keeps as much of the battery free as pays off with the prices of that day: more when power by day is nearly as cheap as at night, less when it is much dearer. When the sun stays away, it charges the rest later at the cheapest moment. Works best with several solar forecasts and a sensor for the solar power.",
+                "sun_room_level": "How strongly HomeEMS reckons with more (or less) sun than forecast. Normal weighs all the ways the day can go; with little and very little the plain forecast counts for more, so the battery is usually charged fuller from the grid. How much stays free still depends on the prices and the sun expected.",
                 "care_mode": "Keep the battery between the two limits below whenever that costs nothing: kind to its lifetime. Going further is still allowed when it saves money. On a day whose sun can clearly fill the battery, it may go down to the lowest state of charge in the night before and be filled to the top by that sun.",
                 "care_min_soc": "Preferred lowest state of charge, e.g. 20 %.",
                 "care_max_soc": "Preferred highest state of charge, e.g. 80 %.",
@@ -1791,7 +1793,16 @@
         "detached": "Detached house with garage",
         "semi_detached": "Semi-detached house with garage",
         "semi_detached_front": "Semi-detached house with garage (front view)",
-        "terraced": "Terraced house (mid-terrace)"
+        "terraced": "Terraced house (mid-terrace)",
+        "modern": "Modern villa",
+        "barn": "Barn house",
+        "brick": "Brick house, with more detail",
+        "apartment": "Apartment",
+        "small": "Small cottage",
+        "semi_brick": "Semi-detached, brick",
+        "semi_modern": "Semi-detached, modern",
+        "terraced_brick": "Terraced, brick",
+        "terraced_modern": "Terraced, modern"
       }
     },
     "display_meter": {
@@ -1945,6 +1956,13 @@
         "off": "Off",
         "home": "For the house",
         "grid": "For the house, and sell to the grid"
+      }
+    },
+    "sun_room_level": {
+      "options": {
+        "very_little": "Very little",
+        "little": "Little",
+        "normal": "Normal"
       }
     },
     "reserve_mode": {

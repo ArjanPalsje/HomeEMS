@@ -250,7 +250,7 @@ const RULES = {
     const mode = () => !!v.mode_entity, fast = () => !!v.battery_fast_power_entity;
     const two = some(v.charge_power_entity, v.discharge_power_entity), priced = Number(v.battery_price) > 0;
     const refill = v.allow_grid_charge !== false;
-    return { keep_sun_room: () => refill, care_min_soc: care, care_max_soc: care, grid_guard_a: () => !!v.grid_guard,
+    return { keep_sun_room: () => refill, sun_room_level: () => refill && !!v.keep_sun_room, care_min_soc: care, care_max_soc: care, grid_guard_a: () => !!v.grid_guard,
       guard_refill: () => !!v.grid_guard && refill, guard_refill_low: () => !!v.grid_guard && refill && !!v.guard_refill,
       guard_refill_to: () => !!v.grid_guard && refill && !!v.guard_refill,
       trade_min_margin: trade, trade_reserve_soc: trade, trade_max_export_w: trade,

@@ -858,7 +858,16 @@
       "detached",
       "semi_detached",
       "semi_detached_front",
-      "terraced"
+      "terraced",
+      "modern",
+      "barn",
+      "brick",
+      "apartment",
+      "small",
+      "semi_brick",
+      "semi_modern",
+      "terraced_brick",
+      "terraced_modern"
      ],
      "translation_key": "house_style",
      "multiple": false,
@@ -2498,6 +2507,25 @@
      "name": "keep_sun_room",
      "required": true,
      "default": false
+    },
+    {
+     "selector": {
+      "select": {
+       "options": [
+        "very_little",
+        "little",
+        "normal"
+       ],
+       "translation_key": "sun_room_level",
+       "multiple": false,
+       "custom_value": false,
+       "mode": "dropdown",
+       "sort": false
+      }
+     },
+     "name": "sun_room_level",
+     "required": true,
+     "default": "normal"
     },
     {
      "selector": {

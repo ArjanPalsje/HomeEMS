@@ -67,6 +67,14 @@ async def test_the_ways_of_the_sun_only_when_asked(hass: HomeAssistant, freezer)
     ways = rt._sun_ways(solar, now)(slots)
     assert len(ways) == 2 + 4 + 5  # both sources, the past days, and the usual spread while there are few of those
     assert min(c[0] for _p, c in ways) < 2000 < max(c[0] for _p, c in ways)
+    # the level chosen reaches the plan
+    asked = []
+    real = rt.extras.make_plan
+    rt.extras.make_plan = lambda args, *a: (asked.append(args[-1]), real(args, *a))[1]
+    for level in (None, "little"):
+        rt.battery.conf["sun_room_level"] = level
+        await rt.async_plan()
+    assert [c.sun_room_level for c in asked][-2:] == ["normal", "little"]
     rt.battery.conf["allow_grid_charge"] = False
     assert rt._sun_ways(solar, now) is None  # nothing is bought at night: nothing to keep room from
     rt.battery.conf["allow_grid_charge"] = True

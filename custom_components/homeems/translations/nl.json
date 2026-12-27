@@ -615,6 +615,7 @@
                 "max_soc_entity": "Hoogste laadtoestand uit de accu",
                 "allow_grid_charge": "Laden van het net als het goedkoop is",
                 "keep_sun_room": "Ruimte houden voor onverwachte zon",
+                "sun_room_level": "Hoeveel ruimte",
                 "battery_charges_car": "Auto laden met accu",
                 "care_mode": "Battery Care Mode",
                 "care_min_soc": "Battery Care Mode: ondergrens",
@@ -626,6 +627,7 @@
                 "max_soc": "HomeEMS laadt de accu nooit verder dan dit.",
                 "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
                 "keep_sun_room": "Bij het laden van het net rekent HomeEMS dan niet met één zonvoorspelling, maar met meerdere manieren waarop de dag kan lopen: wat elke voorspelling zegt en hoe ver de voorspelling er op eerdere dagen naast zat. Hij houdt zoveel van de accu vrij als met de prijzen van die dag loont: meer als stroom overdag bijna net zo goedkoop is als 's nachts, minder als die veel duurder is. Blijft de zon weg, dan laadt hij de rest later bij op het goedkoopste moment. Werkt het best met meerdere zonvoorspellingen en een sensor voor het zonvermogen.",
+                "sun_room_level": "Hoe sterk HomeEMS rekening houdt met meer (of minder) zon dan voorspeld. Normaal weegt alle manieren mee waarop de dag kan lopen; bij weinig en heel weinig telt de gewone voorspelling zwaarder, waardoor de accu meestal voller wordt geladen van het net. Hoeveel er vrij blijft, hangt ook dan af van de prijzen en de verwachte zon.",
                 "care_mode": "Houd de accu tussen de twee grenzen hieronder zolang dat niets kost: goed voor zijn levensduur. Verder laden of ontladen mag nog steeds als dat geld oplevert. Op een dag waarop de zon de accu duidelijk helemaal vol kan laden, mag hij de nacht ervoor tot de laagste laadtoestand ontladen en op die zon tot 100 % laden.",
                 "care_min_soc": "Liefst niet lager dan deze laadtoestand, bijv. 20 %.",
                 "care_max_soc": "Liefst niet hoger dan deze laadtoestand, bijv. 80 %.",
@@ -1791,7 +1793,16 @@
         "detached": "Vrijstaand huis met garage",
         "semi_detached": "Twee-onder-een-kap met garage",
         "semi_detached_front": "Twee-onder-een-kap met garage (vooraanzicht)",
-        "terraced": "Rijtjeshuis (tussenwoning)"
+        "terraced": "Rijtjeshuis (tussenwoning)",
+        "modern": "Moderne villa",
+        "barn": "Schuurwoning",
+        "brick": "Bakstenen huis, met meer detail",
+        "apartment": "Appartement",
+        "small": "Klein huis",
+        "semi_brick": "Twee-onder-een-kap, baksteen",
+        "semi_modern": "Twee-onder-een-kap, modern",
+        "terraced_brick": "Rijtjeshuis, baksteen",
+        "terraced_modern": "Rijtjeshuis, modern"
       }
     },
     "display_meter": {
@@ -1945,6 +1956,13 @@
         "off": "Uit",
         "home": "Voor het huis",
         "grid": "Voor het huis, en verkopen aan het net"
+      }
+    },
+    "sun_room_level": {
+      "options": {
+        "very_little": "Heel weinig",
+        "little": "Weinig",
+        "normal": "Normaal"
       }
     },
     "reserve_mode": {

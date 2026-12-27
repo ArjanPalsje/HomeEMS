@@ -101,6 +101,9 @@ test('home battery', () => {
   has(fields('battery', { control_type: 'number_direction', allow_export: true, care_mode: true, grid_guard: true, battery_price: 3000, battery_cycles: 6000, battery_power_entity: 'sensor.b', mode_entity: 'select.m', mode_option: 'api' }),
     [...DIR, ...TRADE, 'care_min_soc', 'grid_guard_a', 'stop_option', 'mode_restore_s', 'stall_kick_option', 'battery_cycles', 'battery_power_invert', 'energy_source'], ['setpoint_invert', 'wear_cost', 'charge_power_entity', 'discharge_power_entity']);
   has(fields('battery', { battery_power_entity: 'sensor.b', charge_power_entity: 'sensor.c' }), ['charge_power_entity', 'discharge_power_entity'], ['guard_refill']);
+  has(fields('battery', { keep_sun_room: false }), ['keep_sun_room'], ['sun_room_level']);
+  has(fields('battery', { keep_sun_room: true }), ['keep_sun_room', 'sun_room_level'], []);
+  has(fields('battery', { keep_sun_room: true, allow_grid_charge: false }), [], ['keep_sun_room', 'sun_room_level']);
   has(fields('battery', { grid_guard: true }), ['guard_refill'], ['guard_refill_low', 'guard_refill_to']);
   has(fields('battery', { grid_guard: true, guard_refill: true }), ['guard_refill_low', 'guard_refill_to'], []);
   has(fields('battery', { grid_guard: true, guard_refill: true, allow_grid_charge: false }), ['grid_guard_a'], ['guard_refill', 'guard_refill_low']); // set: it stands in when the other is out

@@ -17,7 +17,7 @@ from ..adapters.sources import build_solar, build_tariff, hourly_means, price_ho
 from ..const import (
     KIND_COOLING, CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, DEPARTURE_DATE,
     DEPARTURE_DAY_LATER, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN, CONF_SOLAR_VALUE, SOLAR_SELF,
-    CONF_TRADE_MAX_EXPORT_W, CONF_ALLOW_GRID_CHARGE, CONF_KEEP_SUN_ROOM, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
+    CONF_TRADE_MAX_EXPORT_W, CONF_ALLOW_GRID_CHARGE, CONF_KEEP_SUN_ROOM, CONF_SUN_ROOM_LEVEL, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
     CONF_ECONOMIC_GATE, CONF_EV_EFFICIENCY, CONF_EV_SOLAR_PRIORITY, CONF_PV_LIMIT_ENTITY, CONF_NEGATIVE_LOADS,
     CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_HORIZON_H, CONF_PRICE_ENTITY, CONF_PRICE_PREDICT_H, TARIFF_CURRENT,
     CONF_PROTECTED, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_TERMINAL_FACTOR, DOMAIN, CONF_CHEAP_PCT,
@@ -669,6 +669,7 @@ class PlanningPart:
                 solar_free=(self.profiles.solar_value or self.conf.get(CONF_SOLAR_VALUE)) == SOLAR_SELF,
                 ahead_s=_f(self.conf, CONF_PRICE_PREDICT_H) * 3600 if getattr(self.tariff, "forecast_from", None) else 0.0,
                 sun_ways=self._sun_ways(solar, now),
+                sun_room_level=str((self.battery.conf if self.battery else {}).get(CONF_SUN_ROOM_LEVEL) or "normal"),
             )
             spec = self._battery_spec()
             # how much reserve to plan with: from the prices ahead (only matters with a battery)

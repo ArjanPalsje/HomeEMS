@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -210,7 +210,8 @@ HOUSE_DETACHED = "detached"
 HOUSE_SEMI = "semi_detached"
 HOUSE_TERRACED = "terraced"
 HOUSE_SEMI_FRONT = "semi_detached_front"
-HOUSE_STYLES = [HOUSE_DETACHED, HOUSE_SEMI, HOUSE_SEMI_FRONT, HOUSE_TERRACED]
+HOUSE_STYLES = [HOUSE_DETACHED, HOUSE_SEMI, HOUSE_SEMI_FRONT, HOUSE_TERRACED, "modern", "barn", "brick", "apartment",
+                "small", "semi_brick", "semi_modern", "terraced_brick", "terraced_modern"]
 
 # ---------------------------------------------------------------- control
 CONF_CONTROL_INTERVAL_S = "control_interval_s"
@@ -344,6 +345,7 @@ CONF_BATTERY_PRICE = "battery_price"  # what the battery cost: with its cycles, 
 CONF_BATTERY_CYCLES = "battery_cycles"
 CONF_ALLOW_GRID_CHARGE = "allow_grid_charge"
 CONF_KEEP_SUN_ROOM = "keep_sun_room"  # the plan reckons with more (or less) sun than forecast when it charges from the grid
+CONF_SUN_ROOM_LEVEL = "sun_room_level"  # how much room: very_little, little, normal
 CONF_ALLOW_EXPORT = "allow_export"
 CONF_TRADE_MIN_MARGIN = "trade_min_margin"
 CONF_TRADE_RESERVE_SOC = "trade_reserve_soc"
@@ -711,6 +713,7 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_CYCLES: 6000,
     CONF_ALLOW_GRID_CHARGE: True,
     CONF_KEEP_SUN_ROOM: False,
+    CONF_SUN_ROOM_LEVEL: "normal",
     CONF_GRID_GUARD: False,
     CONF_GUARD_REFILL: False,
     CONF_GUARD_REFILL_LOW: 5.0,

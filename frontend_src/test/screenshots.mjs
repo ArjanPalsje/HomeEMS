@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, '..', '..', 'docs', 'images');
 const BASE = process.env.HARNESS || 'http://127.0.0.1:8765/HomeEMS/frontend_src/test/plan-harness.html';
-const PORT = 9333;
+const PORT = Number(process.env.PORT) || 9333; // another one for each run at the same time
 const BROWSERS = [
   process.env.CHROME,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -33,7 +33,27 @@ window.__tag = (t, i = 0) => { const all = []; const walk = r => { for (const e 
 const PANEL = sel => `(async () => { const p = document.querySelector('homeems-panel');
   const b = [...p.shadowRoot.querySelectorAll('button')].find(b => b.dataset && (b.dataset.tab === '${sel}'));
   if (b) b.click(); else location.hash = '${sel}'; await new Promise(r => setTimeout(r, 1500)); })()`;
+// the step-by-step setup at one of its steps, ``more`` afterwards (in there: s = the settings, r = its shadow root)
+const GUIDE = (step, more = '', done = {}) => PANEL('settings') + `.then(async () => { const s = __tag('homeems-settings'), r = s.shadowRoot, wait = ms => new Promise(x => setTimeout(x, ms));
+  for (let i = 0; i < 30 && s._busy; i++) await wait(100);
+  s._guide = { at: 'welcome', done: ${JSON.stringify(done)} }; s._gTo('${step}', true); await wait(900); ${more} await wait(500); })`;
+const READY = Object.fromEntries(['grid', 'meters', 'tariff', 'solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'forecast', 'planning', 'order', 'gorder', 'smart', 'notify', 'display'].map(k => [k, 'ok']));
+const UNTIL = n => Object.fromEntries(Object.entries(READY).slice(0, n)), WIDE = { w: 1000, page: true, dsf: 1.5 };
+const HOUSES = ['modern', 'barn', 'brick', 'apartment', 'small', 'semi_brick', 'semi_modern', 'terraced_brick', 'terraced_modern'];
 const SHOTS = [
+  { name: 'setup-grid', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('grid'), maxH: 900 },
+  { name: 'setup-tariff', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('tariff', '', UNTIL(2)), maxH: 620 },
+  { name: 'setup-question', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('battery', '', UNTIL(4)), maxH: 560 },
+  { name: 'setup-battery', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('battery', `r.querySelector('[data-gopen="new:battery"]').click(); await wait(1200);`, UNTIL(4)), maxH: 900 },
+  { name: 'setup-order', q: '?panel&set&guide', ...WIDE, before: GUIDE('order', '', UNTIL(10)), maxH: 760 },
+  { name: 'setup-smart', q: '?panel&set&guide', ...WIDE, before: GUIDE('smart', '', UNTIL(12)), maxH: 900 },
+  { name: 'setup-done', q: '?panel&set&guide', ...WIDE, before: GUIDE('done', '', READY), maxH: 900 },
+  { name: 'setup-phone', q: '?panel&set&guide&empty', w: 390, h: 800, dsf: 2, page: true, before: GUIDE('ev_charger', '', UNTIL(5)), maxH: 800 },
+  { name: 'settings-battery', q: '?panel&set&guide', w: 1100, h: 2600, before: PANEL('settings') + `.then(async () => { const s = __tag('homeems-settings');
+      s.shadowRoot.querySelector('[data-sel^="s:b1"]').click(); await new Promise(r => setTimeout(r, 1200));
+      s.shadowRoot.querySelector('ha-form details[data-s="limits"]').open = true; await new Promise(r => setTimeout(r, 300)); })`,
+    el: `__tag('homeems-settings').shadowRoot.querySelector('ha-form details[data-s="limits"]')`, pad: 0 },
+  ...HOUSES.map(h => ({ name: 'house-' + h, q: `?cards&house=${h}&wx=${h === 'barn' ? 'clear-night&night&charging' : 'sunny'}`, w: 1300, dark: h === 'barn', el: `__tag('homeems-flow-card').shadowRoot.querySelector('.scene')`, pad: 0 })),
   { name: 'overview', q: '?panel', w: 1440, before: PANEL('overview'), page: true, maxH: 1480 },
   { name: 'overview-dark', q: '?panel', w: 1440, dark: true, before: PANEL('overview'), page: true, maxH: 1100 },
   { name: 'planning', q: '?panel', w: 1440, before: PANEL('planning'), page: true, maxH: 1400 },
@@ -43,8 +63,8 @@ const SHOTS = [
   { name: 'history', q: '?panel', w: 1440, before: PANEL('history'), page: true },
   { name: 'insight', q: '?panel', w: 1440, before: PANEL('advanced'), page: true, maxH: 1400 },
   { name: 'notifications', q: '?panel&notices', w: 1440, before: PANEL('notices'), page: true, maxH: 560 },
-  { name: 'settings', q: '?panel&set', w: 1440, before: PANEL('settings'), page: true, maxH: 1000 },
-  { name: 'settings-order', q: '?panel&set', w: 1440, before: PANEL('settings') + `.then(async () => { const s = __tag('homeems-settings');
+  { name: 'settings', q: '?panel&set&guide', w: 1440, before: PANEL('settings'), page: true, maxH: 1000 },
+  { name: 'settings-order', q: '?panel&set&guide', w: 1440, before: PANEL('settings') + `.then(async () => { const s = __tag('homeems-settings');
       s.shadowRoot.querySelector('[data-sel="order"]').click(); await new Promise(r => setTimeout(r, 900)); })`, page: true, maxH: 900 },
   { name: 'calendar', q: '?panel&cal', w: 1440, before: PANEL('charging') + `.then(async () => { const c = __tag('homeems-calendar-card');
       if (c && !c.open) c._toggle(); await new Promise(r => setTimeout(r, 1200)); c.scrollIntoView(); })`, el: `__tag('homeems-calendar-card')` },
@@ -96,7 +116,7 @@ async function main() {
     await c.send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/Amsterdam' });
     for (const s of SHOTS) {
       if (only.length && !only.includes(s.name)) continue;
-      const dsf = s.page ? 1 : 2;
+      const dsf = s.dsf || (s.page ? 1 : 2);
       await c.send('Emulation.setDeviceMetricsOverride', { width: s.w, height: s.h || 1000, deviceScaleFactor: dsf, mobile: false });
       await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: s.dark ? 'dark' : 'light' }] });
       await c.send('Page.navigate', { url: BASE + s.q + (s.q ? '&' : '?') + 'shot=' + Date.now() });

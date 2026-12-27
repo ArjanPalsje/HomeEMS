@@ -17,7 +17,7 @@ def notable_device(now: dict[str, float], before: dict[str, float], days: float,
     """The device whose use changed most against the week before (kWh per day, brought back to a week)."""
     if days < MIN_DAYS or days_before < MIN_DAYS:
         return None
-    best = None
+    best: dict[str, Any] | None = None
     for sid in now.keys() | before.keys():
         a, b = now.get(sid, 0.0) / days * 7, before.get(sid, 0.0) / days_before * 7
         diff = a - b

@@ -2,7 +2,7 @@
 
 What goes out is decided by an allowlist, not by hoping a list of secrets is complete:
 
-* settings keep a value only when it is a number, a yes/no, an entity id, a short code (a mode, a preset) or a
+* settings keep a value only when it is a number, a yes/no, an entity id (not of a person or a tracker), a short code (a mode, a preset) or a
   time of day, and its key is not one that holds personal data (calendar addresses and filters, tags, people,
   addresses, notification targets, names); everything else is replaced by ``REDACTED``, also in nested sections;
 * of the stored state only the technical parts are kept (what was learned, the checks, the battery's tests), and
@@ -36,6 +36,7 @@ def _private(key: str) -> bool:
 
 
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+_PEOPLE = ("person.", "device_tracker.")  # an entity id that names somebody
 _CODE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _CLOCK = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
 
@@ -49,6 +50,8 @@ def _safe_value(value: Any) -> Any:
         return value
     if isinstance(value, str):
         v = value.strip()
+        if v.startswith(_PEOPLE):
+            return REDACTED
         if _ENTITY_ID.match(v) or _CODE.match(v) or _CLOCK.match(v):
             return value
         return REDACTED

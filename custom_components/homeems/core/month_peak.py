@@ -49,7 +49,7 @@ class MonthPeak:
         return out
 
     def _finish(self) -> dict | None:
-        if self._s < MIN_MEASURED_S:
+        if self._s < MIN_MEASURED_S or self._q is None:
             return None
         w = self._ws / self._s
         old = self.peak_w(self.month)

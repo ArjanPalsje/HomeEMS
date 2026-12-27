@@ -101,7 +101,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         battery = {
             "id": b.subentry_id, "name": b.name, "mode": b.mode, "trading": b.trading, "trade_margin": b.trade_margin, "trade_reserve": b.trade_reserve, "soc": _r(r.soc, 1),
             "capacity_kwh": _r(r.capacity_kwh, 2), "min_soc": r.min_soc, "max_soc": r.max_soc,
-            "power_w": _r(r.power_w), "setpoint_w": _r(b.setpoint_w),
+            "max_charge_w": _r(r.max_charge_w), "power_w": _r(r.power_w), "setpoint_w": _r(b.setpoint_w),
             "reason": b.decision.reason if b.decision else None,
             # the grid connection: charging held below what it wants, or extra discharge to protect it (what it
             # really gives: charging that stopped is no discharge; and the time until that is given back, at the rate it goes back now)
@@ -181,6 +181,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "starting": rt.charger_starting(ch), "starting_since": _ms(ch.start_sent_t), "start_lag_s": _r(ch.start_lag_s, 0),
             "power_w": _r(ch.adapter.power_w()), "needed_kwh": _r(ch.energy_needed_kwh(), 2),
             "planned_kwh": _r(ch.planned_kwh, 2), "shortfall_kwh": _r(ch.shortfall_kwh, 2),
+            "planned_cost": _r(ch.planned_cost, 3),
             "next_start": _ms(ch.next_start),
             "max_current_a": _r(ch.controller.limits.max_current_a, 1), "min_current_a": _r(ch.controller.limits.min_current_a, 1),
             "max_current_conf": _r(float(ch.conf.get(CONF_MAX_A) or 0), 1), "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
@@ -291,13 +292,17 @@ def _plan_answer(payload: dict[str, Any], have: str | None) -> dict[str, Any]:
 
 
 def _hide_calendar(payload: dict[str, Any], user: Any) -> dict[str, Any]:
-    """An appointment's title and place only for who may read that calendar in Home Assistant."""
+    """An appointment's title and place only for who may read that calendar in Home Assistant. A calendar feed (an
+    address) has no permissions there: then for administrators only."""
     if user is None or user.is_admin:
         return payload
     hidden = False
     for c in payload["chargers"]:
-        trip, ent = c.get("trip"), (c.get("trips_conf") or {}).get("ev_calendar")
-        if not ent or user.permissions.check_entity(ent, POLICY_READ):
+        trip, conf = c.get("trip"), c.get("trips_conf") or {}
+        ent, feed = conf.get("ev_calendar"), conf.get("ev_calendar_url_host")
+        if not (ent or feed or trip or c.get("trip_skipped")):
+            continue  # no calendar at all
+        if ent and not feed and user.permissions.check_entity(ent, POLICY_READ):
             continue
         hidden = True
         if c.get("trip_skipped"):

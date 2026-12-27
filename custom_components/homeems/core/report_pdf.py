@@ -244,7 +244,7 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
             pdf.line(x, ty + 5, x + width, ty + 5, LINE, 0.3)
         return ty + 22
 
-    col = (W - 30) / 2
+    col_w = (W - 30) / 2
     money = [(t["m_imp"], money_s(data["cost"])), (t["m_exp"], money_s(-data["rev"])),
              (t["m_net"], money_s(data["net_cost"]))]
     if data["avg_imp"] is not None:
@@ -252,14 +252,14 @@ def build_report(data: dict, ctx: ReportContext) -> bytes:
     if data["avg_exp"] is not None:
         money.append((t["m_avg_exp"], f.price(data["avg_exp"])))
     y = need(y, 120)
-    y1 = table(M, y, t["money"], money, col)
+    y1 = table(M, y, t["money"], money, col_w)
     y2 = y
     if ctx.has_battery:
         bat = [(t["b_in"], f.kwh(data["bin"])), (t["b_out"], f.kwh(data["bout"]))]
         if data["bat_rt"] is not None:
             bat.append((t["b_rt"], f.pct(data["bat_rt"])))
         bat.append((t["b_sav"], f.money(data["sav"])))
-        y2 = table(M + col + 30, y, t["battery"], bat, col)
+        y2 = table(M + col_w + 30, y, t["battery"], bat, col_w)
     y = max(y1, y2)
 
     # ---- coverage: only when something was not measured or not priced

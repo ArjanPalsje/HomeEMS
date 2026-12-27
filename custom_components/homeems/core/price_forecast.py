@@ -103,10 +103,9 @@ class PriceForecaster:
         for h, v in self.hours.items():
             wd, hr = local(h)
             w = 0.5 ** (max(0.0, now - h) / 86400 / HALF_LIFE_D)
-            for key, store in (((_daytype(wd), hr), acc), (hr, allday)):
-                a = store.setdefault(key, [0.0, 0.0])
-                a[0] += v * w
-                a[1] += w
+            for s in (acc.setdefault((_daytype(wd), hr), [0.0, 0.0]), allday.setdefault(hr, [0.0, 0.0])):
+                s[0] += v * w
+                s[1] += w
         if not allday:
             return None
         means = {hr: b[0] / b[1] for hr, b in allday.items() if b[1] > 0}
@@ -122,13 +121,13 @@ class PriceForecaster:
         out = {}
         for dt in range(3):
             for hr in range(24):
-                a = acc.get((dt, hr))
+                own = acc.get((dt, hr))
                 mean = means.get(hr)
                 base = None if mean is None else mean + offset.get(dt, 0.0)
-                if a and a[1] > (0.6 if not prior else 0.0):
+                if own and own[1] > (0.6 if not prior else 0.0):
                     # the hour of this kind of day, drawn to all days' hour (with this kind of day's own level) by
                     # how little of it there is: one Saturday night is no pattern, a cheaper weekend is
-                    out[(dt, hr)] = (a[0] + prior * base) / (a[1] + prior) if base is not None else a[0] / a[1]
+                    out[(dt, hr)] = (own[0] + prior * base) / (own[1] + prior) if base is not None else own[0] / own[1]
                 elif base is not None:
                     out[(dt, hr)] = base
         return out
@@ -197,7 +196,7 @@ class PriceForecaster:
                 break
             ahead = max(0.0, (t - level_at) / HOUR)
             v = base + level * 0.5 ** (ahead / LEVEL_FADE_H) + anchor * 0.5 ** (ahead / ANCHOR_FADE_H)
-            if beta and peak > 0 and usual.get(hr, 0.0) >= 0.05:
+            if sun_kwh and beta and peak > 0 and usual.get(hr, 0.0) >= 0.05:
                 s = sun_kwh(t, t + HOUR)
                 if s is not None:
                     v += beta * (s / peak - usual[hr])

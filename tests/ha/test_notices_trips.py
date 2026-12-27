@@ -409,7 +409,7 @@ async def test_just_plugged_in_waits_for_the_tag_before_planning(hass: HomeAssis
     """Seen: plugged in, the tag 10 s later; meanwhile a stale state of charge of the charger's own car gave a plan
     that started charging, and the quarter was held after the car was known. Now: no plan and no charging for the
     charger until the tag tells which car it is (at most CAR_ID_WAIT_S), and no quarter held in the first minutes."""
-    from custom_components.homeems.runtime import CAR_ID_WAIT_S
+    from custom_components.homeems.parts.common import CAR_ID_WAIT_S
 
     car = {"vehicle_tag_entity": "select.goe_trx", "ev_charge_efficiency": 1.0}
     e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[

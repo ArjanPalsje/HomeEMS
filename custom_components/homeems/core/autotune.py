@@ -310,11 +310,11 @@ class LoopTuner:
         onto a fixed grid (its lags are in samples), the guard uses all of them (it works in time).
         """
         changed = False
-        active = in_control and measurement_ok and grid_w is not None
         verdict = None
-        if active:
+        active = in_control and measurement_ok and grid_w is not None
+        if active and grid_w is not None:
             house, bat_known = None, battery_w is not None
-            if bat_known and grid_t is not None and battery_t is not None and abs(grid_t - battery_t) <= ALIGN_TOL_S:
+            if battery_w is not None and grid_t is not None and battery_t is not None and abs(grid_t - battery_t) <= ALIGN_TOL_S:
                 house = grid_w - battery_w
             self._err.append((now, grid_w, setpoint_w, house, bat_known, saturated))
             while self._err and self._err[0][0] < now - GUARD_LONG_S:
@@ -647,7 +647,7 @@ class LossFit:
             j = sum(th[i] * a[i][k] * th[k] for i in range(3) for k in range(3)) - 2 * sum(th[i] * r[i] for i in range(3))
             if j < best_j:
                 best, best_j = th, j
-        return tuple(best) if best else None
+        return (best[0], best[1], best[2]) if best else None
 
     def curve(self, kwh_per_pct: float, charging: bool, points: int = 6,
               clamp: bool = True) -> list[tuple[float, float]] | None:
@@ -660,7 +660,7 @@ class LossFit:
         lo, hi = min(self.powers), max(self.powers)
         if hi - lo < 50:
             lo, hi = lo * 0.9, hi * 1.1
-        out = []
+        out: list[tuple[float, float]] = []
         for k in range(points):
             p = (lo + (hi - lo) * k / (points - 1)) / 1000
             loss = a + b * p + c * p * p

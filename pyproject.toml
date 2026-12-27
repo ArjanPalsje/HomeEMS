@@ -1,6 +1,6 @@
 [project]
 name = "homeems"
-version = "1.5.1"
+version = "1.6.0"
 description = "Home energy management for Home Assistant: battery, EV charging and appliance planning."
 requires-python = ">=3.13"
 
@@ -11,3 +11,12 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 130
+
+[tool.ruff.lint]
+# what is (nearly) always a mistake; not a matter of style
+select = ["E4", "E7", "E9", "F", "B", "PLE", "SIM222"]
+ignore = ["B905", "B007", "B017", "E731", "E741"]
+
+[tool.mypy]
+ignore_missing_imports = true
+follow_imports = "silent"

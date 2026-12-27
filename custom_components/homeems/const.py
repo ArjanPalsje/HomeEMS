@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -389,6 +389,7 @@ CONF_MAX_UP_STEP_A = "max_up_step_a"
 CONF_START_DELAY_S = "start_delay_s"
 CONF_STOP_DELAY_S = "stop_delay_s"
 CONF_CURRENT_WRITE_INTERVAL_S = "current_write_interval_s"
+CONF_STOP_CURRENT_A = "stop_current_a"  # no more than this while Home Assistant is down (0: the current it has)
 CONF_EV_CAPACITY_KWH = "ev_capacity_kwh"
 CONF_EV_SOC_ENTITY = "ev_soc_entity"
 CONF_EV_CAPACITY_ENTITY = "ev_capacity_entity"  # the car's own battery capacity (kWh), e.g. from its integration
@@ -733,6 +734,7 @@ DEFAULTS: dict[str, object] = {
     CONF_START_DELAY_S: 60.0,
     CONF_STOP_DELAY_S: 300.0,
     CONF_CURRENT_WRITE_INTERVAL_S: 5.0,
+    CONF_STOP_CURRENT_A: 0.0,
     CONF_EV_EFFICIENCY: 0.9,
     CONF_DEFAULT_TARGET_SOC: 80.0,
     CONF_DEFAULT_DEPARTURE: "07:00:00",

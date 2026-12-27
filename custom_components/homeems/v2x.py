@@ -24,7 +24,8 @@ from .core.ev import EV_MODE_SMART
 from .core.v2x import V2XSpec, give_now_w
 
 if TYPE_CHECKING:
-    from .runtime import ChargerRuntime, HomeEMSRuntime
+    from .runtime import HomeEMSRuntime
+    from .parts.common import ChargerRuntime
 
 _LOGGER = logging.getLogger(__name__)
 

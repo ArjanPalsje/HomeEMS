@@ -18,13 +18,21 @@ jobs:
       # brings the Home Assistant release it was made for (2026.10.4), pytest and pytest-xdist; the constraints are
       # that release's own: without them newer versions come in than it works with
       - run: >-
-          pip install pytest-homeassistant-custom-component==0.13.375 pyflakes
+          pip install pytest-homeassistant-custom-component==0.13.375 ruff==0.17.8 mypy==2.5.0
           -c https://raw.githubusercontent.com/home-assistant/core/2026.10.4/homeassistant/package_constraints.txt
-      - run: python -m pyflakes custom_components tests
-      - run: python -m pytest -n auto -q tests
+      - run: ruff check custom_components scripts tests
+      # the calculations (core/) know nothing of Home Assistant: their types are checked in full
+      - run: python -m mypy --config-file ../pyproject.toml -p homeems.core
+        working-directory: custom_components
+      - run: python scripts/gen_strings.py --check
+      - run: python -m pytest -n auto -q --cov=custom_components/homeems --cov-report=term:skip-covered --cov-fail-under=90 tests
 
   cards:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # the browser's time zone must not matter: the house's does
+        tz: [Europe/Amsterdam, America/New_York]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,4 +41,4 @@ jobs:
       - run: node --test test/*.test.js
         working-directory: frontend_src
         env:
-          TZ: Europe/Amsterdam
+          TZ: ${{ matrix.tz }}

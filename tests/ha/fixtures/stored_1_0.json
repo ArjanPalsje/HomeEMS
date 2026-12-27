@@ -1,0 +1,306 @@
+{
+ "active": true,
+ "savings_total": 12.34,
+ "history": [],
+ "ledger": {
+  "days": {
+   "2026-12-07": {
+    "t": 2.0,
+    "imp": 0.0003,
+    "cost": 0.0001,
+    "use": 0.0003,
+    "dev": {
+     "sub_washer": 0.0001
+    }
+   }
+  },
+  "solar": false
+ },
+ "pv_peak_w": 0.0,
+ "pv_limited": false,
+ "plans": {
+  "first": {
+   "1796673600": {
+    "h": 400,
+    "ip": 0.35,
+    "g": 0,
+    "b": -440,
+    "soc": 47.7,
+    "a": "discharge",
+    "t": 1796673600
+   },
+   "1796674500": {
+    "h": 400,
+    "ip": 0.35,
+    "g": 7,
+    "b": -433,
+    "soc": 45.4,
+    "a": "discharge",
+    "t": 1796673600
+   },
+   "1796675400": {
+    "h": 400,
+    "ip": 0.35,
+    "g": 0,
+    "b": -440,
+    "soc": 43.1,
+    "a": "discharge",
+    "t": 1796673600
+   }
+  },
+  "last": {
+   "1796673600": {
+    "h": 400,
+    "ip": 0.35,
+    "g": 0,
+    "b": -440,
+    "soc": 47.7,
+    "a": "discharge"
+   },
+   "1796674500": {
+    "h": 400,
+    "ip": 0.35,
+    "g": 7,
+    "b": -433,
+    "soc": 45.4,
+    "a": "discharge"
+   },
+   "1796675400": {
+    "h": 400,
+    "ip": 0.35,
+    "g": 0,
+    "b": -440,
+    "soc": 43.1,
+    "a": "discharge"
+   }
+  }
+ },
+ "tuning": {
+  "enabled": true,
+  "loop": {
+   "fits": 0,
+   "oscillations": 0
+  },
+  "battery_energy": {
+   "charge": null,
+   "discharge": null,
+   "charge_runs": 0,
+   "discharge_runs": 0,
+   "meter_runs": 0,
+   "counter_runs": 0,
+   "reset_at": 0.0,
+   "charge_fit": {
+    "xtx": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "xe": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "xd": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "weight": 0.0,
+    "runs": 0,
+    "powers": []
+   },
+   "discharge_fit": {
+    "xtx": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "xe": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "xd": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "weight": 0.0,
+    "runs": 0,
+    "powers": []
+   }
+  },
+  "battery_roundtrip": {
+   "source": null,
+   "roundtrip": null,
+   "cycles": 0,
+   "last": null
+  },
+  "checks": {
+   "grid": {
+    "sxy": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "sxx": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "steps": 0
+   },
+   "battery_power": {
+    "agree": 0.0,
+    "disagree": 0.0,
+    "kwh": 0.0,
+    "pct": 0.0
+   },
+   "setpoint": {
+    "agree": 0.0,
+    "disagree": 0.0,
+    "delays": []
+   },
+   "chargers": {
+    "sub_charger": {
+     "ok": 0.0,
+     "neg": 0.0,
+     "unit": 0.0,
+     "high": 0.0
+    }
+   }
+  },
+  "chargers": {
+   "sub_charger": {
+    "value": null,
+    "seconds": 0
+   }
+  },
+  "loads": {}
+ },
+ "battery": {
+  "mode": "zero_grid",
+  "trading": false,
+  "test_results": {
+   "curve": {
+    "kind": "curve",
+    "date": "2026-11-01",
+    "points": [
+     [
+      500,
+      0.8
+     ],
+     [
+      2000,
+      0.87
+     ]
+    ],
+    "curves": {},
+    "matrix": []
+   }
+  },
+  "test_pct": 10.0,
+  "curve_pct": 10.0,
+  "test": null,
+  "plug_check": {
+   "secs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "status": "unknown",
+   "entity": null
+  },
+  "health": {
+   "points": []
+  },
+  "eff_mode": "curve",
+  "eff_learning": true,
+  "trade_margin": 0.05,
+  "trade_reserve": 30.0,
+  "trade_conf": [
+   false,
+   0.02,
+   30.0
+  ],
+  "sold": false,
+  "ledger": {
+   "energy_kwh": 0.0,
+   "cost": 0.0
+  }
+ },
+ "chargers": {
+  "sub_charger": {
+   "mode": "smart",
+   "target_soc": 72,
+   "min_soc": 0.0,
+   "energy_target_kwh": 10.0,
+   "departure": "07:00:00",
+   "soc": {
+    "anchor_soc": null,
+    "anchor_t": null,
+    "anchor_meter_kwh": null,
+    "integrated_kwh": 0.0,
+    "last_meter_kwh": 1000.0
+   }
+  }
+ },
+ "appliances": {
+  "sub_dish": {
+   "job": {
+    "job_id": "job1",
+    "earliest_start": 1796670003.0,
+    "finish_by": 1796680803.0,
+    "duration_s": 7200.0,
+    "energy_kwh": 1.2,
+    "status": "running",
+    "planned_start": 1796673003.0,
+    "planned_cost": null,
+    "cost_if_now": null,
+    "command_t": 1796672998.0,
+    "started_t": 1796673003.0,
+    "ended_t": null,
+    "measured_kwh": 0.0,
+    "message": null,
+    "curve_w": []
+   },
+   "learned": [],
+   "auto_schedule": false,
+   "finish_by": null
+  }
+ },
+ "loads": {}
+}

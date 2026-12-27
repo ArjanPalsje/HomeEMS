@@ -60,7 +60,9 @@ class ChargerAdapter:
         self._last_current: float | None = None
         self._last_enabled: bool | None = None
         self._warned_no_pause = False
-        self._last_write_t = 0.0
+        self._last_write_t = -1e9
+        self._calls = 0  # device calls made: tells a real write from "nothing to send"
+        self.deferred = False  # the last asked current was held back by the write interval (nothing refused it)
         self._enabled_sent_t = 0.0  # when the on/off entity was last written (monotonic)
         self._pause_resends = 0  # pauses sent again while it went on charging (logged once)
         self._refused = 0  # sent again while the entity went on showing the other state
@@ -142,6 +144,7 @@ class ChargerAdapter:
         return value / self._scale() if value is not None else None
 
     async def _call(self, domain: str, service: str, data: dict) -> None:
+        self._calls += 1
         await call_service(self.hass, domain, service, data, blocking=True)
 
     def _enabled_now(self) -> bool | None:
@@ -222,11 +225,13 @@ class ChargerAdapter:
         return self._pause_resends >= 2
 
     async def async_apply(self, amps: float, force: bool = False) -> bool:
-        """Set the current; 0 A pauses charging (via the enable entity when present)."""
-        now = time.monotonic()
+        """Set the current; 0 A pauses charging (via the enable entity when present). False: not sent, refused
+        (``last_error``) or held back by the write interval (``deferred``: ask again, it goes out a moment later)."""
+        now, calls = time.monotonic(), self._calls
         interval = float(self.conf.get(CONF_CURRENT_WRITE_INTERVAL_S) or 0)
         decreasing = self._last_current is not None and amps < self._last_current
-        if not force and not decreasing and now - self._last_write_t < interval:
+        self.deferred = not force and not decreasing and now - self._last_write_t < interval
+        if self.deferred:
             return False
         try:
             if amps <= 0:
@@ -255,7 +260,8 @@ class ChargerAdapter:
             _LOGGER.warning("Writing charger current failed: %s", err)
             return False
         self.last_error = None
-        self._last_write_t = now
+        if self._calls != calls:  # only what really went out counts for the interval between writes
+            self._last_write_t = now
         return True
 
     # ------------------------------------------------------------- the car gives power

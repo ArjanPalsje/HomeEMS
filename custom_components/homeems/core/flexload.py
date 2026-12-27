@@ -160,6 +160,7 @@ def _plan_model(slots: Sequence[Slot], spec: FlexSpec) -> FlexPlan:
     """Heating or cooling with a learned model: on in the cheapest hours that keep it comfortable, ahead of the dear
     ones as far as the warmth lasts. Running past the comfort temperature is a boost, waiting below it eco."""
     x = spec.model
+    assert x is not None  # the caller chose this plan because there is a model
     x = replace(x, outdoor=[v if (v := average_over(x.outdoor_blocks, s.start, s.end)) is not None else x.outdoor_now
                             for s in slots])
     prices = [_effective_price(s, spec.power_w) for s in slots]

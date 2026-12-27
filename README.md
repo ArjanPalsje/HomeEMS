@@ -47,7 +47,7 @@ Everything is set up from the UI. Nothing is tied to one brand or one country: a
 | **Forecasts** | House use is learned from the recorder history and **tunes itself**. Every day HomeEMS checks which weighting would have predicted your own recent days best: how many days back, same weekday or workday/weekend, and older days counting less. It also checks whether following the use of the last quarter improves the next hours. Solar forecasts can come from **several sources at once**: integrations that feed the Energy dashboard (Forecast.Solar, Open-Meteo Solar, …) and sensors with forecast attributes (e.g. Solcast). They are combined by mean, median, min, max or first available. |
 | **Solar in the plan** | You choose per solar installation. **Self-consumption** counts your own solar power as free, so the plan uses as much of it at home as it can. With **Cheap**, solar is worth what the grid pays for it, so the plan exports when that pays more and charges from the grid when the grid is cheaper. |
 | **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. Optionally the battery **trades**: it sells to the grid when that pays (see [below](#trading-and-negative-export-prices)). It never feeds in at a negative export price. |
-| **EV charging** | Modes: *off*, *solar*, *minimum + solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The goal is a **fixed target** or it **follows a calendar**: the next appointment sets the departure and, from its location, the charge needed for the trip there and back. The charging current always stays within the free capacity of the grid connection. |
+| **EV charging** | Modes: *off*, *solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The goal is a **fixed target** or it **follows a calendar**: the next appointment sets the departure and, from its location, the charge needed for the trip there and back. The charging current always stays within the free capacity of the grid connection. |
 | **Phases** | On a multi-phase connection without phase meters, HomeEMS by default assumes the house use it cannot place may all be on one phase (*Safe*, `worst_case`). A charger or battery then never takes room on a phase that may be full. *Evenly spread* is only right when your loads are known to be balanced. |
 | **Appliances** | HomeEMS plans the cheapest start so the run is finished by a chosen time, and starts the appliance remotely. It learns the power profile from earlier runs. You can add as many appliances as you like. |
 | **Heating, cooling, hot water** | Thermostats (climate / water heater) get a higher setpoint when power is cheap or the sun shines, and a lower one when it is expensive, always within your limits. Devices on a plain switch use hysteresis, minimum on/off times and hard temperature limits. |
@@ -77,6 +77,8 @@ estimate = accurate value + (fast value now − fast value at the moment of the 
 ```
 
 The fast meter detects changes quickly, and the accurate meter stays the reference, so the result does not drift. Each meter has its own delay setting, so readings line up in time and the control does not oscillate. The same works for per-phase currents.
+
+Many phase meters give a current without its direction, so a phase that exports counts as loaded (the safe side). When the phases together match the grid meter only with their sign, HomeEMS recognises within a minute of exporting that the meter does show the direction, and an exporting phase then leaves its full room.
 
 </details>
 
@@ -346,6 +348,12 @@ Some batteries accept a new setpoint but stay at 0 W until their control mode is
 
 </details>
 
+### When Home Assistant is down
+
+HomeEMS guards the main fuse only while Home Assistant runs. On a normal stop or restart the battery is set to 0 W. A charger keeps the current it has, unless you set *Highest current while Home Assistant is down* (charger, *Current control*): then it goes down to that first. After a crash or a power cut nothing can be sent. If your charger or inverter has its own fallback (a failsafe current, a timeout of its external control or load balancing of its own), set that as well: it is the only protection that does not depend on Home Assistant.
+
+While it runs, a device that does not answer never holds up the control of the others. When the battery's own control keeps failing the battery is stopped, and when the control as a whole keeps failing everything goes to its safe state.
+
 ### Replacing an existing automation (e.g. Node-RED)
 
 1. Install HomeEMS and leave it in shadow mode next to the existing flow for a few days.
@@ -373,6 +381,7 @@ Only one system should write to a device at a time.
 | `homeems.set_ev_target` | Set the target SOC, departure and/or mode of a charger. |
 | `homeems.set_ev_soc` | Enter the car's current SOC. |
 | `homeems.replan` | Recalculate now. |
+| `homeems.save_report` | Write the energy report of a month (`2026-11`) or year as PDF into `homeems/reports` in your configuration folder; without a period: last month. Returns the path, e.g. to mail it from an automation. |
 
 Events are fired as `homeems_event` (for example when an appliance's status changes), so you can build notifications on them.
 
@@ -398,7 +407,7 @@ The minimum profit and the reserve are also number entities on the battery. You 
 
 When the export price is **zero or negative**, HomeEMS never sells, even with trading on. The battery then only covers the house and stores solar surplus instead of exporting it. If the export price turns negative while a sale is running, the controller drops back to "zero on the meter" at once.
 
-HomeEMS cannot curtail the solar inverter. When the battery is full and the export price is negative, surplus solar is still exported.
+HomeEMS can limit the solar inverter when delivering costs money, if you set the entity of its power limit (a number, or a switch for on/off only) under *Solar panels*. Without one, surplus solar is still exported when the battery is full and the export price is negative.
 
 The price chart's scale follows the import price instead of starting from zero, so cheap and expensive hours stand out. The import price line runs from green (cheap) to red (expensive), on the same scale as the schedule. An export price far below the import price (e.g. a fixed 0) is not drawn, so it does not flatten the chart; the legend names it instead. In the power and battery charts, measured values are solid lines and expected values dashed.
 
@@ -437,11 +446,12 @@ It finds the charger's energy meter, power and status, and the import price, thr
 custom_components/homeems/
   core/        pure Python: tariffs, prices, measurement, planning, control (no Home Assistant imports)
   adapters/    reading and writing Home Assistant entities
-  runtime.py   ties it together: sampling, control loop, planning, storage
+  runtime.py   ties it together: start and stop, sampling, the control loop and the writes
+  parts/       the rest of the runtime by subject: battery, chargers, loads, planning, history, notices, trips, storage
   frontend/    the panel and the cards
   *.py         config flow and entity platforms
 frontend_src/  source of the report card (node frontend_src/build.js) and the front-end tests
-scripts/       gen_strings.py builds strings.json and translations (en, nl)
+scripts/       gen_strings.py keeps the translations in step with strings.json
 tests/core     unit tests of the core
 tests/ha       tests inside Home Assistant (pytest-homeassistant-custom-component)
 docs/images/   the screenshots in this README
@@ -454,7 +464,7 @@ PYTHONPATH="tests/ha;." python -m pytest -p fcntl_shim tests   # Windows (stubs 
 node --test frontend_src/test/                # front end
 ```
 
-Translations: edit `scripts/gen_strings.py` and run `python scripts/gen_strings.py`.
+Texts: edit `strings.json` (English) and `translations/nl.json`, then run `python scripts/gen_strings.py`: it copies the English texts to `translations/en.json` and tells which keys or placeholders are missing in a language.
 
 **Screenshots.** The images in `docs/images/` come from the test harness `frontend_src/test/plan-harness.html`, which uses simulated data. To make them again:
 

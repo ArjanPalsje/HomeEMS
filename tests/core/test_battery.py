@@ -1,3 +1,6 @@
+import itertools
+import random
+
 import pytest
 
 from core.battery_control import (
@@ -497,3 +500,68 @@ def test_no_selling_while_the_car_takes_from_the_grid():
                     10000, 10000)
     assert plan.dispatch[0].action != "export"
     assert plan.dispatch[0].battery_w >= -200 - 1  # the house, not the car
+
+
+def quarters(rows, after_battery=True):
+    """Quarters of (import price, export price, house, solar, car): the car after the battery in the order."""
+    return [Slot(k * 900.0, (k + 1) * 900.0, ip, ep, load_w=house, solar_w=sun, fixed_load_w=car,
+                 after_battery_w=car if after_battery else 0.0) for k, (ip, ep, house, sun, car) in enumerate(rows)]
+
+
+def paid(slots, powers):
+    """What the grid really costs with these battery powers: the car's use counts, whatever the order."""
+    grid = [s.load_w + s.fixed_load_w - s.solar_w + w for s, w in zip(slots, powers)]
+    return sum(g * s.hours / 1000 * (s.import_price if g > 0 else s.export_price) for s, g in zip(slots, grid))
+
+
+def test_sun_a_later_car_would_use_is_worth_the_import_price():
+    """Review: battery first, a car that charges in quarter 2 on 1 kW of sun and 1 kW from the grid. Storing that sun
+    makes the car buy 1 kW more at 0.40: charging from the grid at 0.10 before it is cheaper."""
+    slots = quarters([(0.10, 0.05, 0, 0, 0), (0.40, 0.05, 0, 1000, 2000), (0.50, 0.05, 1000, 0, 0)])
+    b = spec(capacity_kwh=0.25, soc=0.0, max_charge_w=1000, max_discharge_w=1000, energy_step_kwh=0.0)
+    assert paid(slots, [1000, 0, -1000]) == pytest.approx(0.125)
+    assert paid(slots, [0, 1000, -1000]) == pytest.approx(0.200)
+    plan = optimise(slots, b, 17250, 17250)
+    assert plan.cost == pytest.approx(paid(slots, [d.battery_w for d in plan.dispatch]))
+    assert [round(d.battery_w) for d in plan.dispatch] == [1000, 0, -1000]
+    assert plan.cost == pytest.approx(0.125)
+
+
+def test_the_order_battery_first_holds_also_when_it_costs_more():
+    """The order is the user's: with room in the battery it takes the sun, though leaving it to the car (0.40 now for
+    0.30 later) would be cheaper. The control does so too, and the cost shown is the real one."""
+    slots = quarters([(0.40, 0.05, 0, 1000, 2000), (0.30, 0.05, 1000, 0, 0)])
+    b = spec(capacity_kwh=0.25, soc=0.0, max_charge_w=1000, max_discharge_w=1000, energy_step_kwh=0.0)
+    plan = optimise(slots, b, 17250, 17250)
+    assert [round(d.battery_w) for d in plan.dispatch] == [1000, -1000]
+    assert plan.cost == pytest.approx(paid(slots, [1000, -1000])) == pytest.approx(0.2)
+    # the car first in the order: the sun is the car's
+    first = optimise(quarters([(0.40, 0.05, 0, 1000, 2000), (0.30, 0.05, 1000, 0, 0)], after_battery=False), b, 17250, 17250)
+    assert first.dispatch[0].solar_charge_w == 0 and first.cost == pytest.approx(0.175)
+
+
+def test_battery_first_plans_against_every_combination():
+    """Real cost with the order as a condition: no combination that keeps the order (the sun into the battery while it
+    has room, nothing from the battery to the car) is cheaper than the plan."""
+    for seed in range(40):
+        r = random.Random(seed)
+        slots = quarters([(r.choice((0.08, 0.15, 0.25, 0.40, 0.55)), 0.05, r.choice((0, 500, 1000)), r.choice((0, 1000, 2000)),
+                           r.choice((0, 2000, 4000))) for _ in range(5)])
+        b = spec(capacity_kwh=0.5, soc=r.choice((0, 50, 100)), max_charge_w=1000, max_discharge_w=1000, energy_step_kwh=0.025)
+        best = None
+        for powers in itertools.product((-1000, -500, 0, 500, 1000), repeat=5):
+            e, ok = b.soc / 100 * 0.5, True
+            for s, w in zip(slots, powers):
+                sun = max(0.0, s.solar_w - s.load_w)
+                room = (0.5 - e) * 4000
+                ok = ok and -max(0.0, s.load_w - s.solar_w) <= w <= room + 1e-6
+                ok = ok and not (s.after_battery_w and w < min(sun, 1000, room) - 1e-6)
+                e += w / 4000
+                ok = ok and e >= -1e-9
+            if ok:
+                cost = paid(slots, powers)
+                best = cost if best is None else min(best, cost)
+        plan = optimise(slots, b, 17250, 17250)
+        assert plan.cost == pytest.approx(paid(slots, [d.battery_w for d in plan.dispatch]))
+        assert best is not None and plan.cost <= best + 1e-6, (seed, plan.cost, best)
+        assert all(d.battery_w >= -max(0.0, s.load_w - s.solar_w) - 1e-6 for s, d in zip(slots, plan.dispatch))

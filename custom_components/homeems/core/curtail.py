@@ -6,7 +6,8 @@ you to take). The battery takes what it can first; only what it cannot take is
 curtailed:
 
 * import price below zero: the panels off (limit 0): the house then takes all it
-  uses from the grid and is paid for it;
+  uses from the grid and is paid for it. With an export price above zero at the same time only when
+  that pays more than selling the surplus does;
 * export price below zero: the panels limited to what the house and the battery
   use, so nothing is delivered;
 * otherwise: no limit.
@@ -68,14 +69,34 @@ class SolarLimiter:
         self._pays_since: float | None = None  # switch: since when being off pays (measured)
         self._seen_w: float | None = None  # switch: the surplus measured last while producing
         self._seen_t = -1e9
+        self._choice_t = -1e9  # when selling or being off at a negative import price was chosen last
         self.limitation: str | None = None  # switch: why it cannot decide on evidence now (None: it can)
 
     def _why(self, i: CurtailInputs) -> str | None:
         if i.import_price is not None and i.import_price < 0:
-            return "import_negative"
+            return None if self._selling_pays(i) else "import_negative"
         if i.export_price is not None and i.export_price < 0:
             return "export_negative"
         return None
+
+    def _selling_pays(self, i: CurtailInputs) -> bool:
+        """At a negative import price: whether producing (and selling the surplus) earns more than being off does."""
+        off = self.state == OFF
+        if not off:
+            self._seen_w, self._seen_t = max(0.0, -i.grid_w), i.now  # producing: the surplus is what is exported
+        if not i.export_price or i.export_price < 0:
+            return False
+        even = max(0.0, i.use_w) * -(i.import_price or 0.0) / i.export_price
+        surplus = i.surplus_w if off and i.surplus_w is not None else self._seen_w
+        if surplus is None or off and i.surplus_w is None and i.now - self._seen_t > HOLD_S:
+            return True  # not known: on again, to measure
+        # without any surplus there is nothing to sell: what the panels give then only replaces use one is paid for
+        pays = surplus > max(0.0, even + HYST_W if off else even - HYST_W)
+        if pays is off and i.now - self._choice_t < MIN_SWITCH_S:
+            return not off
+        if pays is off:
+            self._choice_t = i.now
+        return pays
 
     def number(self, i: CurtailInputs) -> float | None:
         """The power limit for a number entity (W), None for no limit. Changes at most every ``MIN_WRITE_S``."""

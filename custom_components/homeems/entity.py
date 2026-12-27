@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from homeassistant.core import callback
@@ -17,6 +18,9 @@ class HomeEMSEntity(Entity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
+
+    _details_every_s = 0.0  # attributes alone (the state the same) are written at most once per this time
+    _details_t = 0.0
 
     def __init__(self, runtime: HomeEMSRuntime, key: str, subentry_id: str | None = None,
                  device_name: str | None = None, model: str | None = None) -> None:
@@ -49,6 +53,11 @@ class HomeEMSEntity(Entity):
         if self.hass is None:
             return
         snap = self._snapshot()
-        if snap != self._last_written:
-            self._last_written = snap
-            self.async_write_ha_state()
+        if snap == self._last_written:
+            return
+        if self._details_every_s and isinstance(self._last_written, tuple) and time.monotonic() < self._details_t:
+            if (snap[0], snap[2]) == (self._last_written[0], self._last_written[2]):
+                return  # only details changed: each write is a row in the database
+        self._last_written = snap
+        self._details_t = time.monotonic() + self._details_every_s
+        self.async_write_ha_state()

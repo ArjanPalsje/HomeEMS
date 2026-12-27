@@ -4061,6 +4061,20 @@
      "name": "current_write_interval_s",
      "required": true,
      "default": 5.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 32.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "A"
+      }
+     },
+     "name": "stop_current_a",
+     "required": true,
+     "default": 0.0
     }
    ],
    "expanded": false,

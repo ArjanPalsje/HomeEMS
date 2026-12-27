@@ -70,7 +70,7 @@ def _ts(value: Any) -> float | None:
 def next_departure(events: Iterable[dict], now: float, lead_s: float, word: str | None = None) -> dict | None:
     """The first event that is a departure still to come: {"at", "start", "title", "location"}."""
     word = (word or "").strip().lower()
-    best = None
+    best: dict[str, Any] | None = None
     for ev in events or []:
         start = _ts(ev.get("start"))
         if start is None:

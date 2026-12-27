@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfElectricCurrent, UnitOfEnergy, UnitOfPower, UnitOfTime
+from homeassistant.const import MATCH_ALL, PERCENTAGE, EntityCategory, UnitOfElectricCurrent, UnitOfEnergy, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -246,6 +246,14 @@ class EMSSensor(HomeEMSEntity, SensorEntity):
         return fn(self.runtime, self._obj) if fn else None
 
 
+class EMSDetailSensor(EMSSensor):
+    """A sensor whose many attributes change all the time (what self-tuning learned): to look at now, not for the
+    database, and not written every second."""
+
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+    _details_every_s = 60.0
+
+
 VEHICLE_SENSORS: tuple[EMSSensorDescription, ...] = (
     EMSSensorDescription(key="vehicle_soc", value_fn=lambda rt, v: _round(v.soc.soc, 1),
                          device_class=SensorDeviceClass.BATTERY, native_unit_of_measurement=PERCENTAGE,
@@ -263,7 +271,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for v in rt.vehicles.values():
         async_add_entities([EMSSensor(rt, d, v, v.subentry_id, v.name, "Car") for d in VEHICLE_SENSORS],
                            config_subentry_id=v.subentry_id)
-    async_add_entities([EMSSensor(rt, d) for d in MAIN_SENSORS])
+    async_add_entities([(EMSDetailSensor if d.key == "self_tuning_status" else EMSSensor)(rt, d) for d in MAIN_SENSORS])
     if rt.battery is not None:
         b = rt.battery
         async_add_entities([EMSSensor(rt, d, b, b.subentry_id, b.name, "Battery") for d in BATTERY_SENSORS],

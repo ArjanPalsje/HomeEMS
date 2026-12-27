@@ -491,7 +491,7 @@
           "pi_target_w": "Meestal 0 W.",
           "settle_s": "Na een wijziging zo lang wachten voor een nieuwe correctie.",
           "economic_gate": "Zonder geldige planning of in nul-op-de-meter: vergelijk de huidige prijs met de kosten van de opgeslagen energie. Een planning weegt elke ontlading al af tegen later bijladen.",
-          "terminal_factor": "Deel van de gemiddelde prijs dat de energie aan het eind van de horizon nog waard is.",
+          "terminal_factor": "Wat de energie in de accu aan het eind van de horizon nog waard is, als deel van een gebruikelijke lage prijs (een derde van de uren is goedkoper).",
           "pi_fast_step_w": "Met een snelle netmeter: een verandering van minstens dit vermogen wordt meteen in één keer gecorrigeerd in plaats van stapje voor stapje, en de regeling reageert direct. Daarna wacht de accu zijn reactietijd af. 0 = uit. Zonder snelle meter doet dit niets."
         }
       },
@@ -895,13 +895,15 @@
                 "stop_delay_s": "Stopvertraging",
                 "response_s": "Reactietijd",
                 "measure_delay_s": "Meetvertraging",
-                "current_write_interval_s": "Minimale tijd tussen schrijfacties"
+                "current_write_interval_s": "Minimale tijd tussen schrijfacties",
+                "stop_current_a": "Hoogste stroom als Home Assistant uit staat"
               },
               "data_description": {
                 "safety_band_a": "Dichter dan dit bij de grens komen geldt als 'krap'.",
                 "upscale_delay_s": "De stroom gaat pas omhoog na zo lang niet in de veiligheidsband te zijn geweest. Korte pieken (bijv. een inductieplaat) worden genegeerd; verlagen gebeurt altijd direct.",
                 "response_s": "Tijd die het apparaat nodig heeft om een nieuwe instelling te bereiken.",
-                "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien."
+                "measure_delay_s": "Tijd voordat de eigen vermogenssensor een wijziging laat zien.",
+                "stop_current_a": "Zolang Home Assistant uit staat, bewaakt niets de hoofdzekering. Bij het stoppen gaat de laadpaal terug naar deze stroom. 0: de laadpaal houdt de stroom die hij heeft. Bij een crash of stroomuitval wordt niets verstuurd: stel ook in de laadpaal zelf een terugvalstroom in, als die dat kan."
               }
             },
             "phase_switch": {

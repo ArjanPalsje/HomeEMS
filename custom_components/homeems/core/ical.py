@@ -255,7 +255,8 @@ def _occurrences(ev: dict[str, Any], until_dt: datetime) -> list[date | datetime
         count = int(rule["COUNT"]) if "COUNT" in rule else None
     except ValueError:
         return [start]
-    until = _when(rule["UNTIL"], {}, start.tzinfo if isinstance(start, datetime) else timezone.utc) if "UNTIL" in rule else None
+    until = _when(rule["UNTIL"], {}, (start.tzinfo if isinstance(start, datetime) else None) or timezone.utc) \
+        if "UNTIL" in rule else None
     byday = [x for x in rule.get("BYDAY", "").split(",") if x]
     bymonthday = [int(x) for x in rule.get("BYMONTHDAY", "").split(",") if re.fullmatch(r"-?\d+", x)]
     bymonth = [int(x) for x in rule.get("BYMONTH", "").split(",") if x.isdigit()]

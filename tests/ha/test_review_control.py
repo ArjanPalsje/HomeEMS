@@ -12,9 +12,11 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
-import custom_components.homeems.runtime as runtime
+import custom_components.homeems.parts.history as history
+import custom_components.homeems.parts.planning as planning
 from custom_components.homeems.const import DOMAIN
 from custom_components.homeems.core.appliance import JOB_DONE, JOB_RUNNING, Job
+from custom_components.homeems.core.battery_control import ChargeCostLedger
 from test_flexloads import HEATING
 import test_init
 from test_init import BATTERY, CHARGER, OPTIONS, _entity, _set_states, _setup
@@ -221,14 +223,14 @@ async def test_a_slow_forecast_does_not_hold_up_the_control(hass, entry, freezer
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
     app = next(iter(rt.appliances.values()))
-    real, gate = runtime.build_solar, asyncio.Event()
+    real, gate = planning.build_solar, asyncio.Event()
 
     async def slow(*a, **k):
         await gate.wait()
         return await real(*a, **k)
 
     app.auto_schedule, app.last_ready = True, False
-    with patch.object(runtime, "build_solar", slow):
+    with patch.object(planning, "build_solar", slow):
         first = asyncio.ensure_future(rt._async_tick())
         for _ in range(50):
             await asyncio.sleep(0)
@@ -284,7 +286,7 @@ async def test_an_unreadable_recorder_does_not_plan_in_a_loop(hass, entry, freez
         reads += 1
         return {}
 
-    with patch.object(runtime, "hourly_means", none):
+    with patch.object(history, "hourly_means", none):
         rt._history_day = None
         rt.request_replan()
         runs = rt.plan_runs
@@ -296,11 +298,11 @@ async def test_another_battery_starts_with_a_clean_book(hass, entry, freezer) ->
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
     b = rt.battery
-    b.ledger = runtime.ChargeCostLedger(9.0, 3.0)
+    b.ledger = ChargeCostLedger(9.0, 3.0)
     b.test_results = {"roundtrip": {"x": 1}}
     data = rt._data()
     data["tuning"]["battery_id"] = "removed-battery"
-    b.ledger, b.test_results = runtime.ChargeCostLedger(), {}
+    b.ledger, b.test_results = ChargeCostLedger(), {}
     with patch.object(rt.store, "async_load", AsyncMock(return_value=data)):
         await rt._restore()
     assert b.ledger.as_dict() == {"energy_kwh": 0.0, "cost": 0.0} and b.test_results == {}

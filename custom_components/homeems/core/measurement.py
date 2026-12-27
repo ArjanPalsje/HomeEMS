@@ -29,6 +29,9 @@ class Sample:
     value: float
 
 
+CLOCK_BACK_S = 60.0  # a time this much before the last one: not out of order, but a system clock that was set back
+
+
 class SignalBuffer:
     """Recent samples of one meter, with a known reporting delay.
 
@@ -50,7 +53,10 @@ class SignalBuffer:
             return
         self.down = False
         if self._t and t < self._t[-1]:
-            return  # out of order: ignore
+            if self._t[-1] - t < CLOCK_BACK_S:
+                return  # out of order: ignore
+            self._t.clear()  # the system clock went back: what was kept has times that are still to come
+            self._v.clear()
         self._t.append(t)
         self._v.append(float(value))
         cutoff = t - self.keep
@@ -85,7 +91,7 @@ class SignalBuffer:
     def fresh(self, now: float) -> bool:
         if not self._t or self.down:
             return False
-        return self.max_age is None or now - self._t[-1] <= self.max_age
+        return self.max_age is None or -CLOCK_BACK_S < now - self._t[-1] <= self.max_age
 
     def received_at(self, t: float) -> float | None:
         """Value as known at receive time ``t``."""
@@ -216,7 +222,7 @@ class FusedChannel:
         if base is None or (fast_ok and not self._calibrated(now)):
             # no level to add the change to (none yet, too old, or the fast meter's reading of that moment is gone):
             # the fast meter's own value, not a stale level that misses everything since
-            if fast_ok:
+            if fast_ok and self.fast is not None:
                 last = self.fast.last()
                 return None if last is None else last.value
             return base
@@ -257,6 +263,9 @@ class PeakHold:
         if not self._items:
             return None
         return max(v for _, v in self._items)
+
+    def shift(self, by: float) -> None:
+        self._items = deque((t + by, v) for t, v in self._items)
 
     def reset(self) -> None:
         self._items.clear()

@@ -175,15 +175,24 @@ class Job:
 
     @classmethod
     def from_dict(cls, data: dict) -> Job:
+        """A saved job; ValueError when it is not one (the caller then goes on without it)."""
         known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
-        return cls(**known)
+        job = cls(**known)
+        number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+        needed = (job.earliest_start, job.finish_by, job.duration_s, job.energy_kwh, job.measured_kwh)
+        maybe = (job.planned_start, job.planned_cost, job.cost_if_now, job.command_t, job.started_t, job.ended_t)
+        if (job.status not in JOB_STATES or not all(map(number, needed)) or job.duration_s <= 0
+                or not all(v is None or number(v) for v in maybe)
+                or not isinstance(job.curve_w, list) or not all(map(number, job.curve_w))):
+            raise ValueError("not a saved job")
+        return job
 
 
 @dataclass(slots=True)
 class TrackerConfig:
     confirm_timeout_s: float = 60.0
     end_debounce_s: float = 180.0
-    start_window_s: float = 600.0  # how long after the planned start we may still start (never after the latest start)
+    start_window_s: float = 600.0  # this long after the planned start it may still start; later: planned again
     # the caller reports what happened to a "start": the job becomes ``starting`` only after ``mark_sent`` (a shadow
     # mode or refused start never does). False: the old way, ``starting`` as soon as the start is asked
     await_send: bool = False
@@ -196,6 +205,8 @@ class TrackerInputs:
     running: bool | None  # None = the device has no running detection
     power_w: float | None = None
 
+
+START_LATE_S = 60.0  # planned at its latest start, a look a second later must still start it
 
 # a job in these states is being executed: a new request must not replace it (nor its tracker), see ``replaceable``
 IN_PROGRESS_STATES = {JOB_STARTING, JOB_RUNNING}
@@ -217,7 +228,8 @@ DETECTION_LOST_S = 600.0  # a running detection that is gone this long: the job 
 class JobTracker:
     """Advance one job; returns the command to execute (``"start"``/``"stop"``/``None``).
 
-    The latest start (``finish_by - duration``) is binding: no start after it. With ``await_send`` the job stays
+    The latest start (``finish_by - duration``) is binding: no start more than a minute after it. A planned start that was missed is
+    planned again while there is time (``planned_start`` is None until then). With ``await_send`` the job stays
     ``waiting`` after a ``"start"`` until the caller reports the result: :meth:`mark_sent` (the command went out:
     ``starting``), :meth:`mark_confirmed` (the device confirmed: ``running``), :meth:`mark_not_sent` (shadow mode or
     not ready any more: still ``waiting``) or :meth:`mark_failed` (refused: ``failed``, never retried). Without
@@ -250,8 +262,12 @@ class JobTracker:
                     job.status, job.message = JOB_EXPIRED, "no_feasible_start"
                 return None
             if i.now >= max(job.planned_start, job.earliest_start):
-                if i.now > latest + 1e-6 or i.now > job.planned_start + c.start_window_s:
+                if i.now > latest + 1e-6 and i.now > job.planned_start + START_LATE_S:
                     job.status, job.message = JOB_EXPIRED, "not_ready_in_time"
+                    return None
+                if i.now > job.planned_start + c.start_window_s:
+                    # missed (not ready, or Home Assistant was away): there is still time, so it is planned again
+                    job.planned_start, job.message = None, None if i.ready else "waiting_for_ready"
                     return None
                 if i.ready:
                     if c.await_send:

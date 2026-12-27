@@ -424,7 +424,8 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
     Per slot the charger can use what the connection leaves after the other
     loads. Expected solar surplus is used first (valued at its solar price:
     the export price it would otherwise earn, or free with self-consumption), then the cheapest grid slots; the last slot is
-    filled partially. A charger cannot run below ``min_power_w``.
+    filled partially. A charger cannot run below ``min_power_w``: with less sun than that the slot costs what the sun
+    and the rest from the grid cost together.
 
     The energy counted is what the commands deliver: the power (rounded to the
     charger's current steps) times the time it charges, i.e. in the slot with
@@ -489,7 +490,15 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
             if not req.solar_only and cap > surplus and _under_cap(s, req):
                 options.append((s.import_price, k, cap - surplus))
         elif not req.solar_only and _under_cap(s, req):
-            options.append((s.import_price, k, cap))
+            least = q_up(req.min_power_w)
+            if surplus > 0 and s.solar_price < s.import_price and least <= cap + 1e-6:
+                # too little sun for the least power it can charge at: that power as one block, partly on the sun
+                sun = min(1.0, surplus / least)
+                options.append((s.solar_price * sun + s.import_price * (1 - sun), k, least))
+                if cap > least:
+                    options.append((s.import_price, k, cap - least))
+            else:
+                options.append((s.import_price, k, cap))
     options.sort(key=lambda o: (o[0], slots[o[1]].start))
     cost = 0.0
     for price, k, opt_cap in options:
@@ -514,6 +523,17 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
             continue
         power[k] = q
         cost += (delivered()[0] - before) * price
+    # the last slot may have to charge more than was left (the least power): that much less in the dearest slots
+    for k in sorted((k for k in range(n) if power[k] > 0), key=lambda k: -slots[k].import_price):
+        over = delivered()[0] - req.energy_kwh
+        if over <= 1e-6:
+            break
+        s, eff = slots[k], spans(k)[0]
+        sun = max(0.0, s.solar_w - s.load_w - s.fixed_load_w)
+        cut = min(power[k] - max(q_up(req.min_power_w), min(power[k], q_up(sun))), over * 3_600_000 / eff if eff > 0 else 0.0)
+        cut = q_down(max(0.0, cut))
+        power[k] -= cut
+        cost -= cut * eff / 3_600_000 * s.import_price
     pre, post = delivered()
     short = max(0.0, req.energy_kwh - pre)
     after: set[int] = set()
@@ -686,6 +706,7 @@ class CurrentController:
     started_t: float | None = None  # when it last went from a pause to charging
     restart_at: float | None = None  # no new start before this (after a stop by the connection)
     _load_peak: PeakHold = field(init=False)
+    _now: float = -1e9  # the time of the last step
 
     def __post_init__(self) -> None:
         self._load_peak = PeakHold(self.config.upscale_delay_s)
@@ -713,6 +734,9 @@ class CurrentController:
         """
         c, lim = self.config, self.limits
         cur = self.current_a
+        if now < self._now - 1.0:
+            self._clock_back(self._now - now)
+        self._now = now
         if self.grid_stops and cur >= lim.min_current_a and self.started_t is not None \
                 and now - self.started_t >= RESTART_STABLE_S:
             self.grid_stops.clear()  # charging calmly for a good while: the backoff starts afresh
@@ -729,13 +753,11 @@ class CurrentController:
         target = max(0.0, min(wanted_a, lim.max_current_a))
 
         over = cur > free_a + 1e-9
-        if not over:
-            self.over_since = None
-        elif self.over_since is None:
-            self.over_since = now
+        since = self.over_since if self.over_since is not None else now
+        self.over_since = since if over else None
         # a moment above the room (the peak of a car starting, a meter's spike) is waited out; a lasting or large
         # overload is cut at once
-        safety_cut = over and (now - self.over_since >= c.overload_confirm_s or cur - free_a >= c.overload_hard_a)
+        safety_cut = over and (now - since >= c.overload_confirm_s or cur - free_a >= c.overload_hard_a)
         if safety_cut:
             new = self._round(max(0.0, free_a))  # protection: down immediately
         elif target < cur:
@@ -801,6 +823,19 @@ class CurrentController:
             self.grid_limited = True  # waiting after stops by the connection
             self.up_at = max(self.up_at or now, self.restart_at)
         return new
+
+    def _clock_back(self, by: float) -> None:
+        """The system clock was set back: what was timed keeps its age, or an overload would wait until the clock is
+        there again."""
+        self.last_change_t -= by
+        self.last_tight_t -= by
+        self.over_since = self.over_since - by if self.over_since is not None else None
+        self.below_min_since = self.below_min_since - by if self.below_min_since is not None else None
+        self.above_min_since = self.above_min_since - by if self.above_min_since is not None else None
+        self.started_t = self.started_t - by if self.started_t is not None else None
+        self.restart_at = self.restart_at - by if self.restart_at is not None else None
+        self.grid_stops = [t - by for t in self.grid_stops]
+        self._load_peak.shift(-by)
 
     def _grid_stop(self, now: float) -> None:
         """A stop by the connection: the next start waits 1, 2, 4 ... minutes (at most RESTART_MAX_S) for each such

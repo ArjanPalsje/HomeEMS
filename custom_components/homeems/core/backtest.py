@@ -38,6 +38,7 @@ class HourRow:
     imp: float | None = None  # the import price then
     exp: float | None = None  # the export price then, as it was paid (with net metering)
     exp_plain: float | None = None  # and without net metering
+    kept: float = 0.0  # the part of ``use`` the battery may not supply (a car, a device protected from it)
 
 
 @dataclass(slots=True)
@@ -108,7 +109,8 @@ def simulate(days: Sequence[tuple[str, list[HourRow]]], price: Callable[[HourRow
         bat = {}
         if battery is not None:
             more = [(r, p) for r in (days[k + 1][1][:AHEAD_H] if k + 1 < len(days) else []) if (p := price(r)) is not None]
-            slots = [Slot(r.start, r.start + HOUR, p[0], p[1], load_w=r.use * 1000, solar_w=r.sun * 1000)
+            slots = [Slot(r.start, r.start + HOUR, p[0], p[1], load_w=(r.use - r.kept) * 1000,
+                          fixed_load_w=r.kept * 1000, solar_w=r.sun * 1000)
                      for r, p in now + more]
             plan = optimise(slots, replace(battery, soc=soc), max_import_w, max_export_w)
             if plan.valid:

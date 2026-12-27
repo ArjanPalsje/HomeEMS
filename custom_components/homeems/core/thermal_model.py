@@ -97,8 +97,8 @@ class ThermalModel:
         return _median([x[0] for x in self.off]) if len(self.off) >= MIN_SEEN else None
 
     def off_rate(self, temp: float, outdoor: float | None) -> float | None:
-        k = self.loss() if outdoor is not None else None
-        return k * (outdoor - temp) if k is not None else self.drift()
+        k = self.loss()
+        return k * (outdoor - temp) if k is not None and outdoor is not None else self.drift()
 
     def rate(self) -> float | None:
         """What running adds per hour, on top of what it would do when off."""

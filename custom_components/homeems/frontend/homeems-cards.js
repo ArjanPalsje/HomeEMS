@@ -17,7 +17,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -412,11 +412,15 @@ const EV_MODES = ['off', 'solar', 'smart', 'normal', 'fast'];
 /* ------------------------------------------------------------------ shared data store */
 // Values that move all the time: a change in only these is no new plan or setting (``_v`` stays the same).
 const LIVE_KEYS = new Set(['now', 'live', 'tuning', 'rev', 'slots', 'ahead', 'history', 'power_w', 'grid_w', 'free_current_a', 'current_a', 'setpoint_w', 'wanted_a',
-  'want_w', 'want_a', 'guard_w', 'guard_back_s', 'limit_w', 'temperature', 'session_kwh', 'stored_kwh', 'today_kwh', 'up_at', 'run_today_h', 'busy']);
+  'want_w', 'want_a', 'guard_w', 'guard_back_s', 'limit_w', 'temperature', 'session_kwh', 'session_cost', 'session_solar_kwh', 'needed_kwh', 'soc', 'stored_kwh', 'today_kwh', 'up_at', 'run_today_h', 'busy']);
 const steady = (k, v) => (LIVE_KEYS.has(k) ? undefined : v);
 const REV_KEYS = ['slots', 'ahead', 'history'];
 // a slow screen as a whole: with ?homeems_low=1 in the address every card runs in its light mode
 const LOW_ALL = /[?&]homeems_low=1\b/.test((typeof location !== 'undefined' && location.search) || '');
+const notifyFailed = err => {
+  const ha = document.querySelector('home-assistant');
+  if (ha) ha.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: `HomeEMS: ${(err && err.message) || err}` }, bubbles: true, composed: true }));
+};
 const Store = {
   data: {}, sig: {}, pending: {}, again: {}, soon: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
   LIVE_MS: 1000, KEEP_MS: 120000, failed: {}, stv: {}, cards: new Set(), noHave: false, ver: 0,
@@ -493,23 +497,24 @@ const Store = {
       this.fetch(hass, entryId);
     }
   },
-  // call a service, then refresh soon so the change shows
+  // call a service, then refresh soon so the change shows; false: refused
   async act(hass, entryId, domain, service, data) {
     try {
       await hass.callService(domain, service, data);
     } catch (err) { // shown as Home Assistant's own notice, not lost in the console
-      const ha = document.querySelector('home-assistant');
-      if (ha) ha.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: `HomeEMS: ${(err && err.message) || err}` }, bubbles: true, composed: true }));
-      return;
+      notifyFailed(err);
+      if (data && data.entity_id) delete Optim.m[data.entity_id]; // show what it really is, not what was asked
+      return false;
     }
     this.fetch(hass, entryId, true); // the new value is in the data at once; the new plan follows a moment later
     setTimeout(() => this.fetch(hass, entryId, true), 1200);
     setTimeout(() => this.fetch(hass, entryId, true), 3000);
+    return true;
   },
   // quick clicks on + or −: shown at once, sent once the clicking stops (one change, one new plan)
-  actSoon(hass, entryId, key, domain, service, data) {
+  actSoon(hass, entryId, key, domain, service, data, refused = () => {}) {
     clearTimeout(this.soon[key]);
-    this.soon[key] = setTimeout(() => { delete this.soon[key]; this.act(hass, entryId, domain, service, data); }, 350);
+    this.soon[key] = setTimeout(() => { delete this.soon[key]; this.act(hass, entryId, domain, service, data).then(ok => { if (!ok) refused(); }); }, 350);
   },
   // one card that fails must not keep the others from their update
   emit() { for (const l of [...this.listeners]) try { l(); } catch (e) { console.error('HomeEMS card:', e); } },
@@ -529,6 +534,15 @@ const Optim = {
 };
 
 /* ------------------------------------------------------------------ helpers */
+// a date or time field tells of a change after every digit typed: sent once, on leaving the field, with Enter, or
+// when nothing was typed for a moment (a time picked with the mouse)
+function sendWhenDone(el, send, wait = 1200) {
+  let timer = null;
+  const now = () => { if (timer == null) return; clearTimeout(timer); timer = null; if (el.value) send(el.value); };
+  el.addEventListener('change', () => { clearTimeout(timer); timer = setTimeout(now, wait); });
+  el.addEventListener('keydown', ev => { if (ev.key === 'Enter') now(); });
+  el.addEventListener('blur', now);
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -871,7 +885,7 @@ class Fmt {
     this._n0 = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 });
     Fmt.made = this;
   }
-  s(key, vars) { let s = this.t[key] ?? I18N.en[key] ?? key; for (const k in vars || {}) s = s.replace('{' + k + '}', vars[k]); return s; }
+  s(key, vars) { let s = this.t[key] ?? I18N.en[key] ?? key; for (const k in vars || {}) s = s.split('{' + k + '}').join(vars[k]); return s; }
   has(key) { return key in this.t || key in I18N.en; }
   time(ms) { return ms ? this._time.format(new Date(ms)) : '—'; }
   hm(ms) { // HH:MM (24 h) for <input type=time>
@@ -885,6 +899,18 @@ class Fmt {
     const min = t => { const [h, m] = this.hm(t).split(':').map(Number); return h * 60 + m; };
     const t = ms - min(ms) * 60000 - ms % 60000, off = min(t);
     return off ? t + (off > 720 ? 1440 - off : -off) * 60000 : t;
+  }
+  // the moment the clock shows ``hr``:00 on the day that starts at ``mid`` (24: its end), also on the day of a clock change
+  atHour(mid, hr) {
+    if (hr >= 24) return this.midnight(mid + 129600000);
+    const t = mid + hr * 3600000, off = Number(this.hour(t)) - hr;
+    return t - (off < -12 ? off + 24 : off) * 3600000;
+  }
+  // the hours of that day: per hour on the clock the moments it starts (none or two on the day of a clock change)
+  hoursOf(mid) {
+    const out = Array.from({ length: 24 }, () => []), end = this.midnight(mid + 129600000);
+    for (let t = mid; t < end; t += 3600000) out[Number(this.hour(t))].push(t);
+    return out;
   }
   yesterday(ms) { return this.ymd(this.midnight(ms) - 3600000); }
   local(ms) { return ms ? `${this.ymd(ms)}T${this.hm(ms)}` : ''; } // for <input type=datetime-local>, in Home Assistant's time zone
@@ -2326,7 +2352,8 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     return `<span class="step"><button data-act="${act}|-" aria-label="−">−</button><span>${esc(label)}</span><button data-act="${act}|+" aria-label="+">+</button></span>`;
   }
   afterRender() {
-    const run = (domain, service, data) => Store.act(this._hass, this.entryId, domain, service, data);
+    const refused = () => this.rerender();
+    const run = (domain, service, data) => Store.act(this._hass, this.entryId, domain, service, data).then(ok => { if (!ok) refused(); });
     const show = (id, v) => { Optim.set(id, v); this.rerender(); };
     this.shadowRoot.querySelectorAll('[data-act]').forEach(el => {
       const a = el.dataset.act.split('|');
@@ -2342,9 +2369,9 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         return;
       }
       if (el.tagName === 'INPUT') {
-        el.addEventListener('change', () => {
-          if (a[0] === 'datetime') { if (el.value) run('datetime', 'set_value', { entity_id: a[1], datetime: el.value.replace('T', ' ') + ':00' }); }
-          else if (el.value) run('time', 'set_value', { entity_id: a[1], time: el.value + ':00' });
+        sendWhenDone(el, v => {
+          if (a[0] === 'datetime') run('datetime', 'set_value', { entity_id: a[1], datetime: v.replace('T', ' ') + ':00' });
+          else run('time', 'set_value', { entity_id: a[1], time: v + ':00' });
         });
         el.addEventListener('blur', () => setTimeout(() => this.hover(false), 0));
         return;
@@ -2360,7 +2387,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
           const at = ((this._hass.states || {})[id] || {}).attributes || {}, lo = at.min ?? a[4], hi = at.max ?? a[5];
           const v = Math.round(clamp(Number(cur) + (dir === '+' ? 1 : -1) * Number(st), Number(lo), Number(hi)) * 100) / 100;
           show(id, v);
-          Store.actSoon(this._hass, this.entryId, id, 'number', 'set_value', { entity_id: id, value: v });
+          Store.actSoon(this._hass, this.entryId, id, 'number', 'set_value', { entity_id: id, value: v }, refused);
         }
       });
     });
@@ -3103,6 +3130,10 @@ const TRIP_CSS = `
   .tr-a{display:flex;align-items:center;gap:10px;margin-top:6px}
   .tr-g{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;background:var(--secondary-background-color);line-height:1.4}
 `;
+// what the charging planned costs: from the plan itself (sun at what selling it would bring); an integration from before
+// that does not tell: what is still to come at the import price
+const chargeCost = (c, d) => c.planned_cost != null ? c.planned_cost : (d.slots || []).filter(s => s.e > d.now)
+  .reduce((a, s) => a + ((s.loads || {})[c.id] || 0) / 1000 * (s.e - Math.max(s.s, d.now)) / 3600000 * (s.ip || 0), 0);
 class HomeEMSChargerCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }, { name: 'hours', selector: { number: { min: 3, max: 72, mode: 'box' } } }] }); }
   get css() { return super.css + EV_CSS + EV_DEV_CSS + TRIP_CSS; }
@@ -3113,7 +3144,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     const paused = !!Optim.pick(e.ev_paused, !!c.paused), chargeOn = !!Optim.pick(e.ev_charge_on, !!c.charge_on);
     const charging = c.connected && !paused && c.power_w > 200;
     const kw = s => ((s.loads || {})[c.id] || 0);
-    const cost = slots.reduce((a, s) => a + kw(s) / 1000 * (s.e - s.s) / 3600000 * (s.ip || 0), 0);
+    const cost = chargeCost(c, d);
     const vars = `--ev-ink:${sys.ink};--ev-label:${sys.label};--ev-fill:${sys.fill};--ev-fill2:${sys.fill2};--ev-sep:${sys.sep};--ev-hero:${sys.hero};--ev-blue:${sys.blue};--ev-knob:${this.dark ? '#636366' : '#fff'}`;
     // the status, as a pill with a dot in its colour
     const starting = c.connected && !paused && !charging && !!c.starting;
@@ -3288,7 +3319,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     const c = pickDevice(d.chargers || [], this._config);
     this.shadowRoot.querySelectorAll('[data-skip]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;
-      try { await this._hass.callWS({ type: 'homeems/trip_skip', charger: c.id, skip: b.dataset.skip === '1', ...(this.entryId ? { entry_id: this.entryId } : {}) }); } catch (e) { /* shown again as it is */ }
+      try { await this._hass.callWS({ type: 'homeems/trip_skip', charger: c.id, skip: b.dataset.skip === '1', ...(this.entryId ? { entry_id: this.entryId } : {}) }); } catch (e) { notifyFailed(e); } // shown again as it is
       await Store.fetch(this._hass, this.entryId, true); this.rerender();
     }));
     for (const btn of this.shadowRoot.querySelectorAll('[data-nt]')) btn.addEventListener('click', () => {
@@ -3536,7 +3567,7 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
     const soc = c.connected ? c.soc : null;
     const proj = c.connected ? evProjection(c, d) : null;
     const kw = s => ((s.loads || {})[c.id] || 0);
-    const cost = c.connected ? (d.slots || []).filter(s => s.e > d.now).reduce((a, s) => a + kw(s) / 1000 * (s.e - Math.max(s.s, d.now)) / 3600000 * (s.ip || 0), 0) : 0;
+    const cost = c.connected ? chargeCost(c, d) : 0;
     const info = !c.connected ? '' : [
       proj && proj.ready && c.planned_kwh ? f.s('cc_ready', { t: f.when(proj.ready, d.now) })
         : c.next_start ? f.s('scr_plan_from', { t: f.when(c.next_start, d.now) }) : '',
@@ -4636,7 +4667,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     }
     if (wx) parts.push(weatherFront(wx, VB, id));
     // labels with leader lines, like a product shot
-    const kw = w => f.watt(Math.abs(w || 0));
+    const kw = w => f.watt(w == null ? null : Math.abs(w)), batKnown = !!b && (L.battery_w != null || b.power_w != null);
     const cw = Math.max(280, this.clientWidth || 600), u = VB[2] / cw; // scene units per screen pixel
     const ts = this.textScale, fV = clamp(cw * 0.025, 14, 20) * u * ts, fC = clamp(cw * 0.016, 10.5, 13) * u * ts, ic = fV * 1.25, pad = fV * 0.62;
     const chip = (anchor, cx, cy, iconName, cap, valueHtml, valueLen, sub) => {
@@ -4659,15 +4690,15 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const labels = [];
     // under each live value: today's energy (from the measured quarters)
     const T = todayTotals(d, f), kwhT = v => `${f.n1(v)} kWh`, n1 = v => f.n1(v);
-    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(solar)), kw(solar).length, f.s('fl_today', { v: kwhT(T.solar) })));
-    labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw((house || 0) + dev)), kw((house || 0) + dev).length, f.s('fl_today', { v: kwhT(T.house) })));
+    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(L.solar_w == null ? null : solar)), kw(solar).length, f.s('fl_today', { v: kwhT(T.solar) })));
+    labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw(house == null ? null : house + dev)), kw((house || 0) + dev).length, f.s('fl_today', { v: kwhT(T.house) })));
     if (lay.ev) {
       const v = charging ? (evBack ? '−' : '') + kw(evW) : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
       labels.push(chip(...lay.ev, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7,
         f.s('fl_today', { v: kwhT(T.ev) })));
     }
     if (lay.bat) {
-      const v = Math.abs(bat) < 15 ? f.pct(b.soc) : `${f.pct(b.soc)} · ${kw(bat)}`;
+      const v = batKnown && Math.abs(bat) < 15 ? f.pct(b.soc) : `${f.pct(b.soc)} · ${kw(batKnown ? bat : null)}`;
       labels.push(chip(...lay.bat, 'battery', f.s('fl_bat') + (Math.abs(bat) < 15 ? '' : ' · ' + f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')), esc(v), v.length,
         f.s('fl_bat_today', { c: n1(T.charged), d: kwhT(T.discharged) })));
     }
@@ -4794,17 +4825,17 @@ class HomeEMSStatsCard extends HomeEMSSingleCard {
     const p = this.pal, L = d.live || {}, b = d.battery, charger = (d.chargers || [])[0] || null;
     const hasSolar = L.has_solar != null ? !!L.has_solar : L.solar_w != null;
     const T = todayTotals(d, f), kwh = v => `${f.n1(v)} kWh`, kw = w => w == null ? '—' : f.kw(Math.abs(w));
-    const bat = b ? (L.battery_w != null ? L.battery_w : b.power_w) || 0 : 0;
+    const bat = b ? L.battery_w ?? b.power_w ?? null : 0;
     const tile = (tab, icon, label, value, right) => `<div class="tl" data-tab="${tab}" role="button" tabindex="0"><span class="ic">${lineIcon(icon, 30, 'currentColor', 1.5)}</span>
       <span><div class="ln"><span class="lb">${esc(label)}</span><span class="vl">${value}</span></div><div class="rt">${right}</div></span></div>`;
     const rows = [];
     if (hasSolar) rows.push(tile('planning', 'sun', f.s('fl_solar'), esc(kw(L.solar_w)), esc(f.s('today_v', { v: kwh(T.solar) }))));
     if (b) {
-      const st = Math.abs(bat) < 15 ? f.s('fl_idle') : `${f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(bat)}`;
+      const st = bat == null ? '—' : Math.abs(bat) < 15 ? f.s('fl_idle') : `${f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(bat)}`;
       rows.push(tile('devices', 'battery', f.s('fl_bat'), esc(f.pct(b.soc)),
         `${esc(st)}<div class="pb"><i style="width:${clamp(b.soc || 0, 0, 100)}%;background:${p.battery}"></i></div>`));
     }
-    rows.push(tile('planning', 'home', f.s('fl_house'), esc(kw((L.house_w || 0) + (L.devices_w || 0))), esc(f.s('today_v', { v: kwh(T.house) }))));
+    rows.push(tile('planning', 'home', f.s('fl_house'), esc(kw(L.house_w == null ? null : L.house_w + (L.devices_w || 0))), esc(f.s('today_v', { v: kwh(T.house) }))));
     const g = L.grid_w != null ? L.grid_w : d.grid_w;
     rows.push(tile('planning', 'grid', f.s('fl_grid'), esc((g != null && g < -15 ? '−' : '') + kw(g)),
       esc(f.s('today_imp', { i: kwh(T.imp) }) + (T.exp >= 0.05 ? f.s('today_exp', { e: kwh(T.exp) }) : ''))));
@@ -4910,7 +4941,7 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       parts.push(`<text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${p.ink2}">${esc(f.n1(v / 1000))} kW</text>`);
     }
     for (let hr = 0; hr < 24; hr += W < 520 ? 6 : 3) {
-      const t = t0 + hr * 3600000;
+      const t = f.atHour(t0, hr);
       parts.push(`<text x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${hr ? 'middle' : 'start'}" font-size="11" fill="${p.ink2}">${String(hr).padStart(2, '0')}:00</text>`);
     }
     // smooth curves: a cubic segment between each pair of quarter midpoints
@@ -5918,12 +5949,12 @@ class HomeEMSReviewCard extends HomeEMSSingleCard {
     if (!svg) return;
     // the battery's charge over the day: planned beforehand (dashed) and measured (solid)
     const p = this.pal, q = this._quarters(d, f);
-    const t0 = f.midnight(q[0].s), t1 = t0 + 86400000;
+    const t0 = f.midnight(q[0].s), t1 = f.atHour(t0, 24);
     const W = Math.max(300, this.clientWidth - 40), H = this._tall(170), L = 38, R = 10, T = 10, B = 24, iw = W - L - R, ih = H - T - B;
     const X = t => L + (t - t0) / (t1 - t0) * iw, Y = v => T + ih - clamp(v, 0, 100) / 100 * ih;
     const parts = [];
     for (const v of [0, 50, 100]) parts.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${p.grid}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="${p.ink2}">${v}%</text>`);
-    for (let hr = 0; hr <= 24; hr += W < 520 ? 6 : 3) parts.push(`<text x="${X(t0 + hr * 3600000).toFixed(1)}" y="${H - 6}" text-anchor="${hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle'}" font-size="11" fill="${p.ink2}">${String(hr % 24).padStart(2, '0')}:00</text>`);
+    for (let hr = 0; hr <= 24; hr += W < 520 ? 6 : 3) parts.push(`<text x="${X(f.atHour(t0, hr)).toFixed(1)}" y="${H - 6}" text-anchor="${hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle'}" font-size="11" fill="${p.ink2}">${String(hr % 24).padStart(2, '0')}:00</text>`);
     const line = (pts, extra) => pts.length >= 2 ? `<path d="${pts.map((pt, i) => `${i ? 'L' : 'M'}${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`).join(' ')}" fill="none" stroke-width="2" ${extra}/>` : '';
     const mid = h => (h.s + h.e) / 2;
     parts.push(line(q.filter(h => h.plan0 && h.plan0.soc != null).map(h => [X(mid(h)), Y(h.plan0.soc)]), `stroke="#a585f5" stroke-dasharray="5 4" opacity=".8"`));
@@ -6376,17 +6407,16 @@ class HomeEMSPriceHeatmapCard extends HomeEMSSingleCard {
     };
     for (const h of d.history || []) add(h.s, h.ip);
     for (const s of d.slots || []) if (s.s >= d.now - 900000 || !byHour[s.s - s.s % 3600000]) add(s.s, s.ip);
-    const mean = h => byHour[h] ? byHour[h][0] / byHour[h][1] : null;
+    const mean = ts => { const b = ts.map(t => byHour[t]).filter(Boolean); return b.length ? sum(b.map(x => x[0])) / sum(b.map(x => x[1])) : null; };
     const d0 = f.midnight(d.now), nowH = d.now - d.now % 3600000;
     const days = [['hm_yesterday', -1], ['hm_today', 0], ['hm_tomorrow', 1]].map(([key, off]) => {
-      const start = f.midnight(d0 + off * 86400000 + 43200000), hours = [];
-      for (let i = 0; i < 24; i++) hours.push(start + i * 3600000);
+      const hours = f.hoursOf(f.midnight(d0 + off * 86400000 + 43200000));
       return { key, hours, vals: hours.map(mean) };
     }).filter(r => r.vals.some(v => v != null));
     if (!days.length) return `${head}<div class="empty">${esc(f.s('hm_none'))}</div>`;
     const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(days.flatMap(r => r.vals));
-    const cell = (t, v) => v == null ? `<div class="c na"></div>`
-      : `<div class="c${t === nowH ? ' now' : t < nowH ? ' past' : ''}" style="background:${ramp[lvl(v)]}" title="${esc(f.time(t))}: ${esc(f.price(v))}"></div>`;
+    const cell = (ts, v, t = ts[ts.length - 1]) => v == null ? `<div class="c na"></div>`
+      : `<div class="c${ts.includes(nowH) ? ' now' : t < nowH ? ' past' : ''}" style="background:${ramp[lvl(v)]}" title="${esc(f.time(ts[0]))}: ${esc(f.price(v))}"></div>`;
     const avg = vals => { const v = vals.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
     const hdr = `<div></div>${Array.from({ length: 24 }, (_, i) => `<div class="h">${i % 6 === 0 ? String(i).padStart(2, '0') : ''}</div>`).join('')}<div></div>`;
     const rows = days.map(r => `<div class="d">${esc(f.s(r.key))}</div>${r.hours.map((t, i) => cell(t, r.vals[i])).join('')}<div class="av s">${avg(r.vals) != null ? esc(f.s('hm_avg', { v: f.price(avg(r.vals)) })) : ''}</div>`).join('');
@@ -6503,7 +6533,8 @@ class HomeEMSWhyCard extends HomeEMSSingleCard {
     this._asked = day + min;
     const today = f.midnight(d.now), start = day === 'today' ? today : f.midnight(today - 3600000), end = day === 'today' ? d.now + 60000 : today;
     this._hass.callWS({ type: 'homeems/decisions', start, end, ...(this.entryId ? { entry_id: this.entryId } : {}) })
-      .then(r => { if ((this._day || 'today') === day) { this._log = { ...r, day, t: Date.now() }; this.rerender(); } }).catch(() => {});
+      .then(r => { if ((this._day || 'today') === day) { this._log = { ...r, day, t: Date.now() }; this.rerender(); } })
+      .catch(() => { if ((this._day || 'today') === day && !(this._log && this._log.day === day)) { this._log = { items: null, failed: true, day, t: Date.now() }; this.rerender(); } });
   }
   body(d, f) {
     if (!(d.extras || {}).decisions) { this.style.display = 'none'; return ''; }
@@ -6511,7 +6542,7 @@ class HomeEMSWhyCard extends HomeEMSSingleCard {
     const day = this._day || 'today', log = this._log && this._log.day === day ? this._log.items : null, p = this.pal;
     this._load(d, f, day);
     const head = `<div class="eh"><div><div class="title">${esc(this._config.title || f.s('wy_title'))}</div><div class="sub s">${esc(f.s('wy_sub'))}</div></div><div class="pills">${['today', 'yesterday'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('rv_' + k))}</button>`).join('')}</div></div>`;
-    if (!log) return `${head}<div class="empty" data-hold>…</div>`;
+    if (!log) return `${head}<div class="empty" data-hold>${this._log && this._log.failed && this._log.day === day ? esc(f.s('rp_error')) : '…'}</div>`;
     const name = x => x.kind === 'solar' ? f.s('adv_solar') : x.name || f.s('adv_' + (x.kind === 'load' ? 'load' : x.kind)), devs = [...new Map(log.map(x => [x.dev, name(x)])).entries()];
     const dev = devs.some(([k]) => k === this._dev) ? this._dev : null, items = log.filter(x => !dev || x.dev === dev), some = this._all ? items : items.slice(0, 14);
     const color = { battery: p.battery, charger: '#0a84ff', solar: p.solar, load: '#bf5af2', appliance: '#64d2ff' }, from = f.midnight(day === 'today' ? d.now : f.midnight(d.now) - 3600000);
@@ -6779,8 +6810,8 @@ class HomeEMSLiteCard extends HomeEMSBase {
         sub: `↓ ${f.n1(T.imp)}${T.exp >= 0.05 ? ` · ↑ ${f.n1(T.exp)}` : ''} kWh`, color: g < -15 ? p.solar : p.ink2 });
     }
     if (has('battery') && b) {
-      const w = (L.battery_w != null ? L.battery_w : b.power_w) || 0;
-      tiles.push({ id: 'battery', label: b.name || f.s('fl_bat'), value: f.pct(b.soc), sub: Math.abs(w) < 15 ? f.s('fl_idle') : `${f.s(w > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(w)}`,
+      const w = L.battery_w ?? b.power_w ?? null;
+      tiles.push({ id: 'battery', label: b.name || f.s('fl_bat'), value: f.pct(b.soc), sub: w == null ? '—' : Math.abs(w) < 15 ? f.s('fl_idle') : `${f.s(w > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(w)}`,
         color: p.battery, bar: b.soc || 0 });
     }
     if (has('car')) (d.chargers || []).forEach((c, i) => {
@@ -6856,5 +6887,6 @@ for (const [tag, cls, name, description] of CARDS) {
 }
 Store.Fmt = Fmt;
 window.__homeemsStore = Store; // for debugging and the tests
+window.__homeemsTest = { Optim, Fmt, sendWhenDone };
 console.info(`%c HOMEEMS-CARDS %c v${VERSION} `, 'background:#191919;color:#fff', 'background:#00b894;color:#fff');
 })();

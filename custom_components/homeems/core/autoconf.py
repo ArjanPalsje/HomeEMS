@@ -179,7 +179,7 @@ class LagLearner:
         self.last_reason = "vote" if vote is not None else self.last_reason
         return vote
 
-    def _no(self, reason: str) -> None:
+    def _no(self, reason: str) -> float | None:
         self.last_reason = reason
         return None
 

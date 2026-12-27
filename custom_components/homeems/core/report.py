@@ -20,10 +20,12 @@ coverage is unknown (``None``), not complete.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Any
 
 MAX_DAYS = 800  # a little over two years: this year and the whole of last year
 KEYS = ("t", "imp", "exp", "cost", "rev", "sol", "use", "bin", "bout", "sav", "stv", "ssav", "net", "nimp", "nearn", "nexp", "ncost",
-        "neg_s", "cut_s", "el_s", "gap_s", "nop_s", "nop_imp", "nop_exp", "evkwh", "evsav", "evn")
+        "neg_s", "cut_s", "el_s", "gap_s", "nop_s", "nop_imp", "nop_exp", "evkwh", "evsav", "evn",
+        "gbin")  # gbin: what of the import went into the battery
 H = 3_600_000.0  # W·s per kWh
 HOUR_KEYS = ("imp", "exp", "sol", "bin", "bout", "use")  # kWh per hour of the day, for the history of a day
 HOUR_COV_KEYS = ("t", "gap")  # seconds measured and not measured per hour (only in profiles kept since coverage)
@@ -94,6 +96,7 @@ class EnergyLedger:
         d["sol"] += sol * dt / H
         d["use"] += max(0.0, grid_w + sol - battery_w) * dt / H
         d["bin"] += max(0.0, battery_w) * dt / H
+        d["gbin"] += max(0.0, min(battery_w, grid_w)) * dt / H
         d["bout"] += max(0.0, -battery_w) * dt / H
         if curtailed:
             d["cut_s"] += dt
@@ -268,7 +271,7 @@ class EnergyLedger:
     def restore_hours(self, data: dict) -> None:
         for day, h in (data or {}).items():
             if isinstance(h, dict):
-                row = {k: [float(x) for x in (h.get(k) or [0.0] * 24)][:24] for k in HOUR_KEYS}
+                row: dict[str, Any] = {k: [float(x) for x in (h.get(k) or [0.0] * 24)][:24] for k in HOUR_KEYS}
                 row["dev"] = {s: [float(x) for x in v][:24] for s, v in (h.get("dev") or {}).items()}
                 for k in HOUR_COV_KEYS + ("cbin", "cbout") + REC_HOUR_KEYS:  # kept before the coverage: unknown, so left out
                     if isinstance(h.get(k), list) and len(h[k]) == 24:
@@ -281,7 +284,7 @@ class EnergyLedger:
 
     # ------------------------------------------------------------- totals
     def _sum(self, days: list[dict]) -> dict:
-        tot = {k: 0.0 for k in KEYS}
+        tot: dict[str, Any] = {k: 0.0 for k in KEYS}
         dev: dict[str, float] = {}
         for d in days:
             d = _battery_energy(d, self.use_counters)
@@ -339,7 +342,7 @@ class EnergyLedger:
         self.names = {k: dict(v) for k, v in (data.get("names") or {}).items() if isinstance(v, dict) and v.get("name")}
         for k, v in (data.get("days") or {}).items():
             if isinstance(v, dict):
-                d = {key: float(v.get(key, 0.0)) for key in KEYS}
+                d: dict[str, Any] = {key: float(v.get(key, 0.0)) for key in KEYS}
                 d.update({key: float(v[key]) for key in CNT_KEYS + REC_KEYS if key in v})
                 d["dev"] = {s: float(x) for s, x in (v.get("dev") or {}).items()}
                 self.days[k] = d
@@ -408,7 +411,11 @@ def _derived(t: dict) -> dict:
     # saved in all: battery, solar panels and charging the car at the right moments
     t["tsav"] = t.get("sav", 0.0) + t.get("ssav", 0.0) + t.get("evsav", 0.0)
     use, sol, imp, exp = t.get("use", 0.0), t.get("sol", 0.0), t.get("imp", 0.0), t.get("exp", 0.0)
-    t["self_suff"] = max(0.0, min(1.0, 1 - imp / use)) if use > 0.05 else None
+    # what the grid gave to the use: its import, less what of it went into the battery, plus that part of what the
+    # battery gave back (what was lost, or is still in it, was not used in the house)
+    gbin, b_in = min(t.get("gbin", 0.0), imp), t.get("bin", 0.0)
+    from_grid = imp - gbin + (t.get("bout", 0.0) * min(1.0, gbin / b_in) if b_in > 0.05 else 0.0)
+    t["self_suff"] = max(0.0, min(1.0, 1 - from_grid / use)) if use > 0.05 else None
     t["self_use"] = max(0.0, min(1.0, 1 - exp / sol)) if sol > 0.05 else None
     t["avg_imp"] = t.get("cost", 0.0) / imp if imp > 0.05 else None
     t["avg_exp"] = t.get("rev", 0.0) / exp if exp > 0.05 else None

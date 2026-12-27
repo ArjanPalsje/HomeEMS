@@ -51,7 +51,7 @@ from .const import (
     CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_SOLAR_FAST_DELAY_S, CONF_CAPACITY_ENTITY, CONF_CAPACITY_KWH, CONF_CHARGE_POWER,
     CONF_CHARGER_ENERGY, CONF_CHARGER_HOUSE_EXCLUDE, CONF_CHARGER_PHASE, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CONFIRM_TIMEOUT_S,
     CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CONTROL_INTERVAL_S, CONF_CONTROL_TYPE, CONF_CURRENT_ENTITY,
-    CONF_CURRENT_WRITE_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH, CONF_DEFAULT_TARGET_SOC,
+    CONF_CURRENT_WRITE_INTERVAL_S, CONF_STOP_CURRENT_A, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_FINISH, CONF_DEFAULT_TARGET_SOC,
     CONF_DEVICE, CONF_DIRECTION_CHARGE, CONF_DIRECTION_DISCHARGE, CONF_DIRECTION_ENTITY,
     CONF_DISCHARGE_POWER, CONF_DURATION_MIN, CONF_ECONOMIC_GATE, CONF_ENABLE_ENTITY,
     CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_END_DEBOUNCE_S, CONF_ENERGY_KWH, CONF_ENERGY_TAX, CONF_EV_CAPACITY_KWH,
@@ -183,11 +183,16 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if v not in (None, "", [])}
 
 
+def _emptied(marker: Any, user_input: dict[str, Any]) -> bool:
+    """An optional field the form gave no value for: left out, or an empty list (the last one of it taken away)."""
+    return isinstance(marker, vol.Optional) and user_input.get(str(marker)) in (None, "", [])
+
+
 def _merged(conf: dict[str, Any], schema: vol.Schema, user_input: dict[str, Any]) -> dict[str, Any]:
     """The settings with a form's input over them; an optional field that was emptied is gone, not its old value."""
     out = dict(conf)
     for marker in schema.schema:
-        if isinstance(marker, vol.Optional) and str(marker) not in user_input:
+        if _emptied(marker, user_input):
             out.pop(str(marker), None)
     return {**out, **_clean(user_input)}
 
@@ -566,7 +571,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
         """Merge a form into the options; cleared optional fields are removed."""
         conf = self._conf
         for marker in schema.schema:
-            if isinstance(marker, vol.Optional) and not isinstance(marker, vol.Required) and str(marker) not in user_input:
+            if _emptied(marker, user_input):
                 conf.pop(str(marker), None)
         conf.update(_clean(_normalise(user_input)))
 
@@ -1091,6 +1096,7 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_RESPONSE_S, c): _num(0, 120, 1, "s"),
                 _req(CONF_MEASURE_DELAY_S, c): _num(0, 30, 0.1, "s"),
                 _req(CONF_CURRENT_WRITE_INTERVAL_S, c): _num(0, 300, 1, "s"),
+                _req(CONF_STOP_CURRENT_A, c): _num(0, 32, 1, "A"),
             }, True),
         )
 

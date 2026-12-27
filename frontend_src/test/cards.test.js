@@ -112,6 +112,56 @@ test('days start in the time zone of Home Assistant, also around a clock change'
   assert.equal(f.hour(Date.UTC(2026, 11, 24, 23)), '00');
 });
 
+test('B-20: the hours on the day of a clock change stand where the clock shows them', () => {
+  const f = new (Store.Fmt)(hass, {}), at = (m, h) => f.local(f.atHour(m, h));
+  const spring = Date.UTC(2026, 2, 28, 23), autumn = Date.UTC(2026, 9, 24, 22), plain = Date.UTC(2026, 11, 23, 23);
+  for (const [m, day, next] of [[spring, '2026-03-29', '2026-03-30'], [autumn, '2026-10-25', '2026-10-26'], [plain, '2026-12-24', '2026-12-25']]) {
+    for (const h of [0, 3, 6, 12, 18, 21, 23]) assert.equal(at(m, h), `${day}T${String(h).padStart(2, '0')}:00`);
+    assert.equal(at(m, 24), `${next}T00:00`);
+  }
+  assert.deepEqual([spring, autumn, plain].map(m => f.hoursOf(m).map(x => x.length).filter(n => n !== 1)), [[0], [2], []]);
+  assert.equal(f.hoursOf(spring)[2].length, 0);
+  assert.equal(f.hoursOf(autumn)[2].length, 2);
+});
+
+test('B-17: the charger cards show the same cost, that of the plan', () => {
+  const c = { id: 'c', name: 'Car', connected: true, mode: 'smart', planned_kwh: 8, soc: 40, target_soc: 80 };
+  const money = extra => ['homeems-charger-card', 'homeems-charger-compact-card'].filter(t => cards[t]).map(tag => {
+    const el = new cards[tag](), d = plan({ now: T0 + 450000, chargers: [{ ...c, ...extra }], slots: slots.map((s, i) => ({ ...s, loads: i < 4 ? { c: 8000 } : {} })) });
+    Object.assign(el, { style: {}, _hass: hass, _config: {}, rerender() {} });
+    return el.body(d, new Store.Fmt(hass, d));
+  });
+  const all = money({ planned_cost: 1.37 });
+  assert.equal(all.length, 2, Object.keys(cards).join());
+  for (const html of all) assert.match(html, /€1\.37/);
+  for (const html of money({})) assert.match(html, /€1\.40/); // 7 of the 8 kWh are still to come, at 0.20
+});
+
+test('B-21: values that move while charging are no new plan', async () => {
+  const car = { id: 'c', soc: 40, session_kwh: 1, session_cost: 0.2, session_solar_kwh: 0, needed_kwh: 5, mode: 'smart' };
+  let answer = plan({ chargers: [car] });
+  const h = { callWS: async () => JSON.parse(JSON.stringify(answer)) };
+  await Store.fetch(h, 'b21');
+  const v = Store.data.b21._v;
+  answer = plan({ chargers: [{ ...car, soc: 40.1, session_cost: 0.21, session_solar_kwh: 0.1, needed_kwh: 4.9 }] });
+  await Store.fetch(h, 'b21');
+  assert.equal(Store.data.b21._v, v);
+  answer = plan({ chargers: [{ ...car, mode: 'fast' }] });
+  await Store.fetch(h, 'b21');
+  assert.notEqual(Store.data.b21._v, v);
+});
+
+test('B-26: a text with the same value twice, and a failed question in the why card', async () => {
+  const f = new (Store.Fmt)(hass, {});
+  f.t = { twice: '{n} and {n}: {v}' };
+  assert.equal(f.s('twice', { n: 'A', v: '$& 5' }), 'A and A: $& 5');
+  const el = new cards['homeems-why-card'](), d = plan({ extras: { decisions: true } });
+  Object.assign(el, { style: {}, _hass: { ...hass, callWS: async () => { throw new Error('no'); } }, _config: {}, rerender() {} });
+  assert.match(el.body(d, new Store.Fmt(hass, d)), /…/);
+  await new Promise(r => setTimeout(r, 5));
+  assert.doesNotMatch(el.body(d, new Store.Fmt(hass, d)), />…</);
+});
+
 test('a device only on surplus: every level and reason has its text in both languages', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../custom_components/homeems/frontend/homeems-cards.js'), 'utf8');
   for (const k of ['l_free', 'l_surplus', 'lr_other_mode', 'lr_min_on_time']) assert.equal(src.split(k + ': ').length - 1, 2, k);
@@ -177,4 +227,64 @@ test('an update that fails: the cards keep what they show for a while, only a la
   fail = true;
   await Store.fetch(h, 'never');
   assert.equal(Store.data.never.error, 'not_found');
+});
+
+/* ---- corrections of the review ---- */
+const el = value => {
+  const on = {};
+  return { value, dataset: {}, addEventListener(k, fn) { (on[k] = on[k] || []).push(fn); }, fire(k, ev) { for (const fn of on[k] || []) fn(ev || {}); } };
+};
+
+test('a time typed digit by digit is sent once', async () => {
+  const sent = [], e = el('');
+  window.__homeemsTest.sendWhenDone(e, v => sent.push(v), 30);
+  for (const v of ['00:00', '07:00', '07:03', '07:30']) { e.value = v; e.fire('change'); }
+  assert.deepEqual(sent, []);
+  e.fire('keydown', { key: 'Enter' });
+  e.fire('blur');
+  assert.deepEqual(sent, ['07:30']);
+  e.value = '08:00'; e.fire('change'); // picked with the mouse: no key and no other field
+  await new Promise(r => setTimeout(r, 60));
+  e.fire('blur');
+  assert.deepEqual(sent, ['07:30', '08:00']);
+  e.value = ''; e.fire('change'); e.fire('blur');
+  assert.equal(sent.length, 2);
+});
+
+function cardWithActions(c) { // the class in its line that wires the buttons
+  for (let q = Object.getPrototypeOf(c); q; q = Object.getPrototypeOf(q)) if (Object.hasOwn(q, 'afterRender') && /Optim/.test(String(q.afterRender))) return q;
+  return null;
+}
+test('a refused command: the switch shows what it is, and the next click asks the right thing', async () => {
+  const { Optim } = window.__homeemsTest;
+  const h = { callService: async () => { throw new Error('refused'); }, callWS: async () => plan() };
+  Optim.set('switch.x', true);
+  assert.equal(await Store.act(h, 'act', 'switch', 'turn_on', { entity_id: 'switch.x' }), false);
+  assert.equal(Optim.has('switch.x'), false);
+  assert.equal(Optim.pick('switch.x', false), false);
+  // through a card: drawn again once it is refused
+  const Chargers = Object.values(cards).find(k => k.prototype && cardWithActions(Object.create(k.prototype))), c = new Chargers();
+  const b = Object.assign(el(), { dataset: { act: 'toggle|switch.x|false' }, tagName: 'BUTTON', classList: { contains: () => false } });
+  let drawn = 0;
+  Object.assign(c, { _hass: h, _config: {}, rerender() { drawn++; } });
+  c.shadowRoot = { querySelectorAll: q => q === '[data-act]' ? [b] : [], querySelector: () => null };
+  cardWithActions(c).afterRender.call(c, plan(), new window.__homeemsTest.Fmt(hass, plan()));
+  b.fire('click');
+  assert.equal(Optim.has('switch.x'), true);
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal(Optim.has('switch.x'), false);
+  assert.equal(drawn, 2);
+});
+
+test('an unknown power is a dash, not a battery or grid at rest', () => {
+  const Stats = Object.values(cards).find(c => /class HomeEMSStatsCard/.test(String(c)));
+  const { Fmt } = window.__homeemsTest;
+  const c = new Stats();
+  c.setConfig({});
+  c._hass = hass;
+  const d = plan({ grid_w: null, live: { solar_w: null, has_solar: true, house_w: null, devices_w: null, grid_w: null, battery_w: null } });
+  Object.assign(d.battery, { power_w: null });
+  const dash = c.body(d, new Fmt(hass, d)), full = c.body(plan(), new Fmt(hass, plan()));
+  assert.equal((dash.match(/—/g) || []).length, 4, dash);
+  assert.ok(!/Idle/i.test(dash) && !/—/.test(full));
 });

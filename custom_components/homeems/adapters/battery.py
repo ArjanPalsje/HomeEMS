@@ -122,6 +122,8 @@ class BatteryAdapter:
     def __init__(self, hass: HomeAssistant, conf: dict[str, Any]) -> None:
         self.hass = hass
         self.conf = {**DEFAULTS, **conf}
+        self._device_min_soc: float | None = None
+        self._device_max_soc: float | None = None
         self.reserve_soc = 0.0  # a profile keeps at least this in the battery (%)
         self._last_write_t = 0.0
         self._last_written: float | None = None
@@ -238,8 +240,12 @@ class BatteryAdapter:
 
     def reading(self) -> BatteryReading:
         cap = read(self.hass, self._c(CONF_CAPACITY_ENTITY), "energy") or as_float(self._c(CONF_CAPACITY_KWH))
-        min_soc = read(self.hass, self._c(CONF_MIN_SOC_ENTITY))
-        max_soc = read(self.hass, self._c(CONF_MAX_SOC_ENTITY))
+        # the device's own limits hold on while their entities do not answer
+        if (v := read(self.hass, self._c(CONF_MIN_SOC_ENTITY))) is not None:
+            self._device_min_soc = v
+        if (v := read(self.hass, self._c(CONF_MAX_SOC_ENTITY))) is not None:
+            self._device_max_soc = v
+        min_soc, max_soc = self._device_min_soc, self._device_max_soc
         # a configured minimum is a floor on top of the device's own limit
         min_soc = max(as_float(self._c(CONF_MIN_SOC)) or 0.0, min_soc or 0.0)
         max_soc = min(as_float(self._c(CONF_MAX_SOC)) or 100.0, max_soc if max_soc is not None else 100.0)

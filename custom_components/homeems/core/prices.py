@@ -297,7 +297,7 @@ def parse_day(
 
 def positional(attributes: Mapping[str, Any], attribute: str | None) -> bool:
     """Whether ``attribute`` is a list of bare numbers: its place in time is only the day it is read on."""
-    return bool(attribute) and _numbers(attributes.get(attribute)) is not None
+    return attribute is not None and attribute != "" and _numbers(attributes.get(attribute)) is not None
 
 
 def day_list_error(attributes: Mapping[str, Any], attribute: str | None, day_start: float, day_end: float) -> str | None:

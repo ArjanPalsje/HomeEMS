@@ -73,10 +73,10 @@ def _own(ch, watts: float, t: float, max_age: float = 120) -> None:
     ch.power_buffer = buf
 
 
-async def _three_phase(hass, freezer, options: dict, chargers: int = 1) -> MockConfigEntry:
+async def _three_phase(hass, freezer, options: dict, chargers: int = 1, charger: dict | None = None) -> MockConfigEntry:
     subs = [ConfigSubentryData(subentry_type="ev_charger", title=f"Charger {i}",
                                data={**CHARGER, "name": f"Charger {i}",
-                                     "current_entity": "number.charger_current" + (f"_{i}" if i else "")},
+                                     "current_entity": "number.charger_current" + (f"_{i}" if i else ""), **(charger or {})},
                                unique_id=None) for i in range(chargers)]
     e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options={**OPTIONS, "phases": 3, **options}, subentries_data=subs)
     e.add_to_hass(hass)
@@ -371,7 +371,7 @@ async def test_battery_that_takes_no_sun_gives_its_room_to_the_car(hass: HomeAss
                                                                    freezer: FrozenDateTimeFactory) -> None:
     """Point 41: 1800 W exported, a battery that could take 2000 W but takes 0 W: after the confirmation window the
     car gets the room; a battery that really charges keeps its priority."""
-    from custom_components.homeems.runtime import BAT_SUN_CONFIRM_S
+    from custom_components.homeems.parts.common import BAT_SUN_CONFIRM_S
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -531,7 +531,7 @@ async def test_price_forecaster_starts_from_its_own_price_statistics(hass: HomeA
                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     """HomeEMS's own import price sensor has hourly statistics in the recorder: they fill the price forecaster at
     once (the list sensor's attribute with all prices is not recorded), so a forecast is there without waiting days."""
-    from custom_components.homeems import runtime as rt_mod
+    from custom_components.homeems.parts import planning as rt_mod
     from custom_components.homeems.core.price_forecast import MIN_DAYS
 
     await _setup(hass, entry, freezer)
@@ -560,7 +560,7 @@ async def test_battery_energy_of_a_day_from_the_counters_hourly_statistics(hass:
     HomeEMS read the counters live; the running hour keeps its power."""
     from homeassistant.util import dt as dt_util
 
-    from custom_components.homeems import runtime as rt_mod
+    from custom_components.homeems.parts import history as rt_mod
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -608,7 +608,7 @@ async def test_day_from_the_recorder_takes_the_battery_counters(hass: HomeAssist
     counters where they have the hour, not from its mean power."""
     from homeassistant.util import dt as dt_util
 
-    from custom_components.homeems import runtime as rt_mod
+    from custom_components.homeems.parts import reports as rt_mod
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -773,7 +773,7 @@ async def test_the_safe_state_stops_again_when_the_battery_keeps_its_power(hass:
     it): the safe state sends the stop again, a bounded number of times, and then says so."""
     from unittest.mock import AsyncMock, patch
 
-    from custom_components.homeems.runtime import SAFE_BAT_RETRIES
+    from custom_components.homeems.parts.common import SAFE_BAT_RETRIES
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -878,14 +878,15 @@ async def test_without_phase_meters_the_total_power_proves_no_room(hass: HomeAss
     assert rt._free_room(now, ch, phase_i) == pytest.approx(24 - 5750 / 690)
 
 
-async def test_without_phase_meters_a_three_phase_car_is_on_its_own_phases(hass: HomeAssistant,
-                                                                           freezer: FrozenDateTimeFactory) -> None:
+@pytest.mark.parametrize("phases", [1, 3])
+async def test_without_phase_meters_a_car_is_on_its_own_phases(hass: HomeAssistant, freezer: FrozenDateTimeFactory,
+                                                               phases: int) -> None:
     """TODO P0-2: the car's own 3 × 16 A is known (its meter, its phases): only the house's 1150 W is unplaced. The
     safe estimate is 16 + 5 A per phase, and the room for the car 24 − 5 = 19 A (not a false overload)."""
-    e = await _three_phase(hass, freezer, {})
+    e = await _three_phase(hass, freezer, {}, charger={"charger_phases": phases})
     rt = e.runtime_data
     ch = next(iter(rt.chargers.values()))
-    assert ch.phases == 3 or True
+    assert ch.phases == ch.controller.limits.phases == phases
     now = time.time()
     own = 16 * 230.0 * ch.phases
     _own(ch, own, now - 30)  # its reading covers the moment the grid meter describes
@@ -896,6 +897,7 @@ async def test_without_phase_meters_a_three_phase_car_is_on_its_own_phases(hass:
     with patch.object(ch.adapter, "power_w", return_value=own):
         phase_i = rt._phase_currents(now, grid)
         on = [p for p in range(3) if rt._charger_on_phase(ch, p, 3)]
+        assert len(on) == phases
         for p in range(3):
             assert phase_i[p] == pytest.approx(5.0 + (own / (230 * len(on)) if p in on else 0.0))
         assert rt._free_room(now, ch, phase_i) == pytest.approx(24 - 5.0)

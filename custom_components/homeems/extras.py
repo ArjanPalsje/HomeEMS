@@ -26,7 +26,7 @@ from .const import (
     ACTIONS, CONF_ANOMALY_NOTICE, CONF_ANOMALY_SENSITIVITY, CONF_CO2_ENTITY, CONF_CO2_MODE,
     CONF_CO2_PRICE, CONF_DECISION_LOG, CONF_EV_PLUG_REMINDER_PEOPLE,
     CONF_LEARN_THERMAL, CONF_LOOKBACK, CONF_NOTIFY_BUTTONS, CONF_NOTIFY_PEOPLE,
-    CONF_OUTDOOR_TEMP, CONF_PEAK_FLOOR_W, CONF_PEAK_GUARD, CONF_PEAK_PRICE, CONF_NET_METERING,
+    CONF_OUTDOOR_TEMP, CONF_PEAK_FLOOR_W, CONF_PEAK_GUARD, CONF_PEAK_PRICE, CONF_NET_METERING, CONF_PROTECTED,
     CONF_RUNNING_THRESHOLD_W, CONF_WEATHER_ENTITY, CONF_WEATHER_LEARN, CONF_WEEK_REPORT, CONF_WEEK_REPORT_DAY,
     CONF_WEEK_REPORT_TIME, DEFAULTS, DEPARTURE_DAY_LATER, DOMAIN, KIND_COOLING, WEATHER_OFF,
     WEATHER_OPEN_METEO, WEEKDAYS,
@@ -45,7 +45,8 @@ from .core.weather_use import WeatherEffect
 from .core.week_report import advice, dear_hours, notable_device
 
 if TYPE_CHECKING:
-    from .runtime import ChargerRuntime, FlexRuntime, HomeEMSRuntime
+    from .runtime import HomeEMSRuntime
+    from .parts.common import ChargerRuntime, FlexRuntime
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -636,6 +637,9 @@ class Extras:
         today, known = dt_util.now().date().isoformat(), rt.price_fc["imp"].hours
         exp_known, netted = rt.price_fc["exp"].hours, bool(rt.conf.get(CONF_NET_METERING))
         fixed = rt.tariff if rt.tariff is not None and type(rt.tariff).__name__ != "DynamicTariff" else None
+        # what the battery may not supply, as it is set now: the control never lets it, so the look-back must not either
+        kept = [c.subentry_id for c in rt.chargers.values() if not rt.battery_may_charge_car(c)] + [
+            d.subentry_id for d in (*rt.appliances.values(), *rt.loads.values()) if d.conf.get(CONF_PROTECTED)]
         out = []
         for day in sorted(rt.ledger.hours)[-days - 1:]:
             h = rt.ledger.hours[day]
@@ -655,8 +659,10 @@ class Extras:
                 if exp is None:
                     exp = imp if netted else rt.export_price_nonet
                 scale = 3600.0 / max(2700.0, min(3600.0, (h.get("t") or [3600.0] * 24)[k]))
-                out.append(HourRow(at, max(0.0, h["use"][k]) * scale, max(0.0, (h.get("sol") or [0.0] * 24)[k]) * scale,
-                                   imp, exp, plain if plain is not None else rt.export_price_nonet))
+                use, dev = max(0.0, h["use"][k]), h.get("dev") or {}
+                own = min(use, sum(max(0.0, dev[sid][k]) for sid in kept if sid in dev))
+                out.append(HourRow(at, use * scale, max(0.0, (h.get("sol") or [0.0] * 24)[k]) * scale,
+                                   imp, exp, plain if plain is not None else rt.export_price_nonet, own * scale))
         return out
 
     async def async_backtest(self, ask: dict) -> dict:

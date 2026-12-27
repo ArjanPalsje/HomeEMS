@@ -3,7 +3,7 @@
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
-from custom_components.homeems.runtime import next_occurrence
+from custom_components.homeems.parts.common import next_occurrence
 
 AMS = ZoneInfo("Europe/Amsterdam")
 

@@ -28,6 +28,7 @@ and passes the measurements to :meth:`EfficiencyTest.observe`.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields
+from typing import Any
 
 TEST_POWERS = (100.0, 350.0, 800.0, 2500.0, 3500.0)  # W; above the battery's maximum: its maximum
 TEST_PCT = 10.0  # % state of charge charged and discharged per part (2-20 may be chosen)
@@ -257,10 +258,11 @@ class EfficiencyTest:
         kwh = energy - (self._e0 or 0.0)
         delta = abs(soc - (self._soc0 or 0.0))
         secs = max(1.0, now - self._t0)
-        row = {"i": self.index, "dir": d, "w": w, "s": self.step_start, "e": now, "soc0": self._soc0, "soc1": soc, "delta": delta,
-               "kwh": round(kwh, 4), "got_w": round(kwh / secs * 3_600_000), "min": round(secs / 60, 1)}
+        got_w = round(kwh / secs * 3_600_000)
+        row: dict[str, Any] = {"i": self.index, "dir": d, "w": w, "s": self.step_start, "e": now, "soc0": self._soc0, "soc1": soc,
+                               "delta": delta, "kwh": round(kwh, 4), "got_w": got_w, "min": round(secs / 60, 1)}
         row["state"] = "measured" if kwh > 0 else "no_data"
-        if row["state"] == "measured" and row["got_w"] < FOLLOW_OK * w:
+        if row["state"] == "measured" and got_w < FOLLOW_OK * w:
             row["state"] = "measured_low"  # held back: what it got still counts, at the power it really had
         self.results.append(row)
         self._next(now)

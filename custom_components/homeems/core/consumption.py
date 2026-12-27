@@ -102,6 +102,12 @@ def reserve_quantile(prices: list[float], roundtrip_efficiency: float, wear_cost
     return max(RESERVE_Q_MIN, min(RESERVE_Q_MAX, shortage / (shortage + surplus)))
 
 
+def _known(values: list[float | None], a: int, b: int) -> list[float] | None:
+    """Hours a up to b, or None when one of them is not known."""
+    out = [v for v in values[a:b] if v is not None]
+    return out if len(out) == b - a else None
+
+
 def quantile(values: tuple[float, ...] | list[float], q: float) -> float:
     """Linear-interpolated quantile of sorted ``values``."""
     if not values:
@@ -297,8 +303,8 @@ class ConsumptionForecast:
         ids = list(ids)
         out = {}
         for key, total in self._hours.items():
-            vals = [self._parts[i].get(key) for i in ids]
-            if all(v is not None for v in vals):
+            vals = [v for i in ids if (v := self._parts[i].get(key)) is not None]
+            if len(vals) == len(ids):
                 out[key] = max(0.0, total - sum(vals))
         return out
 
@@ -312,7 +318,7 @@ class ConsumptionForecast:
             if self.part_settings:
                 rest = _profile(self._days_of(self._rest_hours(self.part_settings)), target, replace(self.settings, parts=()))
                 parts = [_profile(self._days_of(self._parts[i]), target, ps) for i, ps in self.part_settings.items()]
-                prof = [None if rest[h] is None else rest[h] + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
+                prof = [None if (w := rest[h]) is None else w + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
             else:
                 prof = _profile(self._days(), target, self.settings)
         self._cache[day] = prof
@@ -405,8 +411,8 @@ class ConsumptionForecast:
                 for b0 in range(0, 24, LEARN_BLOCK_H):
                     diff, k = 0.0, 0
                     for h in range(b0, b0 + LEARN_BLOCK_H):
-                        if actual[h] is not None:
-                            diff += (prof[h] if prof[h] is not None else fallback) - actual[h]
+                        if (real := actual[h]) is not None:
+                            diff += (fallback if (w := prof[h]) is None else w) - real
                             k += 1
                     if k:
                         err += abs(diff) / k
@@ -464,7 +470,7 @@ class ConsumptionForecast:
                 for d, _ in tests:
                     rest = _profile(rest_series, d, rest_s)
                     parts = [_profile(series, d, ps) for ps, series, _ in found.values()]
-                    split_fc[d] = [None if rest[h] is None else rest[h] + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
+                    split_fc[d] = [None if (w := rest[h]) is None else w + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
                 split_err = block_err(split_fc, tests, self.fallback_w)
                 used = split_err < whole_err * (1 - SPLIT_MIN_GAIN)
                 split_info = {"used": used, "mae_w": round(split_err), "devices": {i: round(e) for i, (_p, _s, e) in found.items()}}
@@ -478,13 +484,14 @@ class ConsumptionForecast:
             for d, actual in tests:
                 prof = best_fc[d]
                 for h in range(1, 22):
-                    if any(actual[k] is None or prof[k] is None for k in range(h - 1, h + 3)):
+                    real, fc = _known(actual, h - 1, h + 3), _known(prof, h - 1, h + 3)
+                    if real is None or fc is None:
                         continue
-                    dev = max(-prof[h - 1], min(self.max_deviation_w, actual[h - 1] - prof[h - 1]))
+                    dev = max(-fc[0], min(self.max_deviation_w, real[0] - fc[0]))
                     total = 0.0
                     for k in range(3):
                         corr = dev * 0.5 ** ((k + 0.5) / half_life_h) if half_life_h > 0 else 0.0
-                        total += max(0.0, prof[h + k] + corr) - actual[h + k]
+                        total += max(0.0, fc[k + 1] + corr) - real[k + 1]
                     err += abs(total)
                     n += 1
             return err / n if n else float("inf")
@@ -497,21 +504,18 @@ class ConsumptionForecast:
         for d, actual in tests:
             prof = best_fc[d]
             for b0 in range(0, 24, RESERVE_BLOCK_H):
-                hours = range(b0, b0 + RESERVE_BLOCK_H)
-                if any(actual[h] is None or prof[h] is None for h in hours):
-                    continue
-                expected = sum(prof[h] for h in hours)
-                if expected > 0:
-                    ratios.append(sum(actual[h] for h in hours) / expected)
+                real, fc = _known(actual, b0, b0 + RESERVE_BLOCK_H), _known(prof, b0, b0 + RESERVE_BLOCK_H)
+                if real is not None and fc is not None and sum(fc) > 0:
+                    ratios.append(sum(real) / sum(fc))
         ratios.sort()
         by_part = []
         for a, b in RESERVE_PARTS:
-            own = []
+            part_ratios = []
             for d, actual in tests:
-                prof = best_fc[d]
-                if all(actual[h] is not None and prof[h] is not None for h in range(a, b)) and sum(prof[a:b]) > 0:
-                    own.append(round(sum(actual[a:b]) / sum(prof[a:b]), 4))
-            by_part.append(tuple(sorted(own)))
+                real, fc = _known(actual, a, b), _known(best_fc[d], a, b)
+                if real is not None and fc is not None and sum(fc) > 0:
+                    part_ratios.append(round(sum(real) / sum(fc), 4))
+            by_part.append(tuple(sorted(part_ratios)))
         best = replace(best, persist_half_life_h=best_p, reserve_ratios=tuple(round(r, 4) for r in ratios),
                        reserve_by_part=tuple(by_part))
         info = {

@@ -97,7 +97,7 @@ class WeatherEffect:
                 for p, (a, b) in enumerate(PARTS):
                     got = [(actual[(d, h)], prof[h]) for h in range(a, b) if (d, h) in actual and prof[h] is not None]
                     if len(got) >= 4:
-                        rows.append((k, p, x[0], x[1], sum(m - f for m, f in got) / len(got)))
+                        rows.append((k, p, x[0], x[1], sum(m - f for m, f in got if f is not None) / len(got)))
             n = len({r[0] for r in rows})
             if n < MIN_DAYS:
                 self.info = {"days": n, "used": False, "need_days": MIN_DAYS}
@@ -124,7 +124,8 @@ class WeatherEffect:
 
 def _fit(rows: list[tuple]) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Per part of the day the watts per degree of heating and cooling (least squares, held back a little)."""
-    heat, cool = [], []
+    heat: list[float] = []
+    cool: list[float] = []
     for p in range(4):
         for col, out in ((2, heat), (3, cool)):
             xy = [(r[col], r[4]) for r in rows if r[1] == p]

@@ -319,7 +319,10 @@ def _optimise(
             v = memo_d[key] = _solve(lambda ac: ac / eta_d(ac), key, 0.0, key)
         return v
 
-    terminal_price = max(0.0, min(s.import_price for s in slots)) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
+    # what is left at the end is worth a usual low price (a third of the time is cheaper): one very cheap hour says
+    # little about the day after, and going by it emptied the battery for too little on the last evening
+    prices = sorted(s.import_price for s in slots)
+    terminal_price = max(0.0, prices[len(prices) // 3]) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
 
     def interp(values: list[float], e: float) -> float:
         if not n:
@@ -340,8 +343,8 @@ def _optimise(
     stages = []
     for k, s in enumerate(slots):
         h = s.hours
-        # without a load after the battery in the order (a car): it takes from the grid what the sun leaves it, so the
-        # sun counts for the battery as if that load were not there (only the room of the connection is smaller)
+        # without a load after the battery in the order (a car): it takes from the grid what the sun leaves it. This is
+        # what the battery may take and supply; what the grid costs is counted with that load (``stage_cost``)
         net = s.load_w + s.fixed_load_w - s.after_battery_w - s.solar_w
         supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
         # selling stored energy only when allowed and the grid pays for it (never at a negative export price); not while
@@ -386,6 +389,14 @@ def _optimise(
             ends.add(max(lo, e - dc))
         if net < 0 and max_ch_w > 0:
             ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c(min(-net, max_ch_w))))
+        # a car after the battery in the order: while there is room the battery takes the sun first, as the control does,
+        # also when that makes the car buy dearer. Leaving that sun to the car is no choice the plan has
+        first = e
+        if s.after_battery_w > 0 and net < 0 and max_ch_w > 0:
+            first = min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c(min(-net, max_ch_w)))
+            if care:
+                first = min(first, max(e, care[k][1]))  # the control stops at the care band
+            ends.add(first)
         if care:
             ends.update(x for x in care[k] if lo <= x <= hi)  # exactly to the edge of the care band
         if lo < reserve < e:
@@ -401,6 +412,8 @@ def _optimise(
         for end in ends:
             if end < lo - 1e-9 or end > hi + 1e-9:
                 continue  # more than the battery charges or discharges in this slot (e.g. "up to the reserve")
+            if e - 1e-9 <= end < first - 1e-9:
+                continue  # less than the sun it takes first
             delta = end - e
             below = False
             if delta >= 0:  # never more than the battery takes or gives, whatever the efficiency curve
@@ -425,8 +438,8 @@ def _optimise(
         s, h, net, _, _, supp, k = stage
         best = (INF, e, 0.0, sold)
         for end, bw in decisions(e, stage, sold):
-            grid = net + bw
-            cost = _grid_cost(grid, h, s, max_import_w - s.after_battery_w, max_export_w, penalty=penalty)
+            grid = net + s.after_battery_w + bw  # the whole meter: sun stored is sun a car that charges has to buy
+            cost = _grid_cost(grid, h, s, max_import_w, max_export_w, penalty=penalty)
             sold_w = max(0.0, -bw - max(0.0, net))  # battery power that goes to the grid
             if sold_w > 0:
                 cost += b.trade_min_margin * sold_w * h / 1000
@@ -447,10 +460,10 @@ def _optimise(
     values: list[tuple[list[float], list[float]]] = [([], [])] * (len(stages) + 1)
     values[-1] = (terminal, terminal)
     for k in range(len(stages) - 1, -1, -1):
-        nxt = values[k + 1]
+        after = values[k + 1]
         stage = stages[k]
-        free = [stage_cost(i * q, stage, nxt, False)[0] for i in range(n + 1)]
-        held = [stage_cost(i * q, stage, nxt, True)[0] for i in range(n + 1)] if trading else free
+        free = [stage_cost(i * q, stage, after, False)[0] for i in range(n + 1)]
+        held = [stage_cost(i * q, stage, after, True)[0] for i in range(n + 1)] if trading else free
         values[k] = (free, held)
         seen.clear()  # only this stage asks again
 

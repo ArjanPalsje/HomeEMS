@@ -491,7 +491,7 @@
           "pi_target_w": "Usually 0 W.",
           "settle_s": "After a change, wait this long before correcting again.",
           "economic_gate": "Without a valid plan or in zero-grid mode: compare the current price with the cost of the stored energy. A plan already weighs each discharge against refilling later.",
-          "terminal_factor": "Fraction of the average price that energy still in the battery is worth at the end of the horizon.",
+          "terminal_factor": "What energy still in the battery is worth at the end of the horizon, as a fraction of a usual low price (the price that a third of the hours stay below).",
           "pi_fast_step_w": "With a fast grid meter: a change in power of at least this much is answered at once with the full correction, instead of step by step, and the next control step comes right away. The battery then holds for its reaction time. 0 = off. Without a fast meter this does nothing."
         }
       },
@@ -895,13 +895,15 @@
                 "stop_delay_s": "Stop delay",
                 "response_s": "Response time",
                 "measure_delay_s": "Measurement delay",
-                "current_write_interval_s": "Minimum time between writes"
+                "current_write_interval_s": "Minimum time between writes",
+                "stop_current_a": "Highest current while Home Assistant is down"
               },
               "data_description": {
                 "safety_band_a": "Coming closer than this to the limit counts as 'tight'.",
                 "upscale_delay_s": "The current only goes up after this long without being in the safety band. Short peaks (e.g. an induction hob) are ignored; decreases are always immediate.",
                 "response_s": "Time the device needs to reach a new setpoint.",
-                "measure_delay_s": "Time before the device's own power sensor shows a change."
+                "measure_delay_s": "Time before the device's own power sensor shows a change.",
+                "stop_current_a": "Nothing guards the main fuse while Home Assistant is down. When it stops, the charger is turned down to this current. 0: it keeps the current it has. A crash or a power cut sends nothing: set a fallback current in the charger itself as well, if it has one."
               }
             },
             "phase_switch": {

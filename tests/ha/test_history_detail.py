@@ -1,6 +1,6 @@
 """The measured past per minute: the time-weighted mean and median of the control steps."""
 
-from custom_components.homeems.runtime import _minute_medians, _wmedian, house_rows
+from custom_components.homeems.parts.common import _minute_medians, _wmedian, house_rows
 
 
 def test_weighted_median():

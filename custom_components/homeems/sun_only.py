@@ -24,7 +24,8 @@ from .const import CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, DEFAULTS, KIND_COOLING
 from .core.flexload import LEVEL_FREE, LEVEL_SURPLUS, SwitchInputs, switch_decision, target_temperature
 
 if TYPE_CHECKING:
-    from .runtime import FlexRuntime, HomeEMSRuntime
+    from .runtime import HomeEMSRuntime
+    from .parts.common import FlexRuntime
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,11 +109,10 @@ class SunOnly:
             return
         load.held = found
         if off and not a.is_switch:
-            if not await self._send(now, load, a.async_switch(True)):
+            if not await self._send(now, load, a.async_switch(True), starts=True):
                 load.held = None
                 return
             found["mode_set"] = on_mode or "on"
-            load.on_t = now
         self.rt._schedule_save()  # kept at once: a restart must not lose how it was found
         if a.is_switch or not off:
             await self._hold(now, load, load.settings(), goal)
@@ -135,11 +135,9 @@ class SunOnly:
             if want and not self.rt._load_fits(now, load):
                 load.reason = "no_room"
                 return
-            if await self._send(now, load, a.async_switch(want)):
+            if await self._send(now, load, a.async_switch(want), starts=want):
                 h["want"] = want
                 load.sw.on, load.sw.changed_t = want, now
-                if want:
-                    load.on_t = now
                 self.rt._schedule_save()
             return
         if h["set_done"]:
@@ -155,14 +153,16 @@ class SunOnly:
         further = current is None or (goal < current - SAME if cooling else goal > current + SAME)
         if further:  # never less than the device was set to
             if now - load.write_failed_t < RETRY_S or not await self._send(
-                    now, load, a.async_set_temperature(goal, settings.min_temp, settings.max_temp)):
+                    now, load, a.async_set_temperature(goal, settings.min_temp, settings.max_temp), starts=True):
                 return
             h["set"] = goal
-            load.on_t = now
         h["set_done"] = True
         self.rt._schedule_save()
 
-    async def _send(self, now: float, load: FlexRuntime, command) -> bool:
+    async def _send(self, now: float, load: FlexRuntime, command, starts: bool = False) -> bool:
+        pending = load.on_t
+        if starts:
+            load.on_t = now  # pending in the budget at once, also while a slow call is on its way
         try:
             await command
         except HvacModeUnsupported as err:
@@ -175,6 +175,7 @@ class SunOnly:
                 load.held["sent"] = now
             load.write_failed_t = 0.0
             return True
+        load.on_t = pending
         load.write_failed_t = now
         return False
 

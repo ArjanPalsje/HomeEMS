@@ -66,22 +66,46 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // the length in whole days (a day of a clock change is 23 or 25 hours long)
 const daysBetween = (a, b) => Math.round((dayStart(b) - dayStart(a)) / DAY_MS);
 // the hour of the day on the clock, as the grid shows it
-const clockH = (t, day) => { const d = new Date(t); return sameDay(d, day) ? d.getHours() + d.getMinutes() / 60 : d < day ? 0 : 24; };
+const clockH = (t, day) => { const d = new Date(t); return sameDay(d, day) ? d.getUTCHours() + d.getUTCMinutes() / 60 : d < day ? 0 : 24; };
 const pad = n => String(n).padStart(2, '0');
-const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
-const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-const monday = d => addDays(dayStart(d), -((d.getDay() + 6) % 7));
-const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const parseYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
-// a moment with the browser's offset: Home Assistant keeps the time as meant
+// Every date in this card is the time on the clock at home (Home Assistant's time zone, as the other cards), kept in the
+// UTC fields of a Date: the browser may be in another zone. ``wall``: a moment to that clock, ``instant``: back.
+let ZONE, CLOCK;
+function setZone(tz) {
+  if (CLOCK && tz === ZONE) return;
+  const o = { hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' };
+  try { CLOCK = new Intl.DateTimeFormat('en-US', { ...o, timeZone: tz }); } catch (e) { CLOCK = new Intl.DateTimeFormat('en-US', o); }
+  ZONE = tz;
+}
+function wall(moment) {
+  const m = new Date(moment);
+  if (isNaN(m)) return m;
+  if (!CLOCK) setZone(undefined);
+  const p = {};
+  for (const x of CLOCK.formatToParts(m)) p[x.type] = Number(x.value);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
+}
+function instant(w) {
+  let t = w.getTime();
+  for (let i = 0; i < 2; i++) t += w - wall(t);
+  return new Date(t);
+}
+const wallNow = () => wall(Date.now());
+const clockDate = (...a) => new Date(Date.UTC(...a));
+const dayStart = d => clockDate(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+const addDays = (d, n) => clockDate(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + n, d.getUTCHours(), d.getUTCMinutes());
+const sameDay = (a, b) => a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth() && a.getUTCDate() === b.getUTCDate();
+const monday = d => addDays(dayStart(d), -((d.getUTCDay() + 6) % 7));
+const ymd = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+const hm = d => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+const parseYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return clockDate(y, m - 1, d); };
+// a moment with the offset of the home: Home Assistant keeps the time as meant
 function isoLocal(d) {
-  const off = -d.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
+  const off = Math.round((d - instant(d)) / 60000), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
   return `${ymd(d)}T${hm(d)}:00${sign}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
 }
 function isoWeek(d) {
-  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   const n = (t.getUTCDay() + 6) % 7;
   t.setUTCDate(t.getUTCDate() - n + 3);
   const first = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
@@ -90,8 +114,9 @@ function isoWeek(d) {
 // an event of the calendar API: all-day events have a date (the end not included), others a moment
 function normalize(raw) {
   const allDay = !!(raw.start && raw.start.date && !raw.start.dateTime);
-  const s = allDay ? parseYmd(raw.start.date) : new Date(raw.start.dateTime || raw.start);
-  let e = allDay ? parseYmd((raw.end && raw.end.date) || raw.start.date) : new Date((raw.end && raw.end.dateTime) || raw.end || s);
+  const s = allDay ? parseYmd(raw.start.date) : wall(raw.start.dateTime || raw.start);
+  const end = (raw.end && raw.end.dateTime) || raw.end;
+  let e = allDay ? parseYmd((raw.end && raw.end.date) || raw.start.date) : end ? wall(end) : s;
   if (allDay && e <= s) e = addDays(s, 1);
   if (!allDay && !(e > s)) e = new Date(s.getTime() + 30 * 60000);
   return { s, e, allDay, summary: raw.summary || '', description: raw.description || '', location: raw.location || '',
@@ -113,8 +138,8 @@ function parseRule(rule) {
   out.byday = parts.BYDAY ? parts.BYDAY.split(',').filter(x => DAYS.includes(x)) : [];
   if (parts.UNTIL) {
     const u = parts.UNTIL;
-    const d = /Z$/.test(u) ? new Date(Date.UTC(+u.slice(0, 4), +u.slice(4, 6) - 1, +u.slice(6, 8), +u.slice(9, 11) || 0, +u.slice(11, 13) || 0))
-      : new Date(+u.slice(0, 4), +u.slice(4, 6) - 1, +u.slice(6, 8));
+    const d = /Z$/.test(u) ? wall(Date.UTC(+u.slice(0, 4), +u.slice(4, 6) - 1, +u.slice(6, 8), +u.slice(9, 11) || 0, +u.slice(11, 13) || 0))
+      : clockDate(+u.slice(0, 4), +u.slice(4, 6) - 1, +u.slice(6, 8));
     out.end = 'until'; out.until = ymd(d);
   } else if (parts.COUNT) { out.end = 'count'; out.count = Number(parts.COUNT) || 10; }
   const other = Object.keys(parts).some(k => !known.includes(k)) || (parts.BYDAY && out.byday.length !== parts.BYDAY.split(',').length);
@@ -141,8 +166,8 @@ function buildRule(r, start, allDay) {
     const u = parseYmd(r.until);
     if (allDay) rule += `;UNTIL=${r.until.replace(/-/g, '')}`;
     else {
-      const end = new Date(u.getFullYear(), u.getMonth(), u.getDate(), 23, 59, 59);
-      const z = end.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      const end = clockDate(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), 23, 59, 59);
+      const z = instant(end).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
       rule += `;UNTIL=${z}`;
     }
   }
@@ -155,8 +180,8 @@ class HomeEMSCalendarCard extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._view = 'week';
-    this._anchor = dayStart(new Date());
-    this._sel = dayStart(new Date());
+    this._anchor = dayStart(wallNow());
+    this._sel = dayStart(wallNow());
     this._events = [];
     this._range = '';
     this._busy = false;
@@ -201,8 +226,12 @@ class HomeEMSCalendarCard extends HTMLElement {
   set entity(v) { if (v !== (this._config || {}).entity) { this._config = Object.assign({}, this._config, { entity: v }); this._range = ''; if (this._hass) this._load(); } }
   get entity() { return (this._config || {}).entity || ''; }
   set hass(h) {
-    const first = !this._hass;
+    const first = !this._hass, tz = h && h.config && h.config.time_zone;
     this._hass = h;
+    if (tz && tz !== ZONE) { // known only now: what "today" is depends on it
+      setZone(tz);
+      if (first) { this._anchor = dayStart(wallNow()); this._sel = dayStart(wallNow()); }
+    }
     // drawn again only when what it shows changes: the language, or what the calendar can do
     const st = h && h.states[this.entity], sig = `${this.lang}|${st ? st.attributes.supported_features : '-'}|${st ? st.attributes.friendly_name : ''}`;
     if (first) { this._sig = sig; this._load(); this._render(); }
@@ -247,8 +276,8 @@ class HomeEMSCalendarCard extends HTMLElement {
   // the days shown: a week from Monday, or the weeks that hold the month
   get span() {
     if (this._view === 'week') { const a = monday(this._anchor); return [a, addDays(a, 7)]; }
-    const first = new Date(this._anchor.getFullYear(), this._anchor.getMonth(), 1);
-    const a = monday(first), last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+    const first = clockDate(this._anchor.getUTCFullYear(), this._anchor.getUTCMonth(), 1);
+    const a = monday(first), last = clockDate(first.getUTCFullYear(), first.getUTCMonth() + 1, 0);
     const weeks = Math.ceil((Math.round((dayStart(last) - a) / DAY_MS) + 1) / 7);
     return [a, addDays(a, weeks * 7)];
   }
@@ -256,9 +285,9 @@ class HomeEMSCalendarCard extends HTMLElement {
   async _loadNext() {
     const ent = this.entity;
     if (!this._hass || !ent || !this._hass.states[ent]) return;
-    const now = new Date(), end = addDays(now, 56);
+    const now = wallNow(), end = addDays(now, 56);
     try {
-      const raw = await this._hass.callApi('GET', `calendars/${ent}?start=${encodeURIComponent(now.toISOString())}&end=${encodeURIComponent(end.toISOString())}`);
+      const raw = await this._hass.callApi('GET', `calendars/${ent}?start=${encodeURIComponent(instant(now).toISOString())}&end=${encodeURIComponent(instant(end).toISOString())}`);
       const evs = (raw || []).map(normalize).filter(e => e.e > now).sort((x, y) => x.s - y.s);
       // an all-day event of today is no news once the day has begun: a timed one that is still coming goes first
       this._next = evs.find(e => !(e.allDay && e.s <= now)) || evs[0] || null;
@@ -266,7 +295,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     if (!this.open) this._render();
   }
   _nextText(e) {
-    const now = new Date(), today = dayStart(now);
+    const now = wallNow(), today = dayStart(now);
     let day;
     if (e.s <= now) day = this.t('now_l');
     else if (sameDay(e.s, today)) day = this.t('today_l');
@@ -284,7 +313,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     this._range = key;
     if (!quiet) { this._busy = true; this._render(); }
     try {
-      const raw = await this._hass.callApi('GET', `calendars/${ent}?start=${encodeURIComponent(a.toISOString())}&end=${encodeURIComponent(b.toISOString())}`);
+      const raw = await this._hass.callApi('GET', `calendars/${ent}?start=${encodeURIComponent(instant(a).toISOString())}&end=${encodeURIComponent(instant(b).toISOString())}`);
       if (key !== this._range) return; // navigated on meanwhile
       this._events = (raw || []).map(normalize).sort((x, y) => x.s - y.s || (y.e - y.s) - (x.e - x.s));
       this._err = '';
@@ -296,12 +325,12 @@ class HomeEMSCalendarCard extends HTMLElement {
     this._render();
   }
   _go(step) {
-    const today = dayStart(new Date());
+    const today = dayStart(wallNow());
     if (step === 0) { this._anchor = today; this._sel = today; }
     else if (this._view === 'week') { this._anchor = addDays(this._anchor, 7 * step); this._sel = monday(this._anchor); }
     else {
-      this._anchor = new Date(this._anchor.getFullYear(), this._anchor.getMonth() + step, 1);
-      this._sel = this._anchor.getMonth() === today.getMonth() && this._anchor.getFullYear() === today.getFullYear() ? today : this._anchor;
+      this._anchor = clockDate(this._anchor.getUTCFullYear(), this._anchor.getUTCMonth() + step, 1);
+      this._sel = this._anchor.getUTCMonth() === today.getUTCMonth() && this._anchor.getUTCFullYear() === today.getUTCFullYear() ? today : this._anchor;
     }
     this._scrolled = false;
     this._load();
@@ -317,7 +346,7 @@ class HomeEMSCalendarCard extends HTMLElement {
   }
   _on(day) { const a = dayStart(day), b = addDays(a, 1); return this._events.filter(e => e.s < b && e.e > a); }
   _isTrip(e) {
-    return (this.trips || []).some(t => t && (t.start || t.at) && Math.abs(new Date(t.start || t.at).getTime() - e.s.getTime()) < 60000
+    return (this.trips || []).some(t => t && (t.start || t.at) && Math.abs(wall(t.start || t.at) - e.s) < 60000
       && (!t.title || t.title === e.summary)) || !!this._leg(e);
   }
   // an event in the trip of that day (all events as one trip): its distance from the place before, and for the last
@@ -326,7 +355,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     for (const t of this.trips || []) {
       const st = t && t.stops;
       if (!st || st.length < 2) continue;
-      const i = st.findIndex(x => x.start && Math.abs(new Date(x.start).getTime() - e.s.getTime()) < 60000 && (!x.title || x.title === e.summary));
+      const i = st.findIndex(x => x.start && Math.abs(wall(x.start) - e.s) < 60000 && (!x.title || x.title === e.summary));
       if (i >= 0) return { km: st[i].km, back: i === st.length - 1 ? t.back_km : null };
     }
     return null;
@@ -337,12 +366,12 @@ class HomeEMSCalendarCard extends HTMLElement {
     const n = v => new Intl.NumberFormat(this.lang === 'nl' ? 'nl-NL' : 'en', { maximumFractionDigits: 1 }).format(v);
     return [l.km != null ? this.t(short ? 'leg_s' : 'leg', { km: n(l.km) }) : '', l.back != null ? this.t('leg_home', { km: n(l.back) }) : ''].filter(Boolean).join(' · ');
   }
-  _fmt(d, o) { return new Intl.DateTimeFormat(this.lang === 'nl' ? 'nl-NL' : (this._hass && this._hass.locale && this._hass.locale.language) || 'en', o).format(d); }
+  _fmt(d, o) { return new Intl.DateTimeFormat(this.lang === 'nl' ? 'nl-NL' : (this._hass && this._hass.locale && this._hass.locale.language) || 'en', { ...o, timeZone: 'UTC' }).format(d); }
   _time(d) { return this._fmt(d, { hour: '2-digit', minute: '2-digit' }); }
   _title() {
     const [a, b] = this.span;
     if (this._view === 'month') return this._fmt(this._anchor, { month: 'long', year: 'numeric' });
-    const z = addDays(b, -1), sameM = a.getMonth() === z.getMonth();
+    const z = addDays(b, -1), sameM = a.getUTCMonth() === z.getUTCMonth();
     const left = this._fmt(a, sameM ? { day: 'numeric' } : { day: 'numeric', month: 'short' });
     return `${left} – ${this._fmt(z, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   }
@@ -402,9 +431,9 @@ class HomeEMSCalendarCard extends HTMLElement {
   _scrollStart() {
     const hrs = this.shadowRoot.querySelector('.hours');
     if (!hrs || this._scrolled || !hrs.clientHeight || !hrs.scrollHeight) return;
-    const now = new Date(), [a, b] = this.span, inView = now >= a && now < b;
-    const first = this._events.filter(e => !e.allDay).reduce((m, e) => Math.min(m, e.s.getHours()), 24);
-    const h = inView ? Math.max(0, now.getHours() - 2) : Math.min(first, 8);
+    const now = wallNow(), [a, b] = this.span, inView = now >= a && now < b;
+    const first = this._events.filter(e => !e.allDay).reduce((m, e) => Math.min(m, e.s.getUTCHours()), 24);
+    const h = inView ? Math.max(0, now.getUTCHours() - 2) : Math.min(first, 8);
     hrs.scrollTop = Math.max(0, h) * HOUR_H;
     this._scrolled = true;
   }
@@ -438,10 +467,10 @@ class HomeEMSCalendarCard extends HTMLElement {
       const d = parseYmd(col.dataset.slot);
       if (later) { // the part after midnight of an event that began before: moved by as much as it was dragged
         const by = daysBetween(own, d) * 1440 + mins - own0;
-        const w = new Date(e.s.getFullYear(), e.s.getMonth(), e.s.getDate(), e.s.getHours(), e.s.getMinutes() + by);
+        const w = clockDate(e.s.getUTCFullYear(), e.s.getUTCMonth(), e.s.getUTCDate(), e.s.getUTCHours(), e.s.getUTCMinutes() + by);
         return { col, mins, when: w };
       }
-      return { col, mins, when: new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mins / 60), mins % 60) };
+      return { col, mins, when: clockDate(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), Math.floor(mins / 60), mins % 60) };
     };
     const move = m => {
       if (m.cancelable && m.pointerType !== 'mouse') m.preventDefault();
@@ -483,17 +512,17 @@ class HomeEMSCalendarCard extends HTMLElement {
     this._render();
   }
   _monthGrid() {
-    const [a, b] = this.span, today = new Date(), month = this._anchor.getMonth();
+    const [a, b] = this.span, today = wallNow(), month = this._anchor.getUTCMonth();
     const heads = DAYS.map((_, i) => `<div class="wd">${esc(this._fmt(addDays(a, i), { weekday: this._narrow ? 'narrow' : 'short' }))}</div>`).join('');
     let cells = '';
     for (let d = a; d < b; d = addDays(d, 1)) {
-      const evs = this._on(d), other = d.getMonth() !== month, sel = this._narrow && this._sel && sameDay(d, this._sel);
+      const evs = this._on(d), other = d.getUTCMonth() !== month, sel = this._narrow && this._sel && sameDay(d, this._sel);
       const max = 3, shown = evs.slice(0, this._narrow ? 0 : max);
       const inner = this._narrow
         ? `<div class="dots">${evs.slice(0, 4).map(e => `<i class="${this._isTrip(e) ? 'tr' : ''}"></i>`).join('')}</div>`
         : shown.map(e => this._chip(e, d)).join('') + (evs.length > max ? `<button class="more" data-act="week|${ymd(d)}">${esc(this.t('more', { n: evs.length - max }))}</button>` : '');
       cells += `<div class="cell${other ? ' oth' : ''}${sel ? ' sel' : ''}${sameDay(d, today) ? ' now' : ''}" data-day="${ymd(d)}">
-        <span class="dn">${d.getDate()}</span>${inner}</div>`;
+        <span class="dn">${d.getUTCDate()}</span>${inner}</div>`;
     }
     let list = '';
     if (this._narrow && this._sel) {
@@ -510,7 +539,7 @@ class HomeEMSCalendarCard extends HTMLElement {
       <span class="rw"><span class="rt">${esc(when)}</span><span class="rs">${this._isTrip(e) ? CAR : ''}${esc(e.summary)}</span>${e.location ? `<span class="rl">${esc(e.location)}</span>` : ''}${this._legText(e) ? `<span class="rl km">${CAR}${esc(this._legText(e))}</span>` : ''}</span></button>`;
   }
   _weekList() {
-    const [a] = this.span, today = new Date();
+    const [a] = this.span, today = wallNow();
     let out = '';
     for (let i = 0; i < 7; i++) {
       const d = addDays(a, i), evs = this._on(d);
@@ -521,12 +550,12 @@ class HomeEMSCalendarCard extends HTMLElement {
     return `<div class="wlist" data-swipe>${out}</div>`;
   }
   _weekGrid() {
-    const [a] = this.span, today = new Date();
+    const [a] = this.span, today = wallNow();
     const days = [...Array(7)].map((_, i) => addDays(a, i));
-    const heads = days.map(d => `<div class="dh${sameDay(d, today) ? ' now' : ''}" data-day="${ymd(d)}"><span>${esc(this._fmt(d, { weekday: 'short' }))}</span><b>${d.getDate()}</b></div>`).join('');
+    const heads = days.map(d => `<div class="dh${sameDay(d, today) ? ' now' : ''}" data-day="${ymd(d)}"><span>${esc(this._fmt(d, { weekday: 'short' }))}</span><b>${d.getUTCDate()}</b></div>`).join('');
     const allDay = days.map(d => `<div class="adc" data-day="${ymd(d)}">${this._on(d).filter(e => e.allDay).map(e => this._chip(e, d)).join('')}</div>`).join('');
     const hasAll = this._events.some(e => e.allDay);
-    const hourLbl = h => this.lang === 'nl' ? `${pad(h)}:00` : this._fmt(new Date(2000, 0, 1, h), { hour: 'numeric' });
+    const hourLbl = h => this.lang === 'nl' ? `${pad(h)}:00` : this._fmt(clockDate(2000, 0, 1, h), { hour: 'numeric' });
     const hours = [...Array(24)].map((_, h) => `<div class="hl" style="top:${h * HOUR_H}px"><span>${h ? esc(hourLbl(h)) : ''}</span></div>`).join('');
     const cols = days.map(d => {
       const ds = dayStart(d), de = addDays(ds, 1);
@@ -640,7 +669,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     // month: a day picked (narrow) or an event added on it
     root.querySelectorAll('.cell[data-day]').forEach(c => c.addEventListener('click', () => {
       const d = parseYmd(c.dataset.day);
-      if (this._narrow) { this._sel = d; if (d.getMonth() !== this._anchor.getMonth()) { this._anchor = new Date(d.getFullYear(), d.getMonth(), 1); this._load(); } this._render(); }
+      if (this._narrow) { this._sel = d; if (d.getUTCMonth() !== this._anchor.getUTCMonth()) { this._anchor = clockDate(d.getUTCFullYear(), d.getUTCMonth(), 1); this._load(); } this._render(); }
       else if (this.can('create')) this._newAt(d, true);
     }));
     root.querySelectorAll('.dh[data-day], .adc[data-day]').forEach(c => c.addEventListener('click', () => {
@@ -652,7 +681,7 @@ class HomeEMSCalendarCard extends HTMLElement {
       const r = c.getBoundingClientRect(), y = ev.clientY - r.top;
       const mins = Math.max(0, Math.min(23.5 * 60, Math.floor(y / HOUR_H * 2) * 30));
       const d = parseYmd(c.dataset.slot);
-      this._newAt(new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mins / 60), mins % 60));
+      this._newAt(clockDate(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), Math.floor(mins / 60), mins % 60));
     }));
     // swipe to the previous or next week or month
     const sw = root.querySelector('[data-swipe]');
@@ -671,12 +700,12 @@ class HomeEMSCalendarCard extends HTMLElement {
   _newAt(at, isDay, allDay) {
     if (!this.can('create')) return;
     if (this._clip && at) { this._paste(at, isDay); return; }
-    const now = new Date();
+    const now = wallNow();
     let s;
     if (at && !isDay) s = at;
     else {
       const d = at || (this._view === 'month' ? this._sel || this._anchor : (now >= this.span[0] && now < this.span[1] ? now : this.span[0]));
-      s = sameDay(d, now) ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1) : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9);
+      s = sameDay(d, now) ? clockDate(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours() + 1) : clockDate(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 9);
     }
     const e = allDay ? { s: dayStart(s), e: addDays(dayStart(s), 1), allDay: true } : { s, e: new Date(s.getTime() + 3600000), allDay: false };
     this._open(Object.assign({ summary: '', description: '', location: '', uid: null, rid: null, rrule: '' }, e), true);
@@ -714,7 +743,7 @@ class HomeEMSCalendarCard extends HTMLElement {
     const c = clip || this._clip;
     if (!c || !this._hass) return;
     const s = c.allDay ? dayStart(at)
-      : isDay ? new Date(at.getFullYear(), at.getMonth(), at.getDate(), c.s.getHours(), c.s.getMinutes()) : at;
+      : isDay ? clockDate(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), c.s.getUTCHours(), c.s.getUTCMinutes()) : at;
     const e = c.allDay ? addDays(s, Math.max(1, daysBetween(c.s, c.e))) : new Date(s.getTime() + (c.e - c.s));
     const event = { summary: c.summary, description: c.description, location: c.location,
       dtstart: c.allDay ? ymd(s) : isoLocal(s), dtend: c.allDay ? ymd(e) : isoLocal(e) };
@@ -870,15 +899,15 @@ function eventDialog(card, ev, isNew, copy) {
   document.querySelectorAll('homeems-calendar-dialog').forEach(x => x.remove());
   const host = document.createElement('homeems-calendar-dialog'), root = host.attachShadow({ mode: 'open' });
   const rule = parseRule(ev.rrule);
-  if (rule.preset === 'weekly' && !rule.byday.length) rule.byday = [DAYS[(ev.s.getDay() + 6) % 7]];
-  if (rule.preset === 'none') { rule.byday = [DAYS[(ev.s.getDay() + 6) % 7]]; rule.until = ymd(addDays(ev.s, 90)); }
+  if (rule.preset === 'weekly' && !rule.byday.length) rule.byday = [DAYS[(ev.s.getUTCDay() + 6) % 7]];
+  if (rule.preset === 'none') { rule.byday = [DAYS[(ev.s.getUTCDay() + 6) % 7]]; rule.until = ymd(addDays(ev.s, 90)); }
   const endShown = ev.allDay ? addDays(ev.e, -1) : ev.e; // an all-day event ends the day before (in the API: not included)
   const ink = dark ? '#f5f5f7' : '#1d1d1f', sub = dark ? 'rgba(235,235,245,.62)' : 'rgba(60,60,67,.62)';
   const bg = dark ? '#1c1c1e' : '#fff', fill = dark ? 'rgba(118,118,128,.24)' : 'rgba(118,118,128,.12)', line = dark ? 'rgba(84,84,88,.6)' : 'rgba(60,60,67,.18)';
   const blue = getComputedStyle(card).getPropertyValue('--primary-color').trim() || (dark ? '#0a84ff' : '#007aff');
   const red = dark ? '#ff453a' : '#ff3b30';
   const opt = (v, l, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
-  const dayNames = DAYS.map((_, i) => card._fmt(new Date(2024, 0, 1 + i), { weekday: 'short' }));
+  const dayNames = DAYS.map((_, i) => card._fmt(clockDate(2024, 0, 1 + i), { weekday: 'short' }));
   const view = !canEdit;
   const when = ev.allDay
     ? (sameDay(ev.s, endShown) ? card._fmt(ev.s, { weekday: 'long', day: 'numeric', month: 'long' }) : `${card._fmt(ev.s, { day: 'numeric', month: 'long' })} – ${card._fmt(endShown, { day: 'numeric', month: 'long' })}`) + ` · ${t('all_day')}`
@@ -972,8 +1001,8 @@ function eventDialog(card, ev, isNew, copy) {
     let src = ev;
     if (!view) {
       const allDay = $('ad').checked;
-      const s = allDay ? parseYmd($('sd').value) : new Date(`${$('sd').value}T${$('st').value || '00:00'}`);
-      const e = allDay ? addDays(parseYmd($('ed').value), 1) : new Date(`${$('ed').value}T${$('et').value || '00:00'}`);
+      const s = allDay ? parseYmd($('sd').value) : new Date(`${$('sd').value}T${$('st').value || '00:00'}Z`);
+      const e = allDay ? addDays(parseYmd($('ed').value), 1) : new Date(`${$('ed').value}T${$('et').value || '00:00'}Z`);
       src = { summary: $('sum').value.trim() || ev.summary, location: $('loc').value.trim(), description: $('desc').value,
         allDay, s: isNaN(s) ? ev.s : s, e: isNaN(e) || e < s ? ev.e : e };
     }
@@ -981,7 +1010,8 @@ function eventDialog(card, ev, isNew, copy) {
     card._copy(src);
   });
   const fail = err => { const m = (err && (err.message || err.code)) || String(err); $('err').textContent = t('err_save', { e: m }); busy(false); };
-  const busy = on => { const s = $('save'); if (s) { s.disabled = on; s.textContent = t(on ? 'saving' : 'save'); } };
+  const busy = on => { const s = $('save'); if (s) { s.disabled = on; s.textContent = t(on ? 'saving' : 'save'); }
+    root.querySelectorAll('#scope button').forEach(b => { b.disabled = on; }); }; // not twice
   const call = msg => card._hass.callWS(Object.assign({ entity_id: card.entity }, msg));
   const done = async () => { close(); await card._changed(); };
   // a repeating event (one of its occurrences): this one only, or this and the ones after it
@@ -999,7 +1029,7 @@ function eventDialog(card, ev, isNew, copy) {
     sc.querySelector('button').focus({ preventScroll: true });
   };
   if (canDel) $('del').addEventListener('click', () => {
-    const run = range => call(Object.assign({ type: 'calendar/event/delete', uid: ev.uid },
+    const run = range => busy(true) || call(Object.assign({ type: 'calendar/event/delete', uid: ev.uid },
       ev.rid ? { recurrence_id: ev.rid, recurrence_range: range } : {})).then(done, fail);
     if (ev.rid || ev.rrule) askScope(t('scope_del'), true, run);
     else {
@@ -1015,8 +1045,8 @@ function eventDialog(card, ev, isNew, copy) {
   const ad = $('ad'), sd = $('sd'), st = $('st'), ed = $('ed'), et = $('et');
   const read = () => {
     const allDay = ad.checked;
-    const s = allDay ? parseYmd(sd.value) : new Date(`${sd.value}T${st.value || '00:00'}`);
-    const e = allDay ? parseYmd(ed.value) : new Date(`${ed.value}T${et.value || '00:00'}`);
+    const s = allDay ? parseYmd(sd.value) : new Date(`${sd.value}T${st.value || '00:00'}Z`);
+    const e = allDay ? parseYmd(ed.value) : new Date(`${ed.value}T${et.value || '00:00'}Z`);
     return { allDay, s, e };
   };
   let dur = ev.allDay ? daysBetween(ev.s, ev.e) * DAY_MS : ev.e - ev.s;
@@ -1062,7 +1092,7 @@ function eventDialog(card, ev, isNew, copy) {
     if (isNaN(r.s) || isNaN(r.e) || (r.allDay ? r.e < r.s : r.e <= r.s)) { $('err').textContent = t('err_end'); return; }
     const cur = { preset: rp.value, freq: fq.value, interval: Math.max(1, Number($('iv').value) || 1), raw: rule.raw,
       byday: [...root.querySelectorAll('.days button.on')].map(b => b.dataset.d), end: en.value, until: $('un').value, count: Number($('cn').value) || 1 };
-    if (cur.preset === 'custom' && cur.freq === 'WEEKLY' && !cur.byday.length) cur.byday = [DAYS[(r.s.getDay() + 6) % 7]];
+    if (cur.preset === 'custom' && cur.freq === 'WEEKLY' && !cur.byday.length) cur.byday = [DAYS[(r.s.getUTCDay() + 6) % 7]];
     const rrule = buildRule(cur, r.s, r.allDay);
     const event = {
       summary, description: $('desc').value, location: $('loc').value.trim(),
@@ -1090,7 +1120,7 @@ function ruleText(card, r) {
   const t = k => card.t(k);
   if (r.preset === 'raw') return r.raw;
   const base = r.preset === 'custom' ? `${t('r_every')} ${r.interval} ${t({ DAILY: 'u_day', WEEKLY: 'u_week', MONTHLY: 'u_month', YEARLY: 'u_year' }[r.freq])}`
-    + (r.freq === 'WEEKLY' && r.byday.length ? ' · ' + r.byday.map(d => card._fmt(new Date(2024, 0, 1 + DAYS.indexOf(d)), { weekday: 'short' })).join(', ') : '')
+    + (r.freq === 'WEEKLY' && r.byday.length ? ' · ' + r.byday.map(d => card._fmt(clockDate(2024, 0, 1 + DAYS.indexOf(d)), { weekday: 'short' })).join(', ') : '')
     : t('r_' + r.preset);
   const end = r.end === 'until' && r.until ? ` · ${t('r_end').toLowerCase()} ${card._fmt(parseYmd(r.until), { day: 'numeric', month: 'long', year: 'numeric' })}`
     : r.end === 'count' ? ` · ${r.count} ${t('e_times')}` : '';
@@ -1102,5 +1132,5 @@ if (!customElements.get('homeems-calendar-card')) {
   window.customCards = window.customCards || [];
   window.customCards.push({ type: 'homeems-calendar-card', name: 'HomeEMS calendar', description: 'A calendar to look at and edit, per week or month: the departures the chargers follow.', preview: false });
 }
-window.__homeemsCalendar = { parseRule, buildRule, normalize, isoWeek };
+window.__homeemsCalendar = { parseRule, buildRule, normalize, isoWeek, isoLocal, wall, instant, setZone, addDays };
 })();

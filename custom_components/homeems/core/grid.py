@@ -55,3 +55,32 @@ class GridConnection:
         """Remaining current per phase before the safety limit (for taking power: an exporting phase, negative,
         has its export on top of the limit)."""
         return [self.limit_a - i for i in phase_currents]
+
+
+class PhaseSign:
+    """Whether the phase meters show the direction (negative is exporting). Many only give a size, so a phase that
+    exports 15 A looks like one loaded with 15 A. A negative value alone proves nothing (some meters have it turned
+    around): the phases together must give the power of the grid meter, a number of times. Until then their size
+    counts, which is the safe side."""
+
+    SURE = 30
+    MOST = 600
+
+    def __init__(self) -> None:
+        self.score = 0
+
+    @property
+    def signed(self) -> bool:
+        return self.score >= self.SURE
+
+    def observe(self, currents: list[float], grid_w: float, voltage: float) -> None:
+        """One step with every phase measured (A as the meters give them) and the grid power (W, + import)."""
+        if min(currents) > -0.5:
+            return
+        total = sum(currents) * voltage
+        size = sum(abs(c) for c in currents) * voltage
+        others = min(abs(-total - grid_w), abs(size - grid_w))
+        if abs(total - grid_w) < 0.15 * size and others > 0.3 * size:
+            self.score = min(self.MOST, self.score + 1)
+        elif abs(total - grid_w) > 0.3 * size:
+            self.score = max(0, self.score - 10)

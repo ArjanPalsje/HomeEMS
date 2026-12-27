@@ -278,7 +278,7 @@ async def test_current_price_uses_history_pattern(hass: HomeAssistant, freezer: 
     from unittest.mock import patch
 
     profile = {q: (0.10 if q < 24 else 0.30) for q in range(96)}  # cheap 00:00-06:00
-    with patch("custom_components.homeems.runtime.price_profile", return_value=profile):
+    with patch("custom_components.homeems.parts.history.price_profile", return_value=profile):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         freezer.tick(timedelta(seconds=1))
@@ -465,7 +465,7 @@ async def test_battery_efficiency_test(hass: HomeAssistant, entry: MockConfigEnt
 async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory,
                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     """The battery's own counters of energy charged and discharged: their round trip over the last days."""
-    from custom_components.homeems import runtime as rt_mod
+    from custom_components.homeems.parts import history as rt_mod
 
     await _setup(hass, entry, freezer)
     hass.states.async_set("sensor.bat_in", "812.5", {"unit_of_measurement": "kWh", "device_class": "energy"})
@@ -756,7 +756,8 @@ async def test_the_separate_charge_and_discharge_test_is_gone(hass: HomeAssistan
 async def test_battery_plug_meter_counting_one_way_still_measures_both(hass: HomeAssistant, entry: MockConfigEntry,
                                                                        freezer: FrozenDateTimeFactory) -> None:
     """A plug whose meter only counts what goes into the battery: what comes out is added up from its power."""
-    from custom_components.homeems.runtime import BatteryRuntime, HomeEMSRuntime
+    from custom_components.homeems.runtime import HomeEMSRuntime
+    from custom_components.homeems.parts.common import BatteryRuntime
 
     await _setup(hass, entry, freezer)
     bat = entry.runtime_data.battery
@@ -822,7 +823,7 @@ async def test_unload_while_controlling_leaves_the_battery_at_zero(hass: HomeAss
 
 def test_export_limit_zero_means_no_export() -> None:
     from custom_components.homeems.core.grid import GridConnection
-    from custom_components.homeems.runtime import _export_limit
+    from custom_components.homeems.parts.common import _export_limit
 
     assert _export_limit(None) is None and _export_limit("") is None
     assert _export_limit(0) == 0.0 and _export_limit("800") == 800.0
@@ -1129,7 +1130,7 @@ async def test_net_metering_ending_notice(hass: HomeAssistant, entry: MockConfig
 async def test_surplus_load_with_the_battery_bridging(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
     """A surplus load runs on a little too little sun when the battery is full and allowed to help; a discharging
     battery never counts as surplus (behind a cloud the load stops)."""
-    from custom_components.homeems.runtime import FlexRuntime
+    from custom_components.homeems.parts.common import FlexRuntime
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -1464,7 +1465,7 @@ async def test_car_starting_is_not_taken_for_another_load(hass: HomeAssistant, e
     rise is the car, up to the current it may take: no safety cut. One the charger's meter does not confirm is
     another load, and after the grace time it counts."""
     from custom_components.homeems.core.measurement import SignalBuffer
-    from custom_components.homeems.runtime import CHARGER_RISE_GRACE_S
+    from custom_components.homeems.parts.common import CHARGER_RISE_GRACE_S
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -1532,7 +1533,7 @@ async def test_planned_quarter_is_not_stopped_by_a_new_plan(hass: HomeAssistant,
     ch.adapter.power_w = lambda: 3600.0
     ch.was_connected = True
     t0 = dt_util.now().timestamp()
-    from custom_components.homeems.runtime import HOLD_SETTLE_S
+    from custom_components.homeems.parts.common import HOLD_SETTLE_S
     # just plugged in (or just started): the inputs still come in, a plan made then is not held
     ch.session_start = t0 - 10
     ch.plan_power = [(t0 - 100, t0 + 800, 3600.0)]
@@ -1701,7 +1702,7 @@ async def test_charging_on_past_an_estimated_target(hass: HomeAssistant, entry: 
                                                     freezer: FrozenDateTimeFactory) -> None:
     """The estimate says the target is reached, but it may be off: "charge on anyway" charges at full power until
     the car itself takes nothing any more while offered current; then it switches itself off."""
-    from custom_components.homeems.runtime import CHARGE_ON_DONE_S
+    from custom_components.homeems.parts.common import CHARGE_ON_DONE_S
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -1911,7 +1912,7 @@ async def test_battery_holds_while_a_car_starts_or_stops(hass: HomeAssistant, en
     """The car stops: the grid meter shows it at once, the charger's slower meter later. The battery leaves the car
     to the grid, so for a moment it would see 3 kW too little import and swing to full discharge (seen in a real
     home: ±3.5 kW swings). It holds until the charger settled, then follows the house again."""
-    from custom_components.homeems.runtime import CHARGER_SETTLE_S
+    from custom_components.homeems.parts.common import CHARGER_SETTLE_S
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -2048,7 +2049,7 @@ async def test_a_planned_start_is_switched_on_early_and_shown_as_starting(hass: 
                                                                           freezer: FrozenDateTimeFactory) -> None:
     """The next planned quarter begins in a moment: the charger is switched on that much earlier (the time a start
     takes, learned), shown as starting until the car draws power, and how long that took is learned."""
-    from custom_components.homeems.runtime import START_LAG_DEFAULT_S
+    from custom_components.homeems.parts.common import START_LAG_DEFAULT_S
     from custom_components.homeems.websocket import plan_payload
 
     await _setup(hass, entry, freezer)
@@ -2095,7 +2096,7 @@ async def test_a_car_starting_again_by_itself_is_not_another_load(hass: HomeAssi
     a new command: the phase meter shows it before the charger's own meter. That rise is the car's (no safety cut
     and no wait after it); long after the car last drew power a rise is another load again."""
     from custom_components.homeems.core.measurement import SignalBuffer
-    from custom_components.homeems.runtime import CAR_RESUME_S, CHARGER_RISE_GRACE_S
+    from custom_components.homeems.parts.common import CAR_RESUME_S, CHARGER_RISE_GRACE_S
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -2167,7 +2168,7 @@ async def test_a_kettle_just_before_the_car_starts(hass: HomeAssistant, entry: M
 def _sun_load(key: str, watts: float, on: bool = False):
     """A device on the solar surplus, like a heater on a switch."""
     from unittest.mock import MagicMock
-    from custom_components.homeems.runtime import FlexRuntime
+    from custom_components.homeems.parts.common import FlexRuntime
     adapter = MagicMock()
     adapter.power_w.return_value = watts if on else 0.0
     adapter.is_on.return_value = on
@@ -2317,7 +2318,7 @@ async def test_the_handover_gives_back_only_what_homeems_changed(hass: HomeAssis
     """TODO P1-4: HomeEMS stops: a thermostat it changed goes back to the setpoint it had before (not to a comfort
     value of HomeEMS'); one set by hand since is left alone; one HomeEMS never wrote is not touched."""
     from unittest.mock import AsyncMock, MagicMock
-    from custom_components.homeems.runtime import FlexRuntime
+    from custom_components.homeems.parts.common import FlexRuntime
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -2353,7 +2354,7 @@ async def test_a_higher_setpoint_that_would_start_the_device_needs_room(hass: Ho
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from custom_components.homeems.core.flexload import LEVEL_BOOST, ThermalSettings
-    from custom_components.homeems.runtime import FlexRuntime
+    from custom_components.homeems.parts.common import FlexRuntime
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data

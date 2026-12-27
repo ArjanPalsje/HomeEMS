@@ -255,13 +255,14 @@ def make_plan(
     # 4. waiting appliance jobs, earliest deadline first
     for a in sorted((a for a in appliances if not a.locked), key=lambda x: x.job.finish_by):
         earliest = max(now, a.job.earliest_start)
-        best, first = best_start(slots, a.profile, earliest, a.job.finish_by, max_import, cfg.appliance_step_s)
+        start, asap = best_start(slots, a.profile, earliest, a.job.finish_by, max_import, cfg.appliance_step_s)
         if cfg.surcharge:  # the amounts shown are what is paid
             paid = [replace(s, import_price=s.paid_price, extra=0.0) for s in slots]
-            best, first = (replace(o, cost=run_cost(paid, a.profile, o.start, max_import).cost) if o else o for o in (best, first))
-        result.appliances[a.key] = (best, first)
-        if best is not None:
-            _add_run(slots, a.key, a.profile, best.start, a.protected)
+            start, asap = (replace(o, cost=run_cost(paid, a.profile, o.start, max_import).cost) if o else o
+                           for o in (start, asap))
+        result.appliances[a.key] = (start, asap)
+        if start is not None:
+            _add_run(slots, a.key, a.profile, start.start, a.protected)
     # 5. flexible loads (those first in the order of the solar surplus were planned before the cars)
     for f in flex:
         if not f.before_ev:

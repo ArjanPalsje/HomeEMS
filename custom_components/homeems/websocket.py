@@ -174,6 +174,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             # what it would charge at without the connection: never above the maximum set for the charger
             "want_a": _r(ch.controller.want_a, 1),
             "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
+            # the car stopped by itself (True), and at which state of charge it did so the last time (its own limit)
+            "car_done": ch.car_stop.done, "car_stop_soc": _r(ch.stop_soc, 0),
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
             # switched on and the car not drawing power yet; how long a start takes it (learned)
             "starting": rt.charger_starting(ch), "starting_since": _ms(ch.start_sent_t), "start_lag_s": _r(ch.start_lag_s, 0),
@@ -670,7 +672,7 @@ def _of(domain: str):
 
 TRIP_VALUES = vol.Schema({
     vol.Optional(k): bool for k in TRIP_KEYS if k in (
-        "ev_negative_charge", "ev_plug_reminder", "ev_surplus_notify", "ev_calendar_distance", "ev_calendar_route", "ev_calendar_geocode")
+        "ev_negative_charge", "ev_sun_past_goal", "ev_plug_reminder", "ev_surplus_notify", "ev_calendar_distance", "ev_calendar_route", "ev_calendar_geocode")
 } | {
     vol.Optional(CONF_EV_PLUG_REMINDER_TIME): _clock,
     vol.Optional("ev_surplus_notify_w"): vol.All(vol.Coerce(float), vol.Range(min=100, max=20000)),

@@ -51,7 +51,7 @@ from .const import (
     KIND_COOLING, CONF_CURRENT_ENTITY, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
     CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, CONF_SUN_ONLY, CONF_SURPLUS_TEMP,
     CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH,
-    CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
+    CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE,
     CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION,
     TARGET_KM, TARGET_PERCENT, TARGET_UNITS, GOAL_CALENDAR, GOAL_SOURCES,
@@ -115,7 +115,7 @@ from .techlog import TechLog, log_folder
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
     CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, ReactionLearners, SessionEnergy,
-    SocEstimator, CarRange, immediate_cost, reaction_key, vehicle_tags,
+    SocEstimator, CarRange, CarStop, STOP_SOC_LEAST, STOP_SOC_PAST, SunSurplus, immediate_cost, reaction_key, vehicle_tags,
 )
 from .core.notices import NoticeBoard
 from .core import trips as trip_calc
@@ -339,6 +339,10 @@ class ChargerRuntime:
     device_max_a: float | None = None  # the highest current the charger's setting takes now
     tag_wait_t: float | None = None  # plugged in, and the charger has no tag (card) for it: since when
     tag_missing: bool = False  # ... for so long that it waits for one
+    car_stop: CarStop = field(default_factory=CarStop)  # the car stopped charging by itself
+    own_stop_soc: float | None = None  # where the charger's own car did so the last time (its own limit)
+    sun: SunSurplus = field(default_factory=SunSurplus)  # the surplus it follows, without the blips
+    sun_run: bool = False  # it charges on the sun: a dip is waited out (the stop delay), also when all of it is gone
     limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
     base_response_s: float = 0.0  # the reaction time from the settings (plus the measuring delay)
@@ -478,6 +482,28 @@ class ChargerRuntime:
         return goal
 
     @property
+    def stop_soc(self) -> float | None:
+        """Where the car charging now stopped by itself the last time (None: it did not, before it was full)."""
+        return self.car.stop_soc if self.car is not None else self.own_stop_soc
+
+    def keep_stop_soc(self, soc: float | None) -> None:
+        if self.car is not None:
+            self.car.stop_soc = soc
+        else:
+            self.own_stop_soc = soc
+
+    def car_takes_kwh(self, needed: float) -> float:
+        """What the car will take of ``needed``: nothing once it stopped by itself, else up to where it did so the
+        last time. Only what the battery and the devices count on: the car is still offered all of it."""
+        if self.car_stop.done:
+            return 0.0
+        soc, stop, cap = self.soc.soc, self.stop_soc, self.soc.capacity_kwh
+        if stop is None or soc is None or cap <= 0:
+            return needed
+        eff = max(0.5, min(1.0, _f(self.car_conf, CONF_EV_EFFICIENCY)))
+        return min(needed, max(0.0, (stop - soc) / 100 * cap / eff))
+
+    @property
     def hard_limit(self) -> float:
         """The state of charge it never charges past (100: no limit), whatever the price, the sun or the mode: the
         car's own, else the charger's. A trip that needs more goes before it, unless that was switched off."""
@@ -536,6 +562,7 @@ class VehicleRuntime:
     range: CarRange = field(default_factory=CarRange)
     values: dict | None = None  # its own mode, target, departure, ... (None: not used yet)
     hard_limit: float | None = None  # never charged above this (None: the charger's limit)
+    stop_soc: float | None = None  # where it stopped charging by itself the last time (its own limit)
 
     @property
     def own_settings(self) -> bool:
@@ -1312,7 +1339,7 @@ class HomeEMSRuntime:
         what it needs."""
         if ch.mode == EV_MODE_OFF or ch.paused:
             return False
-        return not (ch.connected and ch.current_a <= 0 and ch.reason in ("target_reached", "full"))
+        return not (ch.connected and ch.current_a <= 0 and ch.reason in ("target_reached", "full", "car_full"))
 
     async def _leave_switches(self) -> None:
         """Heating and hot water on a switch: HomeEMS is their thermostat, so one it switched on goes off when it
@@ -3158,6 +3185,8 @@ class HomeEMSRuntime:
         if ch.connected != ch.was_connected:
             ch.car_manual = None  # chosen for the car that was there
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
+            ch.car_stop.reset()
+            ch.sun_run = False
             if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
                 ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
             ch.unplugged_t = None if ch.connected else now
@@ -3237,7 +3266,7 @@ class HomeEMSRuntime:
             return
         self._stop_response_test(now, ch)
         if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
-            ch.slot_hold = None
+            ch.slot_hold, ch.sun_run = None, False
             ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
             await self._apply_charger(ch, new)
@@ -3269,8 +3298,19 @@ class HomeEMSRuntime:
                 surplus += -battery_w  # the shared pool left the discharge out; this car may have the battery's help
         elif battery_w < 0 and not self.battery_may_charge_car(ch):
             surplus -= -battery_w  # export from a discharging battery is not sun for the car
+        surplus = ch.sun.add(now, surplus)
         solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
+        self._watch_car_stop(now, ch, power, dt if dt < 10 else 0.0)
+        running = ch.sun_run and ch.current_a >= lim.min_current_a
+        if ch.car_stop.no_sun(now):
+            solar_a, running = 0.0, False  # full by its own limit: the sun is for the others
+        elif running:
+            if ch.current_a - 0.5 <= solar_a < ch.current_a:
+                solar_a = ch.current_a  # around a whole amp: not up and down all the time
+            # too little sun now: down to the minimum, and a stop only after the stop delay
+            solar_a = max(solar_a, 0.1)
+        sun_a = solar_a if running or solar_a >= lim.min_current_a else 0.0  # what charging on the sun alone would be
         if self.identifying_car(ch, now):
             # which car is plugged in is not known yet (its tag comes a moment later): nothing yet, also no
             # fallback charging of the charger; the plan follows once the car is known
@@ -3301,10 +3341,12 @@ class HomeEMSRuntime:
             wanted, reason = lim.max_current_a, "charge_on"
         elif priority_kwh:
             wanted, reason = lim.max_current_a, "priority_kwh"
-        elif (neg_a := self._ev_negative_a(ch, cur_soc, solar_a)) > 0:
+        elif (neg_a := self._ev_negative_a(ch, cur_soc, sun_a)) > 0:
             wanted, reason = neg_a, "negative_price"
         elif ch.mode == EV_MODE_SOLAR:
             wanted, reason = (0.0, "full") if cur_soc is not None and cur_soc >= 99.5 else (solar_a, "solar")
+        elif target_reached and sun_a > 0 and self._sun_past_goal(ch):
+            wanted, reason = sun_a, "solar"
         elif target_reached:
             wanted, reason = 0.0, "target_reached"
         elif ch.mode in (EV_MODE_NORMAL, EV_MODE_FAST):
@@ -3334,13 +3376,13 @@ class HomeEMSRuntime:
             planned_a = min(lim.max_current_a, math.ceil(planned_w / per_amp_w - 0.05)) if planned_w > 0 else 0.0
             if planned_a and planned_a < lim.min_current_a:
                 planned_a = lim.min_current_a
-            wanted = max(planned_a, solar_a if solar_a >= lim.min_current_a else 0.0)
+            wanted = max(planned_a, sun_a)
             reason = "planned" if planned_a else ("solar" if wanted else "waiting_for_cheap_slot")
         if (ch.price_cap > 0 and (self.import_price is None or self.import_price > ch.price_cap)
                 and reason in (EV_MODE_NORMAL, EV_MODE_FAST, "planned")):
             # above the price limit, or the price unknown (missing, expired): only what the sun gives; the limit
             # lets grid charging through only on a price known to be under it
-            wanted = solar_a if solar_a >= lim.min_current_a else 0.0
+            wanted = sun_a
             reason = "solar" if wanted else "price_above_cap"
         wanted = min(wanted, lim.max_current_a)  # never more than set for the charger (the sun can give more)
         if ch.phase_switch is not None:
@@ -3348,6 +3390,9 @@ class HomeEMSRuntime:
             if waiting:
                 return
         ch.wanted_a, ch.reason = wanted, reason
+        if ch.car_stop.done and (power or 0.0) <= CHARGING_W and reason not in (
+                "target_reached", "hard_limit", "full", "charge_on"):
+            ch.reason = "car_full"  # still offered what was planned, for when it goes on
         if ch.v2x is not None and wanted <= 0 and reason in ("waiting_for_cheap_slot", "target_reached", "hard_limit"):
             if ch.v2x.decide(now, grid_w, battery_w, phase_i) > 0:
                 ch.reason = "discharging"
@@ -3359,6 +3404,7 @@ class HomeEMSRuntime:
         # against a passing cloud); the connection's own checks (calm grid, the wait after a stop) still apply
         quick = reason in ("planned", EV_MODE_NORMAL, EV_MODE_FAST, "charge_on", "below_min_soc", "priority_kwh")
         new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a, quick=quick)
+        ch.sun_run = new >= lim.min_current_a and (reason == "solar" or (reason == "negative_price" and wanted <= sun_a))
         await self._apply_charger(ch, new)
 
     async def _phase_step(self, now: float, ch: ChargerRuntime, reason: str, wanted: float, surplus: float,
@@ -3481,9 +3527,42 @@ class HomeEMSRuntime:
         lim = ch.controller.limits
         if self.import_price is not None and self.import_price < 0:
             return lim.max_current_a
-        if self.export_price is not None and self.export_price < 0 and solar_a >= lim.min_current_a:
+        if self.export_price is not None and self.export_price < 0 and (
+                solar_a >= lim.min_current_a or (ch.sun_run and ch.current_a >= lim.min_current_a)):
             return solar_a
         return 0.0
+
+    def _sun_past_goal(self, ch: ChargerRuntime) -> bool:
+        """Solar surplus goes on to this car past its target, whatever the mode (when set): until it is full or at
+        its hard limit. A limit that cannot be seen (no state of charge): not past the energy asked for."""
+        if not ch.conf.get(CONF_EV_SUN_PAST_GOAL) or ch.mode == EV_MODE_OFF:
+            return False
+        soc = ch.soc.soc
+        return ch.hard_limit >= 100 if soc is None else soc < min(99.5, ch.hard_limit - 0.2)
+
+    def _watch_car_stop(self, now: float, ch: ChargerRuntime, power: float | None, dt: float) -> None:
+        """A car that takes nothing any more of what it is offered stopped by itself: the plan no longer counts on
+        it, and where it stopped is remembered for the nights to come. Charging past that point, it is forgotten."""
+        if power is None or not self.active:
+            return
+        soc = ch.soc.soc
+        drawing = power > CHARGING_W
+        offered = (ch.current_a >= ch.controller.limits.min_current_a
+                   and now - ch.controller.last_change_t > ch.controller.config.response_s
+                   # waiting for a card, a charger that is away or refuses: that is not the car
+                   and ch.tag_wait_t is None and ch.unknown_since is None and ch.limitation is None)
+        took = ch.session_kwh >= 0.2 or (
+            ch.draw_t is not None and ch.session_start is not None and ch.draw_t >= ch.session_start)
+        change = ch.car_stop.step(now, dt, drawing, offered, took)
+        if change == "done" and soc is not None and soc >= STOP_SOC_LEAST and ch.session_kwh >= 0.5:
+            ch.keep_stop_soc(round(soc, 1) if soc < 98 else None)
+        elif drawing and ch.stop_soc is not None and soc is not None and soc > ch.stop_soc + STOP_SOC_PAST:
+            ch.keep_stop_soc(None)
+            change = "past"
+        if change is not None:
+            _LOGGER.debug("%s: the car %s at %s %%", ch.name, change, soc)
+            self.request_replan()
+            self._schedule_save()
 
     def _book_ev_session(self, now: float, ch: ChargerRuntime) -> None:
         """A session that ended: what charging at the right moments saved against charging at once at full power."""
@@ -3587,6 +3666,7 @@ class HomeEMSRuntime:
         if ch.car is car:
             return
         ch.car = car
+        ch.car_stop.reset()
         ch.soc = car.soc if car is not None else ch.own_soc
         if car is not None:
             ch.last_car = car
@@ -3899,7 +3979,7 @@ class HomeEMSRuntime:
 
     def charger_starting(self, ch: ChargerRuntime) -> bool:
         """Switched on by HomeEMS and the car not drawing power yet (the charger and car are starting)."""
-        return bool(ch.connected and ch.start_sent_t is not None and not ch.paused
+        return bool(ch.connected and ch.start_sent_t is not None and not ch.paused and not ch.car_stop.done
                     and ch.current_a >= ch.controller.limits.min_current_a)
 
     def _start_lead_s(self, ch: ChargerRuntime) -> float:
@@ -4232,14 +4312,23 @@ class HomeEMSRuntime:
     def _charger_takes_sun(self, ch: ChargerRuntime) -> bool:
         """This car may take solar surplus now: plugged in, not paused, on solar or smart, and not done (solar: full;
         smart: its goal or energy target reached), unless charging on was asked by hand."""
-        if not ch.connected or ch.paused or ch.mode not in (EV_MODE_SOLAR, EV_MODE_SMART):
+        if not ch.connected or ch.paused or ch.mode == EV_MODE_OFF:
+            return False
+        # past its target; below it, normal and fast charging go on with or without the sun: no surplus to share
+        soc = ch.soc.soc
+        past = self._sun_past_goal(ch) and (soc >= ch.goal_soc - 0.2 if soc is not None
+                                            else 0 < ch.energy_target_kwh <= ch.session_kwh)
+        if ch.mode not in (EV_MODE_SOLAR, EV_MODE_SMART) and not past:
             return False
         st = self.hass.states.get(ch.conf.get(CONF_CURRENT_ENTITY) or "")
         if st is None or st.state in ("unavailable", "unknown"):
             return False  # its current cannot be set now: what it would claim goes to the next one
         if ch.charge_on:
             return True
-        soc = ch.soc.soc
+        if ch.car_stop.done:
+            return False  # it stopped by itself: the next one gets the sun
+        if past:
+            return True
         if ch.mode == EV_MODE_SOLAR:
             return soc is None or soc < min(99.5, ch.hard_limit - 0.2)
         if soc is not None:
@@ -5303,6 +5392,12 @@ class HomeEMSRuntime:
                 deadline = None
             if ch.mode == EV_MODE_SOLAR:
                 needed = max(0.0 if ch.hard_limit < 100 else needed, (ch.hard_limit - (ch.soc.soc or 0)) / 100 * ch.soc.capacity_kwh)
+            goal = ch.mode == EV_MODE_SMART and deadline is not None
+            if needed <= 0.1 and ch.soc.soc is not None and ch.soc.capacity_kwh > 0 and self._sun_past_goal(ch):
+                # at its target: what the sun may still add
+                eff = max(0.5, min(1.0, _f(ch.car_conf, CONF_EV_EFFICIENCY)))
+                needed = max(0.0, (ch.hard_limit - ch.soc.soc) / 100 * ch.soc.capacity_kwh / eff)
+                solar_only, deadline, goal = True, None, False
             out.append(EVInput(
                 ch.subentry_id, EVPlanRequest(
                     needed, deadline, min_w, max_w, solar_only, price_cap=ch.price_cap if ch.price_cap > 0 else None,
@@ -5317,7 +5412,8 @@ class HomeEMSRuntime:
                 protected=not self.battery_may_charge_car(ch),
                 solar_priority=self._sun_before_battery(ch.subentry_id),
                 grid_priority=self._grid_before_battery(ch.subentry_id),
-                goal=ch.mode == EV_MODE_SMART and deadline is not None,
+                goal=goal,
+                takes_kwh=ch.car_takes_kwh(needed),
                 v2x=ch.v2x.spec() if ch.v2x is not None else None,
             ))
         return out
@@ -5684,7 +5780,7 @@ class HomeEMSRuntime:
             # a go-e has no tag only when it asks for one; elsewhere it may be gone between two charging runs, so
             # there only when it was switched on and nothing happens
             waits = (empty and ch.connected and not ch.paused and ch.mode != EV_MODE_OFF and (on or str(ent).endswith("_trx"))
-                     and (ch.adapter.power_w() or 0.0) <= CHARGING_W and ch.reason not in ("target_reached", "hard_limit", "full"))
+                     and (ch.adapter.power_w() or 0.0) <= CHARGING_W and ch.reason not in ("target_reached", "hard_limit", "full", "car_full"))
             if not waits:
                 ch.tag_wait_t, ch.tag_missing = None, False
                 self.notices.clear(nid)
@@ -6655,6 +6751,7 @@ class HomeEMSRuntime:
             v.soc.restore(saved.get("soc") or {})
             v.range.restore(saved.get("range") or {})
             v.values = saved.get("values") if isinstance(saved.get("values"), dict) else None
+            v.stop_soc = float(saved["stop_soc"]) if saved.get("stop_soc") else None
         for sid, ch in self.chargers.items():
             c = (data.get("chargers") or {}).get(sid, {})
             ch.mode = c.get("mode", ch.mode)
@@ -6672,6 +6769,9 @@ class HomeEMSRuntime:
             ch.paused = bool(c.get("paused", False))
             ch.overdue = bool(c.get("overdue", False))
             ch.charge_on = bool(c.get("charge_on", False))
+            ch.own_stop_soc = float(c["stop_soc"]) if c.get("stop_soc") else None
+            ch.car_stop.done_t = float(c.get("car_done_t") or 0.0)
+            ch.car_stop.done = ch.car_stop.done_t > 0
             ch.start_lag_s = float(c["start_lag_s"]) if c.get("start_lag_s") else None
             ch.own_range.restore(c.get("range") or {})
             ch.reactions.restore(c.get("reaction") or {}, legacy_key=reaction_key(None, ch.phases))
@@ -6802,6 +6902,7 @@ class HomeEMSRuntime:
                       "session_cost": ch.session_cost, "session_solar_kwh": ch.session_solar_kwh, "session_start": ch.session_start,
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
                       "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "overdue": ch.overdue, "charge_on": ch.charge_on,
+                      "stop_soc": ch.own_stop_soc, "car_done_t": ch.car_stop.done_t if ch.car_stop.done else None,
                       "start_lag_s": ch.start_lag_s, "range": ch.own_range.to_dict(),
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
                       "last_car": ch.last_car.subentry_id if ch.last_car else None,
@@ -6815,7 +6916,7 @@ class HomeEMSRuntime:
                       "surplus_day": ch.surplus_day}
                 for sid, ch in self.chargers.items()
             },
-            "vehicles": {sid: {"soc": v.soc.to_dict(), "range": v.range.to_dict(), "values": v.values} for sid, v in self.vehicles.items()},
+            "vehicles": {sid: {"soc": v.soc.to_dict(), "range": v.range.to_dict(), "values": v.values, "stop_soc": v.stop_soc} for sid, v in self.vehicles.items()},
             "solar_learn": self.solar_learner.to_dict(),
             "solar_sources": self.solar_sources.to_dict(),
             "appliances": {

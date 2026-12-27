@@ -3450,6 +3450,14 @@
      "selector": {
       "boolean": {}
      },
+     "name": "ev_sun_past_goal",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
      "name": "ev_negative_charge",
      "required": true,
      "default": true

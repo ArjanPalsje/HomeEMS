@@ -42,6 +42,9 @@ class EVInput:
     grid_priority: bool = False  # on a full connection this car before the home battery's grid charging
     v2x: V2XSpec | None = None  # it may give power back
     goal: bool = False  # it has a charging goal for its departure (not: charge at once, or on solar only)
+    # what the car will really take (kWh), when it stops by itself before its goal: the charging is planned for all of
+    # it (the car may go on after all), the battery and the devices count on this much. None: all of it
+    takes_kwh: float | None = None
 
 
 @dataclass(slots=True)
@@ -227,11 +230,18 @@ def make_plan(
                                   battery, max_import, grid.max_export_w)
             result.v2x[ev.key] = back
         result.ev[ev.key] = plan
+        left = ev.takes_kwh if ev.takes_kwh is not None and ev.v2x is None else None
         for k, s in enumerate(every[:len(plan.power_by_slot)]):
             # the slot's mean: in the slot with the departure the car charges only until it leaves
             w = plan.mean_power(k, s)
             if w <= 0:
                 continue
+            if left is not None:
+                kwh = w * (s.end - s.start) / 3_600_000
+                w *= min(1.0, left / kwh)
+                left = max(0.0, left - kwh)
+                if w <= 0:
+                    break  # the car has stopped by then
             if ev.protected:
                 s.fixed_load_w += w
             else:

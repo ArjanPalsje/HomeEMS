@@ -338,7 +338,7 @@ class TechLog:
         for c in rt.chargers.values():
             out.append((self.code(c.subentry_id), {
                 "mode": c.mode, "connected": c.connected, "charge": c.wanted_a > 0, "reason": c.reason, "paused": c.paused,
-                "charge_on": c.charge_on, "overdue": c.overdue, "limitation": c.limitation, "waits_for_card": c.tag_missing,
+                "charge_on": c.charge_on, "overdue": c.overdue, "limitation": c.limitation, "car_stopped": c.car_stop.done, "waits_for_card": c.tag_missing,
                 "no_card_yet": c.tag_wait_t is not None, "car_starting": c.rise_since is not None,
                 "start_sent": c.start_sent_t is not None, "car": self.code(c.car.subentry_id) if c.car is not None else None,
                 "next_start": c.next_start},

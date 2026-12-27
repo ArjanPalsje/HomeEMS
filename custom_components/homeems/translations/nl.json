@@ -818,6 +818,7 @@
                 "ev_charge_efficiency": "Laadrendement",
                 "ev_solar_priority": "Zonne-overschot eerst naar de auto",
                 "battery_may_supply": "Thuisaccu mag de auto laden",
+                "ev_sun_past_goal": "Zonneoverschot in elke laadmodus naar de auto",
                 "ev_negative_charge": "Doorladen bij een prijs onder nul",
                 "ev_hard_limit": "Harde laadgrens",
                 "ev_hard_limit_trip": "Meer voor een lange rit"
@@ -827,6 +828,7 @@
                 "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh), bijv. uit de integratie van de auto; zolang die geen waarde heeft telt de capaciteit hierboven.",
                 "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
                 "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt.",
+                "ev_sun_past_goal": "Uit (standaard): de auto stopt bij zijn doel, ook als de zon schijnt. Aan: zonneoverschot gaat ook na het bereiken van het doel naar de auto, in elke laadmodus behalve Uit, tot vol of tot de harde laadgrens. De ingestelde volgorde van het zonneoverschot blijft gelden: gaat de thuisbatterij voor, dan wordt die eerst geladen.",
                 "ev_negative_charge": "Aan (standaard): bij een afnameprijs onder nul laadt de auto op vol vermogen uit het net, bij een terugleverprijs onder nul neemt hij wat anders teruggeleverd zou worden, ook voorbij het doel (tot vol). De algemene instelling voor prijzen onder nul moet ook aan staan.",
                 "ev_hard_limit": "Boven deze laadtoestand wordt nooit geladen, ook niet bij gratis stroom, zon of doorladen. 100%: geen grens. Is de laadtoestand onbekend, dan kan de grens niet bewaakt worden; extra laden stopt dan bij het laaddoel in kWh.",
                 "ev_hard_limit_trip": "Een rit uit je agenda die meer nodig heeft mag boven de grens."

@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -464,6 +464,7 @@ CONF_EV_SOLAR_PRIORITY = "ev_solar_priority"
 # a price below zero: charge the car on beyond its target (import price below zero: from the grid; export price below
 # zero: what would be delivered)
 CONF_EV_NEGATIVE_CHARGE = "ev_negative_charge"
+CONF_EV_SUN_PAST_GOAL = "ev_sun_past_goal"  # solar surplus goes to the car in every mode, also past its target
 # a reminder to plug the car in: at this time, when it is not plugged in and the next departure needs a charge
 CONF_EV_PLUG_REMINDER = "ev_plug_reminder"
 CONF_EV_PLUG_REMINDER_TIME = "ev_plug_reminder_time"
@@ -492,7 +493,7 @@ CONF_EV_TRIP_RESERVE_KM = "ev_trip_reserve_km"  # left in the battery on return
 CONF_EV_CONSUMPTION = "ev_consumption"  # kWh per 100 km, while the car's range has taught nothing
 # the charger's settings that can also be changed on the charger tab of the dashboard (reminders and trips)
 TRIP_KEYS = (CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH,
-             CONF_EV_NEGATIVE_CHARGE, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
+             CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
              CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN,
              CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM,
              CONF_EV_CONSUMPTION)
@@ -738,6 +739,7 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_MAY_SUPPLY: False,
     CONF_EV_SOLAR_PRIORITY: True,
     CONF_EV_NEGATIVE_CHARGE: True,
+    CONF_EV_SUN_PAST_GOAL: False,
     CONF_EV_PLUG_REMINDER: False,
     CONF_EV_SURPLUS_NOTIFY: False,
     CONF_EV_SURPLUS_NOTIFY_W: 1500.0,

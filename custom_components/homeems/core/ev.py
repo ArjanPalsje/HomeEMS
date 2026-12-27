@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 import math
 import re
+from statistics import median
 
 from .measurement import PeakHold
 from .timeline import Slot
@@ -585,6 +587,70 @@ class CurrentControlConfig:
     # takes that easily); this far above the room it cuts at once
     overload_confirm_s: float = 0.0
     overload_hard_a: float = 6.0
+
+
+class SunSurplus:
+    """The solar surplus a car may follow: the median of the last half minute.
+
+    The grid meter shows the car's power before the charger's own meter does. In between, the car itself looks like
+    the house using more: the surplus seems gone for a moment, the car was stopped for it, and started again. The
+    same happens at every step of the current, and with a kettle or a cloud of a few seconds."""
+
+    def __init__(self, window_s: float = 30.0, gap_s: float = 15.0) -> None:
+        self.window_s, self.gap_s = window_s, gap_s
+        self._seen: deque[tuple[float, float]] = deque()
+
+    def add(self, now: float, watts: float) -> float:
+        if self._seen and not 0 <= now - self._seen[-1][0] <= self.gap_s:
+            self._seen.clear()  # what it was before a gap says nothing now
+        self._seen.append((now, watts))
+        while now - self._seen[0][0] > self.window_s:
+            self._seen.popleft()
+        return median(w for _, w in self._seen)
+
+
+CAR_DONE_S = 600.0  # a car that takes nothing this long of what it is offered, stopped by itself
+CAR_RESUME_DRAW_S = 60.0  # ... and drawing power this long it charges again (not a moment of balancing)
+CAR_RETRY_S = 3600.0  # the sun is offered again this long after the car stopped by itself
+STOP_SOC_LEAST = 40.0  # a stop below this is no charge limit of the car (a timer, a fault)
+STOP_SOC_PAST = 2.0  # charged this much (%) past the limit remembered: it is no longer that
+
+
+@dataclass
+class CarStop:
+    """The car stopped charging by itself (its own limit) while the charger goes on offering current."""
+
+    done: bool = False
+    done_t: float = 0.0
+    idle_s: float = 0.0  # how long it takes nothing of what it is offered
+    draw_s: float = 0.0  # how long it draws power again
+
+    def step(self, now: float, dt: float, drawing: bool, offered: bool, took: bool) -> str | None:
+        """``took``: it charged in this session. ``"done"`` when it stopped by itself, ``"resumed"`` when it goes on."""
+        if drawing:
+            self.idle_s = 0.0
+            self.draw_s += dt
+            if self.done and self.draw_s >= CAR_RESUME_DRAW_S:
+                self.done = False
+                return "resumed"
+            return None
+        self.draw_s = 0.0
+        if not offered or not took:
+            self.idle_s = 0.0
+            return None
+        self.idle_s += dt
+        if self.idle_s < CAR_DONE_S:
+            return None
+        self.idle_s, self.done_t = 0.0, now
+        was, self.done = self.done, True
+        return None if was else "done"
+
+    def no_sun(self, now: float) -> bool:
+        """Not offered the sun now: it stopped by itself a short while ago."""
+        return self.done and now - self.done_t < CAR_RETRY_S
+
+    def reset(self) -> None:
+        self.done, self.done_t, self.idle_s, self.draw_s = False, 0.0, 0.0, 0.0
 
 
 RESTART_FIRST_S = 60.0  # after a stop by the connection: the first new start waits this long

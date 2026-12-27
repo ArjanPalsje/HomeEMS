@@ -818,6 +818,7 @@
                 "ev_charge_efficiency": "Charging efficiency",
                 "ev_solar_priority": "Solar surplus to the car first",
                 "battery_may_supply": "Home battery may charge the car",
+                "ev_sun_past_goal": "Solar surplus to the car in every mode",
                 "ev_negative_charge": "Charge on at a price below zero",
                 "ev_hard_limit": "Hard charge limit",
                 "ev_hard_limit_trip": "More for a long trip"
@@ -827,6 +828,7 @@
                 "ev_capacity_entity": "Optional. The usable capacity the car reports (kWh or Wh), e.g. from the car's own integration; while it has no value the capacity above counts.",
                 "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge.",
                 "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take.",
+                "ev_sun_past_goal": "Off (default): the car stops at its target, also when the sun shines. On: solar surplus still goes to the car once its target is reached, in every charging mode except off, up to full or to the hard charge limit. The order of the solar surplus stays as set, so a home battery that comes first is charged first.",
                 "ev_negative_charge": "On (default): when the import price is below zero the car charges at full power from the grid, and when the export price is below zero it takes what would be delivered, also past its target (up to full). The general setting for prices below zero must be on as well.",
                 "ev_hard_limit": "Never charges above this state of charge, also not with free power, sun or charging on. 100%: no limit. Without a known state of charge the limit cannot be watched; extra charging then stops at the energy target.",
                 "ev_hard_limit_trip": "A trip from your calendar that needs more may go above the limit."

@@ -24,6 +24,7 @@ from ..core.phases import FULL, KEEP, POWER, SUN
 from .common import (
     ADOPT_WAIT_S, BAT_RAISE_WINDOW_S, CAR_ID_WAIT_S, CAR_PLUG_MATCH_S, CAR_RESUME_S, CHARGER_JUMP_W,
     CHARGER_RAISE_WINDOW_S, CHARGER_RATIO_MIN_S, CHARGER_RISE_GRACE_S, CHARGE_ON_DONE_S, CONNECTION_LOST_S,
+    FIRST_PLAN_WAIT_S, OFFLINE_SHOW_S,
     ChargerRuntime, HOLD_SETTLE_S, LOAD_PENDING_S, START_LAG_DEFAULT_S, START_LEAD_MAX_S, START_WATCH_S,
     UNPLUG_FORGET_S, VehicleRuntime, _f, _norm_tag,
 )
@@ -35,14 +36,32 @@ class ChargerPart:
     """The EV chargers: which car, how much current, phases and starts. A part of :class:`..runtime.HomeEMSRuntime`."""
 
     # ------------------------------------------------------------- chargers
+    def _watch_reachable(self, now: float, ch: ChargerRuntime) -> None:
+        """Whether the charger answers at all (a network failure, its power gone)."""
+        if ch.adapter.reachable():
+            if ch.offline:
+                _LOGGER.info("%s answers again after %.0f s", ch.name, now - (ch.offline_since or now))
+                self.request_replan()
+            ch.offline_since, ch.offline = None, False
+            return
+        ch.offline_since = ch.offline_since or now
+        if not ch.offline and now - ch.offline_since >= OFFLINE_SHOW_S:
+            ch.offline = True
+            _LOGGER.warning("%s does not answer: its session is kept until it does", ch.name)
+
     async def _control_charger(
         self, now: float, ch: ChargerRuntime, grid_w: float, phase_i: list[float], battery_w: float
     ) -> None:
         ch.connected = ch.adapter.connected()
-        if ch.adapter.connection_known():
+        self._watch_reachable(now, ch)
+        if ch.offline_since is not None:
+            # off the network: nothing tells that the car left, so it, its session and its departure stay until the
+            # charger answers again
+            ch.connected, ch.unknown_since = ch.was_connected or ch.connected, now
+        elif ch.adapter.connection_known():
             ch.unknown_since = None
         elif ch.was_connected:
-            # the charger dropped off the network: the car is still there, its session goes on (for a while)
+            # only the connection sensor says nothing: the car is still there, its session goes on (for a while)
             ch.unknown_since = ch.unknown_since or now
             ch.connected = now - ch.unknown_since < CONNECTION_LOST_S
         if not ch.connected and ch.was_connected:
@@ -132,6 +151,14 @@ class ChargerPart:
             ch.v2x.meter(now, grid_w)
             ch.v2x.want_w = ch.v2x.export_w = 0.0  # decided again below, when it may
         self._learn_reaction(now, ch, power)
+        if ch.offline_since is not None and not ch.adapter.writable() and not (ch.v2x is not None and ch.adapter.discharging):
+            # nothing arrives there, and what it does is not known: no commands and no decisions until it answers;
+            # what it does then is taken over (as after a start)
+            self._stop_response_test(now, ch)
+            ch.adopted, ch.first_t, ch.start_sent_t, ch.wanted_a = False, None, None, 0.0
+            if ch.offline:
+                ch.reason = "unreachable"
+            return
         if not ch.adopted:
             ch.first_t = ch.first_t or now
             if power is None and ch.conf.get(CONF_CHARGER_POWER) and now - ch.first_t < ADOPT_WAIT_S:
@@ -230,6 +257,9 @@ class ChargerPart:
             wanted, reason = lim.max_current_a, ch.mode
         else:  # smart
             planned_w = next((w for s, e, w in ch.plan_power if s <= now < e), 0.0)
+            if (self.plan is None and not ch.plan_power and charger_w > CHARGING_W and ch.current_a >= lim.min_current_a
+                    and now - getattr(self, "_start_t", 0.0) < FIRST_PLAN_WAIT_S):
+                planned_w = ch.current_a * per_amp_w  # just (re)started: it goes on until the first plan is there
             # charging in a planned quarter: a new plan halfway (a price, a forecast, a reading changed) does not stop
             # it until the quarter ends; stopping and starting again costs more than the rest of the quarter saves
             hold = ch.slot_hold
@@ -498,6 +528,19 @@ class ChargerPart:
         st = self.hass.states.get(ent)
         tag = _norm_tag(st.state) if st is not None else ""
         return ent, (st.state if tag and tag != "0" else None)
+
+    def waits_for_tag(self, ch: ChargerRuntime, now: float) -> bool:
+        """Plugged in, and no tag (card) held to the charger for it yet. A go-e says so itself ("null"; "0" is a
+        session without a card); elsewhere the tag may be empty between two charging runs, so there only just after
+        plugging in, or once charging was asked and did not start."""
+        if not ch.connected or ch.offline or (ch.adapter.power_w() or 0.0) > CHARGING_W:
+            return False
+        ent, _tag = self.charger_tag(ch)
+        st = self.hass.states.get(ent) if ent else None
+        value = st.state.strip().lower() if st is not None else None
+        if value in ("null", "none", ""):
+            return str(ent).endswith("_trx") or ch.tag_wait_t is not None or self.identifying_car(ch, now)
+        return value == "unknown" and self.identifying_car(ch, now)
 
     def _pick_car(self, ch: ChargerRuntime) -> None:
         """The car plugged in: chosen by hand, else by the tag it charges with, else the car that says it is plugged

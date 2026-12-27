@@ -55,6 +55,7 @@ from .const import (
     CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_RECENT_WEIGHT,
     CONF_RESPONSE_S, CONF_SAFETY_BAND_A, CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SOLAR_POWER, CONF_START_DELAY_S,
+    CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY,
     CONF_STOP_CURRENT_A, CONF_STOP_DELAY_S, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY,
     CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR,
     SUBENTRY_CHARGER, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY,
@@ -613,7 +614,7 @@ class HomeEMSRuntime(
         except Exception:  # noqa: BLE001 - stopping goes on
             _LOGGER.exception("Saving at the stop of Home Assistant failed")
 
-    async def async_stop(self) -> None:
+    async def async_stop(self, reload: bool = False) -> None:
         if self.debug is not None:
             self.debug.stop()
         for unsub in self._unsubs:
@@ -621,7 +622,7 @@ class HomeEMSRuntime(
         self._unsubs.clear()
         self._stopping = True
         if self.active:
-            await self._leave_devices()
+            await self._leave_devices(reload=reload)
         await self._stop_log()
         await self._save()
 
@@ -650,11 +651,42 @@ class HomeEMSRuntime(
         await self.extras.store.async_remove()
         await self.hass.async_add_executor_job(self.log_folder.remove)
 
-    async def _leave_devices(self, chargers: bool = True) -> None:
+    def _still_ours(self, ch: ChargerRuntime) -> bool:
+        """After a reload HomeEMS steers this charger again: still set up, with the same entities to steer it."""
+        sub = self.entry.subentries.get(ch.subentry_id)
+        return sub is not None and all(sub.data.get(k) == ch.conf.get(k) for k in (CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY)
+                                       if sub.data.get(k) or ch.conf.get(k))
+
+    async def async_let_go_chargers(self) -> None:
+        """The chargers a reload would have steered again, when no new start came (HomeEMS removed, a failed start)."""
+        for ch in self.chargers.values():
+            if self._charger_left_on(ch):
+                await self._let_go_charger(ch)
+
+    async def _let_go_charger(self, ch: ChargerRuntime) -> None:
+        """Nothing guards the connection any more: no more current than HomeEMS last gave (never its maximum); a car
+        paused for a cheaper hour charges on at the minimum, so it is not left empty."""
+        lim = ch.controller.limits
+        amps = max(lim.min_current_a, min(lim.max_current_a, ch.current_a or 0.0))
+        try:
+            await self._write_safe(f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=True),
+                                   wait=STOP_WAIT_S)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Leaving charger %s at %s A failed: %s", ch.name, amps, err)
+
+    async def _finish_write(self, key: str) -> None:
+        """Drop what still waits for this device and wait for the command on its way: nothing old after a new start."""
+        self._write_next.pop(key, None)
+        task = self._writes.get(key)
+        if task is not None and not task.done():
+            await asyncio.wait({task}, timeout=STOP_WAIT_S)
+
+    async def _leave_devices(self, chargers: bool = True, reload: bool = False) -> None:
         """Nothing drives the devices any more (unloaded: removed, disabled or reloaded; Home Assistant stops): the
         battery at 0 W rather than at the last setpoint (a grid charge, a sale, an efficiency test), and the
         thermostats, the heating switches and the inverter as found; after a control step that is still busy (it may
-        write once more), so 0 W is the last word."""
+        write once more), so 0 W is the last word. At a reload the chargers stay as they are: switching one on for
+        the seconds until the new start pauses it again can make it, or the car, stop charging altogether."""
         async with self._tick_lock:
             for step in (self._stop_battery, partial(self._stop_giving, STOP_WAIT_S), self._settle_steps,
                          self._restore_thermostats, self._leave_switches,
@@ -664,17 +696,10 @@ class HomeEMSRuntime(
                 except Exception as err:  # noqa: BLE001 - the next device must still be left well
                     _LOGGER.warning("Leaving the devices in a neutral state failed: %s", err)
             for ch in self.chargers.values() if chargers else ():
-                if not self._charger_left_on(ch):
-                    continue
-                # nothing guards the connection any more: no more current than HomeEMS last gave (never its
-                # maximum); a car paused for a cheaper hour charges on at the minimum, so it is not left empty
-                lim = ch.controller.limits
-                amps = max(lim.min_current_a, min(lim.max_current_a, ch.current_a or 0.0))
-                try:
-                    await self._write_safe(f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=True),
-                                           wait=STOP_WAIT_S)
-                except Exception as err:  # noqa: BLE001
-                    _LOGGER.warning("Leaving charger %s at %s A failed: %s", ch.name, amps, err)
+                if reload and self._still_ours(ch):
+                    await self._finish_write(f"charger:{ch.subentry_id}")
+                elif self._charger_left_on(ch):
+                    await self._let_go_charger(ch)
 
     async def _limit_chargers(self) -> None:
         """Home Assistant stops: a charger with a current set for that charges on at no more than it."""

@@ -549,6 +549,8 @@ s.onload = () => {
   }
   if (q.includes('nocharger')) plan.chargers = [];
   if (q.includes('unplugged')) plan.chargers[0].connected = false;
+  if (q.includes('offline')) Object.assign(plan.chargers[0], { offline: true, offline_since: now - 24 * 60000, power_w: null, reason: 'unreachable' });
+  if (q.includes('waittag')) Object.assign(plan.chargers[0], { waits_tag: true, tag_entity: 'select.trx', tag: null });
   if (q.includes('charging')) { plan.chargers[0].power_w = 7200; plan.live.ev_w = 7200; plan.live.grid_w = 7612; }
   if (location.search.includes('notrade')) { plan.battery.trading = false; plan.battery.budget.soc = 88; plan.battery.soc = 88; }
   if (location.search.includes('panel')) {

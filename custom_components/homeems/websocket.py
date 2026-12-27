@@ -131,6 +131,9 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         departure = rt.charger_deadline(ch, time.time())
         chargers.append({
             "id": ch.subentry_id, "name": ch.name, "mode": ch.mode, "connected": ch.connected,
+            # it does not answer (off the network): since when, and what is shown is from before that
+            "offline": ch.offline, "offline_since": _ms(ch.offline_since) if ch.offline else None,
+            "waits_tag": rt.waits_for_tag(ch, time.time()),  # plugged in, no tag (card) held to it yet
             "soc": _r(ch.soc.soc, 1), "soc_estimated": bool(ch.soc.estimated),
             "soc_manual": bool(ch.soc.manual_anchor),  # entered by hand: holds while the car stays plugged in
             "target_soc": ch.target_soc, "min_soc": ch.min_soc, "departure": _ms(departure),

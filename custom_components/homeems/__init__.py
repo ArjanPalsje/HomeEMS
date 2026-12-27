@@ -34,6 +34,8 @@ from .runtime import HomeEMSRuntime
 
 type HomeEMSConfigEntry = ConfigEntry[HomeEMSRuntime]
 
+LEFT_AS_IS = f"{DOMAIN}_left_as_is"  # hass.data: runtimes unloaded for a reload, with their chargers as they were
+
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _DEVICE = vol.Required(ATTR_DEVICE_ID)
@@ -244,7 +246,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> b
     except BaseException:
         # a setup that fails halfway leaves nothing running: timers, listeners and tasks of this entry go
         await runtime.async_stop()
+        await _let_go(hass, entry)
         raise
+    hass.data.get(LEFT_AS_IS, {}).pop(entry.entry_id, None)  # reloaded: the chargers are steered again
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -260,8 +264,16 @@ async def _async_reload(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
+async def _let_go(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
+    """No new start after an unload: the chargers it left as they were are let go of after all."""
+    old = hass.data.get(LEFT_AS_IS, {}).pop(entry.entry_id, None)
+    if old is not None:
+        await old.async_let_go_chargers()
+
+
 async def async_remove_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
     """The integration is removed: its stored data and repair notices go too."""
+    await _let_go(hass, entry)
     runtime = HomeEMSRuntime(hass, entry)
     runtime.clear_issues()
     await runtime.async_remove_stores()
@@ -270,8 +282,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        await entry.runtime_data.async_stop()
-        entry.runtime_data.clear_issues()
+        runtime = entry.runtime_data
+        # a reload (a changed setting) is no reason to switch a charger; removing HomeEMS unloads it first as well,
+        # so what it lets go of waits until it is known that no new start follows
+        reload = entry.disabled_by is None
+        await runtime.async_stop(reload=reload)
+        if reload and runtime.active:
+            hass.data.setdefault(LEFT_AS_IS, {})[entry.entry_id] = runtime
+        runtime.clear_issues()
     return ok
 
 

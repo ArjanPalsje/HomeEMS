@@ -314,3 +314,22 @@ test('with the option on nothing is redrawn while the page scrolls; what was hel
   assert.equal(free.size, 0);
   Store.cards.delete(c); Store.cards.delete(other);
 });
+
+test('a charger that does not answer, or waits for a tag, says so on every card', () => {
+  const c = { id: 'c', name: 'Driveway', connected: true, mode: 'smart', reason: 'waiting_for_cheap_slot', soc: 41, target_soc: 80, power_w: 0, session_kwh: 1 };
+  const show = (extra, language) => ['homeems-charger-card', 'homeems-charger-compact-card', 'homeems-devices-card', 'homeems-status-card'].filter(t => cards[t]).map(tag => {
+    const h = { ...hass, language, locale: { language } }, d = plan({ battery: null, chargers: [{ ...c, ...extra }] }), el = new cards[tag]();
+    Object.assign(el, { style: {}, _hass: h, _config: {}, rerender() {} });
+    return el.body(d, new Store.Fmt(h, d));
+  });
+  const off = { offline: true, offline_since: T0 - H, power_w: null, reason: 'unreachable' };
+  for (const [extra, language, text] of [[off, 'nl', /[Nn]iet bereikbaar/], [off, 'en', /[Nn]ot reachable/],
+    [{ waits_tag: true }, 'nl', /Aangesloten, wachten op tag/], [{ waits_tag: true }, 'en', /Plugged in, waiting for tag/]]) {
+    const all = show(extra, language);
+    assert.ok(all.length >= 3);
+    for (const html of all) { assert.match(html, text); assert.doesNotMatch(html, /Wacht op een goedkoper|Waiting for a cheaper/); }
+  }
+  assert.doesNotMatch(show(off, 'nl')[0], />0 kW</);
+  for (const html of show({}, 'nl')) assert.doesNotMatch(html, /bereikbaar|wachten op tag/);
+  for (const html of show({ waits_tag: true, paused: true }, 'nl')) assert.doesNotMatch(html, /wachten op tag/);
+});

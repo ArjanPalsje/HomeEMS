@@ -102,6 +102,23 @@ class ChargerAdapter:
         # a text state (a car state sensor) and no connected states set: plugged in unless it says otherwise
         return _normal(value) not in NOT_CONNECTED
 
+    def _gone(self, keys: tuple[str, ...]) -> bool:
+        """Every one of these entities that is set is unavailable (and there is one). A helper or a script always has
+        a state: it tells nothing about the charger."""
+        ids = [e for k in keys if (e := self.conf.get(k)) and domain_of(e) != "script" and not domain_of(e).startswith("input_")]
+        states = [self.hass.states.get(e) for e in ids]
+        return any(s is not None and s.state == "unavailable" for s in states) and all(
+            s is None or s.state in ("unavailable", "unknown") for s in states)
+
+    def reachable(self) -> bool:
+        """The charger answers: not while all it has is unavailable (off the network, no power)."""
+        return not self._gone((CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY))
+
+    def writable(self) -> bool:
+        """A command can still be given: one of the settings that steer it is there (a helper or a script always)."""
+        ids = [e for k in (CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY) if (e := self.conf.get(k))]
+        return any((s := self.hass.states.get(e)) is not None and s.state != "unavailable" for e in ids)
+
     def connection_known(self) -> bool:
         """Whether it is known if a car is plugged in: not while the connection sensor is unavailable (a charger that
         drops off the network says nothing about the cable)."""

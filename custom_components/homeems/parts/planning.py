@@ -34,7 +34,7 @@ from ..core.price_forecast import PriceForecaster
 from ..core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult
 from ..core.tariff import DynamicTariff
 from .common import (
-    BAT_PLAN_SOC_KEEP_S, BAT_SUN_CONFIRM_S, CHARGER_RATIO_MIN_S, ChargerRuntime, FlexRuntime, PLAN_MAX_AGE_S,
+    BAT_PLAN_SOC_KEEP_S, BAT_SUN_CONFIRM_S, CHARGER_RATIO_MIN_S, CONNECTION_LOST_S, ChargerRuntime, FlexRuntime, PLAN_MAX_AGE_S,
     START_LAG_DEFAULT_S, _f, next_occurrence,
 )
 
@@ -223,6 +223,8 @@ class PlanningPart:
         for ch in self.chargers.values():
             if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
                 continue  # paused by hand: nothing to plan until it is resumed
+            if ch.offline_since is not None and now - ch.offline_since >= CONNECTION_LOST_S:
+                continue  # it cannot be switched, for longer than a hiccup: planned again when it answers
             if self.identifying_car(ch, now):
                 continue  # which car is not known yet: planned once its tag tells (the car set asks a new plan)
             lim = ch.controller.limits

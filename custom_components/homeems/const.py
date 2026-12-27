@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,

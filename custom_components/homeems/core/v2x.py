@@ -100,6 +100,7 @@ def give(s: Slot, w: float, key: str) -> None:
     s.load_w -= part
     rest = min(w - part, max(0.0, s.fixed_load_w))
     s.fixed_load_w -= rest
+    s.after_battery_w = min(s.after_battery_w, max(0.0, s.fixed_load_w))
     s.load_w -= w - part - rest
     s.loads[key] = s.loads.get(key, 0.0) - w
 

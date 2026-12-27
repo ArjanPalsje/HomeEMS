@@ -143,6 +143,11 @@ def price_scale(slots: Sequence[Slot]) -> float:
     return max(1.0, prices[len(prices) // 2]) if prices else 1.0
 
 
+def _surplus(s: Slot) -> float:
+    """The sun the battery may take: what the loads before it in the order leave."""
+    return max(0.0, s.solar_w - s.load_w - (s.fixed_load_w - s.after_battery_w))
+
+
 def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False,
                penalty: float = OVERLOAD_PENALTY) -> float:
     """What the grid exchange costs; with self-consumption (``s.solar_free``) the plan counts the sun exported at its
@@ -153,7 +158,7 @@ def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: 
             cost += (grid_w - max_import) * h / 1000 * penalty
         return cost
     exp = -grid_w
-    sun = 0.0 if real or not s.solar_free else min(exp, max(0.0, s.solar_w - s.load_w - s.fixed_load_w))
+    sun = 0.0 if real or not s.solar_free else min(exp, _surplus(s))
     cost = -((exp - sun) * s.export_price + sun * s.solar_price) * h / 1000
     if exp > max_export:
         cost += (exp - max_export) * h / 1000 * penalty
@@ -223,7 +228,7 @@ def care_bands(slots: Sequence[Slot], b: BatterySpec, charge_eff: float) -> list
     full_kwh = b.capacity_kwh * (b.max_soc - b.min_soc) / 100 / max(0.01, charge_eff)
     runs: list[list[int]] = []
     for k, s in enumerate(slots):
-        if s.solar_w - s.load_w - s.fixed_load_w <= 50:
+        if _surplus(s) <= 50:
             continue
         if runs and s.start - slots[runs[-1][-1]].end <= 2 * 3600 + 1:
             runs[-1].append(k)  # a cloud or a short load: still the same stretch of sun
@@ -231,7 +236,7 @@ def care_bands(slots: Sequence[Slot], b: BatterySpec, charge_eff: float) -> list
             runs.append([k])
     prev_end = -1
     for run in runs:
-        surplus = sum(max(0.0, slots[k].solar_w - slots[k].load_w - slots[k].fixed_load_w) * slots[k].hours / 1000
+        surplus = sum(_surplus(slots[k]) * slots[k].hours / 1000
                       for k in range(run[0], run[-1] + 1))
         if surplus >= full_kwh * b.care_sun_margin:
             for k in range(prev_end + 1, run[-1] + 1):
@@ -335,12 +340,14 @@ def _optimise(
     stages = []
     for k, s in enumerate(slots):
         h = s.hours
-        net = s.load_w + s.fixed_load_w - s.solar_w
+        # without a load after the battery in the order (a car): it takes from the grid what the sun leaves it, so the
+        # sun counts for the battery as if that load were not there (only the room of the connection is smaller)
+        net = s.load_w + s.fixed_load_w - s.after_battery_w - s.solar_w
         supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
         # selling stored energy only when allowed and the grid pays for it (never at a negative export price); not while
         # a load the battery may not supply (a car) still takes from the grid: what the battery gives beyond the house
         # would go to that load first, not to the grid
-        sell = b.allow_export and s.export_price > 0 and net - supp <= 1.0
+        sell = b.allow_export and s.export_price > 0 and net + s.after_battery_w - supp <= 1.0
         max_dis_w = min(b.max_discharge_w, supp)
         if sell:
             limit = b.max_discharge_w if b.trade_max_export_w <= 0 else max(supp, net + b.trade_max_export_w)
@@ -419,7 +426,7 @@ def _optimise(
         best = (INF, e, 0.0, sold)
         for end, bw in decisions(e, stage, sold):
             grid = net + bw
-            cost = _grid_cost(grid, h, s, max_import_w, max_export_w, penalty=penalty)
+            cost = _grid_cost(grid, h, s, max_import_w - s.after_battery_w, max_export_w, penalty=penalty)
             sold_w = max(0.0, -bw - max(0.0, net))  # battery power that goes to the grid
             if sold_w > 0:
                 cost += b.trade_min_margin * sold_w * h / 1000
@@ -455,7 +462,7 @@ def _optimise(
     for k, stage in enumerate(stages):
         s, h, net, *_ = stage
         _, end, bw, sold = stage_cost(energy, stage, values[k + 1], sold)
-        grid = net + bw
+        grid = net + s.after_battery_w + bw
         total += _grid_cost(grid, h, s, max_import_w, max_export_w, real=True)
         surplus = max(0.0, -net)
         solar_charge = min(max(0.0, bw), surplus)

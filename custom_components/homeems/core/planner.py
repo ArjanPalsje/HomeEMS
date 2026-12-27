@@ -244,6 +244,8 @@ def make_plan(
                     break  # the car has stopped by then
             if ev.protected:
                 s.fixed_load_w += w
+                if not ev.solar_priority:
+                    s.after_battery_w += w  # the battery gets the sun first, also while this car charges
             else:
                 s.load_w += w
             s.loads[ev.key] = s.loads.get(ev.key, 0.0) + w

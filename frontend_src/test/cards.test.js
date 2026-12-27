@@ -158,3 +158,23 @@ test('off: the cards are not there; the question of looking back holds only what
   el._ask = { contract: 'current', battery: 'custom', capacity_kwh: '10', power_w: 3000, trading: true, days: 365, price: 1 };
   assert.deepEqual(el._msg(), { type: 'homeems/backtest', contract: 'current', battery: 'custom', days: 365, capacity_kwh: 10, power_w: 3000, trading: true });
 });
+
+test('an update that fails: the cards keep what they show for a while, only a lasting failure is told', async () => {
+  let fail = false;
+  const h = { callWS: async () => { if (fail) throw { code: 'not_found' }; return JSON.parse(JSON.stringify(plan())); } };
+  await Store.fetch(h, 'gone');
+  const shown = Store.data.gone;
+  fail = true;
+  await Store.fetch(h, 'gone');
+  assert.equal(Store.data.gone, shown);
+  Store.failed.gone -= Store.KEEP_MS + 1;
+  await Store.fetch(h, 'gone');
+  assert.equal(Store.data.gone.error, 'not_found');
+  fail = false;
+  await Store.fetch(h, 'gone');
+  assert.ok(Store.data.gone.slots && !Store.failed.gone);
+  // nothing shown yet: told at once
+  fail = true;
+  await Store.fetch(h, 'never');
+  assert.equal(Store.data.never.error, 'not_found');
+});

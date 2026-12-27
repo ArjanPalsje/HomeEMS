@@ -36,7 +36,8 @@ def test_the_car_stops_by_itself():
 
 def test_the_battery_leaves_room_for_the_sun_a_stopped_car_does_not_take():
     """A cheap night, then sun that earns less than the night costs. A car planned through the day would take that sun;
-    one that stops before does not: the battery charges less at night, the car's own charging stays as planned."""
+    one that stops before does not: the battery charges less at night, the car's own charging stays as planned.
+    (A car before the battery in the order of the solar surplus: after it, the car never gets that sun.)"""
     imp = [0.137] * 4 + [0.22] * 6 + [0.27] * 6
     tariff = DynamicTariff(import_blocks=[(i * H, (i + 1) * H, p) for i, p in enumerate(imp)],
                            export_blocks=[(i * H, (i + 1) * H, 0.08) for i in range(16)])
@@ -47,8 +48,8 @@ def test_the_battery_leaves_room_for_the_sun_a_stopped_car_does_not_take():
                       discharge_efficiency=((0, 0.93),), energy_step_kwh=0.1)
     req = EVPlanRequest(energy_kwh=33, deadline=10 * H, min_power_w=1400, max_power_w=3700)
 
-    def night(takes):
-        plan = make_plan(0.0, tariff, cons, sun, grid, bat, [EVInput("ev", req, takes_kwh=takes)])
+    def night(takes, first=True):
+        plan = make_plan(0.0, tariff, cons, sun, grid, bat, [EVInput("ev", req, takes_kwh=takes, solar_priority=first)])
         assert plan.valid and plan.battery.valid
         return plan, sum(d.grid_charge_w * (d.end - d.start) for d in plan.battery.dispatch if d.start < 4 * H) / 3.6e6
 
@@ -58,3 +59,10 @@ def test_the_battery_leaves_room_for_the_sun_a_stopped_car_does_not_take():
     assert stopped.ev["ev"].power_by_slot == everything.ev["ev"].power_by_slot
     assert abs(sum(s.loads.get("ev", 0) * (s.end - s.start) for s in stopped.slots) / 3.6e6 - 12) < 0.01
     assert not any(s.loads.get("ev") for s in night(0.0)[0].slots)
+    # the battery before the car: the sun is the battery's, so there is room for it, though the car charges all day
+    after, own = night(None, first=False)
+    assert own < 1 and sum(s.loads.get("ev", 0) for s in after.slots if 5 * H <= s.start < 10 * H) > 0
+    sun_kwh = sum(d.solar_charge_w * (d.end - d.start) for d in after.battery.dispatch) / 3.6e6
+    assert sun_kwh > 5  # nearly all of the surplus (6.5 kWh)
+    for s, d in zip(after.slots, after.battery.dispatch):  # and the power on the connection is all of it
+        assert abs(d.grid_w - (s.load_w + s.fixed_load_w - s.solar_w + d.battery_w)) < 1 and d.grid_w <= grid.max_import_w + 1

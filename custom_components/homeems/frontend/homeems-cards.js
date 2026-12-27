@@ -17,7 +17,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -419,7 +419,7 @@ const REV_KEYS = ['slots', 'ahead', 'history'];
 const LOW_ALL = /[?&]homeems_low=1\b/.test((typeof location !== 'undefined' && location.search) || '');
 const Store = {
   data: {}, sig: {}, pending: {}, again: {}, soon: {}, lastCreated: {}, lastFetch: {}, listeners: new Set(),
-  LIVE_MS: 1000, stv: {}, cards: new Set(), noHave: false, ver: 0,
+  LIVE_MS: 1000, KEEP_MS: 120000, failed: {}, stv: {}, cards: new Set(), noHave: false, ver: 0,
   // one clock for all cards: ask for new values as often as the fastest card on screen wants them
   join(card) {
     this.cards.add(card);
@@ -452,6 +452,7 @@ const Store = {
     if (!this.noHave) msg.have = (had && had.rev) || '';
     this.pending[k] = hass.callWS(msg).then(d => {
       const old = this.data[k], known = old && !old.error;
+      delete this.failed[k];
       if (d.rev && !d.slots) {
         if (!known || old.rev !== d.rev) { this.again[k] = true; if (known) old.rev = null; return old; } // ask for all of it
         for (const x of REV_KEYS) d[x] = old[x];
@@ -467,6 +468,10 @@ const Store = {
       .catch(e => {
         // an integration from before this file (updated, not restarted yet) does not know ``have``
         if (msg.have != null && e && e.code === 'invalid_format') { this.noHave = true; this.again[k] = true; return; }
+        // a phone changing networks, HomeEMS loading again after a changed setting: what is shown stays for a while (all
+        // cards at one line would make the page short, and the browser jumps to the top)
+        const old = this.data[k];
+        if (old && !old.error && Date.now() - (this.failed[k] = this.failed[k] || Date.now()) < this.KEEP_MS) { old.rev = null; return; }
         this.data[k] = { error: (e && (e.code || e.message)) || 'error' }; this.emit();
       })
       .finally(() => { delete this.pending[k]; if (this.again[k]) { delete this.again[k]; this.fetch(hass, entryId); } });
@@ -1221,8 +1226,8 @@ class HomeEMSBase extends HTMLElement {
     }
     this._key = key; this._drawnAt = Date.now();
     let body;
-    if (!d) body = `<div class="msg">${esc(f.s('no_data'))}</div>`;
-    else if (d.error) body = `<div class="msg">${esc(f.s('not_found'))}</div>`;
+    if (!d) body = `<div class="msg" data-hold>${esc(f.s('no_data'))}</div>`;
+    else if (d.error) body = `<div class="msg" data-hold>${esc(f.s('not_found'))}</div>`;
     else body = this._full && this.fullBody ? this.fullBody(d, f) : this.body(d, f);
     // the same picture, or one built the same: no new elements (much less work for the browser)
     const plain = body.replace(/animation-delay:[^;"]+/g, '');
@@ -1237,7 +1242,7 @@ class HomeEMSBase extends HTMLElement {
     this._plain = plain;
     // keep the card's height while it is rebuilt: otherwise the page is briefly shorter (empty chart) and
     // browsers without scroll anchoring (Safari, the iOS app) jump back up on every refresh
-    const h = this.offsetHeight;
+    const h = this.offsetHeight, above = !this._full && this._isAbove();
     if (h) this.style.minHeight = h + 'px';
     const fh = this._full && this._dlg ? this._dlg.card.offsetHeight : 0;
     if (fh) this._dlg.card.style.minHeight = fh + 'px';
@@ -1266,9 +1271,17 @@ class HomeEMSBase extends HTMLElement {
     wireInfo(this.shadowRoot, f);
     if (d && !d.error) this._fullButton(f);
     this._applyCommon();
-    if (h) this.style.minHeight = this._full ? this._fullH + 'px' : '';
+    // while there is only a line to show (loading, an error) the card keeps the height it had
+    if (h) this.style.minHeight = this._full ? this._fullH + 'px' : body.includes(' data-hold') ? h + 'px' : '';
     if (fh) this._dlg.card.style.minHeight = '';
+    if (h && above) this._keepPlace(h);
   }
+  // a card above what is on the screen that gets another height moves what is being read: browsers with scroll anchoring
+  // make up for it themselves, the others (Safari, the iOS app) are helped
+  _isAbove() {
+    return !('overflowAnchor' in document.documentElement.style) && !!this.getBoundingClientRect && this.getBoundingClientRect().bottom <= 0;
+  }
+  _keepPlace(h) { const by = this.offsetHeight - h; if (by) window.scrollBy(0, by); }
   rerender() { this._key = null; this._render(); }
   // Full screen: a card with a chart gets a button (top right) that shows it over the whole screen, in a modal
   // <dialog> (the browser's top layer: always the whole screen, wherever the page is scrolled and whatever is
@@ -5954,7 +5967,7 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
       if (n !== this._reqN) return;
       this._rep = { ...r, t: Date.now() };
       this._period = r.period;
-    }).catch(() => { if (n === this._reqN) this._rep = { error: true, t: Date.now() }; }).finally(() => { if (n === this._reqN) { this._loading = false; this.rerender(); } });
+    }).catch(() => { if (n === this._reqN) this._rep = this._rep && !this._rep.error && (!this._period || this._rep.period === this._period) ? { ...this._rep, t: Date.now() - 90000 } : { error: true, t: Date.now() }; }).finally(() => { if (n === this._reqN) { this._loading = false; this.rerender(); } });
   }
   body(d, f) {
     // after an error: try again after 30 s, not on every refresh
@@ -5963,8 +5976,8 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
     if (stale) this._fetch(d, this._period);
     const head = '';
     const head0 = this._head(f.s('rp_title'));
-    if (!rep) return `${head0}<div class="empty">${esc(f.s('rp_loading'))}</div>`;
-    if (rep.error) return `${head0}<div class="empty">${esc(f.s('rp_error'))}</div>`;
+    if (!rep) return `${head0}<div class="empty" data-hold>${esc(f.s('rp_loading'))}</div>`;
+    if (rep.error) return `${head0}<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
     const x = rep.data || {}, p = this.pal, month = x.kind === 'month';
     const names = new Intl.DateTimeFormat(f.lang, { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const label = per => per.length === 7 ? names.format(new Date(Date.UTC(+per.slice(0, 4), +per.slice(5, 7) - 1, 15))) : per;
@@ -6100,7 +6113,7 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     this._pwLoading = day;
     this._hass.callWS({ type: 'homeems/day_power', day, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
       .then(x => { this._pw[day] = { ...x, at: Date.now(), live: today }; })
-      .catch(() => { this._pw[day] = { error: true, at: Date.now() }; })
+      .catch(() => { this._pw[day] = r && !r.error ? { ...r, at: Date.now() - 90000 } : { error: true, at: Date.now() }; })
       .finally(() => { if (this._pwLoading === day) this._pwLoading = null; this.rerender(); });
     return r;
   }
@@ -6113,7 +6126,7 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     this._loading = day;
     this._hass.callWS({ type: 'homeems/day', day, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
       .then(x => { this._days[day] = { ...x, t: Date.now(), live: today }; })
-      .catch(() => { this._days[day] = { error: true, t: Date.now() }; })
+      .catch(() => { this._days[day] = r && !r.error ? { ...r, t: Date.now() - 90000 } : { error: true, t: Date.now() }; })
       .finally(() => { if (this._loading === day) this._loading = null; this.rerender(); });
     return r;
   }
@@ -6131,8 +6144,8 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
       <button class="ar" data-go="1" aria-label="${esc(f.s('dy_next'))}" title="${esc(f.s('dy_next'))}"${day >= today ? ' disabled' : ''}>›</button>
       <button class="td ${day === today ? 'on' : ''}" data-today>${esc(f.s('dy_today'))}</button></div>`;
     const head = `<div class="rp-h"><span class="title">${esc(this._config.title || f.s('dy_title'))}</span>${nav}</div><div class="dy-d">${esc(long)}</div>`;
-    if (!r) return `${head}<div class="empty">${esc(f.s('dy_loading'))}</div>`;
-    if (r.error) return `${head}<div class="empty">${esc(f.s('rp_error'))}</div>`;
+    if (!r) return `${head}<div class="empty" data-hold>${esc(f.s('dy_loading'))}</div>`;
+    if (r.error) return `${head}<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
     const x = r.data;
     if (!x) return `${head}<div class="empty">${esc(f.s('dy_none'))}</div>`;
     const kwh = v => `${f.n1(v || 0)} kWh`, rec = r.source === 'recorder';
@@ -6228,8 +6241,8 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
   // the power over the day (kW): use, the car and solar; the grid (up: import) and the battery (up: charging)
   _powerCharts(d, f, day, cars, p) {
     const pw = this._getPw(d, day);
-    if (!pw) return `<div class="empty">${esc(f.s('dy_loading'))}</div>`;
-    if (pw.error) return `<div class="empty">${esc(f.s('rp_error'))}</div>`;
+    if (!pw) return `<div class="empty" data-hold>${esc(f.s('dy_loading'))}</div>`;
+    if (pw.error) return `<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
     if (!pw.t.length) return `<div class="empty">${esc(f.s('dy_p_none'))}</div>`;
     const min = pw.t.map(t => { const [h, m] = f.hm(t).split(':').map(Number); return h * 60 + m + pw.step / 120; });
     const ev = pw.t.map((_, i) => cars.reduce((a, c) => a + ((pw.dev[c.id] || [])[i] || 0), 0)) , hasSol = pw.sol.some(v => v > 20), hasBat = pw.bat.some(v => Math.abs(v) > 20);
@@ -6498,7 +6511,7 @@ class HomeEMSWhyCard extends HomeEMSSingleCard {
     const day = this._day || 'today', log = this._log && this._log.day === day ? this._log.items : null, p = this.pal;
     this._load(d, f, day);
     const head = `<div class="eh"><div><div class="title">${esc(this._config.title || f.s('wy_title'))}</div><div class="sub s">${esc(f.s('wy_sub'))}</div></div><div class="pills">${['today', 'yesterday'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('rv_' + k))}</button>`).join('')}</div></div>`;
-    if (!log) return `${head}<div class="empty">…</div>`;
+    if (!log) return `${head}<div class="empty" data-hold>…</div>`;
     const name = x => x.kind === 'solar' ? f.s('adv_solar') : x.name || f.s('adv_' + (x.kind === 'load' ? 'load' : x.kind)), devs = [...new Map(log.map(x => [x.dev, name(x)])).entries()];
     const dev = devs.some(([k]) => k === this._dev) ? this._dev : null, items = log.filter(x => !dev || x.dev === dev), some = this._all ? items : items.slice(0, 14);
     const color = { battery: p.battery, charger: '#0a84ff', solar: p.solar, load: '#bf5af2', appliance: '#64d2ff' }, from = f.midnight(day === 'today' ? d.now : f.midnight(d.now) - 3600000);
@@ -6697,8 +6710,11 @@ class HomeEMSLiteCard extends HomeEMSBase {
     const f = new Fmt(this._hass, d), v = ok ? this._values(d, f) : { msg: f.s(d ? 'not_found' : 'no_data') };
     // what there is to show: only when that changes the card is built again
     const shape = JSON.stringify([v.msg ? 'msg' : '', (v.tiles || []).map(t => [t.id, t.bar != null, t.mark != null]), v.price ? v.price.bars.length : 0, !!v.next, this.textScale]);
-    if (shape !== this._shape) { this._shape = shape; this._build(v); }
+    const built = shape !== this._shape, h = built && this.offsetHeight, above = h && this._isAbove();
+    if (h) this.style.minHeight = h + 'px'; // the page keeps its length while the card is built
+    if (built) { this._shape = shape; this._build(v); }
     this._patch(v);
+    if (h) { this.style.minHeight = v.msg ? h + 'px' : ''; if (above) this._keepPlace(h); }
   }
   _build(v) {
     const tile = t => `<div class="p"><div class="l"><i data-c="${t.id}"></i><span data-t="${t.id}l"></span></div><div class="v" data-t="${t.id}v"></div><div class="s" data-t="${t.id}s"></div>${

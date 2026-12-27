@@ -30,6 +30,9 @@ class Slot:
     predicted: float | None = None  # a predicted import price (no known price yet); ``import_price`` adds caution
     solar_free: bool = False  # self-consumption: own solar power counts as free in the plan (not as export missed)
     extra: float = 0.0  # what ``import_price`` holds on top of the price paid, only to steer the plan (CO₂)
+    # the part of ``fixed_load_w`` that comes after the home battery in the order of the solar surplus (a car): the
+    # battery takes the sun first and this load the grid, as the control does it
+    after_battery_w: float = 0.0
 
     @property
     def hours(self) -> float:

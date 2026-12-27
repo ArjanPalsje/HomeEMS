@@ -32,9 +32,12 @@ test('a custom rule round-trips, with its end', () => {
 test('an end date: a date for all-day events, the end of that day in UTC otherwise', () => {
   const r = { preset: 'daily', end: 'until', until: '2027-01-31', byday: [] };
   assert.equal(buildRule(r, start, true), 'FREQ=DAILY;UNTIL=20270131');
-  const z = buildRule(r, start, false);
-  assert.match(z, /^FREQ=DAILY;UNTIL=2027013[01]T\d{6}Z$/);
-  assert.equal(parseRule(z).until, '2027-01-31');
+  for (const [tz, until] of [['Europe/Amsterdam', '20270131T225959Z'], ['America/New_York', '20270201T045959Z']]) {
+    setZone(tz); // the home's day, whatever zone the browser is in
+    const z = buildRule(r, start, false);
+    assert.equal(z, `FREQ=DAILY;UNTIL=${until}`);
+    assert.equal(parseRule(z).until, '2027-01-31');
+  }
 });
 
 test('a rule it does not know is kept as it is', () => {

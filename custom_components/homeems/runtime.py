@@ -58,7 +58,7 @@ from .const import (
     DEPARTURE_DATE, DEPARTURE_MAX_DAYS, CONF_ENERGY_SOURCE, ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER, METER_ACCURATE,
     DEPARTURE_DAY_LATER, DEPARTURE_DAYS, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN,
     CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE, CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W,
-    CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_HOUSE_METERS,
+    CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, CONF_DISPLAY_BATTERY, CONF_DISPLAY_GRID, CONF_DISPLAY_SOLAR, METER_COMBINED, METER_FAST, METER_AUTO, CONF_AUTO_DELAYS, with_old_choices, CONF_DEBUG_TAB, CONF_TECH_LOG, CONF_HOUSE_METERS,
     CONF_PI_FAST_STEP,
     SOLAR_KEYS, SUBENTRY_SOLAR, CONF_SOLAR_VALUE, SOLAR_SELF,
     CONF_IMPORT_LIMIT_W, CONF_NAME, CONF_ALLOW_EXPORT, CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_CAPACITY_KWH, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
@@ -111,6 +111,7 @@ from .core.flexload import (
 )
 from .ev_notify import EvNotifier
 from .extras import Extras
+from .techlog import TechLog, log_folder
 from .core.ev import (
     EV_MODE_FAST, EV_MODE_MIN_SOLAR, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, ChargerLimits,
     CurrentControlConfig, CurrentController, EVPlanRequest, ReactionLearner, ReactionLearners, SessionEnergy,
@@ -939,6 +940,8 @@ class HomeEMSRuntime:
         self._solar_raw: SolarForecast | None = None  # the forecast of the last plan, without the learned correction
         self._solar_dropped: list[str] = []
         self.debug: DebugMonitor | None = DebugMonitor(self) if self.conf.get(CONF_DEBUG_TAB) else None
+        self.log_folder = log_folder(hass, self.conf)
+        self.tech: TechLog | None = None  # the technical log, made at the start
         # what was planned per quarter (start ts): the first plan that covered it, and the last one before it began
         self._plan_first: dict[int, dict] = {}
         self._plan_last: dict[int, dict] = {}
@@ -1157,6 +1160,12 @@ class HomeEMSRuntime:
             self.debug.start()
         await self._restore()
         await self.extras.async_start()
+        if self.conf.get(CONF_TECH_LOG):
+            try:
+                self.tech = TechLog(self, self.log_folder)
+                self.tech.start()
+            except Exception:  # noqa: BLE001 - the log must never stop the control
+                _LOGGER.exception("Starting the technical log failed")
         entities = self._watched_entities()
         if entities:
             self._unsubs.append(async_track_state_change_event(self.hass, entities, self._on_state))
@@ -1221,6 +1230,7 @@ class HomeEMSRuntime:
                     await self._leave_devices(chargers=False)
         except Exception as err:  # noqa: BLE001 - stopping goes on
             _LOGGER.warning("Leaving the devices in a neutral state at the stop failed: %s", err)
+        await self._stop_log()
         try:
             await self._save()
         except Exception:  # noqa: BLE001 - stopping goes on
@@ -1235,7 +1245,17 @@ class HomeEMSRuntime:
         self._stopping = True
         if self.active:
             await self._leave_devices()
+        await self._stop_log()
         await self._save()
+
+    async def _stop_log(self) -> None:
+        """After the last commands: those are in it too."""
+        if self.tech is None:
+            return
+        try:
+            await self.tech.async_stop()
+        except Exception:  # noqa: BLE001 - stopping goes on
+            _LOGGER.exception("Closing the technical log failed")
 
     @callback
     def clear_issues(self) -> None:
@@ -1251,6 +1271,7 @@ class HomeEMSRuntime:
         await self.store.async_remove()
         await self.day_store.async_remove()
         await self.extras.store.async_remove()
+        await self.hass.async_add_executor_job(self.log_folder.remove)
 
     async def _leave_devices(self, chargers: bool = True) -> None:
         """Nothing drives the devices any more (unloaded: removed, disabled or reloaded; Home Assistant stops): the
@@ -1550,6 +1571,11 @@ class HomeEMSRuntime:
                     self.debug.tick(time.time())
                 except Exception:  # noqa: BLE001 - the debug view must never stop the control
                     _LOGGER.debug("Debug view failed", exc_info=True)
+            if self.tech is not None:
+                try:
+                    self.tech.tick(time.time())
+                except Exception:  # noqa: BLE001 - nor the technical log
+                    self._log_failure("tech_log", "The technical log missed a step")
             if self._replan_requested and not self._planning:
                 self.entry.async_create_background_task(self.hass, self.async_plan(), f"{DOMAIN}_plan")
             elif time.time() - self.last_plan_t > _f(self.conf, CONF_PLAN_INTERVAL_S) and not self._planning:

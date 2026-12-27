@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -199,6 +199,8 @@ CONF_ANOMALY_NOTICE = "anomaly_notice"
 CONF_ANOMALY_SENSITIVITY = "anomaly_sensitivity"
 SENSITIVITIES = ["low", "normal", "high"]
 CONF_DECISION_LOG = "decision_log"
+CONF_TECH_LOG = "tech_log"  # everything technical in a file per day
+CONF_TECH_LOG_DAYS = "tech_log_days"  # how many days of it are kept
 CONF_LOOKBACK = "lookback"
 CONF_HOUSE_STYLE = "house_style"
 # roller shutters on the windows of the house picture: (window key, option); the picture follows their position
@@ -648,6 +650,8 @@ DEFAULTS: dict[str, object] = {
     CONF_ANOMALY_NOTICE: False,
     CONF_ANOMALY_SENSITIVITY: "normal",
     CONF_DECISION_LOG: False,
+    CONF_TECH_LOG: False,
+    CONF_TECH_LOG_DAYS: 14,
     CONF_LOOKBACK: False,
     CONF_FALLBACK_W: 400.0,
     CONF_SOLAR_COMBINE: "mean",

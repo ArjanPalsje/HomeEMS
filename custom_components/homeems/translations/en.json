@@ -455,7 +455,9 @@
           "anomaly_notice": "Watch standby use",
           "anomaly_sensitivity": "Sensitivity",
           "decision_log": "Keep track of why",
-          "lookback": "Look back"
+          "lookback": "Look back",
+          "tech_log": "Keep a technical log",
+          "tech_log_days": "Days to keep it"
         },
         "data_description": {
           "notify_people": "The week report and the notices about use go to these people's phones with the Home Assistant app. Empty: only under the bell in HomeEMS.",
@@ -463,7 +465,9 @@
           "week_report": "Once a week: use, costs, savings, what stood out and at most one tip.",
           "anomaly_notice": "Tells when your house uses more at night, or a measured device uses more than normal. Compares with the weeks before and so needs about two weeks of measurements.",
           "decision_log": "Keeps for a week what HomeEMS decided and why. Shown under History.",
-          "lookback": "Works out from your own measurements what another contract or battery would have saved. Shown under History."
+          "lookback": "Works out from your own measurements what another contract or battery would have saved. Shown under History.",
+          "tech_log": "Writes everything HomeEMS measures, decides and sends to a file per day, to find out afterwards what happened. Without names, addresses, cards or calendars; the entity ids of your sensors are in it. Download the files below this form.",
+          "tech_log_days": "The older files are removed. A day is often 5 to 20 MB, and much less once it is packed after midnight."
         }
       },
       "control": {

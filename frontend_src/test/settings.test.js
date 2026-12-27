@@ -190,7 +190,8 @@ test('smart planning and messages: only what goes with the choices', () => {
   has(fields('planning', { weather_learn: 'entities', peak_guard: true, co2_mode: 'mix' }), ['reserve_mode', 'outdoor_temperature_entity', 'weather_entity', 'peak_floor_w', 'peak_price', 'co2_entity', 'co2_price'], []);
   has(fields('planning', { co2_mode: 'clean' }), ['co2_entity'], ['co2_price']);
   has(fields('notify', {}, ctx([])), ['notify_people', 'week_report', 'decision_log', 'lookback'], ['notify_buttons', 'week_report_day', 'week_report_time', 'anomaly_sensitivity']);
-  has(fields('notify', { week_report: true, anomaly_notice: true }), ['notify_buttons', 'week_report_day', 'week_report_time', 'anomaly_sensitivity'], []);
+  has(fields('notify', { week_report: true, anomaly_notice: true }), ['notify_buttons', 'week_report_day', 'week_report_time', 'anomaly_sensitivity', 'tech_log'], ['tech_log_days']);
+  has(fields('notify', { tech_log: true }), ['tech_log_days'], []);
   has(fields('ev_charger', { ev_hard_limit: 80 }), ['ev_hard_limit'], ['ev_hard_limit_trip']);
   has(fields('ev_charger', { ev_hard_limit: 80, ev_calendar: 'calendar.x' }), ['ev_hard_limit_trip'], []);
   has(fields('appliance:heating', { flex_control: 'thermostat' }), ['learn_thermal'], []);

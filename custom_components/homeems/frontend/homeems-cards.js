@@ -17,7 +17,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 

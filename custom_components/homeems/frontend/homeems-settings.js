@@ -30,6 +30,8 @@ home: 'Overview', smart: 'Smart functions', smart_d: 'Everything here works on i
     f_weather: 'Use follows the weather', f_weather_d: 'Expects more use on cold or hot days. Counts only when the forecast demonstrably improves.', f_peak: 'Guard the monthly peak', f_peak_d: 'Keeps the highest quarter of the month low, for a capacity tariff as in Belgium.',
     f_co2: 'Plan on CO₂', f_co2_d: 'Prefers clean hours, next to the price.', f_buttons: 'Buttons in messages', f_buttons_d: 'Charge now, not until tomorrow or skip an appointment, from your phone.', f_buttons_n: 'Needs an EV charger.',
     f_week: 'Week report', f_week_d: 'Use, costs, savings and at most one tip, once a week.', f_standby: 'Watch standby use', f_standby_d: 'Tells when your house uses more at night or a device uses more than normal.',
+    f_tech: 'Technical log', f_tech_d: 'Writes everything it measures, decides and sends to a file per day, to find out afterwards what happened.',
+    log_h: 'Technical log: files', log_d: 'One file per day. The top of each file explains what is in it.', log_dl: 'Download', log_today: 'today, so far', log_none: 'No files yet.', log_e: 'The download failed: {e}',
     f_why: 'Why does it do this?', f_why_d: 'Keeps every decision with its reason for a week, under History.', f_back: 'Look back', f_back_d: 'Works out what another contract or battery would have saved, under History.',
     f_hard_limit: 'Hard charge limit', f_hard_limit_d: 'Never charges above it, whatever the price. Set per car or charger.', f_hard_limit_n: 'Needs an EV charger.', f_thermal: 'Learn the thermal behaviour', f_thermal_d: 'Heats ahead in cheap hours for as long as the warmth stays. Set per room or boiler.', f_thermal_n: 'Needs a heating, air conditioning or hot water device.',
     up: 'Up', down: 'Down', drag: 'Drag to move', k_heating: 'Heating', k_cooling: 'Air conditioning', k_hot_water: 'Hot water', k_switched: 'Switched device',
@@ -55,6 +57,8 @@ home: 'Overzicht', smart: 'Slimme functies', smart_d: 'Alles hier werkt los van 
     f_weather: 'Verbruik volgt het weer', f_weather_d: 'Verwacht meer verbruik op koude of warme dagen. Telt alleen mee als de voorspelling er aantoonbaar beter van wordt.', f_peak: 'Maandpiek bewaken', f_peak_d: 'Houdt het hoogste kwartier van de maand laag, voor een capaciteitstarief zoals in België.',
     f_co2: 'Plannen op CO₂', f_co2_d: 'Geeft schone uren voorrang, naast de prijs.', f_buttons: 'Knoppen in meldingen', f_buttons_d: 'Nu laden, morgen pas of een afspraak overslaan, vanaf je telefoon.', f_buttons_n: 'Heeft een laadpaal nodig.',
     f_week: 'Weekbericht', f_week_d: 'Eens per week je verbruik, kosten, besparing en hooguit één tip.', f_standby: 'Sluipverbruik bewaken', f_standby_d: 'Meldt als je huis \'s nachts meer gebruikt, of een apparaat meer dan normaal.',
+    f_tech: 'Technisch logboek', f_tech_d: 'Schrijft alles wat hij meet, besluit en verstuurt in een bestand per dag, om achteraf uit te zoeken wat er gebeurde.',
+    log_h: 'Technisch logboek: bestanden', log_d: 'Eén bestand per dag. Bovenaan elk bestand staat (in het Engels) wat erin zit.', log_dl: 'Downloaden', log_today: 'vandaag, tot nu toe', log_none: 'Nog geen bestanden.', log_e: 'Downloaden is niet gelukt: {e}',
     f_why: 'Waarom doet hij dit?', f_why_d: 'Bewaart een week lang elke beslissing met de reden, te zien bij Historie.', f_back: 'Terugrekenen', f_back_d: 'Rekent uit wat een ander contract of een andere accu had gescheeld, te zien bij Historie.',
     f_hard_limit: 'Harde laadgrens', f_hard_limit_d: 'Laadt nooit boven deze grens, wat de prijs ook is. Per auto of laadpaal in te stellen.', f_hard_limit_n: 'Heeft een laadpaal nodig.', f_thermal: 'Warmtegedrag leren', f_thermal_d: 'Verwarmt vooraf in goedkope uren zolang de warmte blijft hangen. Per ruimte of boiler in te stellen.', f_thermal_n: 'Heeft een verwarming, airco of warm water nodig.',
     up: 'Omhoog', down: 'Omlaag', drag: 'Sleep om te verplaatsen', k_heating: 'Verwarming', k_cooling: 'Airco', k_hot_water: 'Warm water', k_switched: 'Geschakeld apparaat',
@@ -96,6 +100,7 @@ const SMART = [
   flag('peak', 'planning', 'peak_guard'),
   { key: 'co2', step: 'planning', field: 'co2_mode', is: v => v.co2_mode !== 'off', on: { co2_mode: 'mix' }, off: { co2_mode: 'off' }, need: 'co2_entity' },
   flag('why', 'notify', 'decision_log'), flag('back', 'notify', 'lookback'), flag('week', 'notify', 'week_report'), flag('standby', 'notify', 'anomaly_notice'),
+  flag('tech', 'notify', 'tech_log'),
   flag('buttons', 'notify', 'notify_buttons', c => c.has('ev_charger')),
 ];
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/₂/g, '2');
@@ -182,7 +187,7 @@ const RULES = {
       peak_floor_w: peak, peak_price: peak, co2_entity: co2, co2_price: () => v.co2_mode === 'mix' };
   },
   notify: (v, c) => ({ notify_buttons: () => c.has('ev_charger'), week_report_day: () => !!v.week_report, week_report_time: () => !!v.week_report,
-    anomaly_sensitivity: () => !!v.anomaly_notice }),
+    anomaly_sensitivity: () => !!v.anomaly_notice, tech_log_days: () => !!v.tech_log }),
   control: (v, c) => {
     const bat = () => c.has('battery');
     return { pi_kp: bat, pi_ki: bat, pi_max_step_w_per_s: bat, pi_target_w: bat, pi_deadband_w: bat, settle_s: bat,
@@ -817,7 +822,31 @@ class HomeEMSSettings extends HTMLElement {
     }
     return `<h2>${sub ? `<span class="ic">${svg(ICON[f.type] || ICON.appliance)}</span>` : ''}${esc(title)}${sub ? `<small>${esc(this._typeName(f.type))}</small>` : ''}</h2>
       ${f.kind === 'options' && f.step !== f.target && f.step !== 'init' ? `<div class="stp">${esc(this.L(`${p}.title`) || f.step)}</div>` : ''}
-      ${tabs}${desc ? `<div class="desc md"></div>` : ''}${body}`;
+      ${tabs}${desc ? `<div class="desc md"></div>` : ''}${body}${f.kind === 'options' && f.step === 'notify' ? '<div class="logs"></div>' : ''}`;
+  }
+  // the files of the technical log, under the form it is turned on with
+  async _logs(host) {
+    let r = null;
+    try { r = await this._ws('tech_log'); } catch (e) { return; } // an older HomeEMS still running
+    if (!host.isConnected || !(r.on || r.days.length)) return;
+    const l = this.lang === 'nl' ? 'nl' : 'en', now = new Date(), today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const name = d => new Date(`${d}T12:00:00`).toLocaleDateString(l, { weekday: 'long', day: 'numeric', month: 'long' });
+    const size = b => b < 1e6 ? `${Math.max(1, Math.round(b / 1000))} kB` : `${(b / 1e6).toLocaleString(l, { maximumFractionDigits: 1 })} MB`;
+    host.innerHTML = `<h2 class="sec">${esc(this.t('log_h'))}</h2><p class="desc">${esc(this.t(r.days.length ? 'log_d' : 'log_none'))}</p>
+      <ul class="fn">${r.days.map(d => `<li><span class="ft"><b>${esc(name(d.day))}</b><small>${esc(size(d.bytes))}${d.day === today ? ` · ${esc(this.t('log_today'))}` : ''}</small></span>
+        <button class="btn ghost" data-log="${esc(d.day)}" aria-label="${esc(`${this.t('log_dl')}: ${name(d.day)}`)}">${esc(this.t('log_dl'))}</button></li>`).join('')}</ul><div class="lmsg" role="status"></div>`;
+    host.querySelectorAll('[data-log]').forEach(b => b.addEventListener('click', async () => {
+      const day = b.dataset.log, msg = host.querySelector('.lmsg');
+      b.disabled = true; msg.innerHTML = '';
+      try {
+        const res = await this._hass.fetchWithAuth(`/api/homeems/log/${r.entry_id}/${day}.log`);
+        if (!res.ok) throw new Error(String(res.status));
+        const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
+        a.href = url; a.download = `homeems-${day}.log`; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch (e) { msg.innerHTML = `<div class="msg bad">${esc(this.t('log_e', { e: this._why(e) }))}</div>`; }
+      b.disabled = false;
+    }));
   }
   _render() {
     const root = this.shadowRoot;
@@ -850,6 +879,8 @@ class HomeEMSSettings extends HTMLElement {
     this._wireOrder(); this._wireFind();
     const tst = root.querySelector('.tst');
     if (tst) this._testCards(tst);
+    const logs = root.querySelector('.logs');
+    if (logs) this._logs(logs);
     const f = this._flow;
     const md = root.querySelector('.desc.md');
     if (md && f) {

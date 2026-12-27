@@ -363,7 +363,7 @@ if (location.search.includes('set')) {
   const flatten = (o, at, out) => { for (const [k, v] of Object.entries(o)) typeof v === 'string' ? (out[at + k] = v) : flatten(v, at + k + '.', out); return out; };
   const texts = async lang => (texts[lang] = texts[lang] || flatten(await (await fetch(`../../custom_components/homeems/translations/${lang}.json`)).json(), 'component.homeems.', {}));
   hass.loadBackendTranslation = async () => { const r = await texts(hass.language.startsWith('nl') ? 'nl' : 'en'); return (k, ph) => (r[k] || '').replace(/\{(\w+)\}/g, (_, x) => (ph || {})[x] ?? ''); };
-  const smart = window.smart = { reserve_mode: 'learned', weather_learn: 'off', peak_guard: true, co2_mode: 'off', decision_log: true, lookback: true, week_report: false, anomaly_notice: true, notify_buttons: false };
+  const smart = window.smart = { reserve_mode: 'learned', weather_learn: 'off', peak_guard: true, co2_mode: 'off', decision_log: true, tech_log: false, lookback: true, week_report: false, anomaly_notice: true, notify_buttons: false };
   const subs = window.subs = [{ subentry_id: 's1', subentry_type: 'solar', title: 'Zonnepanelen' }, { subentry_id: 'b1', subentry_type: 'battery', title: 'Thuisbatterij' },
     { subentry_id: 'c1', subentry_type: 'ev_charger', title: 'Laadpaal oprit' }, { subentry_id: 'v1', subentry_type: 'vehicle', title: 'ID.4' },
     { subentry_id: 'd1', subentry_type: 'appliance', title: 'Verwarming slaapkamer' }, { subentry_id: 'd2', subentry_type: 'appliance', title: 'Vriezer' }, { subentry_id: 'd3', subentry_type: 'appliance', title: 'Vaatwasser' }];
@@ -415,6 +415,7 @@ if (location.search.includes('set')) {
   hass.callWS = async msg => {
     if (msg.type === 'config_entries/get') return [{ entry_id: 'e1' }];
     if (msg.type === 'frontend/get_translations') { const r = await texts(msg.language); return { resources: Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith(`component.homeems.${msg.category}.`))) }; }
+    if (msg.type === 'homeems/tech_log') return { on: smart.tech_log, entry_id: 'e1', days: smart.tech_log ? [0, 1, 2].map(i => ({ day: new Date(Date.now() - i * 864e5).toLocaleDateString('sv'), bytes: [3400000, 610000, 48000][i] })) : [] };
     if (msg.type === 'homeems/settings_context') return { phases: 3, fast: true, v2x: false, thermal: true, smart: { ...smart }, limits: [{ id: 'c1', type: 'ev_charger', name: 'Laadpaal oprit', value: 80 }, { id: 'v1', type: 'vehicle', name: 'ID.4', value: null }],
       thermals: [{ id: 'd1', name: 'Verwarming slaapkamer', on: true }], kinds: { d1: 'heating', d2: 'switched', d3: 'program' }, tests: ['battery', 'solar', 'c1'] };
     const sunItems = window.sunItems = window.sunItems || { c1: { key: 'c1', name: 'Laadpaal oprit', kind: 'ev_charger' }, battery: { key: 'battery', name: 'Thuisbatterij', kind: 'battery' },

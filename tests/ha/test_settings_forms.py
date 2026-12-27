@@ -91,7 +91,7 @@ async def test_what_is_set_up(hass: HomeAssistant, hass_ws_client) -> None:
     r = (await ws.receive_json())["result"]
     assert {k: r[k] for k in ("phases", "fast", "v2x", "thermal")} == {"phases": 3, "fast": True, "v2x": False, "thermal": True}
     # the start page: every smart function off but the reserve, which always learned
-    assert {k: v for k, v in r["smart"].items() if v not in (False, "off")} == {"reserve_mode": "learned"} and len(r["smart"]) == 9
+    assert {k: v for k, v in r["smart"].items() if v not in (False, "off")} == {"reserve_mode": "learned"} and len(r["smart"]) == 10
     sid = next(iter(entry.subentries))
     assert r["thermals"] == [{"id": sid, "name": "Heater", "on": False}] and r["kinds"] == {sid: "heating"}
     assert r["limits"] == [] and r["tests"] == []

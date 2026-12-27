@@ -24,7 +24,7 @@ from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
 from .ev_notify import EVENTS as EV_EVENTS
 from .const import (
-    CONF_ANOMALY_NOTICE, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_EV_HARD_LIMIT, CONF_KIND, CONF_LEARN_THERMAL, CONF_LOOKBACK,
+    CONF_ANOMALY_NOTICE, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_EV_HARD_LIMIT, CONF_KIND, CONF_LEARN_THERMAL, CONF_LOOKBACK,
     CONF_NOTIFY_BUTTONS, CONF_PEAK_GUARD, CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_WEEK_REPORT,
 )
 from .const import TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
@@ -444,8 +444,23 @@ def ws_decisions(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     connection.send_result(msg["id"], {**out, "items": [{**x, "t": _ms(x["t"]), "end": _ms(x["end"])} for x in out["items"]]})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/tech_log", vol.Optional("entry_id"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_tech_log(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Which days of the technical log there are to download."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    if rt.tech is not None:
+        await rt.tech.async_write()
+    days = await hass.async_add_executor_job(rt.log_folder.days)
+    connection.send_result(msg["id"], {"on": rt.tech is not None, "entry_id": rt.entry.entry_id, "days": days})
+
+
 # what the switches on the settings page show
-SMART_KEYS = (CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_PEAK_GUARD, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_LOOKBACK, CONF_WEEK_REPORT,
+SMART_KEYS = (CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_PEAK_GUARD, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_LOOKBACK, CONF_WEEK_REPORT,
               CONF_ANOMALY_NOTICE, CONF_NOTIFY_BUTTONS)
 
 _AMOUNT = vol.All(vol.Coerce(float), vol.Range(min=-100000, max=100000))
@@ -846,6 +861,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_day)
     websocket_api.async_register_command(hass, ws_decisions)
+    websocket_api.async_register_command(hass, ws_tech_log)
     websocket_api.async_register_command(hass, ws_backtest)
     websocket_api.async_register_command(hass, ws_trip_skip)
     websocket_api.async_register_command(hass, ws_day_power)

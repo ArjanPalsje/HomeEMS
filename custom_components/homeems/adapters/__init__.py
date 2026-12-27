@@ -8,11 +8,15 @@ the planners or controllers.
 from __future__ import annotations
 
 import asyncio
-
+from collections.abc import Callable
+import logging
+import time
 from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
+
+_LOGGER = logging.getLogger(__name__)
 
 _POWER = {"W": 1.0, "kW": 1000.0, "MW": 1_000_000.0, "mW": 0.001}
 _ENERGY = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
@@ -101,11 +105,28 @@ def set_value_call(entity_id: str, value: float) -> tuple[str, str, dict]:
 
 
 SERVICE_TIMEOUT_S = 15.0
+# told of every device call: (hass, domain, service, data, when (epoch s), how long (s), the error or None)
+CALL_WATCHERS: set[Callable[..., None]] = set()
 
 
 async def call_service(hass, domain: str, service: str, data: dict, blocking: bool = True,
                        timeout: float = SERVICE_TIMEOUT_S) -> None:
     """A device call with a time limit: a slow cloud integration must not hold up the control loop (and with it the
     protection of the grid connection). A timeout raises TimeoutError, which the callers handle as a failed write."""
-    async with asyncio.timeout(timeout):
-        await hass.services.async_call(domain, service, data, blocking=blocking)
+    if not CALL_WATCHERS:
+        async with asyncio.timeout(timeout):
+            await hass.services.async_call(domain, service, data, blocking=blocking)
+        return
+    t, t0, error = time.time(), time.monotonic(), None
+    try:
+        async with asyncio.timeout(timeout):
+            await hass.services.async_call(domain, service, data, blocking=blocking)
+    except BaseException as err:
+        error = err
+        raise
+    finally:
+        for told in list(CALL_WATCHERS):
+            try:
+                told(hass, domain, service, data, t, time.monotonic() - t0, error)
+            except Exception:  # noqa: BLE001 - who listens must never stop a command
+                _LOGGER.exception("Noting a device call failed")

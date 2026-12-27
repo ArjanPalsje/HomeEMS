@@ -646,6 +646,28 @@
    "name": "lookback",
    "required": true,
    "default": false
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "tech_log",
+   "required": true,
+   "default": false
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 1.0,
+     "max": 90.0,
+     "step": 1.0,
+     "mode": "box",
+     "unit_of_measurement": "d"
+    }
+   },
+   "name": "tech_log_days",
+   "required": true,
+   "default": 14
   }
  ],
  "control": [

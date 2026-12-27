@@ -9,6 +9,7 @@
  *   custom:homeems-price-card     the price now and in the coming hours
  *   custom:homeems-efficiency-card the battery's efficiency against power (charge, discharge, round trip)
  *   custom:homeems-appliance-card one appliance (option device: name or id)
+ *   custom:homeems-solar-card     every solar forecast of today or tomorrow next to what was measured
  *   custom:homeems-usage-card     kWh per device today / yesterday
  *   custom:homeems-price-heatmap-card  the price per hour: yesterday, today, tomorrow
  *   custom:homeems-lite-card      light cards for wall panels: overview; also homeems-lite-power-card and homeems-lite-price-card
@@ -17,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -39,6 +40,10 @@ const I18N = {
     us_apart: 'forecast apart',
     hm_title: 'Price per hour', hm_yesterday: 'Yesterday', hm_today: 'Today', hm_tomorrow: 'Tomorrow', hm_none: 'No prices yet.',
     hm_cheap: 'cheap', hm_dear: 'expensive', hm_avg: 'avg {v}',
+    sd_title: 'Solar forecasts', sd_now: 'Now', sd_meas: 'Measured so far', sd_used: 'Used in the plan', sd_exp: 'Expected for the day', sd_fc: 'Forecast used', sd_measured: 'Measured', sd_models: 'Forecasts',
+    sd_none: 'No solar forecast is set up.', sd_sofar: '{v} so far', sd_off: '{p} against measured', sd_same: 'as measured', sd_before: 'the evening before: {v}', sd_err: 'usually {v} off ({d} days)', sd_plan: 'the plan uses this one',
+    sd_tap: 'Choose a forecast to see it in the chart. These are the forecasts as the sources give them; the one used in the plan is corrected with what your panels gave before.', sd_drop: 'Left out, it forecasts nothing: {n}', sd_spread: '{a} to {b}',
+    sr_room: 'Until {t} the plan leaves {r} kWh free for the sun: {e} kWh of surplus is expected, it can become {h} kWh.',
     rv_title: 'Look-back: plan vs reality', rv_today: 'Today', rv_yesterday: 'Yesterday', rv_none: 'Nothing to look back on yet: HomeEMS keeps the plan of each quarter from now on.',
     rv_charge: 'Battery charged', rv_discharge: 'Battery discharged', rv_use: 'House use', rv_cost: 'Grid cost',
     rv_pm: 'planned {p} · done {m}', rv_pm_cost: 'planned {p} · real {m}', rv_pm_use: 'expected {p} · measured {m}', rv_soc_plan: 'charge as planned beforehand', rv_soc_real: 'charge measured',
@@ -170,6 +175,10 @@ const I18N = {
     us_apart: 'apart voorspeld',
     hm_title: 'Prijs per uur', hm_yesterday: 'Gisteren', hm_today: 'Vandaag', hm_tomorrow: 'Morgen', hm_none: 'Nog geen prijzen.',
     hm_cheap: 'goedkoop', hm_dear: 'duur', hm_avg: 'gem. {v}',
+    sd_title: 'Zonvoorspellingen', sd_now: 'Nu', sd_meas: 'Tot nu gemeten', sd_used: 'Gebruikt in het plan', sd_exp: 'Verwacht over de hele dag', sd_fc: 'Gebruikte voorspelling', sd_measured: 'Gemeten', sd_models: 'Voorspellingen',
+    sd_none: 'Er is geen zonvoorspelling ingesteld.', sd_sofar: '{v} tot nu', sd_off: '{p} t.o.v. gemeten', sd_same: 'gelijk aan gemeten', sd_before: 'de avond ervoor: {v}', sd_err: 'zit er meestal {v} naast ({d} dagen)', sd_plan: 'deze gebruikt het plan',
+    sd_tap: 'Kies een voorspelling om die in de grafiek te zien. Dit zijn de voorspellingen zoals de bronnen ze geven; die in het plan is gecorrigeerd met wat je panelen eerder leverden.', sd_drop: 'Weggelaten, voorspelt niets: {n}', sd_spread: '{a} tot {b}',
+    sr_room: 'Tot {t} laat het plan {r} kWh vrij voor de zon: er wordt {e} kWh overschot verwacht, het kan {h} kWh worden.',
     rv_title: 'Terugblik: plan tegen werkelijkheid', rv_today: 'Vandaag', rv_yesterday: 'Gisteren', rv_none: 'Nog niets om op terug te kijken: HomeEMS bewaart vanaf nu het plan van elk kwartier.',
     rv_charge: 'Accu geladen', rv_discharge: 'Accu ontladen', rv_use: 'Huisverbruik', rv_cost: 'Netkosten',
     rv_pm: 'gepland {p} · gedaan {m}', rv_pm_cost: 'gepland {p} · werkelijk {m}', rv_pm_use: 'verwacht {p} · gemeten {m}', rv_soc_plan: 'lading zoals vooraf gepland', rv_soc_real: 'lading gemeten',
@@ -982,6 +991,7 @@ function patchDom(a, b) {
 }
 const BASE_CSS = `
   .x-low,.x-low *{animation:none!important;transition:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .x-still,.x-still *{animation-play-state:paused!important}
   :host{display:block}
   ha-card{padding:18px 20px;overflow:hidden;height:100%;box-sizing:border-box;border-radius:var(--ha-card-border-radius,16px)}
   .hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap}
@@ -1153,6 +1163,30 @@ function withCommon(form, picture = false) {
     computeHelper: x => COMMON_HELP[formLang()][x.name] };
 }
 
+// While the page scrolls nothing is redrawn and nothing moves. On a phone the scrolling itself goes on beside the page's
+// own work; when that work changes the picture meanwhile (a new value, a moving cable) the page can be put back where it
+// was when the work began, again and again. What was held back is drawn a moment after the page stands still.
+const Scrolling = {
+  REST_MS: 250, on: false, timer: null, last: 0,
+  seen() {
+    this.last = Date.now();
+    if (this.on) return;
+    this.on = true;
+    for (const c of Store.cards) if (c._card) c._card.classList.add('x-still');
+    this.timer = setTimeout(() => this.rest(), this.REST_MS);
+  },
+  rest() {
+    const left = this.last + this.REST_MS - Date.now();
+    if (left > 5) { this.timer = setTimeout(() => this.rest(), left); return; } // one timer, not one per scroll event
+    this.on = false;
+    for (const c of [...Store.cards]) {
+      if (c._card) c._card.classList.remove('x-still');
+      try { if (c._late) c._render(); if (c._onSeen) c._onSeen(); } catch (e) { console.error('HomeEMS card:', e); }
+    }
+  },
+};
+if (typeof window !== 'undefined' && window.addEventListener) for (const ev of ['scroll', 'touchstart', 'touchmove']) window.addEventListener(ev, () => Scrolling.seen(), { passive: true, capture: true });
+
 class HomeEMSBase extends HTMLElement {
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
   get textScale() { return clamp(Number(this._config && this._config.text_scale) || 1, 0.6, 2); }
@@ -1233,6 +1267,7 @@ class HomeEMSBase extends HTMLElement {
     if (others && d === was) return;
     // not on the screen (a card that hides itself is never "on screen")
     if (old && this._out && !this._full && this.style.display !== 'none') { this._late = true; return; }
+    if (old && was && Scrolling.on && !this._full) { this._late = true; return; } // drawn when the page stands still
     const live = others && d && was && !d.error && d._v != null && d._v === was._v; // only live values changed
     if (live && Date.now() - this._drawnAt < this.holdMs - 100) { this._late = true; return; }
     this._late = false;
@@ -2677,6 +2712,7 @@ class HomeEMSBatteryBudgetCard extends HomeEMSSingleCard {
     return `${this._head(f.s('bb_title'), `<span class="k" style="font-size:.8em;color:var(--secondary-text-color)">${esc(b.name)}</span>`)}<div class="one">
       ${fig || `<div class="empty">${esc(f.s('no_data'))}</div>`}
       ${plannedOverview(d, b, f, this.pal, this.hours)}
+      ${b.sun_room && b.sun_room.start > d.now ? `<div class="why">${esc(f.s('sr_room', { t: f.when(b.sun_room.start, d.now), r: f.n1(b.sun_room.room_kwh), e: f.n1(b.sun_room.expected_kwh), h: f.n1(b.sun_room.high_kwh) }))}</div>` : ''}
       ${b.reason === 'trade_buffer' || b.reason === 'trade_reserve' ? `<div class="why">${esc(f.s('r_' + b.reason))}</div>` : ''}
     </div>`;
   }
@@ -3957,7 +3993,7 @@ const FLOW_CSS = `
   @media (prefers-reduced-motion:reduce){.fogrow{animation:none}}
   @media (prefers-reduced-motion:reduce){.smoke{animation:none;opacity:.3}}
   @media (prefers-reduced-motion:reduce){.breathe{animation:none;opacity:.5}}
-  .flow .scene{border-radius:14px;overflow:hidden;background:#22262e} .flow .scene.day{background:#d3e8f8}
+  .flow{overflow-anchor:none} .flow .scene{border-radius:14px;overflow:hidden;contain:layout paint;background:#22262e} .flow .scene.day{background:#d3e8f8}
   .flow .status:empty{display:none}
   :host([hero]) ha-card{padding:0;overflow:hidden} :host([hero]) .flow .scene{border-radius:inherit}
   .flow svg{width:100%;height:auto;display:block}
@@ -4755,14 +4791,14 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
   }
   get patches() { return true; }
   _onPatch() { this._startFlow(); }
-  _onSeen() { this._startFlow(); }
+  _onSeen() { if (!this._out) this._startFlow(); }
   // the moving cables: 30 pictures per second, and none while nothing flows, off the screen or in light mode
   _startFlow() {
     this._flowStep(0); // the new paths start where the old ones were, before they are painted
-    if (this._raf || this.low || !this._flowOn) return;
+    if (this._raf || this.low || !this._flowOn || Scrolling.on) return;
     let last = performance.now();
     const run = now => {
-      if (!this.isConnected || this._out || this.low || !this._flowOn) { this._raf = null; return; }
+      if (!this.isConnected || this._out || this.low || !this._flowOn || Scrolling.on) { this._raf = null; return; }
       if (now - last >= 30) { this._flowStep(Math.min(0.1, (now - last) / 1000)); last = now; }
       this._raf = requestAnimationFrame(run);
     };
@@ -5572,6 +5608,7 @@ class HomeEMSPanel extends HTMLElement {
     // Insights: looking back, what was learned, per device the technical details
     add('homeems-review-card', {}, 'ins-review');
     add('homeems-usage-card', {}, 'ins-review');
+    add('homeems-solar-card', { hide_missing: true }, 'ins-review');
     add('homeems-smart-card', {}, 'ins-learn');
     add('homeems-tuning-card', {}, 'ins-learn');
     this._advEff = add('homeems-efficiency-card', { hide_missing: true }, 'ins-devs');
@@ -5747,6 +5784,12 @@ class HomeEMSPanel extends HTMLElement {
         this._setWait = true;
         customElements.whenDefined('homeems-settings').then(() => this._update());
       }
+    }
+    // nothing set up yet besides the connection: straight to the settings, which begin with the step-by-step setup (once)
+    if (admin && ok && !d.battery && !(d.live || {}).has_solar && ![d.chargers, d.appliances, d.loads, d.monitors].some(x => x && x.length) && this._tab !== 'settings' && !localStorage.getItem('homeems-guide-seen')) {
+      localStorage.setItem('homeems-guide-seen', '1');
+      this._go('settings');
+      return;
     }
     let tab = this._tab;
     if ((tab === 'charging' && !this._ev) || (tab === 'debug' && !this._dbgCard) || (tab === 'settings' && !admin)) tab = 'overview';
@@ -6731,7 +6774,7 @@ class HomeEMSLiteCard extends HomeEMSBase {
   rerender() { this._shape = null; this._render(); }
   _render() {
     if (!this._hass || !this._config || !this.isConnected) return;
-    if (this._out && this._shape) { this._late = true; return; }
+    if (this._shape && (this._out || (Scrolling.on && this._d))) { this._late = true; return; }
     const d = this.data, ok = d && !d.error;
     // a new plan or setting shows at once, live values at most once per ``refresh``
     if (this._shape && d === this._d && this.dark === this._dk && this._hass.locale === this._loc) return;
@@ -6848,6 +6891,106 @@ class HomeEMSLiteCard extends HomeEMSBase {
 class HomeEMSLitePowerCard extends HomeEMSLiteCard { static get parts() { return ['solar', 'house', 'grid', 'battery', 'car']; } }
 class HomeEMSLitePriceCard extends HomeEMSLiteCard { static get parts() { return ['price']; } getCardSize() { return 3; } }
 
+const SUNDAY_CSS = `
+  .sd .m{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;box-sizing:border-box;text-align:left;font:inherit;color:inherit;background:none;border:none;border-radius:10px;padding:8px 10px;margin:0 -10px;cursor:pointer}
+  .sd .m{width:calc(100% + 20px)} .sd .m:hover{background:rgba(127,127,127,.08)} .sd .m.on{background:rgba(127,127,127,.14)}
+  .sd .m:focus-visible{outline:2px solid var(--primary-color)}
+  .sd .m b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sd .m .v{font-variant-numeric:tabular-nums;font-weight:600}
+  .sd .m small{grid-column:1/-1;color:var(--secondary-text-color);font-size:.8em;line-height:1.4}
+  .sd .t{grid-column:1/-1;height:6px;border-radius:0 3px 3px 0;background:rgba(127,127,127,.12);position:relative} .sd .t i{display:block;height:100%;border-radius:0 3px 3px 0;min-width:2px}
+`;
+// Every solar forecast of today (or tomorrow) next to what the panels gave: which one is right today, and how far apart they are
+class HomeEMSSolarCard extends HomeEMSSingleCard {
+  get slow() { return true; }
+  static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
+  get css() { return super.css + ENERGY_CSS + REPORT_CSS + DAY_CSS + SUNDAY_CSS; }
+  extraKey() { const r = this._got && this._got[this._off || 0]; return `${this._off || 0}|${r ? r.at : 0}|${this._pick || ''}`; }
+  _get(d) {
+    const off = this._off || 0, got = this._got = this._got || {}, r = got[off];
+    // the day it is about must still be that day: past midnight today's answer is yesterday's
+    if (this._wait || (r && Date.now() - r.at < (r.error ? 30000 : 120000))) return r;
+    this._wait = true;
+    this._hass.callWS({ type: 'homeems/solar_day', offset: off, ...(this.entryId || d.entry_id ? { entry_id: this.entryId || d.entry_id } : {}) })
+      .then(x => { got[off] = { ...x, at: Date.now() }; })
+      .catch(() => { got[off] = r && !r.error ? { ...r, at: Date.now() - 90000 } : { error: true, at: Date.now() }; })
+      .finally(() => { this._wait = false; this.rerender(); });
+    return r;
+  }
+  body(d, f) {
+    const p = this.pal, off = this._off || 0, r = this._get(d), kwh = v => `${f.n1(v)} kWh`;
+    const pills = `<div class="pills">${[0, 1].map(k => `<button data-off="${k}" class="${k === off ? 'on' : ''}">${esc(f.s(k ? 'hm_tomorrow' : 'rv_today'))}</button>`).join('')}</div>`;
+    const head = `<div class="eh"><div class="title">${esc(this._config.title || f.s('sd_title'))}</div>${pills}</div>`;
+    this._tip = null;
+    // in the app: not there without a solar forecast
+    this.style.display = this._config.hide_missing && r && !r.error && !r.sources.length ? 'none' : '';
+    if (!r) return `${head}<div class="empty" data-hold>${esc(f.s('dy_loading'))}</div>`;
+    if (r.error) return `${head}<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
+    if (!r.sources.length) return `${head}<div class="empty">${esc(f.s('sd_none'))}</div>`;
+    const M = r.measured, parts = r.method === 'sum', live = (d.live || {}).solar_w, all = r.sources.map(s => s.kwh);
+    const tile = (l, v, n) => `<div><small>${esc(l)}</small><b>${esc(v)}</b>${n ? `<i>${esc(n)}</i>` : ''}</div>`;
+    const diff = v => { const k = M && M.kwh >= 0.2 ? v / M.kwh - 1 : null; return k == null ? '' : Math.abs(k) < 0.015 ? f.s('sd_same') : f.s('sd_off', { p: `${k > 0 ? '+' : '−'}${Math.round(Math.abs(k) * 100)}%` }); };
+    const tiles = [];
+    if (!off && (live ?? r.power_w) != null) tiles.push(tile(f.s('sd_now'), f.watt(live ?? r.power_w)));
+    if (M) tiles.push(tile(f.s('sd_meas'), kwh(M.kwh), f.s('sd_fc') + ': ' + kwh(r.used.so_far)));
+    tiles.push(tile(f.s(M ? 'sd_exp' : 'sd_fc'), kwh(r.expected_kwh ?? r.used.kwh), !parts && all.length > 1 ? `${f.s('sd_models')}: ${f.s('sd_spread', { a: f.n1(Math.min(...all)), b: kwh(Math.max(...all)) })}` : ''));
+    // the hours with sun in any of them
+    const lines = [...r.sources.map(s => s.w), r.used.w, ...(M ? [M.w] : [])], some = r.t.map((_, i) => lines.some(w => (w[i] || 0) > 5));
+    let a = Math.max(0, some.indexOf(true) - 2), z = Math.min(r.t.length - 1, some.lastIndexOf(true) + 2);
+    if (some.indexOf(true) < 0) { a = 24; z = 71; }
+    const W = Math.max(280, (this.clientWidth || 640) - 40), H = this._tall(200), L = 34, T = 10, B = 20, n = z - a + 1;
+    const top = Math.max(300, ...lines.map(w => Math.max(0, ...w.map(v => v || 0)))), X = i => L + (i - a + 0.5) / n * (W - L), Y = v => H - B - v / top * (H - T - B);
+    const line = (w, c, extra) => {
+      let on = false, s = '';
+      for (let i = a; i <= z; i++) { if (w[i] == null) { on = false; continue; } s += `${on ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(w[i]).toFixed(1)}`; on = true; }
+      return s ? `<path d="${s}" fill="none" stroke="${c}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>` : '';
+    };
+    const known = []; if (M) for (let i = a; i <= z; i++) if (M.w[i] != null) known.push(i);
+    const area = known.length ? `<path d="M${X(known[0]).toFixed(1)} ${Y(0).toFixed(1)}${known.map(i => `L${X(i).toFixed(1)} ${Y(M.w[i]).toFixed(1)}`).join('')}L${X(known[known.length - 1]).toFixed(1)} ${Y(0).toFixed(1)}Z" fill="${p.solar}" fill-opacity=".22"/>` : '';
+    const every = n / 4 > 10 && W < 480 ? 3 : 2;
+    let ax = [0.5, 1].map(k => `<line x1="${L}" x2="${W}" y1="${Y(top * k).toFixed(1)}" y2="${Y(top * k).toFixed(1)}" stroke="${p.grid}"/><text x="${L - 5}" y="${(Y(top * k) + 3).toFixed(1)}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(top * k / 1000))}</text>`).join('');
+    for (let i = a; i <= z; i++) { const [h, m] = f.hm(r.t[i]).split(':').map(Number); if (m === 0 && h % every === 0) ax += `<text x="${(X(i) - (W - L) / n / 2).toFixed(1)}" y="${H - 5}" font-size="10" text-anchor="middle" fill="${p.ink2}">${String(h).padStart(2, '0')}</text>`; }
+    const nowI = (d.now - r.t[0]) / 900000 - 0.5, nowLine = !off && nowI > a && nowI < z ? `<line x1="${X(nowI).toFixed(1)}" x2="${X(nowI).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-width="1"/>` : '';
+    const pick = r.sources.find(s => s.name === this._pick);
+    const chart = `<div class="dy-w sdw"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(f.s('sd_title'))}">${ax}<line x1="${L}" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="${p.axis}"/>${nowLine}${area}
+      ${r.sources.filter(s => s !== pick).map(s => line(s.w, p.ink2, `stroke-width="1.2" stroke-opacity="${pick ? 0.3 : 0.6}"`)).join('')}${line(r.used.w, p.ink, 'stroke-width="2" stroke-dasharray="5 5"')}${M ? line(M.w, p.solar, 'stroke-width="2.4"') : ''}
+      ${pick ? line(pick.w, p.house, 'stroke-width="2.4"') : ''}<line class="dy-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-dasharray="2 3" visibility="hidden"/></svg><div class="tip"></div></div>
+      <div class="lg">${M ? `<span><i style="background:${p.solar}"></i>${esc(f.s('sd_measured'))}</span>` : ''}<span><i style="background:none;width:16px;height:0;border-radius:0;border-top:2px dashed ${p.ink}"></i>${esc(f.s('sd_used'))}</span>${pick ? `<span><i style="background:${p.house}"></i>${esc(pick.name)}</span>` : ''}
+        <span><i style="background:${p.ink2};height:2px;width:16px;border-radius:0"></i>${esc(f.s('sd_models'))}</span><span class="ls">kW</span></div>`;
+    this._tip = { a, z, L, W, rows: i => [...(M && M.w[i] != null ? [[f.s('sd_measured'), M.w[i], p.solar]] : []), [f.s('sd_used'), r.used.w[i], p.ink],
+      ...r.sources.map(s => [s.name, s.w[i], s === pick ? p.house : p.ink2])], when: i => `${f.hm(r.t[i])} – ${f.hm(r.t[i] + 900000)}` };
+    // the closest to what was measured first; tomorrow, and before there is sun, from much to little
+    const near = M && M.kwh >= 0.2 && !parts, max = Math.max(1e-9, ...all);
+    const rows = [...r.sources].sort((x, y) => near ? Math.abs(x.so_far - M.kwh) - Math.abs(y.so_far - M.kwh) : y.kwh - x.kwh).map(s => {
+      const sub = [near ? `${f.s('sd_sofar', { v: kwh(s.so_far) })}, ${diff(s.so_far)}` : '', !off && s.before != null ? f.s('sd_before', { v: kwh(s.before) }) : '',
+        s.error_kwh != null ? f.s('sd_err', { v: kwh(s.error_kwh), d: s.days }) : '', s.used ? f.s('sd_plan') : ''].filter(Boolean).join(' · ');
+      return `<button class="m${s === pick ? ' on' : ''}" data-src="${esc(s.name)}" aria-pressed="${s === pick}"><b>${esc(s.name)}</b><span class="v">${esc(kwh(s.kwh))}</span><span class="t"><i style="width:${(s.kwh / max * 100).toFixed(1)}%;background:${s === pick ? p.house : p.ink2}"></i></span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    }).join('');
+    return `${head}<div class="rp-k">${tiles.join('')}</div>${chart}<div class="sd" style="margin-top:12px">${rows}</div>${(r.dropped || []).map(x => `<div class="why rp-n">${esc(f.s('sd_drop', { n: x }))}</div>`).join('')}<div class="hint x-tap">${esc(f.s('sd_tap'))}</div>`;
+  }
+  afterRender(d, f) {
+    super.afterRender(d, f);
+    const root = this.shadowRoot;
+    for (const b of root.querySelectorAll('[data-off]')) b.addEventListener('click', () => { this._off = +b.dataset.off; this.rerender(); });
+    for (const b of root.querySelectorAll('[data-src]')) b.addEventListener('click', () => { this._pick = this._pick === b.dataset.src ? null : b.dataset.src; this.rerender(); });
+    const w = root.querySelector('.sdw'), t = this._tip;
+    if (!w || !t) return;
+    const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), xl = svg.querySelector('.dy-x'), n = t.z - t.a + 1;
+    const hide = () => { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); };
+    const at = ev => {
+      const rect = svg.getBoundingClientRect(), i = t.a + Math.floor(((ev.clientX - rect.left) / rect.width * t.W - t.L) / (t.W - t.L) * n);
+      if (i < t.a || i > t.z) return hide();
+      const x = t.L + (i - t.a + 0.5) / n * (t.W - t.L);
+      xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<b>${esc(t.when(i))}</b>` + t.rows(i).map(([l, v, c]) => `<div class="row"><span class="k"><i class="sw" style="background:${c};margin-right:6px"></i>${esc(l)}</span><span>${esc(v == null ? '—' : f.watt(v))}</span></div>`).join('');
+      tip.style.display = 'block';
+      const px = x / t.W * svg.clientWidth, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`; tip.style.top = '6px';
+    };
+    w.addEventListener('pointermove', at); w.addEventListener('pointerdown', at); w.addEventListener('pointerleave', hide);
+  }
+  getCardSize() { return 8; }
+}
+
 const CARDS = [
   ['homeems-status-card', HomeEMSStatusCard, 'HomeEMS status', 'What HomeEMS does now, and why.'],
   ['homeems-plan-card', HomeEMSPlanCard, 'HomeEMS plan', 'Price, power and battery: measured and planned.'],
@@ -6867,6 +7010,7 @@ const CARDS = [
   ['homeems-why-card', HomeEMSWhyCard, 'HomeEMS why', 'Every decision of today or yesterday with the reason, newest first.'],
   ['homeems-backtest-card', HomeEMSBacktestCard, 'HomeEMS what if', 'Your measured days worked out again with another contract or battery.'],
   ['homeems-smart-card', HomeEMSSmartCard, 'HomeEMS smart functions', 'Evening reserve, monthly peak, CO₂, weather, thermal behaviour and standby use: what each learned and does now.'],
+  ['homeems-solar-card', HomeEMSSolarCard, 'HomeEMS solar forecasts', 'Every solar forecast of today or tomorrow next to what the panels gave.'],
   ['homeems-day-card', HomeEMSDayCard, 'HomeEMS day in review', 'Pick a day: solar, house use, the car, the grid and the battery, per hour and per device.'],
   ['homeems-usage-card', HomeEMSUsageCard, 'HomeEMS use per device', 'How much each device used today or yesterday, and the rest of the house.'],
   ['homeems-debug-card', HomeEMSDebugCard, 'HomeEMS debug', 'Every sensor with its value and what looks wrong, the flow, the control and a log (with the debug tab turned on).'],
@@ -6887,6 +7031,6 @@ for (const [tag, cls, name, description] of CARDS) {
 }
 Store.Fmt = Fmt;
 window.__homeemsStore = Store; // for debugging and the tests
-window.__homeemsTest = { Optim, Fmt, sendWhenDone };
+window.__homeemsTest = { Optim, Fmt, sendWhenDone, Scrolling };
 console.info(`%c HOMEEMS-CARDS %c v${VERSION} `, 'background:#191919;color:#fff', 'background:#00b894;color:#fff');
 })();

@@ -197,3 +197,17 @@ test('smart planning and messages: only what goes with the choices', () => {
   has(fields('appliance:heating', { flex_control: 'thermostat' }), ['learn_thermal'], []);
   has(fields('appliance:heating', { flex_control: 'thermostat', surplus_only: true }), [], ['learn_thermal']);
 });
+
+test('the step-by-step setup: every form of the settings has its step, and only steps that apply', () => {
+  const { guideSteps, lacking, GENERAL, TEXT } = window.__homeemsSettings;
+  const keys = t => guideSteps(t.map(x => ({ subentry_type: x }))), all = keys(ALL), none = keys([]).map(s => s.key);
+  for (const g of GENERAL) assert.ok(all.some(s => s.sel === 'g:' + g), 'no step for ' + g);
+  for (const t of [...ALL, 'profile']) assert.ok(all.some(s => s.type === t), 'no step for ' + t);
+  assert.ok(all.some(s => s.key === 'order') && all.some(s => s.key === 'gorder'));
+  for (const k of ['vehicle', 'order', 'gorder']) assert.ok(!none.includes(k), k);
+  assert.equal(none[0], 'welcome'); assert.equal(none[none.length - 1], 'done');
+  for (const l of ['en', 'nl']) for (const s of all) for (const k of [`gd_${s.key}`, `gd_${s.key}_d`]) assert.ok(TEXT[l][k] !== undefined, `${l}: ${k}`);
+  assert.deepStrictEqual(Object.keys(TEXT.nl).sort(), Object.keys(TEXT.en).sort());
+  const f = [{ name: 'a', required: true }, { name: 'b' }, { name: 's', type: 'expandable', schema: [{ name: 'c', required: true }] }];
+  assert.ok(lacking(f, { a: 1, s: {} }) && lacking(f, { s: { c: 0 } }) && !lacking(f, { a: false, s: { c: 0 } }));
+});

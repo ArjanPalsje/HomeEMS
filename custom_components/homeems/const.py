@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -343,6 +343,7 @@ CONF_WEAR_COST = "wear_cost"
 CONF_BATTERY_PRICE = "battery_price"  # what the battery cost: with its cycles, the wear per kWh
 CONF_BATTERY_CYCLES = "battery_cycles"
 CONF_ALLOW_GRID_CHARGE = "allow_grid_charge"
+CONF_KEEP_SUN_ROOM = "keep_sun_room"  # the plan reckons with more (or less) sun than forecast when it charges from the grid
 CONF_ALLOW_EXPORT = "allow_export"
 CONF_TRADE_MIN_MARGIN = "trade_min_margin"
 CONF_TRADE_RESERVE_SOC = "trade_reserve_soc"
@@ -709,6 +710,7 @@ DEFAULTS: dict[str, object] = {
     CONF_BATTERY_PRICE: 0.0,
     CONF_BATTERY_CYCLES: 6000,
     CONF_ALLOW_GRID_CHARGE: True,
+    CONF_KEEP_SUN_ROOM: False,
     CONF_GRID_GUARD: False,
     CONF_GUARD_REFILL: False,
     CONF_GUARD_REFILL_LOW: 5.0,

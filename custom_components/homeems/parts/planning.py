@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 import copy
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -16,7 +17,7 @@ from ..adapters.sources import build_solar, build_tariff, hourly_means, price_ho
 from ..const import (
     KIND_COOLING, CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, DEPARTURE_DATE,
     DEPARTURE_DAY_LATER, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN, CONF_SOLAR_VALUE, SOLAR_SELF,
-    CONF_TRADE_MAX_EXPORT_W, CONF_ALLOW_GRID_CHARGE, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
+    CONF_TRADE_MAX_EXPORT_W, CONF_ALLOW_GRID_CHARGE, CONF_KEEP_SUN_ROOM, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
     CONF_ECONOMIC_GATE, CONF_EV_EFFICIENCY, CONF_EV_SOLAR_PRIORITY, CONF_PV_LIMIT_ENTITY, CONF_NEGATIVE_LOADS,
     CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_HORIZON_H, CONF_PRICE_ENTITY, CONF_PRICE_PREDICT_H, TARIFF_CURRENT,
     CONF_PROTECTED, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_TERMINAL_FACTOR, DOMAIN, CONF_CHEAP_PCT,
@@ -25,6 +26,8 @@ from ..const import (
 from ..core.appliance import ACTIVE_STATES, JOB_RUNNING, JOB_STARTING, JOB_WAITING, RunProfile
 from ..core.solar import SolarForecast
 from ..core.battery_plan import BatterySpec
+from ..core.sun_room import Curve, curves, past_ratios
+from ..core.timeline import Slot, average_over
 from ..core.flexload import LEVEL_BOOST, LEVEL_SURPLUS, FlexSpec, target_temperature
 from ..core.ev import EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, EVPlanRequest
 from ..core.price_forecast import PriceForecaster
@@ -369,6 +372,31 @@ class PlanningPart:
             solar.correction = lambda t: learner.scale_at(t, now, factor, nowcast)
         return solar
 
+    def _own_factors(self, names: list[str]) -> dict[str, float]:
+        """Per source its own lasting correction; until enough days are compared, that of the forecast as a whole."""
+        if not (self.conf.get(CONF_SOLAR_LEARN, True) and self.conf.get(CONF_SOLAR_POWER)):
+            return dict.fromkeys(names, 1.0)
+        whole = self.solar_learner.factor(dt_util.now().date().isoformat())
+        return {r["name"]: r["factor"] if r["error_kwh"] is not None else whole for r in self.source_ranking(names)}
+
+    def _sun_ways(self, solar: SolarForecast, now: float) -> Callable[[Sequence[Slot]], list[Curve]] | None:
+        """The ways the sun can go, for a battery that charges from the grid and keeps room for it; None: not wanted."""
+        bat = self.battery
+        if bat is None or not solar.available or not bat.conf.get(CONF_KEEP_SUN_ROOM) or not bat.conf.get(CONF_ALLOW_GRID_CHARGE, True):
+            return None
+        own = self._own_factors(solar.names)
+        today, ratios, settled = dt_util.now().date().isoformat(), [], None
+        if self.conf.get(CONF_SOLAR_POWER):
+            learn = bool(self.conf.get(CONF_SOLAR_LEARN, True))
+            whole = self.solar_learner.factor(today) if learn else 1.0
+            days = {k: (v[0] * whole, v[1]) for k, v in self.solar_learner.days.items()}
+            days |= self.solar_sources.outcomes(own, solar.ranking[0][0] if solar.ranking else None, solar.method)
+            ratios = past_ratios(days, today)
+            if learn and self.solar_learner.nowcast(now) is not None:
+                settled = lambda t: 0.5 ** (max(0.0, t - now) / self.solar_learner.HALF_S)  # noqa: E731
+        fixed = solar.raw()
+        return lambda slots: curves(slots, fixed, own, ratios, settled)
+
     def _track_sources(self, solar: SolarForecast) -> None:
         """Keep what each source says of tomorrow (until midnight), and early in the morning of today when missing."""
         if not self.conf.get(CONF_SOLAR_POWER):
@@ -396,6 +424,53 @@ class PlanningPart:
                 "learning": bool(self.conf.get(CONF_SOLAR_LEARN, True)), "dropped": self._solar_dropped,
                 "sources": self._solar_raw.names, "method": self._solar_raw.method,
                 "ranking": self.source_ranking([*self._solar_raw.names, *self._solar_dropped])}
+
+    async def solar_day(self, offset: int = 0) -> dict:
+        """Per quarter of today (or tomorrow): what every solar forecast says, what the plan uses and what was measured."""
+        noon = dt_util.start_of_local_day() + timedelta(days=offset, hours=12)
+        d0 = dt_util.start_of_local_day(noon)
+        start, end = d0.timestamp(), dt_util.start_of_local_day(noon + timedelta(days=1)).timestamp()
+        day, now = d0.date().isoformat(), time.time()
+        times = [start + k * 900 for k in range(round((end - start) / 900))]
+        solar = self._solar_now
+        out: dict[str, Any] = {"day": day, "now": now, "step": 900, "t": times, "sources": [], "used": None, "measured": None,
+                               "power_w": self.solar_w() if self.conf.get(CONF_SOLAR_POWER) else None,
+                               "method": solar.method if solar else None, "dropped": self._solar_dropped}
+        if solar is None or not solar.available:
+            return out
+        measured: list[float | None] = [None] * len(times)
+        if self.conf.get(CONF_SOLAR_POWER) and offset <= 0:
+            found: dict[int, list[float]] = {}
+            series = await self.day_power(day)
+            for ms, w in zip(series["t"], series["sol"]):
+                for k in range(int((ms / 1000 - start) // 900), max(1, series["step"] // 900) + int((ms / 1000 - start) // 900)):
+                    found.setdefault(k, []).append(w)
+            for q in self.history:  # HomeEMS's own quarters come first: with the fast meter, and there at once
+                if q.get("solar") is not None and start <= q["s"] < end:
+                    found[int((q["s"] - start) // 900)] = [max(0.0, q["solar"])]
+            for k, v in found.items():
+                if 0 <= k < len(times) and times[k] < now:
+                    measured[k] = sum(v) / len(v)
+        last = max((k for k, v in enumerate(measured) if v is not None), default=-1)
+        lasting = self.solar_learner.factor(day) if solar.correction and not solar.ranking else 1.0
+        raw = solar.raw()
+        # what has passed without today's correction, which was made of it
+        used = [raw.mean_power(t, t + 900) * lasting if t + 900 <= now else solar.mean_power(t, t + 900) for t in times]
+        kwh = lambda values: round(sum(v or 0.0 for v in values) / 4000, 2)  # noqa: E731
+        so_far = lambda values: round(sum(w or 0.0 for w, m in zip(values, measured) if m is not None) / 4000, 2)  # noqa: E731
+        ranks = {r["name"]: r for r in self.source_ranking(solar.names)}
+        before = (self.solar_sources.days.get(day) or {}).get("f") or {}
+        for name, blocks in zip(solar.names, solar.sources):
+            w = [average_over(blocks, t, t + 900) for t in times]
+            r = ranks.get(name) or {}
+            out["sources"].append({"name": name, "w": [None if v is None else round(v) for v in w], "kwh": kwh(w), "so_far": so_far(w),
+                                   "before": before.get(name), "error_kwh": r.get("error_kwh"), "days": r.get("days", 0),
+                                   "used": bool(solar.ranking) and solar.ranking[0][0] == name})
+        out["used"] = {"w": [round(v) for v in used], "kwh": kwh(used), "so_far": so_far(used)}
+        if last >= 0:
+            out["measured"] = {"w": [None if v is None else round(v) for v in measured], "kwh": kwh(measured)}
+            out["expected_kwh"] = round(kwh(measured) + kwh(used[last + 1:]), 2)
+        return out
 
     def _usable_solar(self, solar: SolarForecast) -> SolarForecast:
         """The solar forecast the plan may use.
@@ -593,6 +668,7 @@ class PlanningPart:
                 battery_first=self.battery_first(), car_goal_first=bool(self.conf.get(CONF_CAR_GOAL_FIRST, True)),
                 solar_free=(self.profiles.solar_value or self.conf.get(CONF_SOLAR_VALUE)) == SOLAR_SELF,
                 ahead_s=_f(self.conf, CONF_PRICE_PREDICT_H) * 3600 if getattr(self.tariff, "forecast_from", None) else 0.0,
+                sun_ways=self._sun_ways(solar, now),
             )
             spec = self._battery_spec()
             # how much reserve to plan with: from the prices ahead (only matters with a battery)

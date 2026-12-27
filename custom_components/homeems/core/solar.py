@@ -283,6 +283,17 @@ class SourceTracker:
                and max(d["f"][name], d["m"]) >= 0.2}
         return dict(list(out.items())[-self.WINDOW:])
 
+    def outcomes(self, own: Mapping[str, float], used: str | None = None, method: str = "mean") -> dict[str, tuple[float, float]]:
+        """Per whole day (what the plan reckoned with the evening before, what the panels gave) in kWh. ``own``: the
+        sources with their correction; ``used``: the one the plan goes by (None: all of them, by ``method``)."""
+        out = {}
+        for k, d in self.days.items():
+            f = [v * own[n] for n, v in d["f"].items() if n in own and used in (None, n)]
+            if f and not d["cut"] and d["h"] >= self.MIN_HOURS:
+                whole = {"sum": sum(f), "min": min(f), "max": max(f), "median": median(f), "first": f[0]}
+                out[k] = (float(whole.get(method, sum(f) / len(f))), d["m"])
+        return out
+
     @staticmethod
     def _factor(rows: Sequence[tuple[float, float]]) -> float:
         f, m = sum(r[0] for r in rows), sum(r[1] for r in rows)

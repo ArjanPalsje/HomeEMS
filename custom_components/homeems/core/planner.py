@@ -22,12 +22,13 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 
 from .appliance import Job, RunProfile, StartOption, best_start, run_cost
-from .battery_plan import BatteryPlan, BatterySpec, optimise
+from .battery_plan import BatteryPlan, BatterySpec, _surplus as surplus_w, optimise
 from .consumption import ConsumptionForecast
 from .ev import EVPlan, EVPlanRequest, plan_ev
 from .flexload import FlexPlan, FlexSpec, plan_flex
 from .grid import GridConnection
 from .solar import SolarForecast
+from .sun_room import Curve, room_info, sun_runs
 from .tariff import Tariff
 from .timeline import Slot, average_over, build_grid, overlap
 from .v2x import V2XPlan, V2XSpec, give, plan_v2x
@@ -75,6 +76,7 @@ class PlanResult:
     appliances: dict[str, tuple[StartOption | None, StartOption | None]] = field(default_factory=dict)
     flex: dict[str, FlexPlan] = field(default_factory=dict)
     v2x: dict[str, V2XPlan] = field(default_factory=dict)  # what the cars give back
+    sun_room: dict[str, float] | None = None  # what the battery keeps free for sun the forecast does not promise
     car_first: set[str] = field(default_factory=set)  # cars before the battery now: they would miss their goal
     horizon_end: float = 0.0
     # beyond the known prices, with a predicted price: only the cars plan in these (a departure further away)
@@ -102,6 +104,7 @@ class PlannerConfig:
     solar_free: bool = False  # self-consumption: own solar power is free in the plan; off (cheap): worth the export price
     # (start, end, amount per kWh): what counts next to the price of the grid's power (its CO₂); never in the costs
     surcharge: Sequence[tuple[float, float, float]] = ()
+    sun_ways: Callable[[Sequence[Slot]], list[Curve]] | None = None  # the ways the sun can go (None: only the forecast)
 
 
 SHORT_KWH = 0.05  # a goal missed by less is met
@@ -181,6 +184,7 @@ def make_plan(
     result = PlanResult(True, None, now, slots, horizon_end=slots[-1].end, ahead=every[len(slots):])
 
     max_import = grid.max_import_w
+    sun_days = sun_runs(slots, cfg.sun_ways(slots)) if cfg.sun_ways and battery is not None else []
     # 2. locked / running appliance jobs first
     for a in appliances:
         if a.locked and a.job.planned_start is not None:
@@ -201,7 +205,7 @@ def make_plan(
     sunny = any(s.solar_w > s.load_w + s.fixed_load_w + 50 for s in slots)
     sun_first = sunny and any(not ev.solar_priority for ev in evs)
     if battery is not None and evs and (grid_first or sun_first):
-        first = optimise([replace(s, loads=dict(s.loads)) for s in slots], battery, max_import, grid.max_export_w)
+        first = optimise([replace(s, loads=dict(s.loads)) for s in slots], battery, max_import, grid.max_export_w, sun_days)
         if first.valid:
             by_start = {d.start: d for d in first.dispatch}
             if grid_first:
@@ -269,7 +273,9 @@ def make_plan(
             _add_flex(slots, result, f, now, max_import)
     # 6. battery
     if battery is not None:
-        result.battery = optimise(slots, battery, max_import, grid.max_export_w)
+        result.battery = optimise(slots, battery, max_import, grid.max_export_w, sun_days)
+        if sun_days and result.battery.valid:
+            result.sun_room = room_info(slots, sun_days, result.battery.dispatch, battery.capacity_kwh, battery.max_soc, surplus_w)
     if cfg.surcharge:
         for s in every:  # it steered; from here on only the price paid counts
             s.import_price, s.extra = s.paid_price, 0.0

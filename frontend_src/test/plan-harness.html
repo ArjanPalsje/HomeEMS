@@ -261,6 +261,16 @@ const hass = {
   themes: { darkMode: false }, states: {}, entities: {},
   fetchWithAuth: async url => { window.lastDownload = url; return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' })); },
   callWS: async msg => { if (msg.type === 'homeems/report') return reportMock(msg.period);
+    if (msg.type === 'homeems/solar_day') { // seven forecasts that differ, as real ones do; measured until now
+      const d0 = new Date(now); d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() + (msg.offset || 0));
+      const t = Array.from({ length: 96 }, (_, i) => +d0 + i * Q), sun = i => Math.max(0, Math.sin(Math.PI * (i / 4 - 8) / 8.5)) * (i > 32 && i < 66 ? 1 : 0);
+      const kwh = w => +(w.reduce((a, v) => a + (v || 0), 0) / 4000).toFixed(2), upto = msg.offset ? 0 : location.search.includes('sun14') ? 56 : t.filter(x => x + Q <= now).length;
+      const w0 = t.map((_, i) => Math.round(1500 * sun(i) * (1 + 0.25 * Math.sin(i / 2)))), measured = w0.map((v, i) => i < upto ? v : null), far = w => kwh(w.slice(0, upto));
+      const sources = [['Forecast.Solar', 760], ['Open-Meteo Solar Forecast', 1240], ['Open-Meteo ECMWF', 700], ['Open-Meteo KNMI', 1380], ['Open-Meteo DWD ICON', 610], ['Open-Meteo NOAA GFS', 540], ['Open-Meteo DMI', 1420]].map(([name, p], k) => {
+        const w = t.map((_, i) => Math.round(p * sun(i) * (1 + 0.12 * Math.cos(i / 3 + k)))); return { name, w, kwh: kwh(w), so_far: far(w), before: +(kwh(w) * 0.9).toFixed(1), error_kwh: k < 3 ? 0.6 + k / 2 : null, days: 5, used: false }; });
+      const used = t.map((_, i) => Math.round(sources.reduce((a, s) => a + s.w[i], 0) / 7 * 0.8));
+      return { day: '', now, step: 900, t, sources, used: { w: used, kwh: kwh(used), so_far: far(used) }, measured: upto ? { w: measured, kwh: kwh(measured) } : null, expected_kwh: upto ? +(kwh(measured) + kwh(used.slice(upto))).toFixed(2) : undefined, power_w: 0, method: 'mean', dropped: [] };
+    }
     if (msg.type === 'homeems/day') return dayMock(msg.day);
     if (msg.type === 'homeems/decisions') {
       const at = h => { const t = new Date(msg.start); t.setHours(h, (h * 60) % 60, 0, 0); return t.getTime(); }, y = msg.end < now - 3600000;
@@ -367,6 +377,7 @@ if (location.search.includes('set')) {
   const subs = window.subs = [{ subentry_id: 's1', subentry_type: 'solar', title: 'Zonnepanelen' }, { subentry_id: 'b1', subentry_type: 'battery', title: 'Thuisbatterij' },
     { subentry_id: 'c1', subentry_type: 'ev_charger', title: 'Laadpaal oprit' }, { subentry_id: 'v1', subentry_type: 'vehicle', title: 'ID.4' },
     { subentry_id: 'd1', subentry_type: 'appliance', title: 'Verwarming slaapkamer' }, { subentry_id: 'd2', subentry_type: 'appliance', title: 'Vriezer' }, { subentry_id: 'd3', subentry_type: 'appliance', title: 'Vaatwasser' }];
+  if (location.search.includes('empty')) subs.length = 0;
   // the real forms, as the integration makes them (tests/ha/test_settings_forms.py keeps them equal)
   let deviceForms = null; fetch('forms.json').then(r => r.json()).then(d => (deviceForms = d));
   const conf = window.conf = { phases: 3, fuse_a: 25, battery_first: true, solar_value: 'cheap', solar_power_entity: 'sensor.pv', solar_scale: 1 };
@@ -395,7 +406,7 @@ if (location.search.includes('set')) {
       if (kind === 'options') { flows[id] = { kind }; return { type: 'menu', flow_id: id, step_id: 'init', menu_options: ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'display'] }; }
       const [, type] = body.handler;
       flows[id] = { kind, type, sub: body.subentry_id };
-      if (!body.subentry_id && type === 'solar') { delete flows[id]; return { type: 'abort', flow_id: id, reason: 'solar_exists' }; }
+      if (!body.subentry_id && type === 'solar' && subs.some(x => x.subentry_type === 'solar')) { delete flows[id]; return { type: 'abort', flow_id: id, reason: 'solar_exists' }; }
       if (type === 'appliance' && body.subentry_id) { const k = { d1: 'heating', d2: 'switched', d3: 'program' }[body.subentry_id]; return { flow_id: id, type: 'form', step_id: k === 'program' ? 'details' : k, data_schema: deviceForms['appliance:' + k] }; }
       return Object.assign({ flow_id: id }, formFor(kind, type === 'solar' ? 'details' : 'details_' + type));
     }
@@ -406,7 +417,7 @@ if (location.search.includes('set')) {
       if (body && body.fuse_a !== undefined && body.fuse_a < 10) return Object.assign({ flow_id: m[2], errors: { fuse_a: 'too_small' } }, formFor(fl.kind, 'grid'));
       Object.assign(conf, body, body.solar_forecast || {}); delete flows[m[2]];
       for (const k of Object.keys(smart)) if (body[k] !== undefined) smart[k] = body[k];
-      if (fl.kind === 'subentries' && !fl.sub) { subs.push({ subentry_id: 'n' + fid, subentry_type: fl.type, title: body.note || 'Nieuw apparaat' }); return { type: 'create_entry', flow_id: m[2] }; }
+      if (fl.kind === 'subentries' && !fl.sub) { subs.push({ subentry_id: 'n' + fid, subentry_type: fl.type, title: body.name || body.note || 'Nieuw apparaat' }); return { type: 'create_entry', flow_id: m[2] }; }
       return fl.kind === 'options' ? { type: 'create_entry', flow_id: m[2] } : { type: 'abort', flow_id: m[2], reason: 'reconfigure_successful' };
     }
     return api0(method, path, body);
@@ -483,6 +494,8 @@ s.onload = () => {
   }
   if (q.includes('nosolar')) { plan.live.has_solar = false; plan.live.solar_w = null; }
   if (q.includes('nobat')) plan.battery = null;
+  else plan.battery.sun_room = { start: now + 9 * 3600000, end: now + 17 * 3600000, soc: 58, room_kwh: 2.9, expected_kwh: 0.4, high_kwh: 4.7 };
+  if (q.includes('empty')) { plan.battery = null; plan.chargers = []; plan.appliances = []; plan.loads = []; plan.monitors = []; plan.live.has_solar = false; }
   if (q.includes('ahead')) { // predicted prices beyond the published ones, up to 72 h, with the car charging there
     plan.ahead = [];
     for (let t = slots[slots.length - 1].e; t < now + 72 * 3600000; t += Q) {

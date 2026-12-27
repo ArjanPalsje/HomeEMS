@@ -288,3 +288,17 @@ test('an unknown power is a dash, not a battery or grid at rest', () => {
   assert.equal((dash.match(/—/g) || []).length, 4, dash);
   assert.ok(!/Idle/i.test(dash) && !/—/.test(full));
 });
+
+test('nothing is redrawn while the page scrolls; what was held back is drawn once it stands still', async () => {
+  const { Scrolling } = window.__homeemsTest;
+  const cls = new Set(), card = { classList: { add: c => cls.add(c), remove: c => cls.delete(c) } };
+  let drawn = 0, seen = 0;
+  const c = { _card: card, _late: true, _render() { drawn++; this._late = false; }, _onSeen() { seen++; } };
+  Store.cards.add(c);
+  for (let i = 0; i < 8; i++) { Scrolling.seen(); assert.ok(Scrolling.on && cls.has('x-still')); await new Promise(r => setTimeout(r, 60)); }
+  assert.equal(drawn + seen, 0); // longer than the rest time, but it kept moving
+  await new Promise(r => setTimeout(r, 400));
+  assert.ok(!Scrolling.on && !cls.size);
+  assert.deepEqual([drawn, seen], [1, 1]);
+  Store.cards.delete(c);
+});

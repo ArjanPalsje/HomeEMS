@@ -2495,6 +2495,14 @@
      "selector": {
       "boolean": {}
      },
+     "name": "keep_sun_room",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
      "name": "battery_charges_car",
      "required": true,
      "default": false

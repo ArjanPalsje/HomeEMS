@@ -115,6 +115,9 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
                         if rt.fleet is not None else None),
             "reserve_soc": _r(b.adapter.reserve_soc) or None,  # what the profile keeps in it
             "charge_cost": _r(b.ledger.average, 4),
+            # what the plan leaves free for sun the forecast does not promise
+            "sun_room": ({**plan.sun_room, "start": _ms(plan.sun_room["start"]), "end": _ms(plan.sun_room["end"])}
+                         if plan and plan.valid and plan.sun_room else None),
             "efficiency": rt.battery_efficiency_info(),
             "efficiency_test": b.test.info(time.time(), b.energy.progress()) if b.test is not None else None,
             "cost": _r(bat_plan.cost, 2) if bat_plan else None,
@@ -436,6 +439,19 @@ async def ws_day_power(hass: HomeAssistant, connection: websocket_api.ActiveConn
         connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
         return
     connection.send_result(msg["id"], await rt.day_power(msg["day"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/solar_day", vol.Optional("entry_id"): str,
+                                  vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=1))})
+@websocket_api.async_response
+async def ws_solar_day(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Every solar forecast of today or tomorrow next to what was measured."""
+    rt = _entry_rt(hass, msg)
+    if rt is None:
+        connection.send_error(msg["id"], "not_found", "No loaded HomeEMS entry")
+        return
+    out = await rt.solar_day(msg["offset"])
+    connection.send_result(msg["id"], {**out, "now": _ms(out["now"]), "t": [_ms(t) for t in out["t"]]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/decisions", vol.Optional("entry_id"): str,
@@ -868,6 +884,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_report)
     websocket_api.async_register_command(hass, ws_day)
     websocket_api.async_register_command(hass, ws_decisions)
+    websocket_api.async_register_command(hass, ws_solar_day)
     websocket_api.async_register_command(hass, ws_tech_log)
     websocket_api.async_register_command(hass, ws_backtest)
     websocket_api.async_register_command(hass, ws_trip_skip)

@@ -26,9 +26,10 @@ Per slot the decision is the battery AC power ``b`` (W, + = charge):
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 
+from .sun_room import SunRun
 from .timeline import Slot, interp_curve
 
 INF = math.inf
@@ -143,9 +144,9 @@ def price_scale(slots: Sequence[Slot]) -> float:
     return max(1.0, prices[len(prices) // 2]) if prices else 1.0
 
 
-def _surplus(s: Slot) -> float:
+def _surplus(s: Slot, solar_w: float | None = None) -> float:
     """The sun the battery may take: what the loads before it in the order leave."""
-    return max(0.0, s.solar_w - s.load_w - (s.fixed_load_w - s.after_battery_w))
+    return max(0.0, (s.solar_w if solar_w is None else solar_w) - s.load_w - (s.fixed_load_w - s.after_battery_w))
 
 
 def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False,
@@ -177,10 +178,12 @@ def optimise(
     battery: BatterySpec,
     max_import_w: float,
     max_export_w: float,
+    sun: Sequence[SunRun] = (),
 ) -> BatteryPlan:
     """Cheapest battery schedule for ``slots``; with the economic gate, without discharging where it does not pay
-    against the cost of the stored energy (which the plan's own charging changes: solved again until it holds)."""
-    plan = _optimise(slots, battery, max_import_w, max_export_w, frozenset())
+    against the cost of the stored energy (which the plan's own charging changes: solved again until it holds).
+    ``sun``: the ways the sun can go per day; what is stored before and during it is then weighed over all of them."""
+    plan = _optimise(slots, battery, max_import_w, max_export_w, frozenset(), sun)
     if battery.gate_roundtrip is None or not plan.valid:
         return plan
     blocked: frozenset[int] = frozenset()
@@ -189,7 +192,7 @@ def optimise(
         if found == blocked or (k and found <= blocked):
             break
         blocked = found if k == 0 else blocked | found  # grows from the second round: always ends
-        plan = _optimise(slots, battery, max_import_w, max_export_w, blocked)
+        plan = _optimise(slots, battery, max_import_w, max_export_w, blocked, sun)
     return plan
 
 
@@ -253,6 +256,7 @@ def _optimise(
     max_import_w: float,
     max_export_w: float,
     blocked: frozenset[int],
+    sun: Sequence[SunRun] = (),
 ) -> BatteryPlan:
     if not slots:
         return BatteryPlan(False, "no_slots")
@@ -340,8 +344,8 @@ def _optimise(
             for a, z in care_soc] if care_soc else None
     reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
     refilled = reserve + 0.5 * (capacity - reserve)  # charged this far again: the buffer is free for the house
-    stages = []
-    for k, s in enumerate(slots):
+
+    def make_stage(k: int, s: Slot) -> tuple[Slot, float, float, float, float, float, int]:
         h = s.hours
         # without a load after the battery in the order (a car): it takes from the grid what the sun leaves it. This is
         # what the battery may take and supply; what the grid costs is counted with that load (``stage_cost``)
@@ -361,8 +365,9 @@ def _optimise(
             max_ch_w = b.max_charge_w
         else:
             max_ch_w = min(b.max_charge_w, max(0.0, -net))
-        stages.append((s, h, net, max_ch_w, max_dis_w, supp, k))
+        return s, h, net, max_ch_w, max_dis_w, supp, k
 
+    stages = [make_stage(k, s) for k, s in enumerate(slots)]
     seen: dict[tuple[int, float], list[tuple[float, float, bool]]] = {}
 
     def decisions(e: float, stage, sold: bool) -> list[tuple[float, float]]:
@@ -459,13 +464,29 @@ def _optimise(
     terminal = [-(i * q) * terminal_price for i in range(n + 1)]
     values: list[tuple[list[float], list[float]]] = [([], [])] * (len(stages) + 1)
     values[-1] = (terminal, terminal)
-    for k in range(len(stages) - 1, -1, -1):
-        after = values[k + 1]
-        stage = stages[k]
+
+    def back(stage, after: tuple[list[float], list[float]]) -> tuple[list[float], list[float]]:
         free = [stage_cost(i * q, stage, after, False)[0] for i in range(n + 1)]
         held = [stage_cost(i * q, stage, after, True)[0] for i in range(n + 1)] if trading else free
-        values[k] = (free, held)
         seen.clear()  # only this stage asks again
+        return free, held
+
+    # a day of sun is worked out for every way it can go; what a state of charge is worth before and during it is their
+    # mean, so energy bought at night counts with the chance that it takes the room of free sun
+    day_of = {k: run for run in sun for k in range(run.first, min(run.last, len(stages)))}
+    ways: list[tuple[list[float], list[float]]] = []
+    for k in range(len(stages) - 1, -1, -1):
+        run = day_of.get(k)
+        if run is None:
+            values[k] = back(stages[k], values[k + 1])
+            continue
+        if day_of.get(k + 1) is not run:
+            ways = [values[k + 1]] * len(run.cases)
+        ways = [back(make_stage(k, replace(slots[k], solar_w=power[k - run.first])), after)
+                for (_p, power), after in zip(run.cases, ways)]
+        free = [sum(p * w[0][i] for (p, _c), w in zip(run.cases, ways)) for i in range(n + 1)]
+        held = [sum(p * w[1][i] for (p, _c), w in zip(run.cases, ways)) for i in range(n + 1)] if trading else free
+        values[k] = (free, held)
 
     energy = min(capacity, max(0.0, b.capacity_kwh * b.soc / 100 - low))
     sold = bool(trading and b.sold_since_charge)

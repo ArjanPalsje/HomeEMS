@@ -499,7 +499,10 @@
         "title": "Display",
         "data": {
           "house_style": "House",
-          "solar_paths": "Lines on solar power in yellow",
+          "solar_paths": "Lines on solar power in their own colour",
+          "solar_color": "Colour of solar power",
+          "battery_paths": "Lines on battery power in their own colour",
+          "battery_color": "Colour of battery power",
           "weather_entity": "Weather",
           "cover_down": "Roller shutter: big window downstairs",
           "cover_up1": "Roller shutter: left window upstairs",
@@ -513,7 +516,9 @@
         },
         "data_description": {
           "house_style": "The house drawn on the overview.",
-          "solar_paths": "In the picture the line to the house, the car or the battery turns yellow while the sun gives 80% or more of its power, and the line to the grid when you export solar power. Off: these lines are always green.",
+          "solar_paths": "In the picture the line to the house, the car or the battery gets the colour of the sun (yellow by default) while the sun gives 80% or more of its power, and the line to the grid when you export solar power. Off: solar power does not colour these lines.",
+          "solar_color": "Also of the line from the panels itself.",
+          "battery_paths": "In the picture the line to the house, the car or the grid gets the colour of the battery (blue by default) while more than half of its power comes from the battery, and the battery's own line while it discharges. Off: battery power does not colour these lines.",
           "weather_entity": "Shown in the sky above the house on the overview: rain, fog, clouds, sun, moon, snow.",
           "cover_down": "A cover entity: the shutter in the picture moves with it. Tap it in the picture to operate it.",
           "cover_up1": "Not for a detached house (no windows upstairs in the picture).",

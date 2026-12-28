@@ -28,7 +28,7 @@ from .const import (
     CONF_ANOMALY_NOTICE, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_EV_HARD_LIMIT, CONF_KIND, CONF_LEARN_THERMAL, CONF_LOOKBACK,
     CONF_NOTIFY_BUTTONS, CONF_PEAK_GUARD, CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_WEEK_REPORT,
 )
-from .const import CONF_EV_SUN_CURVE, CONF_SOLAR_PATHS, TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import CONF_EV_SUN_CURVE, CONF_SOLAR_PATHS, CONF_BATTERY_PATHS, CONF_SOLAR_COLOR, CONF_BATTERY_COLOR, TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
 
@@ -262,7 +262,9 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "entities": entities,
         "weather_entity": rt.conf.get(CONF_WEATHER_ENTITY),
         "house_style": rt.conf.get(CONF_HOUSE_STYLE),
-        "solar_paths": bool(rt.conf.get(CONF_SOLAR_PATHS, True)),
+        "solar_paths": bool(rt.conf.get(CONF_SOLAR_PATHS, True)), "battery_paths": bool(rt.conf.get(CONF_BATTERY_PATHS, True)),
+        "line_colors": {k: "#" + "".join(f"{int(x):02x}" for x in rt.conf.get(key) or DEFAULTS[key])
+                        for k, key in (("sun", CONF_SOLAR_COLOR), ("bat", CONF_BATTERY_COLOR))},
         "covers": {k.removeprefix("cover_"): rt.conf[k] for k in CONF_COVERS if rt.conf.get(k)},
         "entry_id": rt.entry.entry_id, "temperature_unit": rt.hass.config.units.temperature_unit, "title": rt.entry.title, "now": _ms(now),
         "currency": rt.hass.config.currency, "status": rt.status, "active": rt.active,

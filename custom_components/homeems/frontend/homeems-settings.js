@@ -235,7 +235,7 @@ const RULES = {
     return { pi_kp: bat, pi_ki: bat, pi_max_step_w_per_s: bat, pi_target_w: bat, pi_deadband_w: bat, settle_s: bat,
       pi_fast_step_w: () => bat() && c.fast, economic_gate: bat, terminal_factor: bat };
   },
-  display: (v, c) => ({ display_solar: () => c.has('solar'), solar_paths: () => c.has('solar'), display_battery: () => c.has('battery') }),
+  display: (v, c) => ({ display_solar: () => c.has('solar'), solar_paths: () => c.has('solar'), solar_color: () => c.has('solar'), battery_paths: () => c.has('battery'), battery_color: () => c.has('battery') && v.battery_paths !== false, display_battery: () => c.has('battery') }),
   solar: v => {
     const n = ['solar_forecast_entries', 'solar_forecast_entities', 'solar_models'].reduce((k, x) => k + (v[x] || []).length, 0);
     const pv = !!v.solar_power_entity, src = () => pv || n > 0, model = () => some(v.solar_models), lim = () => v.pv_limit_on !== false;

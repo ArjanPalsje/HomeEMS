@@ -354,7 +354,35 @@ test('a line turns yellow while the sun gives 80 % or more of its power, and can
   assert.equal(count([390, 500, 0, 0]), '0 yellow, 2 green');
   assert.equal(count([1000, 500, 1400, 0]), '1 yellow, 2 green'); // the car mostly from the grid
   assert.equal(count([1000, 500, 0, 2000]), '1 yellow, 2 green'); // the battery mostly from the grid
-  assert.equal(count([0, 500, 0, -3000]), '0 yellow, 3 green'); // the battery's power sold
+  assert.equal(count([0, 500, 0, -3000]), '0 yellow, 0 green'); // the battery's power sold: blue
   const c = new Flow(); // no flicker around the limit
   assert.deepEqual([400, 380, 370, 390].map(s => count([s, 500, 0, 0], {}, {}, 'detached', c)[0]), ['1', '1', '0', '0']);
+});
+
+test('a line turns blue while more than half of its power comes out of the battery, in the colour of the settings', () => {
+  const Flow = customElements.get('homeems-flow-card'), { Fmt } = window.__homeemsTest, NAME = { '#f5c542': 'y', '#4aa8ff': 'b', '#7ee396': 'g' };
+  // the lines that carry power, in the order they are drawn: sun, house, grid, then the car and the battery
+  const lines = ([s, h, e, b], extra = {}, conf = {}, style = 'detached', c = new Flow()) => {
+    c.setConfig({ type: 'x', ...conf }); c._hass = hass;
+    const d = plan({ house_style: style, chargers: [{ id: 'c', name: 'Charger', connected: true }], ...extra, live: { solar_w: s, has_solar: true, house_w: h, devices_w: 0, ev_w: e, ev_given_w: 0, battery_w: b, grid_w: h + e + b - s } });
+    d.battery.power_w = b; d.chargers[0].power_w = e;
+    return [...c.body(d, new Fmt(hass, d)).matchAll(/<path d="[^"]*" fill="none" stroke="(#\w+)" stroke-width="1\.7"/g)].map(m => NAME[m[1].toLowerCase()] || m[1]).sort().join('');
+  };
+  for (const style of ['detached', 'semi_detached', 'semi_detached_front', 'terraced', ...Object.keys(window.__homeemsTest.EXTRA_HOUSES)]) {
+    assert.equal(lines([0, 500, 0, -500], {}, {}, style), 'bb', style); // the house on the battery: both lines
+    assert.equal(lines([0, 500, 1400, -1900], {}, {}, style), 'bbb', style); // and the car
+    assert.equal(lines([0, 500, 0, -500], { battery_paths: false }, {}, style), 'gg', style);
+  }
+  assert.equal(lines([0, 500, 0, -500], {}, { green_paths: true }), 'gg');
+  assert.equal(lines([0, 500, 0, -3000]), 'bbb'); // sold
+  assert.equal(lines([0, 500, 0, -260]), 'bbg'); // just over half, the grid gives the rest
+  assert.equal(lines([0, 500, 0, -240]), 'bgg'); // just under: only the battery's own line
+  assert.equal(lines([0, 500, 0, 2000]), 'ggg'); // charging from the grid
+  assert.equal(lines([450, 500, 0, -50]), 'byy'); // the sun first
+  assert.equal(lines([200, 500, 0, -300]), 'bby');
+  assert.equal(lines([450, 500, 0, -50], { solar_paths: false }), 'bgy'); // the panels' own line keeps the colour of the sun
+  assert.equal(lines([200, 500, 0, -300], { line_colors: { sun: '#112233', bat: '#445566' } }), '#112233#445566#445566');
+  assert.equal(lines([0, 500, 0, -500], { line_colors: { bat: '"><script>' } }), 'bb'); // nothing but a colour
+  const c = new Flow(); // no flicker around the limit
+  assert.deepEqual([260, 240, 220, 240].map(b => lines([0, 500, 0, -b], {}, {}, 'detached', c)), ['bbg', 'bbg', 'bgg', 'bgg']);
 });

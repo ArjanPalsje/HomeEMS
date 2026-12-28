@@ -890,6 +890,38 @@
   },
   {
    "selector": {
+    "color_rgb": {}
+   },
+   "name": "solar_color",
+   "required": true,
+   "default": [
+    245,
+    197,
+    66
+   ]
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "battery_paths",
+   "required": true,
+   "default": true
+  },
+  {
+   "selector": {
+    "color_rgb": {}
+   },
+   "name": "battery_color",
+   "required": true,
+   "default": [
+    74,
+    168,
+    255
+   ]
+  },
+  {
+   "selector": {
     "select": {
      "options": [
       "combined",

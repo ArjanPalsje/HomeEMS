@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.8.5';
+const VERSION = '1.8.6';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -1148,9 +1148,9 @@ const COMMON_LABELS = {
 };
 const COMMON_HELP = {
   en: { text_scale: '1 = normal; 0.8 is smaller, 1.3 larger', low_power: 'No animations, glow or blur, live values every 5 seconds and charts every minute.', scroll_still: 'No new values and no movement while the page scrolls. Only useful when a page scrolls unevenly.',
-    green_paths: 'Off: a line turns yellow while the sun gives 80 % or more of its power (unless that is off in the settings of HomeEMS).', parts: 'Empty: everything.' },
+    green_paths: 'Off: a line turns yellow while the sun gives 80 % or more of its power, and blue while more than half comes from the battery (the settings of HomeEMS have both, with the colours).', parts: 'Empty: everything.' },
   nl: { text_scale: '1 = normaal; 0,8 is kleiner, 1,3 groter', low_power: 'Geen animaties, gloed of vervaging, live waarden elke 5 seconden en grafieken elke minuut.', scroll_still: 'Geen nieuwe waarden en geen beweging zolang de pagina scrolt. Alleen nuttig als een pagina schokkerig scrolt.',
-    green_paths: 'Uit: een lijn wordt geel zolang de zon 80 % of meer van het vermogen levert (tenzij dat in de instellingen van HomeEMS uit staat).', parts: 'Leeg: alles.' },
+    green_paths: 'Uit: een lijn wordt geel zolang de zon 80 % of meer van het vermogen levert, en blauw zolang meer dan de helft uit de accu komt (beide staan met hun kleur in de instellingen van HomeEMS).', parts: 'Leeg: alles.' },
 };
 const formLang = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('nl') ? 'nl' : 'en';
 function withCommon(form, picture = false) {
@@ -4050,8 +4050,10 @@ const DAY = {
   '#ffffff': '#e3e7ec', '#e9ecf0': '#cdd3da', '#c5cbd3': '#a9b1bc', // the home battery: top, front, side
   '#f4f5f7': '#f4f5f7', // the values in the labels: as they are
 };
-function lightScene(svg) {
+// ``keep``: colours chosen in the settings, also left alone
+function lightScene(svg, keep = []) {
   const lift = hex => {
+    if (keep.includes(hex)) return hex;
     const own = DAY[hex.toLowerCase()];
     if (own) return own;
     let h = hex.slice(1);
@@ -4226,7 +4228,7 @@ function extraHouse(style, T) {
   // e: { j: [x, z] box, sun: points above it, use: points to the window, grid: points, bat: [x, z], ev: [x, z], car: [x0, x1, nose y] }
   const energy = (e, s = 1) => {
     const [jx, jz] = e.j, jw = 0.5 * s, jh = 0.7 * s, m = jx + jw / 2, mz = jz + jh / 2;
-    if (hasSolar) put(cable([...e.sun(m), [m, yw, jz + jh]], solar, false, SUN_LINE));
+    if (hasSolar) put(cable([...e.sun(m), [m, yw, jz + jh]], solar, false, tint.sun));
     put(cable(e.use(jx + jw, mz), use, false, tint.house), cable([[m, yw, jz], ...e.grid(m)], grid || 0, (grid || 0) > 0, tint.grid));
     if (b) {
       const [bx, bz] = e.bat, bw = 0.85 * s, bh = 1.75 * s, bm = bx + bw / 2, left = bx < jx;
@@ -4558,18 +4560,20 @@ function extraHouse(style, T) {
   }
 }
 
-const SUN_LINE = '#f5c542';
-// Which lines carry the sun's power: 80 % or more of what goes through them. The sun goes to the house first, then to
-// the car, then into the battery, and what is left goes to the grid (as the words below the picture count it). A line
-// that was the sun's stays so down to 75 %, so it does not flicker around the limit.
-function sunPaths({ solar, house, ev, bat, grid }, was = {}) {
-  let left = Math.max(0, solar || 0);
+const SUN_LINE = '#f5c542', BAT_LINE = '#4aa8ff';
+// Whose power a line carries: 'sun' when the sun gives 80 % or more of it, else 'bat' when more than half comes out of
+// the battery, else ''. The sun goes to the house first, then to the car, then into the battery, and what is left goes
+// to the grid (as the words below the picture count it); the battery fills up what the sun leaves open, in the same
+// order. A line keeps its colour down to a little below the limit (75 % and 45 %), so it does not flicker around it.
+function powerPaths({ solar, house, ev, bat, grid }, was = {}) {
+  let sun = Math.max(0, solar || 0), cell = Math.max(0, -(bat || 0));
   const out = {};
   for (const [k, w] of [['house', house], ['ev', ev], ['bat', bat], ['grid', -grid]]) {
-    const part = Math.min(left, Math.max(0, w || 0));
-    left -= part;
-    out[k] = w >= 15 && part / w >= ((was || {})[k] ? 0.75 : 0.8);
+    const need = Math.max(0, w || 0), a = Math.min(sun, need), b = Math.min(cell, need - a), had = (was || {})[k];
+    sun -= a; cell -= b;
+    out[k] = need < 15 ? '' : a / need >= (had === 'sun' ? 0.75 : 0.8) ? 'sun' : b / need > (had === 'bat' ? 0.45 : 0.5) ? 'bat' : '';
   }
+  if (bat <= -15) out.bat = 'bat'; // the battery's own line, while it gives
   return out;
 }
 class HomeEMSFlowCard extends HomeEMSSingleCard {
@@ -4660,10 +4664,12 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     // W: length of the detached house; D: depth; h: eaves; H: ridge; o: roof overhang
     const W = 15, D = semi ? 6 : row ? 8 : 6, h = row ? 5.2 : 3.4, H = semi ? 7.5 : row ? 8.4 : 6.3, o = 0.4, he = h - o * (H - h) / (D / 2);
     const C = { wallTop: '#40454d', wallBot: '#2c2f35', end: '#25282d', roof: '#1a1c21', verge: '#3b4048', line: '#7ee396', idle: '#3c424c' };
-    // a line that carries (nearly) only the sun's power gets the sun's colour, unless switched off
-    const paths = d.solar_paths === false || this._config.green_paths ? {} : sunPaths({ solar, house: (house || 0) + dev, ev: evBack ? 0 : ev, bat, grid: grid || 0 }, this._sunny);
-    this._sunny = paths;
-    const tint = Object.fromEntries(['house', 'ev', 'bat', 'grid'].map(k => [k, paths[k] ? SUN_LINE : C.line]));
+    // a line on the sun's power gets the sun's colour, one on the battery's that of the battery, unless switched off
+    const paths = powerPaths({ solar, house: (house || 0) + dev, ev: evBack ? 0 : ev, bat, grid: grid || 0 }, this._paths);
+    this._paths = paths;
+    const own = (k, x) => /^#[0-9a-f]{6}$/i.test((d.line_colors || {})[k] || '') ? d.line_colors[k] : x, sunC = own('sun', SUN_LINE);
+    const shows = { sun: d.solar_paths !== false && !this._config.green_paths && sunC, bat: d.battery_paths !== false && !this._config.green_paths && own('bat', BAT_LINE) };
+    const tint = { sun: sunC, ...Object.fromEntries(['house', 'ev', 'bat', 'grid'].map(k => [k, shows[paths[k]] || C.line])) };
     const parts = [];
     // sky, ground and a few trees in the dusk
     const hz = -50, wx = this._weather(d), sky = weatherSky(wx);
@@ -4897,7 +4903,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       // front) or one short level step (from the side) from the front wall into the left side of the meter cupboard
       const my = cb - 0.12, lift = (my - yw) * 0.42, zs = 1.05, zh = 0.55;
       const chx0 = 8.3, chx1 = 8.65;
-      if (hasSolar) parts.push(cable([[Xr - 0.35, yw, h - 0.05], [Xr - 0.35, yw, zs + lift], [Xr, yw, zs + lift], [Xr, my, zs], [mx0, my, zs]], solar, false, SUN_LINE));
+      if (hasSolar) parts.push(cable([[Xr - 0.35, yw, h - 0.05], [Xr - 0.35, yw, zs + lift], [Xr, yw, zs + lift], [Xr, my, zs], [mx0, my, zs]], solar, false, tint.sun));
       parts.push(cable([[mx0, my, zh], [Xr, my, zh], [Xr, yw, zh + lift], [bw1, yw, zh + lift]], (house || 0) + dev, false, tint.house));
       // the grid line comes from the bottom edge up the drive, parallel to its side and about halfway between the
       // car and the drive's edge, then across the carport floor and up into the bottom of the meter cupboard
@@ -5023,7 +5029,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       }
       // light lines on the wall, all meeting at the box between the upstairs windows
       const jx0 = X0 + 2.9, jx1 = X0 + 3.45, jxc = (jx0 + jx1) / 2, jz0 = 2.5, jz1 = 3.15;
-      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, jz1]], solar, false, SUN_LINE));
+      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, jz1]], solar, false, tint.sun));
       parts.push(cable([[jx0, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.32]], (house || 0) + dev, false, tint.house));
       const gY = sY + 5, gEnd = [VB[0] + VB[2] - 4, gY], gx = X1 - 0.2;
       parts.push(cable([[jx1, yw, 2.95], [gx, yw, 2.95], [P(gx, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0, tint.grid));
@@ -5111,7 +5117,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       }
       // light lines on the wall, all meeting at the box in the middle
       const jx0 = 8.45, jx1 = 9.0, jxc = (jx0 + jx1) / 2, yw = -0.04;
-      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, SUN_LINE));
+      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, tint.sun));
       parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false, tint.house));
       const gY = P(0, -1.1, 0)[1], gEnd = [P(W + 1.3, 0, 0)[0], gY];
       parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0, tint.grid));
@@ -5208,7 +5214,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     }
     const status = this._config.status === false ? '' : items.map(([hd, txt, mix]) => `<div class="si"><div class="sh">${esc(hd)}</div>${txt ? `<div class="sp">${esc(txt)}</div>` : ''}${mix ? `<div class="sm">${esc(mix)}</div>` : ''}</div>`).join('');
     // light theme: the same scene by day (the dark tones lifted; lights, cables and glow stay as they are)
-    const scene = this.dark ? svg : lightScene(svg);
+    const scene = this.dark ? svg : lightScene(svg, Object.values(tint));
     return `${this._config.title ? this._head(this._config.title) : ''}<div class="flow"><div class="scene${this.dark ? '' : ' day'}">${scene}</div><div class="status">${status}</div></div>`;
   }
   afterRender(d, f) {

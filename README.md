@@ -23,7 +23,7 @@ Everything is set up from the UI. Nothing is tied to one brand or one country: a
 <table>
 <tr>
 <td width="33%"><img src="docs/images/flow-day.png" alt="Flow card on a sunny day"></td>
-<td width="33%"><img src="docs/images/flow-night.png" alt="Flow card at night, dark mode"></td>
+<td width="33%"><img src="docs/images/flow-night.png" alt="Flow card at night, dark mode: the house on the battery"></td>
 <td width="33%"><img src="docs/images/flow-rain.png" alt="Flow card in the rain, a terraced house"></td>
 </tr>
 <tr>
@@ -55,7 +55,7 @@ The live picture on the *Now* tab and on the flow card comes in thirteen kinds: 
 </tr>
 </table>
 
-The line to the house, the car or the battery turns yellow while the sun gives 80% or more of its power, and the line to the grid when you export solar power. Prefer them always green? Switch it off under **Settings → Display**, or on one card with *Lines always green*.
+The line to the house, the car or the battery turns yellow while the sun gives 80% or more of its power, and the line to the grid when you export solar power. A line turns blue while more than half of its power comes from the home battery, and the battery's own line while it discharges. Under **Settings → Display** you choose both colours, or switch either of them off. For one card there is *Lines always green*.
 
 ---
 

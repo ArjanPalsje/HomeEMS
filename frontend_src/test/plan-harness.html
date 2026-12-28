@@ -471,6 +471,7 @@ if (location.search.includes('set')) {
         if (S && (S.multiple || many)) inp = `<div class="chips">${S.options.map(o => `<span class="${(val || []).includes(opt(o)) ? 'on' : ''}">${name(o)}</span>`).join('')}</div>`;
         else if (S) inp = `<select data-p="${path}">${f.required ? '' : '<option></option>'}${S.options.map(o => `<option value="${opt(o)}" ${String(val) === String(opt(o)) ? 'selected' : ''}>${name(o)}</option>`).join('')}</select>`;
         else if (E && (many || E.multiple)) inp = `<div class="chips">${(val || []).map(x => `<span class="on">${(hass.states[x] || {}).attributes?.friendly_name || x}</span>`).join('')}<span>+ Add entity</span></div>`;
+        else if (sel.color_rgb) inp = `<input type="color" data-p="${path}" value="#${(val || [0, 0, 0]).map(x => x.toString(16).padStart(2, '0')).join('')}" style="width:100%;height:28px;padding:0;border:0;background:none">`;
         else inp = `<input data-p="${path}" ${sel.number ? 'type="number"' : ''} value="${val ?? ''}" placeholder="${E ? 'Select an entity' : ''}">`;
         return `<label data-f="${f.name}" class="fd${err ? ' bad' : ''}"><span class="bx"><b>${lab}${f.required ? '*' : ''}</b>${inp}${unit ? `<i>${unit}</i>` : ''}</span>${foot}</label>`;
       };
@@ -492,7 +493,7 @@ if (location.search.includes('set')) {
         el.addEventListener('value-changed', ev => { ev.stopPropagation(); this.dispatchEvent(new CustomEvent('value-changed', { detail: { value: k ? { ...this._d, [k]: ev.detail.value } : { ...this._d, ...ev.detail.value } } })); }); });
       this.querySelectorAll('[data-p]').forEach(i => i.addEventListener('change', () => {
         const d = JSON.parse(JSON.stringify(this._d)), path = i.dataset.p.split('.');
-        const v = i.type === 'checkbox' ? i.checked : i.type === 'number' ? Number(i.value) : i.value;
+        const v = i.type === 'checkbox' ? i.checked : i.type === 'color' ? [1, 3, 5].map(k => parseInt(i.value.slice(k, k + 2), 16)) : i.type === 'number' ? Number(i.value) : i.value;
         if (path.length === 2) (d[path[0]] = d[path[0]] || {})[path[1]] = v; else d[path[0]] = v;
         this.dispatchEvent(new CustomEvent('value-changed', { detail: { value: d } }));
       }));
@@ -517,7 +518,7 @@ s.onload = () => {
   { const hs = q.match(/house=(\w+)/); if (hs) plan.house_style = hs[1]; }
   // ?live=solar,house,car,battery: what flows now (W); the grid is the rest; &green: the yellow lines switched off
   { const lv = q.match(/live=([-\d,]+)/); if (lv) { const [s, h, e, b] = lv[1].split(',').map(Number); plan.live = { ...plan.live, solar_w: s, house_w: h, devices_w: 0, ev_w: e, battery_w: b, grid_w: h + e + b - s };
-    plan.battery.power_w = b; plan.chargers.forEach((c, i) => { c.power_w = i ? 0 : e; if (!i) c.connected = true; }); } if (/[?&]green/.test(q)) plan.solar_paths = false; }
+    plan.battery.power_w = b; plan.chargers.forEach((c, i) => { c.power_w = i ? 0 : e; if (!i) c.connected = true; }); } if (/[?&]green/.test(q)) plan.solar_paths = plan.battery_paths = false; const cl = q.match(/[?&]colors=(\w+),(\w+)/); if (cl) plan.line_colors = { sun: '#' + cl[1], bat: '#' + cl[2] }; }
   if (/[?&]semi/.test(q)) plan.house_style = 'semi_detached';
   if (/[?&]terraced/.test(q)) plan.house_style = 'terraced';
   if (q.includes('front')) plan.house_style = 'semi_detached_front';
@@ -597,6 +598,7 @@ document.head.appendChild(s);
 window.addCard = add;
 const push = () => { const h = Object.assign({}, hass); cards.forEach(c => c.hass = h); };
 document.getElementById('dark').onclick = () => { document.body.classList.toggle('dark'); hass.themes = { darkMode: document.body.classList.contains('dark') }; push(); };
+if (/[?&]cards.*[?&]dark/.test(location.search)) setTimeout(() => document.getElementById('dark').onclick(), 600);
 document.getElementById('lang').onclick = () => { const l = hass.language === 'en' ? 'nl' : 'en'; hass.language = l; hass.locale = { language: l }; push(); };
 </script>
 </body></html>

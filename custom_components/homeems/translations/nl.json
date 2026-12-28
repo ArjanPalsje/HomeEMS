@@ -499,7 +499,10 @@
         "title": "Weergave",
         "data": {
           "house_style": "Huis",
-          "solar_paths": "Lijnen op zonnestroom in geel",
+          "solar_paths": "Lijnen op zonnestroom in eigen kleur",
+          "solar_color": "Kleur van zonnestroom",
+          "battery_paths": "Lijnen op accustroom in eigen kleur",
+          "battery_color": "Kleur van accustroom",
           "weather_entity": "Weer",
           "cover_down": "Rolluik: groot raam beneden",
           "cover_up1": "Rolluik: linker raam boven",
@@ -513,7 +516,9 @@
         },
         "data_description": {
           "house_style": "Het huis dat op het overzicht wordt getekend.",
-          "solar_paths": "In de tekening wordt de lijn naar het huis, de auto of de accu geel zolang de zon 80% of meer van het vermogen levert, en de lijn naar het net als je zonnestroom teruglevert. Uit: deze lijnen zijn altijd groen.",
+          "solar_paths": "In de tekening wordt de lijn naar het huis, de auto of de accu in de kleur van de zon getekend (standaard geel) zolang de zon 80% of meer van het vermogen levert, en de lijn naar het net als je zonnestroom teruglevert. Uit: zonnestroom kleurt deze lijnen niet.",
+          "solar_color": "Ook van de lijn vanaf de panelen zelf.",
+          "battery_paths": "In de tekening krijgt de lijn naar het huis, de auto of het net de kleur van de accu (standaard blauw) zolang meer dan de helft van het vermogen uit de accu komt, en de lijn van de accu zelf zolang die ontlaadt. Uit: accustroom kleurt deze lijnen niet.",
           "weather_entity": "Wordt getoond in de lucht boven het huis op het overzicht: regen, mist, wolken, zon, maan, sneeuw.",
           "cover_down": "Een cover-entiteit: het rolluik in de tekening beweegt mee. Tik erop in de tekening om het te bedienen.",
           "cover_up1": "Niet bij een vrijstaand huis (geen ramen boven in de tekening).",

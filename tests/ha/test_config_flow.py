@@ -157,6 +157,8 @@ async def test_options_display_weather(recorder_mock, hass: HomeAssistant) -> No
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["weather_entity"] == "weather.home"
     assert entry.options["house_style"] == "detached"  # the default
+    assert entry.options["battery_paths"] is True
+    assert entry.options["battery_color"] == [74, 168, 255]
     # clearing the field removes the setting
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "display"})

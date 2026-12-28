@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.8.5"
+VERSION = "1.8.6"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -203,7 +203,10 @@ CONF_TECH_LOG = "tech_log"  # everything technical in a file per day
 CONF_TECH_LOG_DAYS = "tech_log_days"  # how many days of it are kept
 CONF_LOOKBACK = "lookback"
 CONF_HOUSE_STYLE = "house_style"
-CONF_SOLAR_PATHS = "solar_paths"  # in the picture: lines that carry the sun's power are yellow
+CONF_SOLAR_PATHS = "solar_paths"  # in the picture: lines that carry the sun's power have the colour of the sun
+CONF_BATTERY_PATHS = "battery_paths"  # and lines that carry the battery's power that of the battery
+CONF_SOLAR_COLOR = "solar_color"  # [red, green, blue]
+CONF_BATTERY_COLOR = "battery_color"
 # roller shutters on the windows of the house picture: (window key, option); the picture follows their position
 COVER_WINDOWS = ("down", "up1", "up2", "up3")
 CONF_COVERS = tuple(f"cover_{w}" for w in COVER_WINDOWS)
@@ -679,6 +682,9 @@ DEFAULTS: dict[str, object] = {
     CONF_PHASE_ESTIMATE: PHASE_WORST,
     CONF_HOUSE_STYLE: HOUSE_DETACHED,
     CONF_SOLAR_PATHS: True,
+    CONF_SOLAR_COLOR: [245, 197, 66],
+    CONF_BATTERY_PATHS: True,
+    CONF_BATTERY_COLOR: [74, 168, 255],
     CONF_CONTROL_INTERVAL_S: 1.0,
     CONF_PLAN_INTERVAL_S: 300.0,
     CONF_PI_KP: 0.7,

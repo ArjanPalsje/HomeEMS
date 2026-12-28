@@ -28,7 +28,7 @@ from .const import (
     CONF_ANOMALY_NOTICE, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_EV_HARD_LIMIT, CONF_KIND, CONF_LEARN_THERMAL, CONF_LOOKBACK,
     CONF_NOTIFY_BUTTONS, CONF_PEAK_GUARD, CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_WEEK_REPORT,
 )
-from .const import CONF_EV_SUN_CURVE, CONF_SOLAR_PATHS, CONF_BATTERY_PATHS, CONF_SOLAR_COLOR, CONF_BATTERY_COLOR, TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import KIND_COOLING, CONF_EV_SUN_CURVE, CONF_SOLAR_PATHS, CONF_BATTERY_PATHS, CONF_SOLAR_COLOR, CONF_BATTERY_COLOR, TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
 
@@ -50,6 +50,22 @@ def _budget(b: dict | None) -> dict | None:
     out = {k: (_r(v, 2) if isinstance(v, float) else v) for k, v in b.items() if k != "recharge"}
     out["recharge"] = _ms(b["recharge"])
     return out
+
+
+def _legionella(fl) -> dict | None:
+    g = fl.legionella
+    if g is None:
+        return None
+    return {"temp": g.temp, "last": _ms(g.last_t), "due": _ms(g.deadline(time.time())), "active": g.active,
+            "planned": _ms(g.planned), "failed": g.failed_t is not None, "held_min": round(g.held_s / 60) if g.active else None,
+            "hold_min": round(g.hold_s / 60)}
+
+
+def _hybrid(hp) -> dict:
+    return {"id": hp.subentry_id, "name": hp.name, "enabled": hp.enabled, "source": hp.source(), "wanted": hp.wanted,
+            "reason": hp.reason, "gas_price": _r(hp.gas_price(), 3),
+            "hours": [{"s": _ms(h.start), "e": _ms(h.end), "src": h.source, "el": _r(h.cost_electric, 4), "gas": _r(h.cost_gas, 4),
+                       "cop": _r(h.cop, 2), "c": _r(h.outdoor_c, 1)} for h in hp.hours]}
 
 
 def _f_conf(conf: dict) -> bool:
@@ -228,6 +244,8 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "run_today_h": _r(fl.run_today_s / 3600, 2), "daily_hours": fl.daily_hours,
             "planned_h": _r(fl.planned_s / 3600, 2), "shortfall_h": _r(fl.shortfall_s / 3600, 2),
             "period_end": _ms(fl.period_end), "temps": [[_ms(s), t] for s, t in fl.temps] or None,
+            "offset": fl.sun_offset or None, "found": _r((fl.held or {}).get("temp"), 1), "cooling": fl.kind == KIND_COOLING,
+            "legionella": _legionella(fl),
             "bridge": fl.bridge.state if _f_conf(fl.conf) else None, "bridge_w": _r(fl.bridge.help_w),
         })
 
@@ -282,6 +300,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
         "max_import_w": _r(rt.grid.max_import_w), "savings_total": _r(rt.savings_total, 2), "savings_battery": _r(rt.savings_battery, 2), "savings_solar": _r(rt.savings_solar, 2),
         "net_metering": rt.net_metering_info(), "solar_limit": rt.solar_limit_info(),
         "battery": battery, "chargers": chargers, "appliances": appliances, "loads": loads, "monitors": monitors,
+        "hybrids": [_hybrid(hp) for hp in rt.hybrids.values()],
         "slots": slots, "ahead": ahead, "history": history, "tuning": rt.tuning_info(),
         "price_forecast": {**fc, "from": _ms(fc["from"])} if fc else None,
         "live": {**{k: _r(v) for k, v in rt.live_power().items()}, "has_solar": bool(rt.conf.get(CONF_SOLAR_POWER))},

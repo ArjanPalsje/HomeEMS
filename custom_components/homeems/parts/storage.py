@@ -66,6 +66,8 @@ class StoragePart:
             part(f"appliances.{sid}", lambda sid=sid, app=app: self._restore_appliance(app, of("appliances", sid)))
         for sid, load in self.loads.items():
             part(f"loads.{sid}", lambda sid=sid, load=load: self._restore_load(load, of("loads", sid)))
+        for sid, hp in self.hybrids.items():
+            part(f"hybrids.{sid}", lambda sid=sid, hp=hp: hp.load(of("hybrids", sid)))
         part("profile", self.profiles.restore, data.get("profile"))
         if self._restore_failed and data:
             await self._keep_unreadable(data)
@@ -306,6 +308,8 @@ class StoragePart:
         load.restored = bool(fl.get("restored", True))
         load.held = fl.get("held") if isinstance(fl.get("held"), dict) else None
         load.before_target = fl.get("before_target")
+        if load.legionella is not None:
+            load.legionella.load(fl.get("legionella") if isinstance(fl.get("legionella"), dict) else None)
 
     @staticmethod
     def _charger_form(ch: ChargerRuntime) -> dict:
@@ -388,10 +392,12 @@ class StoragePart:
                       "finish_by": app.finish_by.isoformat() if app.finish_by else None}
                 for sid, app in self.appliances.items()
             },
+            "hybrids": {sid: hp.to_dict() for sid, hp in self.hybrids.items()},
             "loads": {
                 sid: {"form": fl.form, "comfort": fl.comfort, "daily_hours": fl.daily_hours, "enabled": fl.enabled,
                       "period_end": fl.period_end, "run_today_s": round(fl.run_today_s), "restored": fl.restored,
-                      "before_target": fl.before_target, "held": fl.held}
+                      "before_target": fl.before_target, "held": fl.held,
+                      "legionella": fl.legionella.to_dict() if fl.legionella is not None else None}
                 for sid, fl in self.loads.items()
             },
         }

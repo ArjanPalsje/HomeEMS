@@ -20,7 +20,9 @@ from homeassistant.util import dt as dt_util
 from .const import LOAD_MODELS, CONF_CHARGER_ENERGY, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY
 from .core.appliance import JOB_STATES
 from .core.flexload import LEVELS
+from .core.hybrid_heat import ELECTRIC, GAS
 from .entity import HomeEMSEntity
+from .hybrid import HybridHeat
 from .runtime import HomeEMSRuntime
 
 PRICE_UNIT_SUFFIX = "/kWh"
@@ -220,9 +222,29 @@ LOAD_SENSORS: tuple[EMSSensorDescription, ...] = (
 )
 
 
+LEGIONELLA_SENSOR = EMSSensorDescription(
+    key="legionella_last", value_fn=lambda rt, fl: _ts(fl.legionella.last_t), device_class=SensorDeviceClass.TIMESTAMP,
+    attrs_fn=lambda rt, fl: {
+        "running": fl.legionella.active, "ready_before": _ts(fl.legionella.deadline(time.time())).isoformat(timespec="minutes"),
+        "planned_start": _ts(fl.legionella.planned).isoformat() if fl.legionella.planned else None,
+        "last_run_failed": fl.legionella.failed_t is not None})
+
+
+def _hybrid_attrs(rt: HomeEMSRuntime, hp: HybridHeat) -> dict:
+    h = hp.hours[0] if hp.hours else None
+    return {"advice": hp.wanted, "reason": hp.reason, "controlled": hp.enabled and rt.active, "gas_price": hp.gas_price(),
+            "heat_from_electricity": _round(h.cost_electric, 4) if h else None, "heat_from_gas": _round(h.cost_gas, 4) if h else None,
+            "cop": _round(h.cop, 2) if h else None, "outdoor_c": _round(h.outdoor_c, 1) if h else None,
+            "hours": [{"start": _ts(a).isoformat(), "end": _ts(b).isoformat(), "source": s} for a, b, s in hp.runs()]}  # type: ignore[union-attr]
+
+
+HYBRID_SENSOR = EMSSensorDescription(key="hybrid_source", value_fn=lambda rt, hp: hp.source(), attrs_fn=_hybrid_attrs,
+                                     device_class=SensorDeviceClass.ENUM, options=[ELECTRIC, GAS])
+
+
 class EMSSensor(HomeEMSEntity, SensorEntity):
     entity_description: EMSSensorDescription
-    _unrecorded_attributes = frozenset({"slots", "charge_windows"})
+    _unrecorded_attributes = frozenset({"slots", "charge_windows", "hours"})
 
     def __init__(self, runtime: HomeEMSRuntime, desc: EMSSensorDescription, obj: Any = None,
                  subentry_id: str | None = None, device_name: str | None = None, model: str | None = None) -> None:
@@ -285,6 +307,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                            config_subentry_id=a.subentry_id)
     for fl in rt.loads.values():
         descs = [d for d in LOAD_SENSORS if fl.thermal or d.key != "load_target_temperature"]
+        descs += [LEGIONELLA_SENSOR] if fl.legionella is not None else []
         async_add_entities([EMSSensor(rt, d, fl, fl.subentry_id, fl.name, LOAD_MODELS.get(fl.kind)) for d in descs],
                            config_subentry_id=fl.subentry_id)
-
+    for hp in rt.hybrids.values():
+        async_add_entities([EMSSensor(rt, HYBRID_SENSOR, hp, hp.subentry_id, hp.name, LOAD_MODELS[hp.kind])],
+                           config_subentry_id=hp.subentry_id)

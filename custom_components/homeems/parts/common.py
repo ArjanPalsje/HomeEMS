@@ -18,7 +18,8 @@ from ..adapters.charger import ChargerAdapter
 from ..adapters.flexload import FlexLoadAdapter
 from ..const import (
     CONF_EV_SUN_BACK_S, CONF_EV_SUN_CURVE, CONF_EV_SUN_MODE,
-    CONF_EV_HARD_LIMIT, CONF_EV_HARD_LIMIT_TRIP, KIND_COOLING, CONF_SUN_ONLY, CONF_SURPLUS_TEMP, CONF_EV_CALENDAR,
+    CONF_EV_HARD_LIMIT, CONF_EV_HARD_LIMIT_TRIP, KIND_COOLING, CONF_SUN_ONLY, CONF_SURPLUS_TEMP, CONF_SURPLUS_OFFSET,
+    CONF_LEGIONELLA, CONF_LEGIONELLA_TEMP, CONF_LEGIONELLA_HOLD_MIN, CONF_LEGIONELLA_DAYS, KIND_HOT_WATER, CONF_EV_CALENDAR,
     CONF_EV_CALENDAR_URL, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, TARGET_KM, TARGET_PERCENT, GOAL_CALENDAR,
     DEPARTURE_DATE, DEPARTURE_NEXT, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_DURATION_MIN,
     CONF_ENERGY_KWH, CONF_EV_EFFICIENCY, CONF_LEARN, CONF_PROFILE_SHAPE, DEFAULTS, CONF_LEARN_SEPARATE,
@@ -33,7 +34,11 @@ from ..core.bridge import BatteryBridge
 from ..core.grid_guard import GridGuard
 from ..core.guard_refill import ChargePause, GuardRefill
 from ..core.sensor_check import BatterySignCheck, ChargerCheck, SetpointCheck
-from ..core.flexload import LEVEL_NORMAL, LEVEL_OFF, THERMAL_KINDS, SwitchState, ThermalSettings
+from ..core.flexload import (
+    LEVEL_LEGIONELLA, LEVEL_NORMAL, LEVEL_OFF, LEVEL_SURPLUS, THERMAL_KINDS, SwitchState, ThermalSettings,
+    target_temperature,
+)
+from ..core.legionella import LegionellaGuard
 from ..core.ev import (
     EV_MODE_SMART, CurrentController, ReactionLearner, ReactionLearners, SessionEnergy, SocEstimator, CarRange,
     CarStop, SunBridge, SunSurplus, SUN_MODES, SUN_PURE, SUN_STANDARD, reaction_key,
@@ -627,6 +632,8 @@ class FlexRuntime:
     open_dt: float = 0.0  # seconds since its last control step (one that was still busy skips some)
     held: dict | None = None  # only on surplus: taken now, with how it was found (see sun_only.py)
     sun_skip: bool = False  # changed by hand while taken: left alone until this surplus is over
+    legionella: LegionellaGuard | None = None  # hot water: the weekly hot run, when that is on
+    legionella_f: bool = False  # the thermostat is in °F
 
     @property
     def sun_only(self) -> bool:
@@ -644,6 +651,35 @@ class FlexRuntime:
     def daily(self) -> bool:
         return self.daily_hours > 0 and not self.sun_only and not (self.thermal and not self.adapter.is_switch)
 
+    @property
+    def sun_offset(self) -> float:
+        """Degrees further on solar surplus than the device was set to (a device on a switch has no set value)."""
+        return 0.0 if not self.thermal or self.adapter.is_switch else max(0.0, float(self.conf.get(CONF_SURPLUS_OFFSET) or 0))
+
+    @property
+    def hot_run(self) -> bool:
+        return self.legionella is not None and self.legionella.active
+
+    def sun_goal(self) -> tuple[float | None, str | None]:
+        """Only on surplus: the setpoint it gets, or why there is none. With degrees to add: from the value the device
+        was found with. That value outside the limits set: nothing is known to be safe, so it is left alone."""
+        settings, a = self.settings(), self.adapter
+        if settings is None:
+            return None, "no_comfort_temperature"
+        if self.hot_run:
+            goal = target_temperature(LEVEL_LEGIONELLA, settings)
+        elif not self.sun_offset:
+            goal = target_temperature(LEVEL_SURPLUS, settings)
+        else:
+            found = self.held.get("temp") if self.held is not None else a.device_setpoint()
+            if found is None:
+                return None, "no_setpoint"
+            if settings.min_temp is not None and found < settings.min_temp - 0.05 \
+                    or settings.max_temp is not None and found > settings.max_temp + 0.05:
+                return None, "outside_limits"
+            goal = found + (-self.sun_offset if self.kind == KIND_COOLING else self.sun_offset)
+        return (goal if a.is_switch else a.setpoint_for(goal, settings.min_temp, settings.max_temp)), None
+
     def comfort_now(self) -> float | None:
         """The comfort temperature as set, without what a profile takes off."""
         return self.adapter.comfort_from_entity() or self.comfort
@@ -659,12 +695,18 @@ class FlexRuntime:
                 comfort = max(comfort, float(c[CONF_MIN_TEMP]))
             if c.get(CONF_MAX_TEMP) is not None:
                 comfort = min(comfort, float(c[CONF_MAX_TEMP]))
+        extra = self.sun_offset if not self.sun_only else 0.0  # taken only on the sun: from the value found (sun_goal)
+        surplus = comfort + (-extra if self.kind == KIND_COOLING else extra) if extra else None
+        if surplus is None and c.get(CONF_SURPLUS_TEMP) is not None:
+            surplus = float(c[CONF_SURPLUS_TEMP])
+        # a little more than asked: the water really gets there, also with a thermostat that stops just short of it
+        hot = None if self.legionella is None else self.legionella.temp + (4.0 if self.legionella_f else 2.0)
         return ThermalSettings(
             self.kind, comfort, boost_offset=_f(c, CONF_BOOST_OFFSET), eco_offset=_f(c, CONF_ECO_OFFSET),
             min_temp=float(c[CONF_MIN_TEMP]) if c.get(CONF_MIN_TEMP) is not None else None,
             max_temp=float(c[CONF_MAX_TEMP]) if c.get(CONF_MAX_TEMP) is not None else None,
             hysteresis=_f(c, CONF_HYSTERESIS),
-            surplus_temp=float(c[CONF_SURPLUS_TEMP]) if c.get(CONF_SURPLUS_TEMP) is not None else None,
+            surplus_temp=surplus, legionella_temp=hot,
         )
 
     def planned_level(self, now: float) -> str:
@@ -672,6 +714,13 @@ class FlexRuntime:
             if s0 <= now < s1:
                 return lv
         return LEVEL_OFF if self.daily or self.kind not in THERMAL_KINDS else LEVEL_NORMAL
+
+
+def legionella_guard(kind: str | None, conf: dict) -> LegionellaGuard | None:
+    if kind != KIND_HOT_WATER or not conf.get(CONF_LEGIONELLA):
+        return None
+    return LegionellaGuard(_f(conf, CONF_LEGIONELLA_TEMP) or 60.0, max(1.0, _f(conf, CONF_LEGIONELLA_HOLD_MIN)) * 60,
+                           max(1.0, _f(conf, CONF_LEGIONELLA_DAYS)) * 86400)
 
 
 # ======================================================================= runtime

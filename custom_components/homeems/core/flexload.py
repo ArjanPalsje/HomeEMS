@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 import math
 
+from .legionella import LegionellaSpec, cheapest_run
 from .thermal_model import ThermalInput, plan as plan_thermal
 from .timeline import Slot, average_over
 
@@ -45,8 +46,9 @@ LEVEL_ON = "on"
 LEVEL_OFF = "off"
 LEVEL_SURPLUS = "surplus"
 LEVEL_FREE = "free"  # left alone: only taken on solar surplus, and there is none now
-LEVELS = [LEVEL_BOOST, LEVEL_NORMAL, LEVEL_ECO, LEVEL_ON, LEVEL_OFF, LEVEL_SURPLUS, LEVEL_FREE]
-RUN_LEVELS = (LEVEL_BOOST, LEVEL_ON, LEVEL_SURPLUS)
+LEVEL_LEGIONELLA = "legionella"  # hot water: the hot run against legionella
+LEVELS = [LEVEL_BOOST, LEVEL_NORMAL, LEVEL_ECO, LEVEL_ON, LEVEL_OFF, LEVEL_SURPLUS, LEVEL_FREE, LEVEL_LEGIONELLA]
+RUN_LEVELS = (LEVEL_BOOST, LEVEL_ON, LEVEL_SURPLUS, LEVEL_LEGIONELLA)
 
 
 @dataclass(slots=True)
@@ -65,6 +67,7 @@ class FlexSpec:
     sun_only: bool = False  # only on solar surplus; the rest of the time the device is left alone
     run_negative: bool = False  # boost / run extra whenever running it would earn money (a price below zero)
     model: ThermalInput | None = None  # how fast it warms up and cools down, when that is learned (thermal)
+    legionella: LegionellaSpec | None = None  # a hot run is due (or going on)
 
 
 @dataclass
@@ -80,7 +83,7 @@ def _surplus(s: Slot) -> float:
     return s.solar_w - s.load_w - s.fixed_load_w
 
 
-def _effective_price(s: Slot, power_w: float) -> float:
+def effective_price(s: Slot, power_w: float) -> float:
     """Price per kWh for running ``power_w`` in this slot (solar surplus valued at export price)."""
     if power_w <= 0:
         return s.import_price
@@ -93,7 +96,7 @@ def thermal_levels(slots: Sequence[Slot], spec: FlexSpec, now: float) -> list[st
     if not slots:
         return []
     window = [s for s in slots if s.end > now and s.start < now + spec.window_s] or list(slots)
-    prices = sorted(_effective_price(s, spec.power_w) for s in window)
+    prices = sorted(effective_price(s, spec.power_w) for s in window)
     n = len(prices)
 
     spread = prices[-1] - prices[0]
@@ -106,7 +109,7 @@ def thermal_levels(slots: Sequence[Slot], spec: FlexSpec, now: float) -> list[st
 
     out = []
     for s in slots:
-        p = _effective_price(s, spec.power_w)
+        p = effective_price(s, spec.power_w)
         if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or spec.run_negative and p < 0:
             out.append(LEVEL_BOOST)
         elif spread < 1e-6:
@@ -142,7 +145,7 @@ def _pick_blocks(slots: Sequence[Slot], idx: list[int], need_s: float, block_n: 
             if any(slots[i].load_w + slots[i].fixed_load_w + power_w - slots[i].solar_w > max_import_w for i in new):
                 continue
             secs = sum(slots[i].end - slots[i].start for i in new)
-            cost = sum(_effective_price(slots[i], power_w) * (slots[i].end - slots[i].start) for i in new) / secs
+            cost = sum(effective_price(slots[i], power_w) * (slots[i].end - slots[i].start) for i in new) / secs
             if cost < best_cost - 1e-12:
                 best, best_cost = new, cost
         if best is None:
@@ -163,7 +166,7 @@ def _plan_model(slots: Sequence[Slot], spec: FlexSpec) -> FlexPlan:
     assert x is not None  # the caller chose this plan because there is a model
     x = replace(x, outdoor=[v if (v := average_over(x.outdoor_blocks, s.start, s.end)) is not None else x.outdoor_now
                             for s in slots])
-    prices = [_effective_price(s, spec.power_w) for s in slots]
+    prices = [effective_price(s, spec.power_w) for s in slots]
     shares, temps = plan_thermal([s.hours for s in slots], prices, spec.power_w, x)
     sign = -1.0 if x.rate < 0 else 1.0
     # the house's use holds what this device usually takes: only what a slot takes above that is extra
@@ -180,7 +183,20 @@ def _plan_model(slots: Sequence[Slot], spec: FlexSpec) -> FlexPlan:
 
 
 def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: float = math.inf) -> FlexPlan:
-    """Levels and expected extra power per slot for one flexible load."""
+    """Levels and expected extra power per slot for one flexible load, with the hot run against legionella."""
+    plan = _plan_levels(slots, spec, now, max_import_w)
+    leg = spec.legionella
+    if leg is None or not slots:
+        return plan
+    fits = [s.load_w + s.fixed_load_w + leg.power_w - s.solar_w <= max_import_w for s in slots]
+    run = cheapest_run([(s.start, s.end) for s in slots], [effective_price(s, leg.power_w) for s in slots], fits,
+                       leg.run_s, now if leg.running else leg.deadline)
+    for i in run:
+        plan.levels[i], plan.power_w[i] = LEVEL_LEGIONELLA, leg.power_w
+    return plan
+
+
+def _plan_levels(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: float) -> FlexPlan:
     plan = FlexPlan()
     if not slots:
         return plan
@@ -223,7 +239,7 @@ def plan_flex(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w: f
             plan.levels.append(LEVEL_ON)
             plan.power_w.append(spec.power_w)
         elif spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or \
-                spec.run_negative and _effective_price(s, spec.power_w) < 0:
+                spec.run_negative and effective_price(s, spec.power_w) < 0:
             plan.levels.append(LEVEL_SURPLUS)
             plan.power_w.append(spec.power_w)
         else:
@@ -251,6 +267,7 @@ class ThermalSettings:
     # (a thermostat or cut-out of its own), so the plan's level may switch it. True: never without a reading
     needs_temperature: bool | None = None
     surplus_temp: float | None = None  # the setpoint on solar surplus (None: the comfort setpoint plus the boost)
+    legionella_temp: float | None = None  # the setpoint of a hot run against legionella
 
 
 def target_temperature(level: str, st: ThermalSettings) -> float:
@@ -264,6 +281,8 @@ def target_temperature(level: str, st: ThermalSettings) -> float:
     elif level == LEVEL_ECO:
         t -= sign * st.eco_offset
     step = 1.0 if st.kind == KIND_HOT_WATER else 0.5
+    if level == LEVEL_LEGIONELLA and st.legionella_temp is not None:
+        t = math.ceil(st.legionella_temp - 1e-9)  # never rounded to just below it
     t = round(t / step) * step
     # within the minimum and maximum also after the rounding (a 51.5 °C maximum for hot water is 51, never 52)
     if st.max_temp is not None and t > st.max_temp:

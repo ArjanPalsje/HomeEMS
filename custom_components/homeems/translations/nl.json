@@ -512,6 +512,7 @@
           "display_solar": "Zon in het overzicht",
           "display_battery": "Accu in het overzicht",
           "house_meters": "Meters voor het huisverbruik",
+          "voice": "Spraakassistent",
           "debug_tab": "Debugtab tonen"
         },
         "data_description": {
@@ -528,6 +529,7 @@
           "display_solar": "Welke meter van de zonnepanelen het overzicht toont; zoals bij het net.",
           "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net.",
           "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden. Standaard: zoveel mogelijk snelle meters, want het huis is een verschil van drie meters en trage meters naast een snelle laten het bij wisselende zon of accu verspringen, soms naar 0 W. Automatisch: HomeEMS rekent het huis met alle drie de keuzes tegelijk en kiest de keuze die het minst vaak onmogelijk onder 0 W zakt en het rustigst is.",
+          "voice": "Vraag de spraakassistent van Home Assistant (Assist) dingen als \"wanneer is de auto vol?\", \"hoe vol is de accu?\" en \"wanneer is stroom het goedkoopst?\", en zeg \"laad de auto tot 80 procent\" of \"stop met laden\". In het Nederlands en Engels. Uit: Assist kent deze zinnen niet.",
           "debug_tab": "Voegt een tab Debug toe aan het HomeEMS-paneel: alle sensoren met hun waarde en wat er niet klopt, de energiestroom, de eigenschappen en toestand van de regeling, en een logboek."
         }
       },
@@ -1137,6 +1139,7 @@
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
                 "surplus_only": "Alleen bij zonne-overschot",
+                "surplus_offset": "Graden warmer bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "surplus_temperature": "Setpoint bij zonne-overschot",
@@ -1147,6 +1150,7 @@
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
+                "surplus_offset": "Zoveel graden warmer dan de ingestelde temperatuur van dat moment. Valt het overschot weg, dan komt precies de waarde terug die er stond. Werkt met een thermostaat en met een getal (of input_number) voor de ingestelde temperatuur. Nooit voorbij de onder- en bovengrens. Een thermostaat die uit staat blijft uit. 0: het setpoint hieronder gebruiken. Zonder \"alleen bij zonne-overschot\" komen de graden bij de comforttemperatuur.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur.",
@@ -1220,6 +1224,7 @@
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
                 "surplus_only": "Alleen bij zonne-overschot",
+                "surplus_offset": "Graden kouder bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "surplus_temperature": "Setpoint bij zonne-overschot",
@@ -1230,6 +1235,7 @@
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
+                "surplus_offset": "Zoveel graden kouder dan de ingestelde temperatuur van dat moment. Valt het overschot weg, dan komt precies de waarde terug die er stond. Werkt met een thermostaat en met een getal (of input_number) voor de ingestelde temperatuur, zoals die van een vriezer. Nooit voorbij de onder- en bovengrens. Een thermostaat die uit staat blijft uit. 0: het setpoint hieronder gebruiken. Zonder \"alleen bij zonne-overschot\" gaan de graden van de comforttemperatuur af.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur.",
@@ -1303,6 +1309,7 @@
                 "eco_offset": "Zuinig met",
                 "use_solar_surplus": "Zonne-overschot gebruiken",
                 "surplus_only": "Alleen bij zonne-overschot",
+                "surplus_offset": "Graden warmer bij zonne-overschot",
                 "surplus_threshold_w": "Benodigd overschot",
                 "battery_bridge_w": "Accu mag bijspringen tot",
                 "daily_hours": "Draaitijd per dag",
@@ -1315,11 +1322,26 @@
                 "expensive_share_pct": "Deel van de komende 24 uur waarin het apparaat minder mag gebruiken.",
                 "use_solar_surplus": "Draaien of verder gaan zolang er meer zonnestroom wordt teruggeleverd dan dit apparaat gebruikt.",
                 "surplus_only": "HomeEMS schakelt het apparaat alleen in, of geeft het het setpoint bij overschot, zolang er zonne-overschot is. Valt het overschot weg, dan zet HomeEMS het apparaat precies terug zoals het was. De rest van de tijd blijft het met rust: geen goedkope uren, geen dure uren, geen draaiuren per dag. Een wijziging die je zelf doet blijft staan. Kies ook een vermogenssensor, zodat HomeEMS ziet wat het apparaat zelf gebruikt.",
+                "surplus_offset": "Zoveel graden warmer dan de ingestelde temperatuur van dat moment. Valt het overschot weg, dan komt precies de waarde terug die er stond. Werkt met een thermostaat en met een getal (of input_number) voor de ingestelde temperatuur. Nooit voorbij de onder- en bovengrens. Een thermostaat die uit staat blijft uit. 0: het setpoint hieronder gebruiken. Zonder \"alleen bij zonne-overschot\" komen de graden bij de comforttemperatuur.",
                 "surplus_threshold_w": "Leeg laten om het vermogen tijdens draaien te gebruiken.",
                 "battery_bridge_w": "Optioneel, met zonne-overschot aan. Als de zon net te weinig levert voor dit apparaat en de accu vol is, draait het toch en levert de accu tot zoveel bij. Na een paar procent pauzeert het zodat de zon de accu weer vult; dit gebeurt alleen zolang de zon die nog verwacht wordt de accu weer vol kan krijgen, zodat de accu de dag vol eindigt. Leeg of 0: uit.",
                 "daily_hours": "Wordt gepland in de goedkoopste uren voor 'klaar om'. 0 = alleen op prijs en zon.",
                 "surplus_temperature": "De temperatuur zolang er zonne-overschot is (bijvoorbeeld 23 °C voor een kacheltje, 60 °C voor een boiler). Leeg: de comforttemperatuur plus de verhoging. Zonder overschot geldt de comforttemperatuur.",
                 "learn_thermal": "Leert hoe snel het opwarmt en afkoelt, en verwarmt dan vooraf in goedkope uren zolang de warmte blijft hangen. Blijft binnen je comforttemperatuur met de boost en eco hieronder. Duurt meestal enkele dagen; tot dan werkt het zoals nu."
+              }
+            },
+            "legionella_run": {
+              "name": "Tegen legionella",
+              "data": {
+                "legionella": "Regelmatig heet stoken",
+                "legionella_temperature": "Verhitten tot minstens",
+                "legionella_hold_min": "Heet houden gedurende",
+                "legionella_days": "Minstens elke"
+              },
+              "data_description": {
+                "legionella": "Eens in zoveel dagen maakt HomeEMS het water een keer zo heet, in de twee dagen voordat het moet: op het goedkoopste moment of op de zon. Een boiler die op zonne-overschot al zo heet werd, slaat de beurt over. Heeft een meting van de watertemperatuur nodig. Dit helpt, maar is geen garantie: volg het advies van de fabrikant van je boiler en van je installateur.",
+                "legionella_temperature": "HomeEMS zet de thermostaat 2 °C (4 °F) hoger, zodat het water er echt komt, maar nooit boven de bovengrens.",
+                "legionella_hold_min": "De beurt is klaar als het water bij elkaar zo lang zo heet is geweest."
               }
             },
             "advanced": {
@@ -1343,6 +1365,64 @@
             }
           },
           "description": "Water verder opwarmen als stroom goedkoop is of de zon schijnt, iets minder als het duur is. Met een schakelaar kun je ook een draaitijd per dag plannen."
+        },
+        "hybrid": {
+          "title": "Hybride warmtepomp: gas of stroom",
+          "description": "HomeEMS vergelijkt elk uur wat de warmte kost uit gas en uit stroom, met de prijzen, je zonne-overschot en de buitentemperatuur, en zet de warmtepomp op de goedkoopste. De buitentemperatuur komt van de sensor of het weer dat je bij Voorspelling kiest.",
+          "data": {
+            "name": "Naam",
+            "control_entity": "Bron van de warmtepomp",
+            "hybrid_electric_option": "Optie voor stroom",
+            "hybrid_gas_option": "Optie voor gas",
+            "hybrid_invert": "Aan betekent gas",
+            "rated_power_w": "Vermogen tijdens draaien"
+          },
+          "data_description": {
+            "control_entity": "Een keuzelijst waarin de bron gekozen wordt, of een schakelaar of boolean. HomeEMS zet hem terug zoals hij stond als het loslaat.",
+            "hybrid_electric_option": "De optie zoals die in de lijst heet, voor alleen de warmtepomp.",
+            "hybrid_gas_option": "De optie zoals die in de lijst heet, voor de gasketel.",
+            "hybrid_invert": "Normaal is aan stroom en uit gas.",
+            "rated_power_w": "De stroom die de warmtepomp vraagt, om te zien hoeveel de zon ervan dekt."
+          },
+          "sections": {
+            "gas": {
+              "name": "Gas",
+              "data": {
+                "gas_price_entity": "Gasprijs uit een entiteit",
+                "gas_price": "Vaste gasprijs",
+                "gas_kwh_m3": "Warmte in het gas",
+                "boiler_efficiency": "Rendement van de gasketel"
+              },
+              "data_description": {
+                "gas_price_entity": "Optioneel: een sensor met de prijs per m³ (of per kWh), inclusief belasting. Gaat boven de vaste prijs.",
+                "gas_price": "Wat je per m³ betaalt, inclusief belasting.",
+                "gas_kwh_m3": "Aardgas in Nederland en België: ongeveer 9,8 kWh per m³."
+              }
+            },
+            "heat_pump": {
+              "name": "Rendement van de warmtepomp",
+              "data": {
+                "cop_cold": "COP bij −7 °C",
+                "cop_mild": "COP bij 7 °C",
+                "hybrid_min_outdoor": "Altijd gas onder"
+              },
+              "data_description": {
+                "cop_cold": "Warmte per kWh stroom als het vriest, uit het gegevensblad. Daartussen rekent HomeEMS het uit.",
+                "cop_mild": "Warmte per kWh stroom bij zacht weer, uit het gegevensblad.",
+                "hybrid_min_outdoor": "Optioneel: de buitentemperatuur waaronder de warmtepomp het huis niet alleen warm krijgt."
+              }
+            },
+            "advanced": {
+              "name": "Geavanceerd",
+              "data": {
+                "hybrid_margin_pct": "Pas wisselen als het scheelt",
+                "hybrid_interval_min": "Minstens tussen twee wissels"
+              },
+              "data_description": {
+                "hybrid_margin_pct": "Voorkomt dat de warmtepomp voor een cent wisselt."
+              }
+            }
+          }
         },
         "switched": {
           "title": "Schakelbare verbruiker",
@@ -1435,7 +1515,13 @@
         "comfort_outside_limits": "De comforttemperatuur moet tussen de onder- en bovengrens liggen.",
         "actuator_in_use": "Deze entiteit wordt al door een ander HomeEMS-apparaat aangestuurd. Kies één apparaat per entiteit.",
         "energy_source_missing": "De gekozen manier van energie meten heeft zijn meter nodig: vul die sensor in of kies een andere manier.",
-        "surplus_temperature_required": "Vul het setpoint bij overschot in: bij \"alleen bij zonne-overschot\" is dat de temperatuur die HomeEMS het apparaat geeft."
+        "surplus_temperature_required": "Vul de graden erbij of het setpoint bij overschot in: met \"alleen bij zonne-overschot\" is dat wat HomeEMS het apparaat geeft.",
+        "setpoint_outside_limits": "De ingestelde temperatuur van het apparaat ligt nu buiten de onder- en bovengrens. HomeEMS telt alleen graden op binnen die grenzen: pas ze aan.",
+        "legionella_needs_temperature": "Heet stoken heeft een sensor met de watertemperatuur nodig.",
+        "legionella_above_max": "De temperatuur tegen legionella ligt boven de bovengrens.",
+        "hybrid_options_required": "Vul de optie voor stroom en die voor gas in, twee verschillende.",
+        "hybrid_unknown_option": "De lijst heeft geen optie met deze naam. Schrijf hem precies zoals in de lijst.",
+        "gas_price_required": "Vul de gasprijs in, of kies een entiteit met de gasprijs."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1784,7 +1870,9 @@
         "program": "Programma-apparaat: vaatwasser, wasmachine, droger",
         "heating": "Verwarming of warmtepomp",
         "cooling": "Airco of koeling",
+        "freezer": "Vriezer of koelkast: kouder bij zonne-overschot",
         "hot_water": "Boiler of warm water",
+        "hybrid": "Hybride warmtepomp: gas of stroom, wat het goedkoopst is",
         "switched": "Schakelbare verbruiker: pomp, slimme stekker, ontvochtiger",
         "monitor": "Alleen meten: zien wat een apparaat verbruikt, zonder dat HomeEMS het schakelt"
       }
@@ -1802,7 +1890,9 @@
         "program": "Apparaat",
         "heating": "Verwarming",
         "cooling": "Airco",
+        "freezer": "Vriezer",
         "hot_water": "Boiler",
+        "hybrid": "Hybride warmtepomp",
         "switched": "Schakelbare verbruiker",
         "monitor": "Meetapparaat",
         "solar": "Zonnepanelen",
@@ -2120,7 +2210,8 @@
           "on": "Aan (gepland)",
           "off": "Uit",
           "surplus": "Aan (zonne-overschot)",
-          "free": "Eigen instelling (wacht op zon)"
+          "free": "Eigen instelling (wacht op zon)",
+          "legionella": "Heet tegen legionella"
         }
       },
       "load_target_temperature": {
@@ -2128,6 +2219,16 @@
       },
       "load_run_today": {
         "name": "Draaitijd deze periode"
+      },
+      "legionella_last": {
+        "name": "Laatst heet genoeg tegen legionella"
+      },
+      "hybrid_source": {
+        "name": "Warmtebron",
+        "state": {
+          "electricity": "Stroom",
+          "gas": "Gas"
+        }
       },
       "self_tuning_status": {
         "name": "Zelflerend",
@@ -2311,6 +2412,9 @@
       "replan": {
         "name": "Nu plannen"
       },
+      "legionella_now": {
+        "name": "Nu heet stoken"
+      },
       "appliance_schedule": {
         "name": "Inplannen"
       },
@@ -2486,6 +2590,9 @@
     },
     "departure_in_the_past": {
       "message": "Het vertrek ligt in het verleden."
+    },
+    "legionella_not_controlled": {
+      "message": "HomeEMS stuurt deze boiler nu niet aan. Zet het aansturen eerst aan."
     }
   },
   "issues": {

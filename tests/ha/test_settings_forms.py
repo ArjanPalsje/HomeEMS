@@ -19,7 +19,7 @@ from custom_components.homeems.const import DOMAIN
 from test_init import OPTIONS
 
 FORMS = Path(__file__).parents[2] / "frontend_src/test/forms.json"
-KINDS = ["program", "heating", "cooling", "hot_water", "switched", "monitor"]
+KINDS = ["program", "heating", "cooling", "freezer", "hot_water", "hybrid", "switched", "monitor"]
 TARIFFS = {"current": "tariff_current", "blocks": "tariff_blocks", "fixed": "tariff_fixed", "day_night": "tariff_day_night",
            "periods": "tariff_periods"}
 

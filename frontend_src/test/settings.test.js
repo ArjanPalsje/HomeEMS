@@ -186,7 +186,7 @@ test('the search finds every field of every form, in both languages', () => {
   for (const l of ['en', 'nl']) {
     const idx = indexOf(lang(l));
     for (const [form, schema] of Object.entries(FORMS)) {
-      const [part, step] = form.split(':'), general = !['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'].includes(part);
+      const [part, st] = form.split(':'), step = st === 'freezer' ? 'cooling' : st, general = !['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'].includes(part);
       for (const name of flat(schema)) {
         const hit = idx.find(x => x.field === name && (general ? x.step === 'g:' + (part.startsWith('tariff') ? 'tariff_type' : part) : x.type === part && (!step || x.step === step)));
         assert.ok(hit && hit.label, `${l}: ${form} ${name}`);
@@ -194,6 +194,16 @@ test('the search finds every field of every form, in both languages', () => {
     }
   }
   assert.equal(norm('CO₂ Één'), 'co2 een');
+});
+test('degrees on solar surplus, the hot run and a hybrid heat pump: only what goes with the choices', () => {
+  has(fields('appliance:cooling', { flex_control: 'thermostat', use_solar_surplus: true, surplus_offset: 0 }), ['surplus_offset', 'surplus_temperature'], []);
+  has(fields('appliance:cooling', { flex_control: 'thermostat', surplus_only: true, surplus_offset: 4 }), ['surplus_offset'], ['surplus_temperature', 'comfort_temperature']);
+  has(fields('appliance:cooling', { flex_control: 'switch', use_solar_surplus: true, surplus_offset: 4 }), ['surplus_temperature'], ['surplus_offset']);
+  has(fields('appliance:freezer'), ['surplus_offset', 'min_temperature'], ['surplus_temperature']);
+  has(fields('appliance:hot_water', { legionella: false }), ['legionella'], ['legionella_temperature', 'legionella_days']);
+  has(fields('appliance:hot_water', { legionella: true }), ['legionella_temperature', 'legionella_hold_min', 'legionella_days'], []);
+  has(fields('appliance:hybrid', { control_entity: 'select.source' }), ['hybrid_electric_option', 'hybrid_gas_option', 'gas_price'], ['hybrid_invert']);
+  has(fields('appliance:hybrid', { control_entity: 'switch.source', gas_price_entity: 'sensor.gas' }), ['hybrid_invert'], ['hybrid_electric_option', 'gas_price']);
 });
 test('smart planning and messages: only what goes with the choices', () => {
   has(fields('planning', {}, ctx([], { thermal: false })), ['extra_pct', 'weather_learn', 'peak_guard', 'co2_mode'], ['reserve_mode', 'outdoor_temperature_entity', 'weather_entity', 'peak_floor_w', 'peak_price', 'co2_entity', 'co2_price']);

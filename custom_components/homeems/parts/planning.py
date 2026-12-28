@@ -28,7 +28,7 @@ from ..core.solar import SolarForecast
 from ..core.battery_plan import BatterySpec
 from ..core.sun_room import Curve, curves, past_ratios
 from ..core.timeline import Slot, average_over
-from ..core.flexload import LEVEL_BOOST, LEVEL_SURPLUS, FlexSpec, target_temperature
+from ..core.flexload import LEVEL_BOOST, LEVEL_LEGIONELLA, LEVEL_SURPLUS, FlexSpec, target_temperature
 from ..core.ev import EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR, EVPlanRequest
 from ..core.price_forecast import PriceForecaster
 from ..core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult
@@ -519,6 +519,7 @@ class PlanningPart:
                 daily_s=load.daily_hours * 3600 if load.daily else 0.0, ready_by=load.period_end,
                 done_today_s=load.run_today_s, min_block_s=_f(c, CONF_MIN_ON_MIN) * 60,
                 run_negative=bool(self.conf.get(CONF_NEGATIVE_LOADS, True)), model=self.extras.thermal_input(load),
+                legionella=load.legionella.spec(now, self.load_power(load)) if load.legionella is not None else None,
             ), protected=bool(c.get(CONF_PROTECTED)), before_ev=self._sun_before_cars(load.subentry_id)))
         return out
 
@@ -757,6 +758,8 @@ class PlanningPart:
                 load.levels, load.planned_s, load.shortfall_s = [], 0.0, 0.0
                 continue
             load.levels = [(s.start, s.end, lv) for s, lv in zip(plan.slots, fp.levels)]
+            if load.legionella is not None:
+                load.legionella.planned = next((a for a, _b, lv in load.levels if lv == LEVEL_LEGIONELLA), None)
             load.planned_s, load.shortfall_s = fp.planned_s, fp.shortfall_s
             load.temps = [(s.start, t) for s, t in zip(plan.slots, fp.temps)]
         for ch in self.chargers.values():

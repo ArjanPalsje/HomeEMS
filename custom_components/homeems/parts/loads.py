@@ -13,7 +13,7 @@ from ..adapters import call_service
 from ..adapters.charger import CHARGING_W
 from ..adapters.flexload import HvacModeUnsupported
 from ..const import (
-    KIND_COOLING, CONF_CURRENT_ENTITY, CONF_SURPLUS_ORDER, SURPLUS_BATTERY, CONF_SURPLUS_TEMP, CONF_CAPACITY_KWH,
+    KIND_COOLING, CONF_CURRENT_ENTITY, CONF_SURPLUS_ORDER, SURPLUS_BATTERY, CONF_CAPACITY_KWH,
     CONF_DEFAULT_FINISH, CONF_EV_SOLAR_PRIORITY, CONF_BRIDGE_W, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON,
     CONF_PV_LIMIT_SWITCH, CONF_PV_PEAK_W, CONF_NEGATIVE_LOADS, CONF_MAX_AHEAD_H, DOMAIN, CONF_MIN_OFF_MIN,
     CONF_MIN_ON_MIN, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN, CONF_SURPLUS_DELAY_S,
@@ -26,7 +26,7 @@ from ..core.appliance import (
 from ..core.bridge import BridgeInputs
 from ..core.curtail import FREE, CurtailInputs, SolarLimiter
 from ..core.flexload import (
-    LEVEL_BOOST, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, SwitchInputs, ThermalSettings,
+    LEVEL_BOOST, LEVEL_LEGIONELLA, LEVEL_NORMAL, LEVEL_OFF, LEVEL_ON, LEVEL_SURPLUS, RUN_LEVELS, SwitchInputs, ThermalSettings,
     switch_decision, target_temperature,
 )
 from ..core.ev import EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR
@@ -410,9 +410,9 @@ class LoadPart:
         temp = load.adapter.temperature() if settings is not None else None
         if settings is None or temp is None:
             return True
-        goal = target_temperature(LEVEL_SURPLUS, settings)
+        goal = load.sun_goal()[0] if load.sun_only else target_temperature(LEVEL_SURPLUS, settings)
         if goal is None:
-            return True
+            return False  # degrees to add, and no value to add them to
         return temp > goal if load.kind == KIND_COOLING else temp < goal
 
     def _sun_claim(self, now: float, key: str, pool: float, battery_w: float) -> float:
@@ -495,15 +495,22 @@ class LoadPart:
         load.power.observe(pw if on and pw and pw > 30 else None, 1.0, dt, settle_s=120)
         level = load.planned_level(now)
         sun = self._surplus_state(now, load, grid_w)
+        ended = self._legionella_step(now, dt, load, level)
         if load.sun_only or load.held is not None:
-            await self.sun_only.control(now, load, sun)
+            # a hot run takes the device as the sun does, and gives it back the same way
+            await self.sun_only.control(now, load, (sun or load.hot_run) and not ended)
             return
-        if load.thermal and not load.daily and sun and load.conf.get(CONF_SURPLUS_TEMP) is not None and level != LEVEL_ON:
+        if level == LEVEL_LEGIONELLA and not load.hot_run:
+            level = LEVEL_OFF if load.daily else LEVEL_NORMAL  # done sooner than planned
+        if load.thermal and not load.daily and sun and level != LEVEL_ON \
+                and (st := load.settings()) is not None and st.surplus_temp is not None:
             level = LEVEL_SURPLUS  # its own setpoint on the surplus, also over a boost planned for a cheap price
         elif (sun or self._negative_for(load, grid_w)) and level not in RUN_LEVELS:
             level = LEVEL_BOOST if load.thermal and not load.daily else LEVEL_SURPLUS
         if load.daily and load.run_today_s >= load.daily_hours * 3600 and level == LEVEL_ON:
             level = LEVEL_OFF  # done for today
+        if load.hot_run:
+            level = LEVEL_LEGIONELLA
         load.level = level
         settings = load.settings()
         if not load.adapter.is_switch:
@@ -511,7 +518,7 @@ class LoadPart:
             return
         if on is not None and on != load.sw.on:
             load.sw.on, load.sw.changed_t = on, now  # follow manual / device changes
-        target = target_temperature(level, settings) if settings and not load.daily else None
+        target = target_temperature(level, settings) if settings and (not load.daily or load.hot_run) else None
         load.target = target
         want, reason = switch_decision(
             load.kind, load.sw, SwitchInputs(now, level, load.adapter.temperature(), target),
@@ -540,6 +547,29 @@ class LoadPart:
             raise
         load.sw.on, load.sw.changed_t = want, now
         load.ours = want
+
+    def _legionella_step(self, now: float, dt: float, load: FlexRuntime, planned: str) -> bool:
+        """The hot run against legionella: measured always, started when the plan says so (or when it is overdue and
+        there is no plan). True: a run ended just now."""
+        g = load.legionella
+        if g is None:
+            return False
+        end = g.step(now, dt, load.adapter.temperature())
+        if end is not None:
+            _LOGGER.info("Hot run of %s against legionella: %s", load.name, end)
+            self.request_replan()
+            self._schedule_save()
+            return True
+        if g.active and not (self.active and load.enabled):
+            g.stop()  # HomeEMS may not steer it any more
+            self.request_replan()
+            return True
+        if g.active or not (self.active and load.enabled) or not load.adapter.available() or not g.may_run(now):
+            return False
+        if planned == LEVEL_LEGIONELLA or g.overdue(now) and (self.plan is None or not load.levels):
+            g.start(now)
+            self._schedule_save()
+        return False
 
     async def _control_thermostat(self, now: float, load: FlexRuntime, settings: ThermalSettings | None) -> None:
         if settings is None:
@@ -612,7 +642,7 @@ class LoadPart:
             back = load.before_target if load.before_target is not None else target_temperature(LEVEL_NORMAL, settings)
             try:
                 if load.before_target is not None:
-                    await load.adapter.async_set_temperature(back)  # as found, also outside the limits set here
+                    await load.adapter.async_set_temperature(back, exact=True)  # as found, also outside the limits
                 else:
                     await load.adapter.async_set_temperature(back, settings.min_temp, settings.max_temp)
             except Exception:  # noqa: BLE001

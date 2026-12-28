@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.8.6';
+const VERSION = '1.9.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -135,6 +135,12 @@ const I18N = {
     lr_min_on_time: 'Stays on for its minimum on time.', lr_min_off_time: 'Stays off for its minimum off time.',
     lr_below_min: 'On: below the lower limit.', lr_above_max: 'Off: above the upper limit.',
     lr_waiting_interval: 'Waiting a moment before changing the setting again.', lr_hvac_mode_unsupported: 'Not switched on: the device has not got the chosen mode (see its settings).', lr_no_comfort_temperature: 'No comfort temperature set.',
+    lr_no_setpoint: 'Left alone: the device does not tell which temperature it is set to.', lr_outside_limits: 'Left alone: its set temperature lies outside the lower and upper limit (see its settings).', lr_is_off: 'Off: HomeEMS only adds degrees while it is on.',
+    l_legionella: 'Hot run against legionella: {a} of {b} min hot enough.', l_warmer: 'Solar surplus: {n} warmer than the {t} it was set to. After that the old value comes back.', l_colder: 'Solar surplus: {n} colder than the {t} it was set to. After that the old value comes back.',
+    lg_row: 'Against legionella', lg_last: 'last {t}', lg_never: 'not yet', lg_due: 'before {t}', lg_plan: 'planned {t}', lg_now: 'Heat now',
+    k_hybrid: 'Gas or electricity', hy_electricity: 'Electricity', hy_gas: 'Gas', hy_unknown: 'Other setting', hy_cost: 'Heat now: electricity {e}, gas {g} per kWh.', hy_strip: 'Coming hours', hy_out: '{t} outside, COP {c}',
+    hy_cheapest: 'The cheapest this hour.', hy_small_difference: 'Hardly any difference: it stays as it is.', hy_too_cold: 'Too cold outside for the heat pump alone: gas.', hy_no_temperature: 'The outdoor temperature is not known (see Settings, Forecast): it stays as it is.',
+    hy_no_gas_price: 'The gas price is not known: it stays as it is.', hy_no_price: 'The electricity price is not known: it stays as it is.', hy_by_hand: 'Chosen by hand: left alone until another source becomes cheapest.', hy_waiting_interval: 'Waiting a while before changing the source again.', hy_unavailable: 'The source of the heat pump cannot be reached.',
     l_not_controlled: 'Not controlled by HomeEMS.',
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
@@ -266,6 +272,12 @@ const I18N = {
     lr_min_on_time: 'Blijft aan voor de minimale aan-tijd.', lr_min_off_time: 'Blijft uit voor de minimale uit-tijd.',
     lr_below_min: 'Aan: onder de ondergrens.', lr_above_max: 'Uit: boven de bovengrens.',
     lr_waiting_interval: 'Wacht even voordat de instelling weer verandert.', lr_hvac_mode_unsupported: 'Niet aangezet: het apparaat heeft de gekozen modus niet (zie zijn instellingen).', lr_no_comfort_temperature: 'Geen comforttemperatuur ingesteld.',
+    lr_no_setpoint: 'Met rust gelaten: het apparaat meldt niet op welke temperatuur het staat.', lr_outside_limits: 'Met rust gelaten: de ingestelde temperatuur ligt buiten de onder- en bovengrens (zie zijn instellingen).', lr_is_off: 'Uit: HomeEMS telt alleen graden op als het aan staat.',
+    l_legionella: 'Heet tegen legionella: {a} van {b} min heet genoeg.', l_warmer: 'Zonne-overschot: {n} warmer dan de {t} waarop het stond. Daarna komt de oude waarde terug.', l_colder: 'Zonne-overschot: {n} kouder dan de {t} waarop het stond. Daarna komt de oude waarde terug.',
+    lg_row: 'Tegen legionella', lg_last: 'laatst {t}', lg_never: 'nog niet', lg_due: 'vóór {t}', lg_plan: 'gepland {t}', lg_now: 'Nu heet stoken',
+    k_hybrid: 'Gas of stroom', hy_electricity: 'Stroom', hy_gas: 'Gas', hy_unknown: 'Andere stand', hy_cost: 'Warmte nu: stroom {e}, gas {g} per kWh.', hy_strip: 'Komende uren', hy_out: '{t} buiten, COP {c}',
+    hy_cheapest: 'Dit uur het goedkoopst.', hy_small_difference: 'Nauwelijks verschil: blijft zoals het is.', hy_too_cold: 'Te koud buiten voor alleen de warmtepomp: gas.', hy_no_temperature: 'De buitentemperatuur is niet bekend (zie Instellingen, Voorspelling): blijft zoals het is.',
+    hy_no_gas_price: 'De gasprijs is niet bekend: blijft zoals het is.', hy_no_price: 'De stroomprijs is niet bekend: blijft zoals het is.', hy_by_hand: 'Met de hand gekozen: met rust gelaten tot een andere bron het goedkoopst wordt.', hy_waiting_interval: 'Wacht even voordat de bron weer wisselt.', hy_unavailable: 'De bron van de warmtepomp is niet bereikbaar.',
     l_not_controlled: 'Niet gestuurd door HomeEMS.',
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
@@ -945,6 +957,8 @@ class Fmt {
     if (l.bridge === 'recharging') return this.s('l_bridge_wait');
     if (l.reason && this.t['lr_' + l.reason]) return this.s('lr_' + l.reason);
     if (l.level === 'free') return this.s('l_free');
+    if (l.level === 'legionella') return this.s('l_legionella', { a: (l.legionella || {}).held_min || 0, b: (l.legionella || {}).hold_min || 0 });
+    if (l.level === 'surplus' && l.sun_only && l.offset && l.found != null && l.target != null) return this.s(l.cooling ? 'l_colder' : 'l_warmer', { n: this.temp(Math.abs(l.target - l.found)), t: this.temp(l.found) });
     if (l.thermal && !l.daily && !l.sun_only) return this.s('l_' + l.kind + '_' + (['boost', 'eco'].includes(l.level) ? l.level : 'normal'));
     return this.s(l.level === 'on' ? 'l_on' : l.level === 'surplus' ? 'l_surplus' : 'l_off');
   }
@@ -1652,6 +1666,8 @@ class HomeEMSStatusCard extends HomeEMSBase {
     for (const l of d.loads || []) {
       const s = d.slots.find(x => x.s > d.now && x.lv && ['on', 'boost'].includes(x.lv[l.id]) && !['on', 'boost'].includes(l.level));
       if (s) out.push({ t: s.s, text: `${l.name}: ${s.lv[l.id] === 'on' ? f.s('on_lbl') : f.s('extra')}` });
+      const g = l.legionella;
+      if (g && !g.active && g.planned > d.now) out.push({ t: g.planned, text: `${l.name}: ${f.s('lg_row')}` });
     }
     return out.sort((a, b) => a.t - b.t).slice(0, 6);
   }
@@ -2264,8 +2280,10 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         ${l.daily ? `<div class="row"><span class="l">${esc(f.s('run_today', { a: f.n1(l.run_today_h), b: f.n1(l.daily_hours) }))}</span><span class="l">${esc(f.s('run_left', { t: f.time(l.period_end) }))}</span></div>
           ${this._bar(l.daily_hours ? l.run_today_h / l.daily_hours * 100 : 0, null, p.devices)}
           ${e.load_daily_hours ? `<div class="row"><span class="l">${esc(f.s('hours_day'))}</span>${this._stepper(f.n1(l.daily_hours) + ' h', `num|${e.load_daily_hours}|${l.daily_hours}|0.5|0|24`, v => f.n1(v) + ' h')}</div>` : ''}` : ''}
+        ${l.legionella ? this._legionella(l, e, d, f) : ''}
         ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span><button class="tg ${l.enabled ? 'on' : ''}" aria-pressed="${l.enabled}" data-act="toggle|${e.load_control}|${l.enabled}"></button></div>` : ''}</div>`);
     }
+    for (const h of d.hybrids || []) tiles.push(this._hybrid(h, ent(h.id), d, f, p));
     for (const a of d.appliances) {
       const e = ent(a.id), busy = ['waiting', 'starting', 'running'].includes(a.status);
       const info = a.status === 'waiting' && a.planned_start ? `${f.s('planned')} ${f.when(a.planned_start, d.now)}${a.finish_by ? ' · ' + f.s('ready_by') + ' ' + f.when(a.finish_by, d.now) : ''}` : '';
@@ -2278,6 +2296,24 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     if (d.tuning && this._config.tuning !== false) tiles.push(this._tuning(d, f));
     return `${this._config.title === false ? '' : `<div class="hdr"><span class="title">${esc(this._config.title || f.s('devices_title'))}</span></div>`}
       ${tiles.length ? `<div class="grid">${tiles.join('')}</div>` : `<div class="empty">${esc(f.s('no_devices'))}</div>`}`;
+  }
+  _legionella(l, e, d, f) {
+    const g = l.legionella, on = l.enabled && d.active && !g.active, t = v => f.when(v, d.now);
+    const when = g.active ? f.s('l_legionella', { a: g.held_min || 0, b: g.hold_min }) : [g.last ? f.s('lg_last', { t: t(g.last) }) : f.s('lg_never'), g.planned > d.now ? f.s('lg_plan', { t: t(g.planned) }) : g.due ? f.s('lg_due', { t: t(g.due) }) : ''].filter(Boolean).join(' · ');
+    return `<div class="row"><span class="l">${esc(f.s('lg_row'))} · ${esc(f.temp(g.temp))}<br><small>${esc(when)}</small></span>${e.legionella_now && on ? `<button class="btn" data-act="press|${e.legionella_now}">${esc(f.s('lg_now'))}</button>` : ''}</div>`;
+  }
+  // the source of a hybrid heat pump now and in the hours to come, with what a kWh of heat costs either way
+  _hybrid(h, e, d, f, p) {
+    const now = h.hours.find(x => x.s <= d.now && d.now < x.e) || h.hours[0], col = { electricity: p.devices, gas: p.muted || '#8a8f98' }, src = s => f.s('hy_' + (s || 'unknown'));
+    const out = c => f.temp(f.tu === '°F' ? c * 1.8 + 32 : c), hours = h.hours.filter(x => x.e > d.now && x.src).slice(0, 24);
+    const cells = hours.map(x => `<i title="${esc(`${f.time(x.s)} · ${src(x.src)}${x.el != null && x.gas != null ? ` · ${src('electricity')} ${f.price(x.el)} · ${src('gas')} ${f.price(x.gas)}` : ''}${x.c != null ? ' · ' + f.s('hy_out', { t: out(x.c), c: x.cop == null ? '—' : f.n1(x.cop) }) : ''}`)}" style="flex:1;height:14px;border-radius:2px;background:${col[x.src]}"></i>`).join('');
+    const used = [...new Set(hours.map(x => x.src))];
+    return `<div class="dv"><div class="top"><span class="sw" style="background:${col[h.source] || p.devices}"></span><span class="n">${esc(h.name)}</span><span class="k">${esc(f.s('k_hybrid'))}</span></div>
+      <div class="big"><span class="v">${esc(src(h.source))}</span><span class="s">${esc(!d.active && h.wanted && h.wanted !== h.source ? `→ ${src(h.wanted)}` : now && now.c != null ? out(now.c) : '')}</span></div>
+      <div class="why">${esc([h.enabled ? (h.reason ? f.s('hy_' + h.reason) : '') : f.s('l_not_controlled'), now && now.el != null && now.gas != null ? f.s('hy_cost', { e: f.price(now.el), g: f.price(now.gas) }) : ''].filter(Boolean).join(' '))}</div>
+      ${hours.length > 1 ? `<div class="row" style="display:block"><span class="l">${esc(f.s('hy_strip'))}</span><div style="display:flex;gap:2px;margin:6px 0 4px">${cells}</div>
+        <div class="l" style="display:flex;justify-content:space-between"><small>${esc(f.time(Math.max(d.now, hours[0].s)))}</small><small>${used.map(s => `<span class="sw" style="background:${col[s]};display:inline-block;margin:0 4px 0 8px"></span>${esc(src(s))}`).join('')}</small><small>${esc(f.time(hours[hours.length - 1].e))}</small></div></div>` : ''}
+      ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span><button class="tg ${h.enabled ? 'on' : ''}" aria-pressed="${h.enabled}" data-act="toggle|${e.load_control}|${h.enabled}"></button></div>` : ''}</div>`;
   }
   _tuning(d, f, withEff = true) {
     const t = d.tuning, hub = (d.entities || {}).hub || {}, rows = [], names = {};
@@ -6276,6 +6312,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
       case 'plug': return [f.s('nb_plug', { c: x.charger || '' }), f.s('nb_plug_b', { t: f.when(x.at * 1000, now), k: f.n1(x.kwh),
         x: x.trip ? f.s('nb_plug_trip', { v: x.trip }) : '' })];
       case 'tag': return [f.s('nb_tag', { c: x.charger || '' }), f.s('nb_tag_b')];
+      case 'legionella': return [f.s(x.failed ? 'nb_leg_fail' : 'nb_leg_late', { n: x.name || '', t: f.temp(x.temp) }), f.s(x.failed ? 'nb_leg_fail_b' : 'nb_leg_late_b', { t: x.last ? f.when(x.last * 1000, now) : f.s('lg_never') })];
       case 'ical': return [f.s('nb_ical', { c: x.charger || '' }), f.s('nb_ical_b', { e: x.error || '?' })];
       case 'trip': {
         const t = f.when(x.at * 1000, now), s = f.pct(x.soc);
@@ -6907,7 +6944,8 @@ class HomeEMSPriceHeatmapCard extends HomeEMSSingleCard {
 }
 /* ======================================================================= why, looking back and the smart functions */
 Object.assign(I18N.en, {
-  r_guard_refill: 'Nearly empty after helping the grid connection: charging in the quiet moments, ready for the next peak.', nb_tag: '{c}: charging card needed', nb_tag_b: 'The car is plugged in, but the charger waits for a card. Hold the card to it, or it will not charge.',
+  r_guard_refill: 'Nearly empty after helping the grid connection: charging in the quiet moments, ready for the next peak.', nb_leg_fail: '{n} did not get to {t}', nb_leg_fail_b: 'The hot run against legionella was not hot enough for long enough. Last time it was: {t}. HomeEMS tries again tomorrow. Check the upper limit of the boiler and whether it can get this hot.', nb_leg_late: '{n} is due for a hot run ({t})', nb_leg_late_b: 'The water has not been hot enough against legionella in time. Last time: {t}. Check whether HomeEMS controls the boiler.',
+  nb_tag: '{c}: charging card needed', nb_tag_b: 'The car is plugged in, but the charger waits for a card. Hold the card to it, or it will not charge.',
   r_peak_guard: 'Keeping this quarter below the peak of the month: supplying the house for a moment.', c_hard_limit: 'The hard charge limit is reached: it does not charge further.', hard_l: 'Hard limit',
   nb_peak: 'New monthly peak: {v}', nb_peak_b: 'The highest quarter of this month was {b}, at {t} it became {v}.', nb_peak_c: 'That costs about {c} a month more.',
   nb_standby: 'Standby use has gone up', nb_standby_b: 'At night your house now uses about {w}, before {b}. That is about {y} a year. Is something on that could be off?',
@@ -6935,7 +6973,8 @@ Object.assign(I18N.en, {
   mt_note: 'The tests and measurements of this device.', mt_none: 'There is nothing to measure or test for this device.', mt_link: 'Measure and test', hs_why: 'why', hs_whatif: 'what if', temp_exp: 'expected {a} – {b}',
 });
 Object.assign(I18N.nl, {
-  r_guard_refill: 'Bijna leeg na het helpen van de netaansluiting: laadt in de rustige momenten bij, klaar voor de volgende piek.', nb_tag: '{c}: laadpas nodig', nb_tag_b: 'De auto is aangesloten, maar de laadpaal wacht op een laadpas. Houd de pas ervoor, anders laadt hij niet.',
+  r_guard_refill: 'Bijna leeg na het helpen van de netaansluiting: laadt in de rustige momenten bij, klaar voor de volgende piek.', nb_leg_fail: '{n} haalde de {t} niet', nb_leg_fail_b: 'Het water werd niet lang genoeg heet genoeg tegen legionella. Laatste keer wel: {t}. HomeEMS probeert het morgen opnieuw. Kijk naar de bovengrens van de boiler en of hij zo heet kan worden.', nb_leg_late: '{n} moet nodig heet gestookt worden ({t})', nb_leg_late_b: 'Het water is niet op tijd heet genoeg geweest tegen legionella. Laatste keer: {t}. Kijk of HomeEMS de boiler aanstuurt.',
+  nb_tag: '{c}: laadpas nodig', nb_tag_b: 'De auto is aangesloten, maar de laadpaal wacht op een laadpas. Houd de pas ervoor, anders laadt hij niet.',
   r_peak_guard: 'Houdt dit kwartier onder de piek van de maand: levert even aan het huis.', c_hard_limit: 'De harde laadgrens is bereikt: laadt niet verder.', hard_l: 'Harde grens',
   nb_peak: 'Nieuwe maandpiek: {v}', nb_peak_b: 'Het hoogste kwartier van deze maand was {b}, om {t} werd het {v}.', nb_peak_c: 'Dat kost ongeveer {c} per maand extra.',
   nb_standby: 'Sluipverbruik is gestegen', nb_standby_b: '\'s Nachts gebruikt je huis nu ongeveer {w}, eerder {b}. Dat is zo\'n {y} per jaar. Staat er iets aan dat uit kan?',
@@ -6979,6 +7018,7 @@ function whyText(x, f, d) {
   if (x.kind === 'solar') return f.s(x.act === 'limited' ? 'wy_limited' : 'wy_free');
   if (x.kind === 'appliance') return f.has('wy_ap_' + x.act) ? f.s('wy_ap_' + x.act) : x.act;
   if (r && f.has('lr_' + r)) return f.s('lr_' + r);
+  if (x.act === 'legionella') return f.s('lg_row');
   const lv = { on: 'l_on', surplus: 'l_surplus', free: 'l_free', off: 'l_off' }[x.act];
   return f.s(lv || (f.has(`l_${kind}_${x.act}`) ? `l_${kind}_${x.act}` : 'l_heating_normal'));
 }

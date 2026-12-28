@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.8.6"
+VERSION = "1.9.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -204,6 +204,7 @@ CONF_TECH_LOG_DAYS = "tech_log_days"  # how many days of it are kept
 CONF_LOOKBACK = "lookback"
 CONF_HOUSE_STYLE = "house_style"
 CONF_SOLAR_PATHS = "solar_paths"  # in the picture: lines that carry the sun's power have the colour of the sun
+CONF_VOICE = "voice"  # questions and commands through the voice assistant
 CONF_BATTERY_PATHS = "battery_paths"  # and lines that carry the battery's power that of the battery
 CONF_SOLAR_COLOR = "solar_color"  # [red, green, blue]
 CONF_BATTERY_COLOR = "battery_color"
@@ -549,7 +550,10 @@ KIND_COOLING = "cooling"
 KIND_HOT_WATER = "hot_water"
 KIND_SWITCHED = "switched"
 KIND_MONITOR = "monitor"  # only measured, never controlled
-APPLIANCE_KINDS = [KIND_PROGRAM, KIND_HEATING, KIND_COOLING, KIND_HOT_WATER, KIND_SWITCHED, KIND_MONITOR]
+KIND_HYBRID = "hybrid"  # a hybrid heat pump: HomeEMS chooses gas or electricity, by the price of the heat
+KIND_FREEZER = "freezer"  # only a choice when adding a device: cooling, with the values of a freezer
+APPLIANCE_KINDS = [KIND_PROGRAM, KIND_HEATING, KIND_COOLING, KIND_FREEZER, KIND_HOT_WATER, KIND_HYBRID, KIND_SWITCHED,
+                   KIND_MONITOR]
 CONF_LEARN_SEPARATE = "learn_separately"
 CONF_ENERGY_ENTITY = "energy_entity"  # a measured device's energy meter (kWh)
 # how a device's energy is counted (the day review, the reports, a car's session): its power from the slow (calibrated)
@@ -579,6 +583,8 @@ CONF_USE_SURPLUS = "use_solar_surplus"
 # leaves it alone (no cheap hours, no daily running time)
 CONF_SUN_ONLY = "surplus_only"
 CONF_SURPLUS_TEMP = "surplus_temperature"  # the setpoint while there is solar surplus (empty: comfort + boost)
+# instead of a setpoint: this many degrees further than the device was set to (cooling: colder); 0: not used
+CONF_SURPLUS_OFFSET = "surplus_offset"
 CONF_SURPLUS_W = "surplus_threshold_w"
 CONF_SURPLUS_DELAY_S = "surplus_delay_s"
 # a surplus load may run when the sun gives a little too little: the full battery supplies up to this much (W)
@@ -589,8 +595,27 @@ CONF_HYSTERESIS = "hysteresis"
 CONF_MIN_ON_MIN = "min_on_min"
 CONF_MIN_OFF_MIN = "min_off_min"
 CONF_SETPOINT_INTERVAL_MIN = "setpoint_interval_min"
+# hot water: once in so many days hot enough against legionella, at the cheapest moment
+CONF_LEGIONELLA = "legionella"
+CONF_LEGIONELLA_TEMP = "legionella_temperature"
+CONF_LEGIONELLA_HOLD_MIN = "legionella_hold_min"
+CONF_LEGIONELLA_DAYS = "legionella_days"
+# a hybrid heat pump: what the heat costs from gas and from electricity
+CONF_HYBRID_ELECTRIC = "hybrid_electric_option"
+CONF_HYBRID_GAS = "hybrid_gas_option"
+CONF_HYBRID_INVERT = "hybrid_invert"
+CONF_GAS_PRICE = "gas_price"
+CONF_GAS_PRICE_ENTITY = "gas_price_entity"
+CONF_GAS_KWH = "gas_kwh_m3"
+CONF_BOILER_EFF = "boiler_efficiency"
+CONF_COP_COLD = "cop_cold"
+CONF_COP_MILD = "cop_mild"
+CONF_HYBRID_MARGIN = "hybrid_margin_pct"
+CONF_HYBRID_MIN_TEMP = "hybrid_min_outdoor"
+CONF_HYBRID_INTERVAL_MIN = "hybrid_interval_min"
 
-LOAD_MODELS = {KIND_HEATING: "Heating", KIND_COOLING: "Cooling", KIND_HOT_WATER: "Hot water", KIND_SWITCHED: "Switched load"}
+LOAD_MODELS = {KIND_HEATING: "Heating", KIND_COOLING: "Cooling", KIND_HOT_WATER: "Hot water", KIND_SWITCHED: "Switched load",
+               KIND_HYBRID: "Hybrid heat pump"}
 
 # per-kind starting values (the user sees and can change them in the form)
 KIND_DEFAULTS: dict[str, dict[str, object]] = {
@@ -603,9 +628,20 @@ KIND_DEFAULTS: dict[str, dict[str, object]] = {
                    CONF_HYSTERESIS: 0.5, CONF_MIN_ON_MIN: 10.0, CONF_MIN_OFF_MIN: 10.0},
     KIND_HOT_WATER: {CONF_FLEX_CONTROL: FLEX_THERMOSTAT, CONF_RATED_POWER_W: 2000.0, CONF_COMFORT_TEMP: 50.0,
                      CONF_MIN_TEMP: 45.0, CONF_MAX_TEMP: 65.0, CONF_BOOST_OFFSET: 10.0, CONF_ECO_OFFSET: 5.0,
-                     CONF_HYSTERESIS: 3.0, CONF_MIN_ON_MIN: 15.0, CONF_MIN_OFF_MIN: 5.0, CONF_DAILY_HOURS: 0.0},
+                     CONF_HYSTERESIS: 3.0, CONF_MIN_ON_MIN: 15.0, CONF_MIN_OFF_MIN: 5.0, CONF_DAILY_HOURS: 0.0,
+                     CONF_LEGIONELLA: False, CONF_LEGIONELLA_TEMP: 60.0, CONF_LEGIONELLA_HOLD_MIN: 30.0,
+                     CONF_LEGIONELLA_DAYS: 7.0},
+    KIND_HYBRID: {CONF_RATED_POWER_W: 1500.0, CONF_HYBRID_INVERT: False, CONF_GAS_PRICE: 1.30, CONF_GAS_KWH: 9.77,
+                  CONF_BOILER_EFF: 95.0, CONF_COP_COLD: 2.8, CONF_COP_MILD: 4.5, CONF_HYBRID_MARGIN: 5.0,
+                  CONF_HYBRID_INTERVAL_MIN: 60.0},
     KIND_SWITCHED: {CONF_FLEX_CONTROL: FLEX_SWITCH, CONF_RATED_POWER_W: 500.0, CONF_DAILY_HOURS: 4.0,
                     CONF_MIN_ON_MIN: 30.0, CONF_MIN_OFF_MIN: 5.0},
+}
+
+# a freezer (or fridge) with a number for its set temperature: colder on the sun, and back to what it was
+FREEZER_DEFAULTS: dict[str, object] = {
+    CONF_RATED_POWER_W: 100.0, CONF_COMFORT_TEMP: -18.0, CONF_MIN_TEMP: -26.0, CONF_MAX_TEMP: -15.0,
+    CONF_SUN_ONLY: True, CONF_SURPLUS_OFFSET: 4.0,
 }
 
 # ---------------------------------------------------------------- defaults
@@ -811,6 +847,8 @@ DEFAULTS: dict[str, object] = {
     CONF_EXPENSIVE_PCT: 25.0,
     CONF_USE_SURPLUS: True,
     CONF_SUN_ONLY: False,
+    CONF_SURPLUS_OFFSET: 0.0,
+    CONF_VOICE: False,
     CONF_SURPLUS_DELAY_S: 120.0,
     CONF_READY_BY: "07:00:00",
     CONF_SETPOINT_INTERVAL_MIN: 15.0,

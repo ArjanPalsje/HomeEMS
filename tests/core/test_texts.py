@@ -53,7 +53,7 @@ def test_every_field_of_a_form_has_a_text():
     for form, fields in forms.items():
         kind, _, step = form.partition(":")
         if kind in subs:
-            text = subs[kind]["step"]["details" if step in ("", "program") else step]
+            text = subs[kind]["step"][{"": "details", "program": "details", "freezer": "cooling"}.get(step, step)]
         else:
             text = TEXTS["options"]["step"][form]
         for f in fields:

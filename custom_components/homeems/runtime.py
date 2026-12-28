@@ -57,7 +57,8 @@ from .const import (
     CONF_RESPONSE_S, CONF_SAFETY_BAND_A, CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SOLAR_POWER, CONF_START_DELAY_S,
     CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY,
     CONF_STOP_CURRENT_A, CONF_STOP_DELAY_S, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY,
-    CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR,
+    CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, KIND_HYBRID,
+    CONF_VOICE,
     SUBENTRY_CHARGER, SUBENTRY_VEHICLE, CONF_VEHICLE_CHARGER, CONF_VEHICLE_TAG, CONF_VEHICLE_TAG_ENTITY,
     CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY, CONF_COMFORT_TEMP, CONF_DAILY_HOURS, CONF_KIND, CONF_MIN_OFF_MIN,
     CONF_MIN_ON_MIN, KIND_DEFAULTS, KIND_PROGRAM, CONF_SETPOINT_ENTITY,
@@ -86,6 +87,8 @@ from .core.autoconf import HouseMeterJudge, LagLearner, config_signature
 from . import ownership
 from .profiles import ProfileManager
 from .sun_only import SunOnly
+from .hybrid import HybridHeat
+from .voice import Voice
 from .v2x import ChargerV2X, v2x_on
 from .core.phases import PhaseSwitcher
 from .core.price_forecast import PriceForecaster
@@ -107,7 +110,7 @@ from .parts.trips import TripPart
 from .parts.common import (
     ApplianceRuntime, BatteryRuntime, CONTROL_FAILS, ChargerRuntime, FlexRuntime, GRID_GRACE_S, GRID_START_S, HA_STOP_WAIT_S,
     HISTORY_RETRY_S, MonitorRuntime, OVERLOAD_CONFIRM_S, OVERLOAD_HARD_A, RESPONSE_TEST_MAX_S, SAFE_BAT_RESIDUAL_W,
-    SAFE_BAT_RETRIES, STEP_RETRY_MAX_S, STEP_RETRY_S, STEP_WAIT_S, STOP_WAIT_S, TRIP_INITIAL_WAIT_S, VehicleRuntime,
+    SAFE_BAT_RETRIES, STEP_RETRY_MAX_S, STEP_RETRY_S, STEP_WAIT_S, STOP_WAIT_S, TRIP_INITIAL_WAIT_S, VehicleRuntime, legionella_guard,
     WRITE_WAIT_S, _export_limit, _f, _parse_time,
 )
 
@@ -204,6 +207,7 @@ class HomeEMSRuntime(
         self.loads: dict[str, FlexRuntime] = {}
         self.sun_only = SunOnly(self)
         self.monitors: dict[str, MonitorRuntime] = {}
+        self.hybrids: dict[str, HybridHeat] = {}
         self._build_devices()
         self.profiles = ProfileManager(self, entry.subentries)
 
@@ -365,6 +369,8 @@ class HomeEMSRuntime(
                     hard_limit=sub.data.get(CONF_EV_HARD_LIMIT))
             elif sub.subentry_type == SUBENTRY_APPLIANCE and sub.data.get(CONF_KIND) == KIND_MONITOR:
                 self.monitors[sub.subentry_id] = MonitorRuntime(sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, dict(sub.data))
+            elif sub.subentry_type == SUBENTRY_APPLIANCE and sub.data.get(CONF_KIND) == KIND_HYBRID:
+                self.hybrids[sub.subentry_id] = HybridHeat(self.hass, sub.subentry_id, sub.data.get(CONF_NAME) or sub.title, dict(sub.data))
             elif sub.subentry_type == SUBENTRY_APPLIANCE:
                 if sub.data.get(CONF_KIND, KIND_PROGRAM) == KIND_PROGRAM:
                     self.appliances[sub.subentry_id] = self._appliance_runtime(sub)
@@ -527,6 +533,7 @@ class HomeEMSRuntime(
         rt = FlexRuntime(sub.subentry_id, sub.title, conf, FlexLoadAdapter(self.hass, conf), kind)
         rt.comfort = float(conf[CONF_COMFORT_TEMP]) if conf.get(CONF_COMFORT_TEMP) is not None else None
         rt.daily_hours = float(conf.get(CONF_DAILY_HOURS) or 0)
+        rt.legionella, rt.legionella_f = legionella_guard(kind, conf), "F" in str(self.hass.config.units.temperature_unit)
         rt.level = LEVEL_FREE if rt.sun_only else LEVEL_NORMAL if rt.thermal and not rt.daily else LEVEL_OFF
         return rt
 
@@ -547,6 +554,8 @@ class HomeEMSRuntime(
         entities = self._watched_entities()
         if entities:
             self._unsubs.append(async_track_state_change_event(self.hass, entities, self._on_state))
+        if self.conf.get(CONF_VOICE):
+            self._unsubs.append(Voice(self).start())
         interval = max(0.5, _f(self.conf, CONF_CONTROL_INTERVAL_S))
         self._unsubs.append(async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=interval)))
         self._unsubs.append(async_track_time_interval(self.hass, self._async_save_periodic, timedelta(minutes=5)))
@@ -664,6 +673,31 @@ class HomeEMSRuntime(
         for ch in self.chargers.values():
             if self._charger_left_on(ch):
                 await self._let_go_charger(ch)
+        await self._release_hybrids()
+
+    async def _release_hybrids(self) -> None:
+        """The hybrid heat pumps back to the source they were found with."""
+        for hp in self.hybrids.values():
+            await hp.release()
+
+    def update_hybrid(self, subentry_id: str, enabled: bool) -> None:
+        self.hybrids[subentry_id].enabled = enabled
+        self._schedule_save()
+        self._notify()
+
+    def start_legionella(self, subentry_id: str) -> bool:
+        """The hot run now, by hand. False: HomeEMS may not steer the boiler."""
+        load = self.loads[subentry_id]
+        if load.legionella is None or not (self.active and load.enabled):
+            return False
+        if not load.legionella.active:
+            load.legionella.held_s = 0.0
+            load.legionella.start(time.time())
+            load.last_write_t = 0.0  # its setpoint at once
+            self.request_replan()
+            self._schedule_save()
+            self._notify()
+        return True
 
     async def _let_go_charger(self, ch: ChargerRuntime) -> None:
         """Nothing guards the connection any more: no more current than HomeEMS last gave (never its maximum); a car
@@ -692,7 +726,7 @@ class HomeEMSRuntime(
         async with self._tick_lock:
             for step in (self._stop_battery, partial(self._stop_giving, STOP_WAIT_S), self._settle_steps,
                          self._restore_thermostats, self._leave_switches,
-                         partial(self._release_solar, force=True)):
+                         *(() if reload else (self._release_hybrids,)), partial(self._release_solar, force=True)):
                 try:
                     await step()
                 except Exception as err:  # noqa: BLE001 - the next device must still be left well
@@ -1105,6 +1139,8 @@ class HomeEMSRuntime(
             load.open_dt += dt
             await self._device_step(load.subentry_id, partial(self._load_step, now, load, grid_w + self.cars_give_w()),
                                     f"Control of {load.name} failed")
+        for hp in self.hybrids.values():
+            await self._device_step(hp.subentry_id, partial(hp.control, self, now), f"Control of {hp.name} failed")
         self.extras.after_control(now, dt)
         self._bookkeeping(now, dt, grid_w, battery_w)
         self._record(now, dt, grid_w, battery_w)
@@ -1114,7 +1150,7 @@ class HomeEMSRuntime(
             self._update_issues()
             self._net_metering_issue()
             for step in (self._price_notices, self._plug_reminders, self._tag_notices, self._surplus_notices, self._month_notice,
-                         self._efficiency_notice):
+                         self._efficiency_notice, self._legionella_notices):
                 try:
                     step(now)
                 except Exception:  # noqa: BLE001 - a notice must never stop the control
@@ -1385,6 +1421,7 @@ class HomeEMSRuntime(
                 await self._stop_giving(STOP_WAIT_S)
                 await self._settle_steps()
                 await self._restore_thermostats()
+                await self._release_hybrids()
                 try:
                     await self._leave_switches()
                 except Exception as err:  # noqa: BLE001 - the inverter must still get its power back

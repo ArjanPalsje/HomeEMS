@@ -200,6 +200,20 @@ for (const lang of ['en', 'nl']) {
     }
   });
 }
+for (const lang of ['en', 'nl']) test(`degrees on the sun, the hot run and gas or electricity on the devices page (${lang})`, () => {
+  const h = { id: 'f', name: 'Freezer', kind: 'cooling', thermal: true, enabled: true, sun_only: true, cooling: true, level: 'surplus', offset: 4, found: -18, target: -22, temperature: -19 };
+  const lg = { temp: 60, last: null, due: T0 + 86400000, active: false, planned: T0 + 7200000, failed: false, held_min: null, hold_min: 30 }, b = { ...h, id: 'b', kind: 'hot_water', cooling: false, level: 'normal', sun_only: false, legionella: lg };
+  const hy = { id: 'y', name: 'Pump', enabled: true, source: 'gas', wanted: 'electricity', gas_price: 1.3, hours: [0, 1, 2].map(i => ({ s: T0 + i * H, e: T0 + (i + 1) * H, src: i ? 'gas' : 'electricity', el: 0.1, gas: 0.14, cop: 3, c: -2 })) };
+  const look = (loads, hybrids) => card('homeems-devices-card', lang, { active: true, loads, hybrids, entities: { b: { legionella_now: 'button.b', load_control: 'switch.b' } } });
+  const html = look([h, b], [hy]);
+  assert.match(html, /4(?:[.,]0)? °C/); assert.match(html, /-18/); assert.match(html, /press\|button\.b/);
+  const RAWS = />\s*(?:hy|lg|l|lr|k)_[a-z_]+/;
+  const all = [html, look([{ ...b, level: 'legionella', legionella: { ...lg, active: true, held_min: 4 } }], [{ ...hy, source: null, hours: [] }])];
+  for (const reason of ['no_setpoint', 'outside_limits', 'is_off']) all.push(look([{ ...h, reason }], []));
+  for (const reason of ['cheapest', 'small_difference', 'too_cold', 'no_temperature', 'no_gas_price', 'no_price', 'by_hand', 'waiting_interval', 'unavailable']) all.push(look([], [{ ...hy, reason }]));
+  for (const x of all) { assert.doesNotMatch(x, RAWS); assert.doesNotMatch(x, /undefined|NaN|\{\w\}/); }
+  assert.doesNotMatch(all[1], /press\|button\.b/); // it is running already
+});
 test('off: the cards are not there; the question of looking back holds only what was chosen', () => {
   for (const tag of ['homeems-why-card', 'homeems-backtest-card']) assert.equal(card(tag, 'en', { extras: {} }), '');
   const el = new cards['homeems-backtest-card'](); el._config = {};

@@ -512,6 +512,7 @@
           "display_solar": "Solar in the overview",
           "display_battery": "Battery in the overview",
           "house_meters": "Meters for the house use",
+          "voice": "Voice assistant",
           "debug_tab": "Show the debug tab"
         },
         "data_description": {
@@ -528,6 +529,7 @@
           "display_solar": "Which meter of the solar panels the overview shows; as for the grid.",
           "display_battery": "Which meter of the battery the overview shows; as for the grid.",
           "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values. Default: as many fast meters as possible, because the house is a difference of three meters and slow meters next to a fast one make it jump with changing sun or battery, sometimes to 0 W. Automatic: HomeEMS computes the house with all three choices side by side and picks the one that least often drops impossibly below 0 W and is calmest.",
+          "voice": "Ask Home Assistant's voice assistant (Assist) things like \"when is the car full?\", \"how full is the battery?\" and \"when is electricity cheapest?\", and say \"charge the car to 80 percent\" or \"stop charging\". In English and Dutch. Off: Assist does not know these sentences.",
           "debug_tab": "Adds a Debug tab to the HomeEMS panel: every sensor with its value and what looks wrong, the flow of energy, the control's settings and state, and a log."
         }
       },
@@ -1137,6 +1139,7 @@
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
                 "surplus_only": "Only on solar surplus",
+                "surplus_offset": "Degrees warmer on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "surplus_temperature": "Setpoint on solar surplus",
@@ -1147,6 +1150,7 @@
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
+                "surplus_offset": "Warmer by this many degrees than the set temperature at that moment. When the surplus is gone, exactly the value it had comes back. Works with a thermostat and with a number (or input_number) for the set temperature. Never beyond the lower and upper limit. A thermostat that is off stays off. 0: use the setpoint below. Without \"only on solar surplus\" the degrees are added to the comfort temperature.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts.",
@@ -1220,6 +1224,7 @@
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
                 "surplus_only": "Only on solar surplus",
+                "surplus_offset": "Degrees colder on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "surplus_temperature": "Setpoint on solar surplus",
@@ -1230,6 +1235,7 @@
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
+                "surplus_offset": "Colder by this many degrees than the set temperature at that moment. When the surplus is gone, exactly the value it had comes back. Works with a thermostat and with a number (or input_number) for the set temperature, such as that of a freezer. Never beyond the lower and upper limit. A thermostat that is off stays off. 0: use the setpoint below. Without \"only on solar surplus\" the degrees are taken off the comfort temperature.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts.",
@@ -1303,6 +1309,7 @@
                 "eco_offset": "Save by",
                 "use_solar_surplus": "Use solar surplus",
                 "surplus_only": "Only on solar surplus",
+                "surplus_offset": "Degrees warmer on solar surplus",
                 "surplus_threshold_w": "Surplus needed",
                 "battery_bridge_w": "Battery may help up to",
                 "daily_hours": "Running time per day",
@@ -1315,11 +1322,26 @@
                 "expensive_share_pct": "Share of the coming 24 hours in which the device may use less.",
                 "use_solar_surplus": "Run or go further while more solar power is exported than this device uses.",
                 "surplus_only": "HomeEMS switches the device on, or gives it the surplus setpoint, only while there is solar surplus. When the surplus is gone it puts the device back exactly as it was. The rest of the time it leaves the device alone: no cheap hours, no expensive hours, no running hours per day. A change you make by hand stays. Choose a power sensor too, so HomeEMS sees what the device uses itself.",
+                "surplus_offset": "Warmer by this many degrees than the set temperature at that moment. When the surplus is gone, exactly the value it had comes back. Works with a thermostat and with a number (or input_number) for the set temperature. Never beyond the lower and upper limit. A thermostat that is off stays off. 0: use the setpoint below. Without \"only on solar surplus\" the degrees are added to the comfort temperature.",
                 "surplus_threshold_w": "Leave empty to use the power when running.",
                 "battery_bridge_w": "Optional, with solar surplus on. When the sun gives a little too little for this device and the battery is full, it runs anyway and the battery supplies up to this much. After a few percent it pauses so the sun refills the battery; it only does this while the sun expected for the rest of the day can fill the battery again, so the battery ends the day full. Empty or 0: off.",
                 "daily_hours": "Planned in the cheapest hours before 'ready by'. 0 = only on price and solar.",
                 "surplus_temperature": "The temperature while there is solar surplus (for example 23 °C for a heater, 60 °C for a boiler). Empty: the comfort temperature plus the boost. Without surplus the comfort temperature counts.",
                 "learn_thermal": "Learns how fast it warms up and cools down, and then heats ahead in cheap hours for as long as the warmth stays. Stays within your comfort temperature with the boost and eco below. Usually takes a few days; until then it works as now."
+              }
+            },
+            "legionella_run": {
+              "name": "Against legionella",
+              "data": {
+                "legionella": "Regular hot run",
+                "legionella_temperature": "Heat to at least",
+                "legionella_hold_min": "Keep it hot for",
+                "legionella_days": "At least every"
+              },
+              "data_description": {
+                "legionella": "Every so many days HomeEMS heats the water this hot once, in the two days before it is due: at the cheapest moment or on the sun. A boiler that already got this hot on solar surplus skips the run. Needs a temperature reading of the water. This helps, but it is no guarantee: follow the advice of the maker of your boiler and of your installer.",
+                "legionella_temperature": "HomeEMS sets the thermostat 2 °C (4 °F) higher, so the water really gets there, but never above the upper limit.",
+                "legionella_hold_min": "The run is done once the water has been this hot for this long in all."
               }
             },
             "advanced": {
@@ -1343,6 +1365,64 @@
             }
           },
           "description": "Heat the water further when power is cheap or the sun shines, a bit less when it is expensive. With a switch you can also plan a running time per day."
+        },
+        "hybrid": {
+          "title": "Hybrid heat pump: gas or electricity",
+          "description": "Every hour HomeEMS compares what the heat costs from gas and from electricity, with the prices, your solar surplus and the outdoor temperature, and sets the heat pump to the cheapest. The outdoor temperature comes from the sensor or weather chosen under Forecast.",
+          "data": {
+            "name": "Name",
+            "control_entity": "Source of the heat pump",
+            "hybrid_electric_option": "Option for electricity",
+            "hybrid_gas_option": "Option for gas",
+            "hybrid_invert": "On means gas",
+            "rated_power_w": "Power when running"
+          },
+          "data_description": {
+            "control_entity": "A select in which the source is chosen, or a switch or boolean. HomeEMS puts it back as it was when it lets go.",
+            "hybrid_electric_option": "The option as it is called in the list, for the heat pump alone.",
+            "hybrid_gas_option": "The option as it is called in the list, for the gas boiler.",
+            "hybrid_invert": "Normally on is electricity and off is gas.",
+            "rated_power_w": "The electricity the heat pump takes, to see how much of it the sun covers."
+          },
+          "sections": {
+            "gas": {
+              "name": "Gas",
+              "data": {
+                "gas_price_entity": "Gas price from an entity",
+                "gas_price": "Fixed gas price",
+                "gas_kwh_m3": "Heat in the gas",
+                "boiler_efficiency": "Efficiency of the gas boiler"
+              },
+              "data_description": {
+                "gas_price_entity": "Optional: a sensor with the price per m³ (or per kWh), with taxes. Goes before the fixed price.",
+                "gas_price": "What you pay per m³, with taxes.",
+                "gas_kwh_m3": "Natural gas in the Netherlands and Belgium: about 9.8 kWh per m³."
+              }
+            },
+            "heat_pump": {
+              "name": "Efficiency of the heat pump",
+              "data": {
+                "cop_cold": "COP at −7 °C",
+                "cop_mild": "COP at 7 °C",
+                "hybrid_min_outdoor": "Always gas below"
+              },
+              "data_description": {
+                "cop_cold": "Heat per kWh of electricity when it freezes (19 °F), from the data sheet. In between HomeEMS works it out.",
+                "cop_mild": "Heat per kWh of electricity in mild weather (45 °F), from the data sheet.",
+                "hybrid_min_outdoor": "Optional: the outdoor temperature below which the heat pump alone cannot keep the house warm."
+              }
+            },
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "hybrid_margin_pct": "Only switch when cheaper by",
+                "hybrid_interval_min": "At least between two changes"
+              },
+              "data_description": {
+                "hybrid_margin_pct": "Keeps the heat pump from switching for a cent."
+              }
+            }
+          }
         },
         "switched": {
           "title": "Switchable load",
@@ -1435,7 +1515,13 @@
         "comfort_outside_limits": "The comfort temperature must lie between the lower and upper limit.",
         "actuator_in_use": "This entity is already controlled by another HomeEMS device. Pick one device per entity.",
         "energy_source_missing": "The chosen way of counting energy needs its meter: fill in that sensor or choose another way.",
-        "surplus_temperature_required": "Set the setpoint on surplus: with \"only on solar surplus\" that is the temperature HomeEMS gives the device."
+        "surplus_temperature_required": "Set the degrees to add or the setpoint on surplus: with \"only on solar surplus\" that is what HomeEMS gives the device.",
+        "setpoint_outside_limits": "The set temperature the device has now lies outside the lower and upper limit. HomeEMS only adds degrees within those limits: adjust them.",
+        "legionella_needs_temperature": "The hot run needs a sensor with the water temperature.",
+        "legionella_above_max": "The temperature against legionella lies above the upper limit.",
+        "hybrid_options_required": "Enter the option for electricity and the one for gas, two different ones.",
+        "hybrid_unknown_option": "The list has no option with this name. Write it exactly as in the list.",
+        "gas_price_required": "Enter the gas price, or choose an entity with it."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1784,7 +1870,9 @@
         "program": "Program device: dishwasher, washing machine, dryer",
         "heating": "Heating or heat pump",
         "cooling": "Air conditioning or cooling",
+        "freezer": "Freezer or fridge: colder on solar surplus",
         "hot_water": "Boiler or hot water",
+        "hybrid": "Hybrid heat pump: gas or electricity, whichever is cheaper",
         "switched": "Switchable load: pump, smart plug, dehumidifier",
         "monitor": "Measure only: see what a device uses, without HomeEMS switching it"
       }
@@ -1802,7 +1890,9 @@
         "program": "Appliance",
         "heating": "Heating",
         "cooling": "Air conditioning",
+        "freezer": "Freezer",
         "hot_water": "Boiler",
+        "hybrid": "Hybrid heat pump",
         "switched": "Switched load",
         "monitor": "Measured device",
         "solar": "Solar panels",
@@ -2120,7 +2210,8 @@
           "on": "On (planned)",
           "off": "Off",
           "surplus": "On (solar surplus)",
-          "free": "Own setting (waiting for the sun)"
+          "free": "Own setting (waiting for the sun)",
+          "legionella": "Hot run against legionella"
         }
       },
       "load_target_temperature": {
@@ -2128,6 +2219,16 @@
       },
       "load_run_today": {
         "name": "Running time this period"
+      },
+      "legionella_last": {
+        "name": "Last hot enough against legionella"
+      },
+      "hybrid_source": {
+        "name": "Heat source",
+        "state": {
+          "electricity": "Electricity",
+          "gas": "Gas"
+        }
       },
       "self_tuning_status": {
         "name": "Self-tuning",
@@ -2311,6 +2412,9 @@
       "replan": {
         "name": "Plan now"
       },
+      "legionella_now": {
+        "name": "Hot run now"
+      },
       "appliance_schedule": {
         "name": "Plan run"
       },
@@ -2486,6 +2590,9 @@
     },
     "departure_in_the_past": {
       "message": "The departure is in the past."
+    },
+    "legionella_not_controlled": {
+      "message": "HomeEMS does not control this boiler now. Turn the control on first."
     }
   },
   "issues": {

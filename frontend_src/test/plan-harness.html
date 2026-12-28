@@ -108,7 +108,15 @@ const plan = {
     { id: 'pump1', name: 'Pool pump', kind: 'switched', level: 'off', reason: null, thermal: false, daily: true, switch: true,
       target: null, temperature: null, comfort: null, enabled: true, on: false, power_w: 0, run_today_h: 1.5, daily_hours: 4, planned_h: 2.5, shortfall_h: 0,
       period_end: nextAt(s => hourOf(s.s) === 7) },
+    ...(location.search.includes('heat') ? [
+      { id: 'fr1', name: 'Freezer', kind: 'cooling', level: 'surplus', reason: null, thermal: true, daily: false, switch: false, sun_only: true, offset: 4, found: -18, cooling: true,
+        target: -22, temperature: -19.2, comfort: -18, enabled: true, on: true, power_w: 95, run_today_h: 0, daily_hours: 0, planned_h: 0, shortfall_h: 0, period_end: null },
+      { id: 'bo1', name: 'Boiler', kind: 'hot_water', level: 'normal', reason: null, thermal: true, daily: false, switch: false, offset: null, found: null, cooling: false,
+        target: 50, temperature: 51.5, comfort: 50, enabled: true, on: false, power_w: 0, run_today_h: 0, daily_hours: 0, planned_h: 0, shortfall_h: 0, period_end: null,
+        legionella: { temp: 60, last: now - 6 * 86400000, due: now + 86400000, active: false, planned: now + 5 * 3600000, failed: false, held_min: null, hold_min: 30 } }] : []),
   ],
+  hybrids: location.search.includes('heat') ? [{ id: 'hy1', name: 'Hybrid heat pump', enabled: true, source: 'electricity', wanted: 'electricity', reason: 'cheapest', gas_price: 1.3,
+    hours: Array.from({ length: 24 }, (_, i) => { const s = Math.floor(now / 3600000) * 3600000 + i * 3600000, dear = i >= 4 && i < 10, el = dear ? 0.168 : 0.071; return { s, e: s + 3600000, src: dear ? 'gas' : 'electricity', el, gas: 0.1396, cop: dear ? 2.9 : 3.8, c: dear ? -4 : 3 }; }) }] : [],
   monitors: [{ id: 'mon1', name: 'Fridge', power_w: 92, today_kwh: 1.1, apart: false }, { id: 'mon2', name: 'Cooker', power_w: 0, today_kwh: 1.9, apart: true }],
   temperature_unit: '°C',
   solar_limit: location.search.includes('curtail') ? { state: 'limit', reason: 'export_negative', limit_w: 1240, peak_w: 4200 } : null,
@@ -376,7 +384,7 @@ if (location.search.includes('set')) {
   const smart = window.smart = { reserve_mode: 'learned', weather_learn: 'off', peak_guard: true, co2_mode: 'off', decision_log: true, tech_log: false, lookback: true, week_report: false, anomaly_notice: true, notify_buttons: false };
   const subs = window.subs = [{ subentry_id: 's1', subentry_type: 'solar', title: 'Zonnepanelen' }, { subentry_id: 'b1', subentry_type: 'battery', title: 'Thuisbatterij' },
     { subentry_id: 'c1', subentry_type: 'ev_charger', title: 'Laadpaal oprit' }, { subentry_id: 'v1', subentry_type: 'vehicle', title: 'ID.4' },
-    { subentry_id: 'd1', subentry_type: 'appliance', title: 'Verwarming slaapkamer' }, { subentry_id: 'd2', subentry_type: 'appliance', title: 'Vriezer' }, { subentry_id: 'd3', subentry_type: 'appliance', title: 'Vaatwasser' }];
+    { subentry_id: 'd1', subentry_type: 'appliance', title: 'Verwarming slaapkamer' }, { subentry_id: 'd2', subentry_type: 'appliance', title: 'Vriezer' }, { subentry_id: 'd3', subentry_type: 'appliance', title: 'Vaatwasser' }, ...(location.search.includes('heat') ? [['d4', 'Vriezer'], ['d5', 'Boiler'], ['d6', 'Hybride warmtepomp']].map(([subentry_id, title]) => ({ subentry_id, subentry_type: 'appliance', title })) : [])];
   if (location.search.includes('empty')) subs.length = 0;
   // the real forms, as the integration makes them (tests/ha/test_settings_forms.py keeps them equal)
   let deviceForms = null; fetch('forms.json').then(r => r.json()).then(d => (deviceForms = d));
@@ -420,7 +428,7 @@ if (location.search.includes('set')) {
       const [, type] = body.handler;
       flows[id] = { kind, type, sub: body.subentry_id };
       if (!body.subentry_id && type === 'solar' && subs.some(x => x.subentry_type === 'solar')) { delete flows[id]; return { type: 'abort', flow_id: id, reason: 'solar_exists' }; }
-      if (type === 'appliance' && body.subentry_id) { const k = { d1: 'heating', d2: 'switched', d3: 'program' }[body.subentry_id]; return { flow_id: id, type: 'form', step_id: k === 'program' ? 'details' : k, data_schema: deviceForms['appliance:' + k] }; }
+      if (type === 'appliance' && body.subentry_id) { const k = { d1: 'heating', d2: 'switched', d3: 'program', d4: 'freezer', d5: 'hot_water', d6: 'hybrid' }[body.subentry_id]; return { flow_id: id, type: 'form', step_id: { program: 'details', freezer: 'cooling' }[k] || k, data_schema: deviceForms['appliance:' + k] }; }
       return Object.assign({ flow_id: id }, formFor(kind, type === 'solar' ? 'details' : 'details_' + type));
     }
     if ((m = path.match(/^config\/config_entries\/(options|subentries)\/flow\/(\w+)$/))) {
@@ -441,7 +449,7 @@ if (location.search.includes('set')) {
     if (msg.type === 'frontend/get_translations') { const r = await texts(msg.language); return { resources: Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith(`component.homeems.${msg.category}.`))) }; }
     if (msg.type === 'homeems/tech_log') return { on: smart.tech_log, entry_id: 'e1', days: smart.tech_log ? [0, 1, 2].map(i => ({ day: new Date(Date.now() - i * 864e5).toLocaleDateString('sv'), bytes: [3400000, 610000, 48000][i] })) : [] };
     if (msg.type === 'homeems/settings_context') return { phases: 3, fast: true, v2x: false, thermal: true, smart: { ...smart }, limits: [{ id: 'c1', type: 'ev_charger', name: 'Laadpaal oprit', value: 80 }, { id: 'v1', type: 'vehicle', name: 'ID.4', value: null }],
-      thermals: [{ id: 'd1', name: 'Verwarming slaapkamer', on: true }], kinds: { d1: 'heating', d2: 'switched', d3: 'program' }, tests: ['battery', 'solar', 'c1'] };
+      thermals: [{ id: 'd1', name: 'Verwarming slaapkamer', on: true }], kinds: { d1: 'heating', d2: 'switched', d3: 'program', d4: 'cooling', d5: 'hot_water', d6: 'hybrid' }, tests: ['battery', 'solar', 'c1'] };
     const sunItems = window.sunItems = window.sunItems || { c1: { key: 'c1', name: 'Laadpaal oprit', kind: 'ev_charger' }, battery: { key: 'battery', name: 'Thuisbatterij', kind: 'battery' },
       k1: { key: 'k1', name: 'Kacheltje', kind: 'switched' }, f1: { key: 'f1', name: 'Vriezer SuperFreeze', kind: 'switched' }, b2: { key: 'b2', name: 'Boiler', kind: 'hot_water' } };
     const sunInfo = () => ({ order: (window.sunOrder || ['c1', 'battery', 'k1', 'f1', 'b2']).map(k => sunItems[k]), custom: !!window.sunCustom });

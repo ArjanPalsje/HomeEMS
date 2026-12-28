@@ -241,6 +241,18 @@ class NoticePart:
                     del self.notifier.sent[:-20]
                     self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
 
+    def _legionella_notices(self, now: float) -> None:
+        """A hot run against legionella that did not get there, or one that is long overdue (the boiler not steered)."""
+        for sid, load in self.loads.items():
+            g, nid = load.legionella, f"legionella_{sid}"
+            late = g is not None and g.since is not None and now - g.deadline(now) > 86400
+            if g is None or g.active or g.failed_t is None and not late:
+                self.notices.clear(nid)
+                continue
+            self.notices.post(nid, "legionella", now, "warning", {
+                "name": load.name, "failed": g.failed_t is not None, "temp": g.temp, "last": g.last_t},
+                key="failed" if g.failed_t is not None else "late")
+
     def _tag_notices(self, now: float) -> None:
         """Plugged in and the charger waits for a tag (card): told at once, not found out the next morning."""
         nl = (self.hass.config.language or "").lower().startswith("nl")

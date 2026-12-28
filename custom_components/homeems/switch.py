@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, LOAD_MODELS
+from .const import DOMAIN, KIND_HYBRID, LOAD_MODELS
 from .core.efficiency_test import TestRefused
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
@@ -148,6 +148,23 @@ class LoadControlSwitch(HomeEMSEntity, SwitchEntity):
         await self.runtime.async_update_load(self.subentry_id, enabled=False)
 
 
+class HybridControlSwitch(HomeEMSEntity, SwitchEntity):
+    """Off: HomeEMS gives the heat pump its own source back and leaves it alone."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        super().__init__(rt, "load_control", sid, rt.hybrids[sid].name, LOAD_MODELS[KIND_HYBRID])
+
+    @property
+    def is_on(self) -> bool:
+        return self.runtime.hybrids[self.subentry_id].enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.runtime.update_hybrid(self.subentry_id, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.runtime.update_hybrid(self.subentry_id, False)
+
+
 class ChargerPauseSwitch(HomeEMSEntity, SwitchEntity):
     """On: charging is paused by hand until switched off again; the charging mode stays as it was."""
 
@@ -248,6 +265,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         async_add_entities([AutoScheduleSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.loads:
         async_add_entities([LoadControlSwitch(rt, sid)], config_subentry_id=sid)
+    for sid in rt.hybrids:
+        async_add_entities([HybridControlSwitch(rt, sid)], config_subentry_id=sid)
     for sid in rt.chargers:
         c = rt.chargers[sid]
         async_add_entities([ChargerPauseSwitch(rt, sid), ChargerChargeOnSwitch(rt, sid),

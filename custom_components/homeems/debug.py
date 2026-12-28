@@ -167,7 +167,7 @@ class DebugMonitor:
         add("solar", "solar", rt.conf, _SOLAR_KEYS + ("pv_limit_entity",))
         if rt.battery is not None:
             add("battery", rt.battery.name, rt.battery.conf)
-        for group in (rt.chargers, rt.appliances, rt.loads, rt.monitors):
+        for group in (rt.chargers, rt.appliances, rt.loads, rt.monitors, rt.hybrids):
             for sid, x in group.items():
                 add(sid, x.name, x.conf)
         return out

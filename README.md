@@ -16,6 +16,9 @@ Everything is set up from the UI. Nothing is tied to one brand or one country: a
 - 🚗 **Smart EV charging.** The car is ready by the departure time in the cheapest hours, never above the fuse limit. The departure can **follow a calendar**, with the distance to each appointment worked out.
 - 🧺 **Appliances, heating, hot water, pumps.** HomeEMS gives each a start time or setpoint. It uses the cheapest hours and solar surplus, and stays within your limits.
 - ☀️ **Solar surplus in your order.** You drag your devices into the order you want. The same can be set for a **full grid connection**.
+- ❄️ **Degrees on the sun.** A freezer gets some degrees colder on solar surplus, a room or boiler some degrees warmer. Afterwards exactly the old set temperature comes back.
+- 🔥 **Gas or electricity.** A hybrid heat pump runs on whichever makes the cheapest heat this hour. A boiler gets its hot run against legionella at the cheapest or sunniest moment.
+- 🗣️ **Ask it.** "When is the car full?", "Charge the car to 80 percent": questions and commands through Home Assistant's voice assistant.
 - 🧠 **Self-tuning.** HomeEMS learns its control loop, the battery efficiency, the real power of each device and the house use pattern. It shows what it learned.
 - 🛡️ **Shadow mode first.** After setup HomeEMS calculates everything but writes nothing until you turn on **Control devices**.
 - 📊 **A complete dashboard with nothing to set up.** A sidebar page with tabs and notifications, plus more than 20 cards for your own dashboards.
@@ -75,6 +78,9 @@ The line to the house, the car or the battery turns yellow while the sun gives 8
 | **Phases** | On a multi-phase connection without phase meters, HomeEMS by default assumes the house use it cannot place may all be on one phase (*Safe*, `worst_case`). A charger or battery then never takes room on a phase that may be full. *Evenly spread* is only right when your loads are known to be balanced. |
 | **Appliances** | HomeEMS plans the cheapest start so the run is finished by a chosen time, and starts the appliance remotely. It learns the power profile from earlier runs. You can add as many appliances as you like. |
 | **Heating, cooling, hot water** | Thermostats (climate / water heater) get a higher setpoint when power is cheap or the sun shines, and a lower one when it is expensive, always within your limits. Devices on a plain switch use hysteresis, minimum on/off times and hard temperature limits. |
+| **Degrees on solar surplus** | For a thermostat, or a `number` / `input_number` with the set temperature (a freezer, for example). HomeEMS remembers the value it finds, adds the degrees you choose while there is solar surplus (or takes them off, for cooling), and writes exactly the old value back when the surplus is gone. It stays within your lower and upper limit. A thermostat that is off stays off, and a value you change by hand is yours. |
+| **Against legionella** | A boiler gets a hot run every so many days, planned at the cheapest or sunniest moment of the two days before it is due. If the water already got hot enough on solar surplus, the run is skipped. Needs a sensor for the water temperature. It helps, but it is no guarantee: follow the advice of the maker and your installer. |
+| **Hybrid heat pump** | HomeEMS compares the cost of heat from gas (price, boiler efficiency) and from electricity (price, solar surplus, and the heat pump's efficiency at the outdoor temperature) for every hour, and sets the source: an option of a select, or a switch. It keeps a minimum time between changes and does not switch for a small difference. |
 | **Switched loads** | Pumps, dehumidifiers and the like run a set number of hours per day, in the cheapest hours before a "ready by" time, and on solar surplus. |
 | **Self-tuning** | HomeEMS learns how fast the battery and the meter respond and tunes its own control loop; a guard damps any swinging at once. It also learns the real battery efficiency, the real power of each device and the real charging power per ampere (e.g. a car that charges on one phase), and plans with those values. |
 | **Dashboard** | A **HomeEMS** page in the sidebar with tabs, notifications and settings. Nothing to set up. |
@@ -387,7 +393,9 @@ Add devices with **Add home battery**, **Add EV charger** and **Add appliance**.
 | Appliance with a program | dishwasher, washing machine, dryer | plans the cheapest start before a "ready by" time |
 | Heating | heat pump, electric heating, thermostat | comfort temperature, extra when cheap or sunny, a bit cooler when expensive |
 | Cooling | air conditioning | the same, the other way round |
-| Hot water | boiler, heat-pump water heater | heats further when cheap or sunny, optionally a number of hours per day |
+| Freezer or fridge | a freezer with an adjustable set temperature | some degrees colder on solar surplus, then its own value back |
+| Hot water | boiler, heat-pump water heater | heats further when cheap or sunny, optionally a number of hours per day, optionally a regular hot run against legionella |
+| Hybrid heat pump | heat pump with a gas boiler | gas or electricity, whichever makes the cheapest heat |
 | Switched load | pool pump, dehumidifier, heating element | a number of hours per day, cheapest first, and on solar surplus |
 
 The forms are split into sections. The advanced settings are folded away and have sensible defaults.
@@ -443,7 +451,23 @@ Only one system should write to a device at a time.
 | Home battery | mode (*automatic*, *zero on the meter*, *charge*, *hold*, *off*), *trading*, trading: minimum profit and reserve, setpoint, reason, cost of stored energy |
 | EV charger | mode, target SOC, minimum SOC, departure, energy to charge, car SOC (estimated), charging current setpoint, energy needed / planned, next charge, car connected |
 | Appliance | status, ready by, planned start, expected energy, *plan run*, *cancel*, *plan automatically* |
-| Heating / cooling / hot water / switched load | status (*extra*, *normal*, *saving*, *on*, *off*), target temperature, running time, comfort temperature, hours per day, *controlled by HomeEMS* |
+| Heating / cooling / hot water / switched load | status (*extra*, *normal*, *saving*, *on*, *off*), target temperature, running time, comfort temperature, hours per day, *controlled by HomeEMS*; hot water: last hot enough against legionella, *hot run now* |
+| Hybrid heat pump | heat source, *controlled by HomeEMS* |
+
+## Voice assistant
+
+Turn on **Voice assistant** under *Settings → Display*. Home Assistant's Assist then knows these sentences, in English and Dutch:
+
+| Ask or say | |
+|---|---|
+| "When is the car full?" · "How full is the car?" | the car's charge and when it reaches its goal |
+| "How full is the battery?" | the home battery and what it does now |
+| "What does electricity cost now?" · "When is electricity cheapest?" | the price now and the cheapest moment |
+| "When does the dishwasher start?" | any appliance by its name |
+| "Charge the car to 80 percent" | sets a fixed goal |
+| "Stop charging" · "Resume charging" | pauses the charger and lets it go on |
+
+An AI model behind Assist gets the same as two tools, so it also understands other wordings. Commands follow the rights of the Home Assistant user, and only car charging can be commanded.
 
 ## Services
 

@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, LOAD_MODELS
 from .core.efficiency_test import TestRefused
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
@@ -78,12 +78,27 @@ class ApplianceButton(HomeEMSEntity, ButtonEntity):
             await self.runtime.async_cancel(self.subentry_id)
 
 
+class LegionellaButton(HomeEMSEntity, ButtonEntity):
+    """The hot run against legionella now, whatever the price."""
+
+    def __init__(self, rt: HomeEMSRuntime, sid: str) -> None:
+        fl = rt.loads[sid]
+        super().__init__(rt, "legionella_now", sid, fl.name, LOAD_MODELS.get(fl.kind))
+
+    async def async_press(self) -> None:
+        if not self.runtime.start_legionella(self.subentry_id):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="legionella_not_controlled")
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     rt: HomeEMSRuntime = entry.runtime_data
     async_add_entities([ReplanButton(rt), ResetTuningButton(rt)])
     if rt.battery is not None:
         async_add_entities([ForgetEfficiencyButton(rt), BatteryTestButton(rt, "battery_test_pause"),
                             BatteryTestButton(rt, "battery_test_resume")], config_subentry_id=rt.battery.subentry_id)
+    for sid, fl in rt.loads.items():
+        if fl.legionella is not None:
+            async_add_entities([LegionellaButton(rt, sid)], config_subentry_id=sid)
     for sid in rt.appliances:
         async_add_entities(
             [ApplianceButton(rt, sid, "appliance_schedule"), ApplianceButton(rt, sid, "appliance_cancel")],

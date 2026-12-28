@@ -146,12 +146,15 @@ class FlexLoadAdapter:
         return snap_to_step(value, step, dlo if dlo is not None else 0.0, max(los) if los else None,
                             min(his) if his else None)
 
-    async def async_set_temperature(self, value: float, lo: float | None = None, hi: float | None = None) -> None:
+    async def async_set_temperature(self, value: float, lo: float | None = None, hi: float | None = None,
+                                    exact: bool = False) -> None:
+        """``exact``: the value as it is (the device had it before), not rounded to its step."""
         if not self.entity:
             return
         domain = domain_of(self.entity)
         number = domain in SETPOINT_DOMAINS
-        value = self.setpoint_for(value, lo, hi)
+        if not exact:
+            value = self.setpoint_for(value, lo, hi)
         if number:
             await call_service(self.hass, domain, "set_value", {"entity_id": self.entity, "value": value}, blocking=True)
             return

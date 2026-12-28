@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from . import ownership
+from .adapters.flexload import FlexLoadAdapter
 from .core.co2 import MODE_OFF, MODES as CO2_MODES
 from .core.consumption import RESERVE_MODES
 from .core.ev import SUN_MODES
@@ -84,6 +85,10 @@ from .const import (
     TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_HISTORY_DAYS,
     CONF_PRICE_TOMORROW_ATTRIBUTE, CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_FLAT,
     PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT, TARIFF_DAY_NIGHT, TARIFF_TYPES,
+    KIND_FREEZER, KIND_HYBRID, FREEZER_DEFAULTS, CONF_SURPLUS_OFFSET, CONF_LEGIONELLA, CONF_LEGIONELLA_TEMP,
+    CONF_LEGIONELLA_HOLD_MIN, CONF_LEGIONELLA_DAYS, CONF_VOICE, CONF_HYBRID_ELECTRIC, CONF_HYBRID_GAS, CONF_HYBRID_INVERT,
+    CONF_GAS_PRICE, CONF_GAS_PRICE_ENTITY, CONF_GAS_KWH, CONF_BOILER_EFF, CONF_COP_COLD, CONF_COP_MILD, CONF_HYBRID_MARGIN,
+    CONF_HYBRID_MIN_TEMP, CONF_HYBRID_INTERVAL_MIN,
     APPLIANCE_KINDS, CONF_BOOST_OFFSET, CONF_CHEAP_PCT, CONF_COMFORT_ENTITY, CONF_COMFORT_TEMP, CONF_CONTROL_ENTITY,
     CONF_DAILY_HOURS, CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_FLEX_CONTROL, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP,
     CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN,
@@ -439,6 +444,7 @@ def display_schema(c: dict[str, Any]) -> vol.Schema:
         _req(CONF_HOUSE_METERS, c): _choice(HOUSE_METERS, "house_meters"),
         _opt(CONF_WEATHER_ENTITY, c): _ent(["weather"]),
         **{_opt(k, c): _ent(["cover"]) for k in CONF_COVERS},
+        _req(CONF_VOICE, c): BOOL,
         _req(CONF_DEBUG_TAB, c): BOOL,
     })
 
@@ -681,7 +687,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "sun_curve", "switching", "detection", "comfort", "price", "v2x", "phase_switch", "devices", "trigger")
+SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "sun_curve", "switching", "detection", "comfort", "price", "legionella_run", "gas", "heat_pump", "v2x", "phase_switch", "devices", "trigger")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -1279,7 +1285,7 @@ class ProfileSubentryFlow(_DeviceSubentryFlow):
         except Exception:  # noqa: BLE001 - outside a real flow
             return []
         return [sel.SelectOptionDict(value=s.subentry_id, label=s.title) for s in subs
-                if s.subentry_type == SUBENTRY_APPLIANCE and s.data.get(CONF_KIND) != KIND_MONITOR]
+                if s.subentry_type == SUBENTRY_APPLIANCE and s.data.get(CONF_KIND) not in (KIND_MONITOR, KIND_HYBRID)]
 
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         devices = self._devices()
@@ -1308,6 +1314,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
     """First the kind of device, then a form that fits it."""
 
     presets = [PRESET_GENERIC, PRESET_MIELE]
+    _freezer = False  # added as a freezer: cooling, with other values to start from
 
     @property
     def _kind(self) -> str:
@@ -1315,16 +1322,19 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
 
     @property
     def name_key(self) -> str:  # type: ignore[override]
-        return self._kind
+        return KIND_FREEZER if self._freezer else self._kind
 
     @property
     def name_fallback(self) -> str:  # type: ignore[override]
         return {KIND_PROGRAM: "Appliance", KIND_HEATING: "Heating", KIND_COOLING: "Air conditioning",
-                KIND_HOT_WATER: "Boiler", KIND_SWITCHED: "Switched load", KIND_MONITOR: "Measured device"}[self._kind]
+                KIND_HOT_WATER: "Boiler", KIND_SWITCHED: "Switched load", KIND_MONITOR: "Measured device",
+                KIND_FREEZER: "Freezer", KIND_HYBRID: "Hybrid heat pump"}[self.name_key]
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         if user_input is not None:
-            self._data = {CONF_KIND: user_input[CONF_KIND]}
+            kind = user_input[CONF_KIND]
+            self._freezer = kind == KIND_FREEZER
+            self._data = {CONF_KIND: KIND_COOLING if self._freezer else kind}
             if self._kind == KIND_PROGRAM:
                 return await self.async_step_program()
             return await self.async_step_details()
@@ -1338,12 +1348,12 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
 
     async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         step_id = "details" if self._kind == KIND_PROGRAM else self._kind
-        base = dict(KIND_DEFAULTS.get(self._kind, {}))
+        base = {**KIND_DEFAULTS.get(self._kind, {}), **(FREEZER_DEFAULTS if self._freezer else {})}
         if self._fahrenheit():  # the defaults are in °C: the same temperatures in °F
-            for key in (CONF_COMFORT_TEMP, CONF_MIN_TEMP, CONF_MAX_TEMP):
+            for key in (CONF_COMFORT_TEMP, CONF_MIN_TEMP, CONF_MAX_TEMP, CONF_LEGIONELLA_TEMP):
                 if isinstance(base.get(key), (int, float)):
                     base[key] = round(float(base[key]) * 1.8 + 32)
-            for key in (CONF_BOOST_OFFSET, CONF_ECO_OFFSET):
+            for key in (CONF_BOOST_OFFSET, CONF_ECO_OFFSET, CONF_SURPLUS_OFFSET):
                 if isinstance(base.get(key), (int, float)):
                     base[key] = round(float(base[key]) * 1.8 * 2) / 2
         return await self._form(step_id, user_input, base)
@@ -1361,6 +1371,9 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
     async def async_step_switched(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         return await self.async_step_details(user_input)
 
+    async def async_step_hybrid(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self.async_step_details(user_input)
+
     async def async_step_monitor(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         return await self.async_step_details(user_input)
 
@@ -1373,6 +1386,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             return self._program_schema(c, name)
         if self._kind == KIND_SWITCHED:
             return self._switched_schema(c, name)
+        if self._kind == KIND_HYBRID:
+            return self._hybrid_schema(c, name)
         if self._kind == KIND_MONITOR:
             return _layout({
                 vol.Required(CONF_NAME, default=name): TEXT,
@@ -1422,12 +1437,57 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
     def _fahrenheit(self) -> bool:
         return "F" in str(self._temp_unit())
 
+    def _hybrid_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
+        return _layout(
+            {
+                vol.Required(CONF_NAME, default=name): TEXT,
+                _opt(CONF_CONTROL_ENTITY, c): _ent(["select", "input_select", "switch", "input_boolean"]),
+                _opt(CONF_HYBRID_ELECTRIC, c): TEXT,
+                _opt(CONF_HYBRID_GAS, c): TEXT,
+                _req(CONF_HYBRID_INVERT, c): BOOL,
+                _req(CONF_RATED_POWER_W, c): _num(0, 50000, 50, "W"),
+            },
+            ("gas", {
+                _opt(CONF_GAS_PRICE_ENTITY, c): _ent(["sensor", "input_number", "number"]),
+                _req(CONF_GAS_PRICE, c): _num(0, 10, 0.001, f"{self.hass.config.currency}/m³"),
+                _req(CONF_GAS_KWH, c): _num(5, 15, 0.01, "kWh/m³"),
+                _req(CONF_BOILER_EFF, c): _num(50, 110, 1, "%"),
+            }, False),
+            ("heat_pump", {
+                _req(CONF_COP_COLD, c): _num(1, 8, 0.1),
+                _req(CONF_COP_MILD, c): _num(1, 8, 0.1),
+                _opt(CONF_HYBRID_MIN_TEMP, c): _num(-40, 60, 0.5, self._temp_unit()),
+            }, False),
+            ("advanced", {
+                _req(CONF_HYBRID_MARGIN, c): _num(0, 50, 1, "%"),
+                _req(CONF_HYBRID_INTERVAL_MIN, c): _num(5, 720, 5, "min"),
+            }, True),
+        )
+
+    def _validate_hybrid(self, data: dict[str, Any]) -> dict[str, str]:
+        entity = data.get(CONF_CONTROL_ENTITY) or ""
+        if not entity:
+            return {CONF_CONTROL_ENTITY: "control_entity_required"}
+        if entity.split(".")[0] in ("select", "input_select"):
+            electric, gas = data.get(CONF_HYBRID_ELECTRIC), data.get(CONF_HYBRID_GAS)
+            if not electric or not gas or electric == gas:
+                return {CONF_HYBRID_GAS if electric else CONF_HYBRID_ELECTRIC: "hybrid_options_required"}
+            st = self.hass.states.get(entity)
+            options = list((st.attributes.get("options") if st is not None else None) or [])
+            for key in (CONF_HYBRID_ELECTRIC, CONF_HYBRID_GAS):
+                if options and data[key] not in options:
+                    return {key: "hybrid_unknown_option"}
+        if not data.get(CONF_GAS_PRICE_ENTITY) and not float(data.get(CONF_GAS_PRICE) or 0) > 0:
+            return {CONF_GAS_PRICE: "gas_price_required"}
+        return {}
+
     def _thermal_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         u = self._temp_unit()
         hot = self._kind == KIND_HOT_WATER
         f = self._fahrenheit()
         top = (194 if hot else 104) if f else (90 if hot else 40)  # 90 / 40 °C
-        span = (30 if hot else 5) * (1.8 if f else 1)
+        low = -40 if self._kind == KIND_COOLING else 0  # a freezer
+        span = (30 if hot else 10 if self._kind == KIND_COOLING else 5) * (1.8 if f else 1)
         price: dict[Any, Any] = {
             _req(CONF_LEARN_THERMAL, c): BOOL,
             _req(CONF_SUN_ONLY, c): BOOL,
@@ -1436,7 +1496,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             _req(CONF_EXPENSIVE_PCT, c): _num(0, 100, 5, "%"),
             _req(CONF_ECO_OFFSET, c): _num(0, span, 0.5, u),
             _req(CONF_USE_SURPLUS, c): BOOL,
-            _opt(CONF_SURPLUS_TEMP, c): _num(0, top, 0.5, u),
+            _req(CONF_SURPLUS_OFFSET, c): _num(0, span, 0.5, u),
+            _opt(CONF_SURPLUS_TEMP, c): _num(low, top, 0.5, u),
             _opt(CONF_SURPLUS_W, c): _num(0, 50000, 50, "W"),
             _opt(CONF_BRIDGE_W, c): _num(0, 50000, 50, "W"),
         }
@@ -1450,18 +1511,24 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_CONTROL_ENTITY, c): _ent(["climate", "water_heater", "number", "input_number", "switch", "input_boolean"]),
                 _opt(CONF_HVAC_ON_MODE, c): _choice(HVAC_ON_MODES, "hvac_on_mode"),
                 _opt(CONF_TEMP_ENTITY, c): _ent(["sensor"], device_class="temperature"),
-                _req(CONF_COMFORT_TEMP, c): _num(0, top, 0.5, u),
+                _req(CONF_COMFORT_TEMP, c): _num(low, top, 0.5, u),
                 _req(CONF_RATED_POWER_W, c): _num(0, 50000, 50, "W"),
                 _opt(CONF_POWER_ENTITY, c): POWER,
                 _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
                 **_energy_source(c),
             },
             ("comfort", {
-                _req(CONF_MIN_TEMP, c): _num(0, top, 0.5, u),
-                _req(CONF_MAX_TEMP, c): _num(0, top, 0.5, u),
+                _req(CONF_MIN_TEMP, c): _num(low, top, 0.5, u),
+                _req(CONF_MAX_TEMP, c): _num(low, top, 0.5, u),
                 _opt(CONF_COMFORT_ENTITY, c): _ent(["input_number", "number", "sensor"]),
             }, False),
             ("price", price, False),
+            ("legionella_run", {
+                _req(CONF_LEGIONELLA, c): BOOL,
+                _req(CONF_LEGIONELLA_TEMP, c): _num(122 if f else 50, top, 1, u),
+                _req(CONF_LEGIONELLA_HOLD_MIN, c): _num(1, 240, 1, "min"),
+                _req(CONF_LEGIONELLA_DAYS, c): _num(1, 30, 1, "d"),
+            } if hot else {}, False),
             ("advanced", {
                 _req(CONF_HYSTERESIS, c): _num(0, 10, 0.1, u),
                 _req(CONF_MIN_ON_MIN, c): _num(0, 240, 1, "min"),
@@ -1513,6 +1580,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             return {}
         if kind == KIND_MONITOR:  # only measured: nothing to control
             return {}
+        if kind == KIND_HYBRID:
+            return self._validate_hybrid(data)
         errors: dict[str, str] = {}
         entity = data.get(CONF_CONTROL_ENTITY) or ""
         domain = entity.split(".")[0]
@@ -1532,8 +1601,19 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
             if lo is not None and hi is not None and float(lo) >= float(hi):
                 errors["base"] = "min_above_max"
             elif sun_only:
-                if data.get(CONF_SURPLUS_TEMP) is None:
+                by_degrees = not switch and float(data.get(CONF_SURPLUS_OFFSET) or 0) > 0
+                if not by_degrees and data.get(CONF_SURPLUS_TEMP) is None:
                     errors[CONF_SURPLUS_TEMP] = "surplus_temperature_required"  # the one setpoint it is given
+                elif by_degrees and lo is not None and hi is not None and entity:
+                    # degrees are only added to a value within the limits: say so now, not when the sun shines
+                    now = FlexLoadAdapter(self.hass, data).device_setpoint()
+                    if now is not None and not float(lo) <= now <= float(hi):
+                        errors["base"] = "setpoint_outside_limits"
             elif lo is not None and hi is not None and not float(lo) <= float(data.get(CONF_COMFORT_TEMP, lo)) <= float(hi):
                 errors[CONF_COMFORT_TEMP] = "comfort_outside_limits"
+            if kind == KIND_HOT_WATER and data.get(CONF_LEGIONELLA) and not errors:
+                if not data.get(CONF_TEMP_ENTITY) and domain not in ("climate", "water_heater"):
+                    errors[CONF_TEMP_ENTITY] = "legionella_needs_temperature"  # else nobody knows it got that hot
+                elif hi is not None and float(data.get(CONF_LEGIONELLA_TEMP) or 0) > float(hi):
+                    errors["base"] = "legionella_above_max"
         return errors

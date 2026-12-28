@@ -1,8 +1,8 @@
 """Devices HomeEMS takes only while there is solar surplus.
 
 The rest of the time such a device is left alone. When the surplus has lasted long enough, HomeEMS remembers how it
-found the device (on or off, its mode, its setpoint), switches it on and gives it the surplus setpoint. When the surplus
-is gone the device gets back what it had. What somebody changes by hand meanwhile stays: HomeEMS lets go of the device
+found the device (on or off, its mode, its setpoint), switches it on and gives it the surplus setpoint, or the setpoint it
+had with some degrees added (then a device that is off stays off: it has no value to add to). When the surplus is gone the device gets back what it had. What somebody changes by hand meanwhile stays: HomeEMS lets go of the device
 and leaves it alone until the next surplus.
 
 ``held`` (kept over a restart):
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from .adapters.flexload import HvacModeUnsupported
 from .const import CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, DEFAULTS, KIND_COOLING
-from .core.flexload import LEVEL_FREE, LEVEL_SURPLUS, SwitchInputs, switch_decision, target_temperature
+from .core.flexload import LEVEL_FREE, LEVEL_LEGIONELLA, LEVEL_SURPLUS, SwitchInputs, switch_decision
 
 if TYPE_CHECKING:
     from .runtime import HomeEMSRuntime
@@ -49,9 +49,7 @@ class SunOnly:
         if a.is_switch and on is not None and on != load.sw.on:
             load.sw.on, load.sw.changed_t = on, now
         settings = load.settings()
-        goal = target_temperature(LEVEL_SURPLUS, settings) if settings is not None else None
-        if goal is not None and not a.is_switch:
-            goal = a.setpoint_for(goal, settings.min_temp, settings.max_temp)
+        goal, _why = load.sun_goal()
         may = self.rt.active and load.enabled and load.sun_only
         if not sun:
             load.sun_skip = False
@@ -74,10 +72,10 @@ class SunOnly:
             else:
                 await self._hold(now, load, settings, goal)
         if load.held is not None:
-            load.level = LEVEL_SURPLUS
+            load.level = LEVEL_LEGIONELLA if load.hot_run else LEVEL_SURPLUS
             load.target = goal
-            if load.reason == LEVEL_FREE:
-                load.reason = LEVEL_SURPLUS
+            if load.reason in (LEVEL_FREE, LEVEL_SURPLUS):
+                load.reason = load.level
 
     # ------------------------------------------------------------- taking
     async def _take(self, now: float, load: FlexRuntime, goal: float | None) -> None:
@@ -85,7 +83,7 @@ class SunOnly:
         if not a.available() or now - load.write_failed_t < RETRY_S:
             return
         if load.thermal and goal is None:
-            load.reason = "no_comfort_temperature"
+            load.reason = load.sun_goal()[1] or "no_comfort_temperature"
             return
         if not self.rt._load_takes_sun(load):
             return  # warm (or cool) enough already
@@ -93,6 +91,9 @@ class SunOnly:
         found = {"on": a.is_on() if a.is_switch else None, "mode": mode, "temp": a.device_setpoint(), "want": None,
                  "mode_set": None, "set": None, "set_done": a.is_switch, "t": now, "sent": now}
         off = found["on"] is False if a.is_switch else mode == "off"
+        if off and load.sun_offset and not load.hot_run:
+            load.reason = "is_off"  # degrees added to a device that is off: it stays off
+            return
         on_mode = None
         if not a.is_switch and mode is not None:
             st = self.rt.hass.states.get(a.entity)
@@ -140,7 +141,7 @@ class SunOnly:
                 load.sw.on, load.sw.changed_t = want, now
                 self.rt._schedule_save()
             return
-        if h["set_done"]:
+        if h["set_done"] and not (load.hot_run and h["set"] != goal):  # a hot run may begin while it has the sun
             return
         if h["mode_set"] and a.hvac_state() == "off" and now - h["sent"] < CONFIRM_S:
             return  # switched on a moment ago: its setpoint shows once it is on
@@ -257,7 +258,7 @@ class SunOnly:
         fresh = not self._shows(now, load)
         left = self._left(load)
         if h["set"] is not None and h["temp"] is not None and (fresh or "setpoint" in left):
-            await self._send(now, load, a.async_set_temperature(h["temp"]))  # before the mode: some refuse it when off
+            await self._send(now, load, a.async_set_temperature(h["temp"], exact=True))  # before the mode: some refuse it when off
         if h["mode_set"] and (fresh or "mode" in left):
             await self._send(now, load, a.async_set_mode(h["mode"]))
 

@@ -124,11 +124,12 @@ const GRAPHS = {
   }),
   comfort: bar({
     keys: ['min_temperature', 'max_temperature'], unit: env => env.unit || '°C', step: 0.5, gap: 0.5, ticks: by(1, 2, 5, 10),
-    span: v => { const w = Math.max(4, (v.max_temperature - v.min_temperature) * 0.6); return [Math.max(0, Math.floor(v.min_temperature - w)), Math.ceil(v.max_temperature + w)]; },
-    zones: (v, e, c) => [[c.lo, v.min_temperature, 'zb', 'cold'], [v.min_temperature, v.max_temperature, 'z1', Number((e.data || {}).comfort_temperature) > 0 ? '' : 'stay'], [v.max_temperature, c.hi, 'zr', 'high']],
-    marks: (v, env) => env.data && Number(env.data.comfort_temperature) > 0 ? [[Number(env.data.comfort_temperature), 'wish']] : [],
+    span: v => { const w = Math.max(4, (v.max_temperature - v.min_temperature) * 0.6); return [Math.max(v.min_temperature < 0 ? -60 : 0, Math.floor(v.min_temperature - w)), Math.ceil(v.max_temperature + w)]; },
+    zones: (v, e, c) => [[c.lo, v.min_temperature, 'zb', 'cold'], [v.min_temperature, v.max_temperature, 'z1', wished(e) ? '' : 'stay'], [v.max_temperature, c.hi, 'zr', 'high']],
+    marks: (v, env) => wished(env) ? [[Number(env.data.comfort_temperature), 'wish']] : [],
   }),
 };
+function wished(env) { const d = env.data || {}, c = d.comfort_temperature; return !(d.price || {}).surplus_only && c != null && c !== '' && Number(c) !== 0; }
 const kw = (a, env) => `${(a * 230 * (Number((env.data || {}).charger_phases) || 1) / 1000).toLocaleString(env.lang, { maximumFractionDigits: 1 })} kW`;
 
 // ---- a day with a low and a normal tariff

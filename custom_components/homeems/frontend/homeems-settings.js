@@ -295,6 +295,11 @@ const RULES = {
       energy_source: () => some(v.power_entity, v.energy_entity),
       running_threshold_w: () => !!v.power_entity, protected: () => c.has('battery'),
     };
+    if (inForm.has('hybrid_invert')) {
+      const list = () => ['select', 'input_select'].includes(domain(v.control_entity));
+      Object.assign(out, { hybrid_electric_option: list, hybrid_gas_option: list, hybrid_invert: () => !!v.control_entity && !list(), gas_price: () => !v.gas_price_entity });
+    }
+    if (inForm.has('legionella')) for (const k of ['legionella_temperature', 'legionella_hold_min', 'legionella_days']) out[k] = () => !!v.legionella;
     if (inForm.has('surplus_only')) {
       const thermal = inForm.has('comfort_temperature'), sun = !!v.surplus_only, uses = () => sun || !!v.use_solar_surplus;
       const sw = inForm.has('flex_control') ? v.flex_control === 'switch' : true; // switched on and off (else: gets a setpoint)
@@ -305,7 +310,8 @@ const RULES = {
         cheap_share_pct: levels, boost_offset: levels, expensive_share_pct: levels,
         learn_thermal: () => thermal && levels(),
         eco_offset: () => levels() && Number(v.expensive_share_pct) > 0,
-        use_solar_surplus: () => !sun, surplus_temperature: () => uses() && !(thermal && daily),
+        use_solar_surplus: () => !sun, surplus_offset: () => uses() && thermal && !sw,
+        surplus_temperature: () => uses() && !(thermal && daily) && !(thermal && !sw && Number(v.surplus_offset) > 0),
         surplus_threshold_w: uses, surplus_delay_s: uses, battery_bridge_w: () => uses() && c.has('battery'),
         daily_hours: () => !sun && sw, ready_by_time: () => daily,
         hysteresis: () => sw && !(thermal && daily), min_on_min: () => sw, min_off_min: () => sw,

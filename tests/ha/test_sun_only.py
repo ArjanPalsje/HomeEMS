@@ -23,6 +23,8 @@ HEATER = {"kind": "heating", "name": "Bedroom", "flex_control": "thermostat", "c
 class House:
     """A switch and a thermostat that do what they are told, and a sun that can go."""
 
+    top = 30
+
     def __init__(self, hass, freezer, conf, on="off", mode="off", temp=5.0, room=16.0):
         self.hass, self.freezer, self.conf = hass, freezer, conf
         self.on, self.mode, self.temp, self.room, self.spare = on, mode, temp, room, 0.0
@@ -45,7 +47,7 @@ class House:
         st.async_set("climate.room", self.mode, {
             "temperature": self.temp, "current_temperature": self.room, "hvac_modes": ["off", "heat", "cool"],
             "hvac_action": "off" if self.mode == "off" else "heating" if self.running() else "idle",
-            "min_temp": 5, "max_temp": 30, "target_temp_step": 0.5})
+            "min_temp": 5, "max_temp": self.top, "target_temp_step": 0.5})
 
     def answer(self) -> None:
         async def act(call) -> None:

@@ -2,9 +2,11 @@
   "domain": "homeems",
   "name": "HomeEMS",
   "after_dependencies": [
+    "conversation",
     "energy",
     "frontend",
     "http",
+    "llm",
     "panel_custom",
     "websocket_api"
   ],
@@ -20,5 +22,5 @@
   "issue_tracker": "https://github.com/ArjanPalsje/HomeEMS/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.8.6"
+  "version": "1.9.0"
 }

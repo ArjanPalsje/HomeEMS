@@ -490,6 +490,15 @@ It finds the charger's energy meter, power and status, and the import price, thr
 - Keys that hold personal data are always replaced by `REDACTED`: calendar addresses and filters, tags, people, addresses, notification targets and names.
 - Histories, notifications, the address cache and the plans are reduced to how many entries they hold.
 
+*Keep a technical log* (HomeEMS settings, off by default) writes one file per day on your own system, meant to find a fault without knowing the installation. It holds:
+
+- the settings, the defaults that apply and what HomeEMS learned;
+- of every entity in use: unit, limits, the names and form of its attributes, its integration, and the make, model and firmware of its device;
+- what HomeEMS measured, decided and sent, and what each plan was made from;
+- the other status entities of the same devices, warnings of their integrations, and actions by people or automations on these devices.
+
+Names, addresses, cards, calendars and people are left out. Entity ids, the time zone and the language are in it, so look through a file before you share it in public. Nothing is sent anywhere: you download the file yourself.
+
 ## Development
 
 ```

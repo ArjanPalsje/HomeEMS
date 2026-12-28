@@ -661,7 +661,8 @@ class PlanningPart:
             except Exception:  # noqa: BLE001 - the plan goes on with the known prices
                 _LOGGER.exception("Predicting the prices failed")
             for ch in self.chargers.values():
-                ch.connected = ch.adapter.connected()
+                if ch.adapter.connection_known():  # else the control knows: it keeps the car for a while
+                    ch.connected = ch.adapter.connected()
             await self.extras.async_before_plan(now)
             surcharge = self.extras.surcharge(now, self.tariff, now + 5 * 86400)
             cfg = PlannerConfig(
@@ -681,8 +682,10 @@ class PlanningPart:
             # a fixed snapshot for the executor: the history and settings may change while it computes
             args = (now, self.tariff, copy.deepcopy(self.consumption), solar, self.grid, spec,
                     self._ev_inputs(now), self._appliance_inputs(now), cfg)
+            flex = self._flex_inputs(now)
+            self.plan_inputs = {"battery": spec, "cars": args[6], "loads": flex}  # for the technical log
             result: PlanResult
-            result, need = await self.hass.async_add_executor_job(self.extras.make_plan, args, self._flex_inputs(now))
+            result, need = await self.hass.async_add_executor_job(self.extras.make_plan, args, flex)
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("Planning failed")
             self.plan_error = str(err)

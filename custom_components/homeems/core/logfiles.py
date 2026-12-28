@@ -16,16 +16,22 @@ from typing import Any
 HEAD = """# HomeEMS technical log of {day}
 # Each line: time <tab> kind <tab> device <tab> details (JSON)
 #   start     HomeEMS (re)started, or a new day: version, settings and which sensors belong to which device
-#   state     a sensor or setting of a device changed, as Home Assistant has it ("hand": changed by a person)
+#             (devices: the settings; defaults: what counts for a setting not in them; learned: what it found out itself)
+#   entity    how a sensor or setting in use looks: its attributes (of a list the length, first and last), the integration
+#             and device it is of; at the start and when that changes. text(12): a text of 12 characters, not shown
+#   related   what else the same device shows of its state, and how its integration is doing
+#   state     a sensor or setting of a device changed, as Home Assistant has it ("hand": changed by a person,
+#             "automation": by an automation or script)
 #   step      what HomeEMS works with: power in W (grid + is import, battery + is charging, sp its setpoint), phases in A
 #   decide    a decision or a protection changed, with the reason
 #   sent      a command to a device, how long it took and whether it failed
-#   plan      a new plan; per slot: start, minutes, price, export price, use, sun, battery, cars (W)
+#   other     an action on a device or on a setting of HomeEMS that was not HomeEMS's: of a person, an automation
+#   plan      a new plan, with what it was made from (inputs, sources); per slot: start, minutes, price, export price, use, sun, battery, cars (W)
 #   check     a sensor check changed
 #   gap       no control step for a while
-#   log       a message of HomeEMS itself
+#   log       a message of HomeEMS, or a warning of an integration in use (times_since: how often it came again meanwhile)
 #   stop      HomeEMS stopped
-# Names, addresses, calendars, cards and people are left out; the entity ids of the sensors are as in Home Assistant.
+# Names, addresses, calendars, cards and people are left out; the entity ids of the devices are as in Home Assistant.
 """
 MEASURES = ("state", "step")  # what a file that gets too large does without
 MAX_DAY_BYTES = 40_000_000

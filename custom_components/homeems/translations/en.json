@@ -466,7 +466,7 @@
           "anomaly_notice": "Tells when your house uses more at night, or a measured device uses more than normal. Compares with the weeks before and so needs about two weeks of measurements.",
           "decision_log": "Keeps for a week what HomeEMS decided and why. Shown under History.",
           "lookback": "Works out from your own measurements what another contract or battery would have saved. Shown under History.",
-          "tech_log": "Writes everything HomeEMS measures, decides and sends to a file per day, to find out afterwards what happened. Without names, addresses, cards or calendars; the entity ids of your sensors are in it. Download the files below this form.",
+          "tech_log": "Writes everything HomeEMS measures, decides and sends to a file per day, to find out afterwards what happened, also by someone who does not know your installation: with the attributes of your sensors, the make and model of your devices, and warnings of their integrations. Without names, addresses, cards or calendars; the entity ids of your sensors and your time zone are in it. Download the files below this form.",
           "tech_log_days": "The older files are removed. A day is often 5 to 20 MB, and much less once it is packed after midnight."
         }
       },

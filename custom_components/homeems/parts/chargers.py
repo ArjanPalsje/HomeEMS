@@ -236,6 +236,9 @@ class ChargerPart:
             if ch.charge_on_idle_s >= CHARGE_ON_DONE_S:
                 ch.charge_on, ch.charge_on_idle_s = False, 0.0
                 self._schedule_save()
+        # just (re)started and it charges: it goes on until what decides about it (a plan, the price) is there
+        resumed = (charger_w > CHARGING_W and ch.current_a >= lim.min_current_a
+                   and now - getattr(self, "_start_t", 0.0) < FIRST_PLAN_WAIT_S)
         if ch.hard_limit_reached():
             wanted, reason = 0.0, "hard_limit"
         elif below_min:
@@ -257,9 +260,10 @@ class ChargerPart:
             wanted, reason = lim.max_current_a, ch.mode
         else:  # smart
             planned_w = next((w for s, e, w in ch.plan_power if s <= now < e), 0.0)
-            if (self.plan is None and not ch.plan_power and charger_w > CHARGING_W and ch.current_a >= lim.min_current_a
-                    and now - getattr(self, "_start_t", 0.0) < FIRST_PLAN_WAIT_S):
-                planned_w = ch.current_a * per_amp_w  # just (re)started: it goes on until the first plan is there
+            if resumed and not ch.plan_power and not (
+                    self.plan is not None and self.plan.valid and ch.subentry_id in self.plan.ev):
+                # no plan for this car yet (the first one often finds no prices: their sensor starts later)
+                planned_w = ch.current_a * per_amp_w
             # charging in a planned quarter: a new plan halfway (a price, a forecast, a reading changed) does not stop
             # it until the quarter ends; stopping and starting again costs more than the rest of the quarter saves
             hold = ch.slot_hold
@@ -285,7 +289,7 @@ class ChargerPart:
                 planned_a = lim.min_current_a
             wanted = max(planned_a, sun_a)
             reason = "planned" if planned_a else ("solar" if wanted else "waiting_for_cheap_slot")
-        if (ch.price_cap > 0 and (self.import_price is None or self.import_price > ch.price_cap)
+        if (ch.price_cap > 0 and (not resumed if self.import_price is None else self.import_price > ch.price_cap)
                 and reason in (EV_MODE_NORMAL, EV_MODE_FAST, "planned")):
             # above the price limit, or the price unknown (missing, expired): only what the sun gives; the limit
             # lets grid charging through only on a price known to be under it

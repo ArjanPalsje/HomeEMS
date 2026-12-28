@@ -105,7 +105,7 @@ from .parts.reports import ReportPart
 from .parts.storage import StoragePart
 from .parts.trips import TripPart
 from .parts.common import (
-    ApplianceRuntime, BatteryRuntime, CONTROL_FAILS, ChargerRuntime, FlexRuntime, GRID_GRACE_S, HA_STOP_WAIT_S,
+    ApplianceRuntime, BatteryRuntime, CONTROL_FAILS, ChargerRuntime, FlexRuntime, GRID_GRACE_S, GRID_START_S, HA_STOP_WAIT_S,
     HISTORY_RETRY_S, MonitorRuntime, OVERLOAD_CONFIRM_S, OVERLOAD_HARD_A, RESPONSE_TEST_MAX_S, SAFE_BAT_RESIDUAL_W,
     SAFE_BAT_RETRIES, STEP_RETRY_MAX_S, STEP_RETRY_S, STEP_WAIT_S, STOP_WAIT_S, TRIP_INITIAL_WAIT_S, VehicleRuntime,
     WRITE_WAIT_S, _export_limit, _f, _parse_time,
@@ -286,6 +286,8 @@ class HomeEMSRuntime(
         self._bat_good: tuple[float, object] | None = None  # (time, reading) of the last battery reading with a SoC
         self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
         self.last_plan_t = 0.0
+        self.plan_inputs: dict[str, Any] = {}  # what the last plan was made from
+        self._grid_seen = False  # the grid meter gave a value since the start
         # what is being done before there is a plan (shown as a progress bar): the step, since when, and how long the
         # same step took last time (kept across restarts)
         self.busy: dict | None = None
@@ -1049,12 +1051,12 @@ class HomeEMSRuntime(
             if self._grid_lost_t is None:
                 self._grid_lost_t = now
             self._ledger_gap += dt  # no grid meter: this step is not measured
-            if now - self._grid_lost_t >= GRID_GRACE_S:
+            if now - self._grid_lost_t >= (GRID_GRACE_S if self._grid_seen else GRID_START_S):
                 self.free_current_a = None  # not known any more: nobody should go on with the last one
                 await self._safe_state()
             await self._guard_switches(now, dt)
             return
-        self._grid_lost_t = None
+        self._grid_lost_t, self._grid_seen = None, True
         self._safe_bat_done = False
         self._safe_bat_retries = 0
         self._safe_solar_sent = False

@@ -12,7 +12,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockModule, async_mock_service, mock_integration
 
 from custom_components.homeems.adapters import CALL_WATCHERS
 from custom_components.homeems.core.logfiles import LogFolder
@@ -155,3 +155,142 @@ async def test_the_download(hass: HomeAssistant, folder, hass_ws_client, hass_cl
     hass_admin_user.groups = []  # someone who is no administrator
     assert (await client.get(f"{url}/{today}.log")).status == 403
     assert await hass.config_entries.async_unload(e.entry_id)
+
+
+async def _goe(hass: HomeAssistant):
+    """A charger of an integration HomeEMS does not know, with more on its device than HomeEMS uses."""
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+    from homeassistant.loader import async_get_integration
+
+    mock_integration(hass, MockModule("goe"), built_in=False)
+    await async_get_integration(hass, "goe")
+    own = MockConfigEntry(domain="goe", title="Jan's charger")
+    own.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=own.entry_id, identifiers={("goe", "508")}, name="Garage of Jan",
+                                                 manufacturer="go-e", model="Gemini 2.0", sw_version="59.4", serial_number="SN12345")
+    reg = er.async_get(hass)
+    for domain, oid in (("number", "charger_current"), ("sensor", "charger_power"), ("sensor", "goe_modelstatus"), ("binary_sensor", "goe_alw"),
+                        ("sensor", "goe_wifi_ssid_status"), ("select", "goe_trx"), ("sensor", "goe_temperature")):
+        reg.async_get_or_create(domain, "goe", oid, suggested_object_id=oid, device_id=dev.id, config_entry=own)
+    hass.states.async_set("sensor.goe_modelstatus", "Not charging because access control wait")
+    hass.states.async_set("binary_sensor.goe_alw", "off")
+    hass.states.async_set("sensor.goe_wifi_ssid_status", "JansNetwork")
+    hass.states.async_set("select.goe_trx", "04AABBCC")
+    return own
+
+
+async def test_enough_to_know_an_installation_nobody_has_seen(hass: HomeAssistant, freezer, folder) -> None:
+    await _goe(hass)
+    e = _entry(hass, {"tech_log": True})
+    async_mock_service(hass, "number", "set_value")
+    rt = await _start(hass, e, freezer)
+    await _run(hass, freezer, 5)
+    hass.states.async_set("sensor.goe_modelstatus", "Charging")
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(e.entry_id)
+    assert rt.tech is not None
+    rows = _rows(folder)
+    start = rows[0][2]
+    assert start["time_zone"] and start["ha_state"] == "RUNNING" and start["settings"]["price_attribute"] == "prices"
+    assert start["defaults"]["control_interval_s"] == 1.0 and "price_attribute" not in start["defaults"]
+    assert start["integrations"]["goe"]["custom"] and list(start["integrations"]["goe"]["entries"].values()) == ["not_loaded"]
+    assert start["chargers"]["charger1"]["phases"] == 1
+    looks = {d["entity"]: d for k, _, d in rows if k == "entity"}
+    # the names of the attributes and how a price list is built
+    prices = looks["sensor.prices"]["attributes"]["prices"]
+    assert prices["list"] == 36 and set(prices["first"]) == {"from", "till", "total_price_eur_kwh"}
+    assert looks["sensor.prices"]["used_as"] == ["price.price"]
+    amps = looks["number.charger_current"]
+    assert amps["from"] == {"integration": "goe", "maker": "go-e", "model": "Gemini 2.0", "firmware": "59.4"}
+    assert amps["attributes"] == {"min": 0, "max": 16}
+    # what else the charger says, also when it changes
+    related = [d for k, dev, d in rows if k == "related" and dev == "charger1"]
+    assert related[0] == {"sensor.goe_modelstatus": "Not charging because access control wait", "binary_sensor.goe_alw": "off"}
+    assert related[1] == {"sensor.goe_modelstatus": "Charging"}
+    plan = next(d for k, _, d in rows if k == "plan")
+    assert plan["inputs"]["cars"][0]["key"] == "charger1" and plan["inputs"]["battery"]["capacity_kwh"] == 5 and plan["sources"]["prices_until"]
+    text = folder.read(DAY).decode()
+    assert not any(x in text for x in ("Jan", "SN12345", "04AABBCC", "wifi_ssid"))
+
+
+async def test_what_others_do(hass: HomeAssistant, freezer, folder, hass_admin_user) -> None:
+    from homeassistant.helpers import entity_registry as er
+
+    e = _entry(hass, {"tech_log": True})
+    async_mock_service(hass, "number", "set_value")
+    rt = await _start(hass, e, freezer)
+    rt.active = True
+    await _run(hass, freezer, 5)
+    call = hass.services.async_call
+    await call("number", "set_value", {"entity_id": "number.charger_current", "value": 9}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    await call("number", "set_value", {"entity_id": ["number.bat_setpoint", "number.not_ours"], "value": 1}, blocking=True, context=Context(parent_id="x"))
+    mode = next(x for x in er.async_entries_for_config_entry(er.async_get(hass), e.entry_id) if x.translation_key == "ev_mode")
+    await call("select", "select_option", {"entity_id": mode.entity_id, "option": "fast"}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    hass.states.async_set("number.charger_current", "9", {"min": 0, "max": 16}, context=Context(parent_id="x"))
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(e.entry_id)
+    rows = _rows(folder)
+    assert [(dev, d) for k, dev, d in rows if k == "other"] == [
+        ("charger1", {"action": "number.set_value", "entity_id": "number.charger_current", "value": 9, "by": "person"}),
+        ("battery", {"action": "number.set_value", "entity_id": "number.bat_setpoint", "value": 1, "by": "automation"}),
+        ("charger1", {"action": "select.select_option", "setting": "ev_mode", "option": "fast", "by": "person"})]
+    assert any(k == "sent" for k, _, _ in rows)  # its own are not among those of others
+    assert any(d == {"current_entity": 9.0, "automation": True} for k, _, d in rows if k == "state")
+
+
+async def test_a_sensor_that_starts_to_look_different(hass: HomeAssistant, freezer, folder) -> None:
+    e = _entry(hass, {"tech_log": True})
+    await _start(hass, e, freezer)
+    for st, attrs in (("unavailable", {}), ("0", {"min": 6, "max": 32}), ("7", {"min": 6, "max": 32})):
+        hass.states.async_set("number.charger_current", st, attrs)
+        await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(e.entry_id)
+    seen = [d["attributes"] for k, _, d in _rows(folder) if k == "entity" and d["entity"] == "number.charger_current"]
+    assert seen == [{"min": 0, "max": 16}, {"min": 6, "max": 32}]
+
+
+async def test_messages_of_the_integrations_in_use(hass: HomeAssistant, freezer, folder) -> None:
+    from homeassistant.loader import async_get_loaded_integration
+
+    await _goe(hass)
+    e = _entry(hass, {"tech_log": True})
+    await _start(hass, e, freezer)
+    log = logging.getLogger(async_get_loaded_integration(hass, "goe").pkg_path + ".api")
+    n = len(logging.getLogger(async_get_loaded_integration(hass, "goe").pkg_path).handlers)
+    for _ in range(5):
+        log.warning("No answer of 192.168.1.20 (aa:bb:cc:dd:ee:ff) at 52.12345, 5.12345")
+    log.info("nothing")
+    try:
+        raise ValueError("bad amp")
+    except ValueError:
+        logging.getLogger("custom_components.homeems.runtime").exception("Control failed")
+    await _run(hass, freezer, 7, 10)
+    log.warning("No answer of 192.168.1.20 (aa:bb:cc:dd:ee:ff) at 52.12345, 5.12345")
+    assert await hass.config_entries.async_unload(e.entry_id)
+    said = [d for k, src, d in _rows(folder) if k == "log" and "goe" in src]
+    assert said == [{"level": "warning", "msg": "No answer of <ip> (<mac>) at <place>"},
+                    {"level": "warning", "msg": "No answer of <ip> (<mac>) at <place>", "times_since": 4}]
+    failed = next(d for k, _, d in _rows(folder) if k == "log" and "Control failed" in d["msg"])
+    assert failed["where"][-1].startswith("test_techlog.py:")
+    assert len(logging.getLogger(async_get_loaded_integration(hass, "goe").pkg_path).handlers) == n - 1
+
+
+def test_the_form_of_an_attribute() -> None:
+    from datetime import datetime
+
+    from custom_components.homeems.logfacts import hidden, settings, shape
+
+    same = str
+    assert shape("Dorpsstraat 1", "street", same) == "text(13)" and shape("Jan", "owner_name", same) == "hidden"
+    assert shape("2026-12-28T00:00:00+01:00", "from", same) == "2026-12-28T00:00:00+01:00"
+    assert shape([{"start": datetime(2026, 12, 28), "value": 0.2}] * 24, "raw_today", same) == {
+        "list": 24, "first": {"start": {"datetime": "2026-12-28T00:00:00"}, "value": 0.2}, "last": {"start": {"datetime": "2026-12-28T00:00:00"}, "value": 0.2}}
+    assert shape({f"2026-12-28T{h:02}:00:00": h for h in range(24)}, "watts", same) == {
+        "dict": 24, "first": ["2026-12-28T00:00:00", 0], "last": ["2026-12-28T23:00:00", 23]}
+    assert shape(["Force On", "Force Off"], "options", same) == ["Force On", "Force Off"]
+    assert shape([[["deep", [1]]]], "x", same) and shape(None, "x", same) is None
+    assert settings({"enable_on_option": "Force On", "price_attribute": "Prices today", "name": "Jan", "ev_calendar_lead_min": 30, "solar_latitude": 52.1,
+                     "connected_states": ["Charging", "Wait for car"], "note": "Call Jan", "vehicle_tag": ""}, same) == {
+        "enable_on_option": "Force On", "price_attribute": "Prices today", "name": "**REDACTED**", "ev_calendar_lead_min": 30, "solar_latitude": "**REDACTED**",
+        "connected_states": ["Charging", "Wait for car"], "note": "**REDACTED**", "vehicle_tag": ""}
+    assert hidden("sensor.goe_wifi_ssid") and hidden("text.goe_card_name") and not hidden("sensor.goe_modelstatus_value")

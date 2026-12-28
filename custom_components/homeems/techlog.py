@@ -7,6 +7,10 @@ top of each file (``core/logfiles.py``).
 To keep it small, measurements are written when they changed enough to matter and otherwise once a minute; decisions,
 commands and messages always are. Lines are collected and written every half minute, off the event loop.
 
+It must be enough to find a fault in an installation nobody here has seen: how every entity in use looks (its attributes
+and their form), the integration and device behind it, what else that device shows, what others do with it, the messages
+of those integrations and what each plan was made from (see ``logfacts.py``).
+
 Personal data stays out: devices go by a code (battery, charger1) instead of their name, settings pass the filter of
 the diagnostics, and of a sensor that holds something personal (a card, a calendar) only whether it has a value.
 """
@@ -16,19 +20,25 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from datetime import timedelta
+from functools import partial
 import logging
+import platform
 import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.const import ATTR_DOMAIN, ATTR_SERVICE, ATTR_SERVICE_DATA, EVENT_CALL_SERVICE
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, __version__ as HA_VERSION
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from .adapters import CALL_WATCHERS, as_float, state_value
+from . import logfacts
+from .adapters import CALL_WATCHERS, OWN_CALL, as_float, state_value
 from .adapters.sources import price_entity_ids
-from .const import CONF_CONTROL_INTERVAL_S, CONF_KIND, CONF_TECH_LOG_DAYS, DEFAULTS, VERSION
+from .const import CONF_CONTROL_INTERVAL_S, CONF_KIND, CONF_TECH_LOG_DAYS, DEFAULTS, DOMAIN, VERSION
 from .core.logfiles import LogFolder, line
 from .debug import LOGGER_NAME, DebugMonitor, LogBuffer, plain
 
@@ -47,6 +57,12 @@ STEP_A = 0.5
 
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.I)
 _MAIL = re.compile(r"\S+@\S+\.\S+")
+_IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+_MAC = re.compile(r"\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.I)
+_SECRET = re.compile(r"\b(?=[0-9a-f]*\d)[0-9a-f]{24,}\b|\beyJ[\w.-]{20,}", re.I)
+_PLACE = re.compile(r"-?\d{1,3}\.\d{4,}\s*[,;/ ]\s*-?\d{1,3}\.\d{4,}")
+RELATED_PER_DAY = 1000  # changes of one entity of a device: one that changes all the time tells nothing
+REPEAT_S = 60.0  # the same message again within this time is counted, not written
 _PRESENCE = {"tag"}  # private keys of which it matters whether there is a value
 
 
@@ -86,6 +102,12 @@ class TechLog:
         self._entities: dict[str, list[tuple[str, str, str | None]]] = {}
         self._shown: dict[str, tuple[Any, float]] = {}
         self._find_entities()
+        self._forms: dict[str, tuple | None] = {}
+        self._related: dict[str, str] = {}  # entity -> the device it is of: what else the devices in use show
+        self._related_n: dict[str, int] = {}
+        self._others: list[tuple[logging.Logger, LogBuffer]] = []  # the integrations' loggers listened to
+        self._said: dict[tuple[str, str], list[float]] = {}  # message -> [when written, how often since]
+        self._entries: dict[str, Any] = {}
 
     # ------------------------------------------------------------- who is who, without names
     def _make_codes(self) -> dict[str, str]:
@@ -110,6 +132,8 @@ class TechLog:
     def text(self, msg: str) -> str:
         """A message without the names of devices, web addresses and mail addresses."""
         msg = _MAIL.sub("<mail>", _URL.sub("<url>", msg))
+        for pattern, put in ((_MAC, "<mac>"), (_PLACE, "<place>"), (_IP, "<ip>"), (_SECRET, "<key>")):
+            msg = pattern.sub(put, msg)
         for name, code in self._names:
             msg = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", code, msg)
         return msg
@@ -145,10 +169,16 @@ class TechLog:
         now = time.time()
         self.add("start", "homeems", self._about("start"), now)
         self._headed = self._day(now)
+        self._about_entities(now)
         for ent in self._entities:
             self._state(ent, self.hass.states.get(ent), now)
         if self._entities:
             self._unsubs.append(async_track_state_change_event(self.hass, list(self._entities), self._on_state))
+        self._unsubs.append(self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._on_call))
+        if not self.hass.is_running:
+            self._unsubs.append(async_at_started(self.hass, self._on_started))
+        else:
+            self._watch_devices(now)
         self._unsubs.append(async_track_time_interval(self.hass, self.async_write, timedelta(seconds=WRITE_S)))
 
     async def async_stop(self) -> None:
@@ -157,6 +187,9 @@ class TechLog:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        for log, handler in self._others:
+            log.removeHandler(handler)
+        self._others.clear()
         self.add("stop", "homeems", {})
         CALL_WATCHERS.discard(self._sent)
         logging.getLogger(LOGGER_NAME).removeHandler(self._handler)
@@ -175,7 +208,7 @@ class TechLog:
         async with self._writing:
             while self._records:
                 r = self._records.popleft()
-                self.add("log", r["src"], {"level": r["level"], "msg": self.text(r["msg"])}, r["t"])
+                self._message(r)
             rows = sorted(self.lines, key=lambda x: x[0])
             self.lines.clear()
             if not rows:
@@ -187,6 +220,8 @@ class TechLog:
                 if self._headed is not None and day > self._headed:  # a new file starts with the settings as well
                     self._headed = day
                     days.setdefault(day, []).append((row[0], "start", "homeems", self._about("day")))
+                    self._related_n.clear()
+                    days[day] += [(row[0], "entity", d, x) for d, x in self._entity_rows()]
                 days.setdefault(day, []).append(row)
             today = self._day(time.time())
 
@@ -205,20 +240,156 @@ class TechLog:
 
     # ------------------------------------------------------------- the settings
     def _about(self, why: str) -> dict:
-        from .diagnostics import redact  # noqa: PLC0415
-
-        rt = self.rt
+        rt, cfg = self.rt, self.hass.config
+        settings = partial(logfacts.settings, clean=self.text)
         devices = {}
         for sid, sub in rt.entry.subentries.items():
-            devices[self.codes[sid]] = {"type": sub.subentry_type, "kind": sub.data.get(CONF_KIND), "settings": redact(dict(sub.data))}
-        return {"why": why, "version": VERSION, "home_assistant": HA_VERSION, "active": rt.active,
-                "settings": redact(dict(rt.entry.options)), "devices": devices,
+            devices[self.codes[sid]] = {"type": sub.subentry_type, "kind": sub.data.get(CONF_KIND), "settings": settings(dict(sub.data))}
+        chargers = {self.code(c.subentry_id): {
+            "phases": c.phases, "min_a": c.controller.limits.min_current_a, "max_a": c.controller.limits.max_current_a,
+            "device_max_a": c.device_max_a, "ratio": _r(c.power_ratio.value, 3), "response_s": _r(c.controller.config.response_s, 1),
+            "start_lag_s": _r(c.start_lag_s, 1)} for c in rt.chargers.values()}
+        return {"why": why, "version": VERSION, "home_assistant": HA_VERSION, "ha_state": self.hass.state.value,
+                "python": platform.python_version(), "system": f"{platform.system()} {platform.machine()}",
+                "time_zone": str(cfg.time_zone), "language": cfg.language, "currency": cfg.currency,
+                "temperature_unit": str(cfg.units.temperature_unit), "active": rt.active,
+                "settings": settings(dict(rt.entry.options)), "devices": devices,
+                # what counts for a setting that is not in the lists above
+                "defaults": settings({k: v for k, v in DEFAULTS.items() if k not in rt.entry.options}),
+                "learned": self._learned(), "chargers": chargers,
+                "integrations": logfacts.integrations(self.hass, self._entities),
                 "sensors": {ent: [f"{dev}.{key}" for dev, key, _ in rows] for ent, rows in self._entities.items()}}
+
+    def _learned(self) -> Any:
+        from .diagnostics import _STORED_KEEP, redact  # noqa: PLC0415
+
+        try:
+            stored = self.rt._data()  # noqa: SLF001
+        except Exception:  # noqa: BLE001 - the rest of the log goes on
+            return None
+        return plain(redact({k: stored[k] for k in _STORED_KEEP if k in stored}))
+
+    def _entity_rows(self) -> list[tuple[str, dict]]:
+        out = []
+        for ent, rows in self._entities.items():
+            private = any(what == "presence" for _, _, what in rows)
+            self._forms[ent] = logfacts.form(self.hass.states.get(ent))
+            out.append((rows[0][0], {**logfacts.entity(self.hass, ent, self.text, private), "used_as": [f"{d}.{k}" for d, k, _ in rows]}))
+        return out
+
+    def _about_entities(self, now: float) -> None:
+        for dev, row in self._entity_rows():
+            self.add("entity", dev, row, now)
+
+    @callback
+    def _on_started(self, _hass: HomeAssistant) -> None:
+        now = time.time()
+        self.add("log", "homeassistant", {"level": "info", "msg": "Home Assistant started"}, now)
+        self._watch_devices(now)
+
+    def _watch_devices(self, now: float) -> None:
+        """Once everything is loaded: what else the devices in use show, and the messages of their integrations."""
+        used: dict[str, list[str]] = {}
+        for ent, rows in self._entities.items():
+            dev = rows[0][0]
+            if not dev.startswith("car"):  # a car has much of its own that is nobody's business
+                used.setdefault(dev, []).append(ent)
+        for dev, ents in used.items():
+            for ent in logfacts.related(self.hass, ents, [*self._entities, *self._related]):
+                self._related[ent] = dev
+        for dev in used:
+            row = {ent: logfacts.related_state(self.hass.states.get(ent), self.text) for ent, d in self._related.items() if d == dev}
+            if row:
+                self.add("related", dev, row, now)
+        if self._related:
+            self._unsubs.append(async_track_state_change_event(self.hass, list(self._related), self._on_related))
+        self._note_entries(now)
+        for name, info in logfacts.integrations(self.hass, self._entities).items():
+            if name == DOMAIN or not info.get("logger"):
+                continue
+            log, handler = logging.getLogger(info["logger"]), LogBuffer(self._records)
+            handler.setLevel(logging.WARNING)
+            log.addHandler(handler)
+            self._others.append((log, handler))
+
+    def _note_entries(self, now: float) -> None:
+        """An integration whose connection fails, or that is being set up again."""
+        states = {k: v["entries"] for k, v in logfacts.integrations(self.hass, self._entities).items() if v["entries"]}
+        changed = {k: v for k, v in states.items() if self._entries.get(k) != v}
+        if changed:
+            self.add("related", "homeassistant", {"integrations": changed}, now)
+        self._entries = states
+
+    def _message(self, r: dict) -> None:
+        msg = self.text(r["msg"])
+        said = self._said.get((r["src"], msg))
+        if said is not None and r["t"] - said[0] < REPEAT_S:
+            said[1] += 1
+            return
+        row = {"level": r["level"], "msg": msg, **({"where": r["where"]} if r.get("where") else {}),
+               **({"times_since": int(said[1])} if said is not None and said[1] else {})}
+        if len(self._said) > 500:
+            self._said.clear()
+        self._said[(r["src"], msg)] = [r["t"], 0]
+        self.add("log", r["src"], row, r["t"])
 
     # ------------------------------------------------------------- what Home Assistant tells
     @callback
     def _on_state(self, event: Event[EventStateChangedData]) -> None:
-        self._state(event.data["entity_id"], event.data["new_state"], time.time())
+        ent, st, now = event.data["entity_id"], event.data["new_state"], time.time()
+        self._state(ent, st, now)
+        looks = logfacts.form(st)
+        if looks is not None and looks != self._forms.get(ent):
+            self._forms[ent] = looks
+            rows = self._entities[ent]
+            self.add("entity", rows[0][0], logfacts.entity(self.hass, ent, self.text, any(w == "presence" for _, _, w in rows)), now)
+
+    @callback
+    def _on_related(self, event: Event[EventStateChangedData]) -> None:
+        ent, old, st = event.data["entity_id"], event.data["old_state"], event.data["new_state"]
+        value = logfacts.related_state(st, self.text)
+        if old is not None and logfacts.related_state(old, self.text) == value:
+            return
+        n = self._related_n[ent] = self._related_n.get(ent, 0) + 1
+        if n > RELATED_PER_DAY:
+            return
+        row: dict[str, Any] = {ent: value, **self._by(st)}
+        if n == RELATED_PER_DAY:
+            row["note"] = "changes too often: no more of it today"
+        self.add("related", self._related[ent], row)
+
+    @staticmethod
+    def _by(st: State | None) -> dict[str, bool]:
+        """Who changed it, when it was not the device itself or HomeEMS."""
+        if st is None:
+            return {}
+        return {"hand": True} if st.context.user_id is not None else {"automation": True} if st.context.parent_id is not None else {}
+
+    @callback
+    def _on_call(self, event: Event) -> None:
+        """An action of somebody else (a person, an automation) on something HomeEMS uses or shows."""
+        if OWN_CALL.get():
+            return
+        data = event.data.get(ATTR_SERVICE_DATA) or {}
+        ents = data.get("entity_id")
+        for ent in [ents] if isinstance(ents, str) else ents if isinstance(ents, (list, tuple, set)) else ():
+            if ent in self._entities:
+                dev, what = self._entities[ent][0][0], {"entity_id": ent}
+            elif ent in self._related:
+                dev, what = self._related[ent], {"entity_id": ent}
+            elif (row := er.async_get(self.hass).async_get(ent)) is not None and row.platform == DOMAIN:
+                # its own entities by what they are: their ids have the names of the devices in them
+                dev, what = self.code(row.config_subentry_id or "homeems"), {"setting": row.translation_key or row.domain}
+            else:
+                continue
+            by = "person" if event.context.user_id else "automation" if event.context.parent_id else "unknown"
+            rest = {k: self._value(k, v) for k, v in data.items() if k != "entity_id"}
+            self.add("other", dev, {"action": f"{event.data.get(ATTR_DOMAIN)}.{event.data.get(ATTR_SERVICE)}", **what, **rest, "by": by})
+
+    def _value(self, key: str, v: Any) -> Any:
+        from .diagnostics import REDACTED, _private  # noqa: PLC0415
+
+        return REDACTED if _private(key) else self.text(v)[:100] if isinstance(v, str) else plain(v)
 
     def _state(self, ent: str, st: State | None, now: float) -> None:
         for dev, key, what in self._entities[ent]:
@@ -246,21 +417,17 @@ class TechLog:
                 continue
             self._shown[f"{ent} {dev} {key}"] = (value, now)
             row: dict[str, Any] = {key: round(value, digits) if isinstance(value, float) else value}
-            if st is not None and st.context.user_id is not None:
-                row["hand"] = True
-            self.add("state", dev, row, now)
+            self.add("state", dev, row | self._by(st), now)
 
     # ------------------------------------------------------------- what HomeEMS sends
     def _sent(self, hass: HomeAssistant, domain: str, service: str, data: dict, t: float, took: float, err: BaseException | None) -> None:
-        from .diagnostics import REDACTED, _private  # noqa: PLC0415
-
         if hass is not self.hass:
             return
         ent = data.get("entity_id")
         if isinstance(ent, list):
             ent = ent[0] if ent else None
         dev = next((d for d, _, _ in self._entities.get(ent or "", ())), "homeems")
-        what = {k: REDACTED if _private(k) else self.text(v)[:100] if isinstance(v, str) else plain(v) for k, v in data.items()}
+        what = {k: self._value(k, v) for k, v in data.items()}
         row: dict[str, Any] = {"action": f"{domain}.{service}", **what, "ms": round(took * 1000)}
         if err is not None:
             row["error"] = self.text(f"{type(err).__name__}: {err}")[:300]
@@ -284,6 +451,8 @@ class TechLog:
             self._note_plan(now)
         if now - self._check_t >= CHECK_S:
             self._check_t = now
+            if self._entries:
+                self._note_entries(now)
             for c in self.rt.sensor_checks():
                 key, state = f"{c['check']} {c.get('entity')}", c.get("state")
                 if self._checks.get(key) != state:
@@ -341,8 +510,10 @@ class TechLog:
                 "charge_on": c.charge_on, "overdue": c.overdue, "limitation": c.limitation, "car_stopped": c.car_stop.done, "waits_for_card": c.tag_missing,
                 "no_card_yet": c.tag_wait_t is not None, "car_starting": c.rise_since is not None,
                 "start_sent": c.start_sent_t is not None, "car": self.code(c.car.subentry_id) if c.car is not None else None,
-                "next_start": c.next_start},
-                {"a": round(c.wanted_a, 1), "soc": _r(c.soc.soc, 1), "goal": _r(c.goal_soc, 1), "session_kwh": round(c.session_kwh, 3),
+                "next_start": c.next_start, "not_reachable": c.offline, "waits_for_tag": rt.waits_for_tag(c, now), "phases": c.phases,
+                "grid_limited": c.controller.grid_limited, "departure": rt.charger_deadline(c, now), "departure_day": c.departure_day,
+                "session_start": c.session_start},
+                {"a": round(c.wanted_a, 1), "sent_a": round(c.current_a, 1), "w": _r(c.adapter.power_w()), "needed_kwh": _r(c.energy_needed_kwh(), 2), "soc": _r(c.soc.soc, 1), "goal": _r(c.goal_soc, 1), "session_kwh": round(c.session_kwh, 3),
                  "error": self.text(str(c.adapter.last_error)) if c.adapter.last_error else None}))
         for load in rt.loads.values():
             out.append((self.code(load.subentry_id), {"on": load.enabled, "level": load.level, "reason": load.reason,
@@ -352,6 +523,15 @@ class TechLog:
         if rt.solar_limit_info() is not None:
             out.append(("solar", {"limited": bool(rt.pv_limited)}, {}))
         return out
+
+    def _input(self, v: Any) -> Any:
+        """What a plan was made from, with the devices by their code."""
+        if isinstance(v, (list, tuple)):
+            return [self._input(x) for x in v]
+        row = plain(v)
+        if isinstance(row, dict) and "key" in row:
+            row["key"] = self.code(row["key"])
+        return row
 
     def _note_plan(self, now: float) -> None:
         plan = self._plan
@@ -367,6 +547,10 @@ class TechLog:
         row: dict[str, Any] = {"valid": plan.valid, "reason": plan.reason, "cost": _r(plan.energy_cost, 3),
                                "cars": [self.code(k) for k in plan.ev],
                                "short_kwh": {self.code(k): round(p.shortfall_kwh, 2) for k, p in plan.ev.items() if p.shortfall_kwh > 0}}
+        row["inputs"] = {k: self._input(v) for k, v in self.rt.plan_inputs.items()}
+        t = self.rt.tariff
+        row["sources"] = {"prices_until": t.horizon_end(now) if t is not None else None,
+                          "predicted_from": getattr(t, "forecast_from", None), "solar_failed": self.text(str(self.rt.solar_failed))}
         if slots != self._plan_slots:
             self._plan_slots = slots
             row["slots"] = slots

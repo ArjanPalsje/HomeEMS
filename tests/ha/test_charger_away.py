@@ -9,6 +9,8 @@ import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState, ConfigSubentryData
 
 
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
 from custom_components.homeems.websocket import plan_payload
 from test_init import CHARGER
 from test_review_control import _make, _on, _sub, _tick
@@ -218,3 +220,37 @@ async def test_waiting_for_a_tag_is_shown_at_once(hass, freezer) -> None:
     assert not _shown(rt)["waits_tag"] and _shown(rt)["car"] == "Car"
     await _tick(hass, freezer, 2, extra={**goe.states(), **trx("0")})
     assert not _shown(rt)["waits_tag"]  # a session without a card
+
+
+@pytest.mark.parametrize("mode", ["smart", "normal"])
+async def test_a_restart_before_the_prices_are_there(hass, freezer, mode) -> None:
+    """Home Assistant starts the price sensor later than HomeEMS: the first plan is none, and that is no "do not charge"."""
+    e, rt, ch, goe = await _home(hass, freezer)
+    rt.update_charger(ch.subentry_id, mode=mode, manual_soc=20, target_soc=100, price_cap=0.45)
+    ch.plan_power = [(time.time() - 60, time.time() + 3600, 3000.0)]
+    with patch("custom_components.homeems.runtime.HomeEMSRuntime.async_plan"):
+        await goe.run(60)
+    assert goe.power > 1000
+    assert await hass.config_entries.async_unload(e.entry_id)
+    for ent in ("sensor.prices", "sensor.grid_power"):
+        hass.states.async_set(ent, "unavailable")
+    goe.sent.clear()
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+
+    async def second(grid: bool) -> None:
+        freezer.tick(1)
+        if grid:
+            hass.states.async_set("sensor.grid_power", str(500 + goe.power), {**W, "device_class": "power"})
+        for k, v in goe.states().items():
+            hass.states.async_set(k, *v)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    for _ in range(30):  # the grid meter is late as well
+        await second(False)
+    for _ in range(10):
+        await second(True)
+    rt = e.runtime_data
+    assert rt.plan is not None and not rt.plan.valid and rt.import_price is None
+    assert ("frc", 1.0) not in goe.sent and goe.frc == "2" and goe.power > 1000

@@ -466,7 +466,7 @@
           "anomaly_notice": "Meldt als je huis 's nachts meer gaat gebruiken, of als een gemeten apparaat meer gebruikt dan normaal. Vergelijkt met de weken ervoor en heeft daarom ongeveer twee weken metingen nodig.",
           "decision_log": "Houdt een week lang bij wat HomeEMS besloot en waarom. Te zien bij Historie.",
           "lookback": "Rekent met je eigen metingen uit wat een ander contract of een andere accu had gescheeld. Te zien bij Historie.",
-          "tech_log": "Schrijft alles wat HomeEMS meet, besluit en verstuurt in een bestand per dag, om achteraf uit te zoeken wat er gebeurde. Zonder namen, adressen, laadpassen of agenda's; de entiteits-ID's van je sensoren staan er wel in. De bestanden download je onder dit formulier.",
+          "tech_log": "Schrijft alles wat HomeEMS meet, besluit en verstuurt in een bestand per dag, om achteraf uit te zoeken wat er gebeurde, ook door iemand die je installatie niet kent: met de attributen van je sensoren, merk en type van je apparaten en waarschuwingen van hun integraties. Zonder namen, adressen, laadpassen of agenda's; de entiteits-ID's van je sensoren en je tijdzone staan er wel in. De bestanden download je onder dit formulier.",
           "tech_log_days": "Oudere bestanden worden verwijderd. Een dag is vaak 5 tot 20 MB en na middernacht, ingepakt, veel minder."
         }
       },

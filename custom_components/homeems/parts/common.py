@@ -659,6 +659,7 @@ class FlexRuntime:
 CHARGER_JUMP_W = 1000.0  # a change of a charger's power this large is a car starting or stopping
 CHARGER_SETTLE_S = 12.0  # after a charger was switched or jumped: the battery holds this long (see _charger_settling)
 GRID_GRACE_S = 20.0  # grid meter gone: the devices hold their last setting this long before the safe state
+GRID_START_S = 60.0  # ... and after a start this long for its first value (Home Assistant is still starting it)
 BAT_SOC_STALE_S = 1800.0  # a state of charge not reported again (not even unchanged) for this long is unknown
 BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this long before it goes to 0 W
 BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long

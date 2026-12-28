@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
-from . import HomeEMSConfigEntry
+if TYPE_CHECKING:
+    from . import HomeEMSConfigEntry
 
 REDACTED = "**REDACTED**"
 

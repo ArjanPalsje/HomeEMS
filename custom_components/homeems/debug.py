@@ -18,7 +18,9 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import fields, is_dataclass
 import logging
+import os
 import time
+import traceback
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -79,10 +81,12 @@ class LogBuffer(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             msg = record.getMessage()
+            where = None
             if record.exc_info and record.exc_info[1] is not None:
                 msg += f" — {type(record.exc_info[1]).__name__}: {record.exc_info[1]}"
+                where = [f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in traceback.extract_tb(record.exc_info[2])[-4:]]
             self.sink.append({"t": record.created, "level": record.levelname.lower(),
-                              "src": record.name.removeprefix(LOGGER_NAME).lstrip(".") or "homeems", "msg": msg[:1000]})
+                              "src": record.name.removeprefix(LOGGER_NAME).lstrip(".") or "homeems", "msg": msg[:1000], **({"where": where} if where else {})})
         except Exception:  # noqa: BLE001 - logging must never fail
             self.handleError(record)
 

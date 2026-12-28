@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextvars import ContextVar
 import logging
 import time
 from typing import Any
@@ -107,6 +108,8 @@ def set_value_call(entity_id: str, value: float) -> tuple[str, str, dict]:
 SERVICE_TIMEOUT_S = 15.0
 # told of every device call: (hass, domain, service, data, when (epoch s), how long (s), the error or None)
 CALL_WATCHERS: set[Callable[..., None]] = set()
+# set while HomeEMS itself calls an action: the technical log tells its commands from those of others
+OWN_CALL: ContextVar[bool] = ContextVar("homeems_own_call", default=False)
 
 
 async def call_service(hass, domain: str, service: str, data: dict, blocking: bool = True,
@@ -118,6 +121,7 @@ async def call_service(hass, domain: str, service: str, data: dict, blocking: bo
             await hass.services.async_call(domain, service, data, blocking=blocking)
         return
     t, t0, error = time.time(), time.monotonic(), None
+    own = OWN_CALL.set(True)
     try:
         async with asyncio.timeout(timeout):
             await hass.services.async_call(domain, service, data, blocking=blocking)
@@ -125,6 +129,7 @@ async def call_service(hass, domain: str, service: str, data: dict, blocking: bo
         error = err
         raise
     finally:
+        OWN_CALL.reset(own)
         for told in list(CALL_WATCHERS):
             try:
                 told(hass, domain, service, data, t, time.monotonic() - t0, error)

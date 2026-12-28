@@ -13,12 +13,13 @@ from homeassistant.util import dt as dt_util
 from ..adapters import read, reported_at
 from ..adapters.charger import CHARGING_W
 from ..const import (
-    CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_CALENDAR_GEOCODE, ENERGY_COUNTER, DEPARTURE_DAY_LATER,
+    CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_SUN_SLACK_W, CONF_EV_CALENDAR_GEOCODE, ENERGY_COUNTER, DEPARTURE_DAY_LATER,
     DEPARTURE_NEXT, CONF_BATTERY_MAY_SUPPLY, CONF_V2X_EFFICIENCY, CONF_BATTERY_CHARGES_CAR, CONF_CHARGER_POWER,
     CONF_CHARGER_ENERGY, CONF_EV_SOLAR_PRIORITY, CONF_NEGATIVE_LOADS, CONF_MAX_A, CONF_MIN_A, CONF_EV_SOC_ENTITY,
 )
 from ..core.ev import (
-    EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SOLAR, STOP_SOC_LEAST, STOP_SOC_PAST, immediate_cost,
+    CAR_WAKE_S, EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SOLAR, METER_LATE_S, STOP_SOC_LEAST, STOP_SOC_PAST,
+    SUN_HYBRID, SUN_QUICK_WINDOW_S, SUN_STANDARD, SUN_WINDOW_S, immediate_cost, sun_with_car,
 )
 from ..core.phases import FULL, KEEP, POWER, SUN
 from .common import (
@@ -202,17 +203,37 @@ class ChargerPart:
                 surplus += -battery_w  # the shared pool left the discharge out; this car may have the battery's help
         elif battery_w < 0 and not self.battery_may_charge_car(ch):
             surplus -= -battery_w  # export from a discharging battery is not sun for the car
-        surplus = ch.sun.add(now, surplus)
-        solar_a = max(0.0, surplus) / per_amp_w
         lim = ch.controller.limits
+        sun_mode = ch.sun_mode
+        ch.sun.window_s = SUN_WINDOW_S if sun_mode == SUN_STANDARD else SUN_QUICK_WINDOW_S
+        if sun_mode != SUN_STANDARD and power is not None and ch.current_a >= lim.min_current_a:
+            started = ch.controller.started_t
+            if (now - ch.power_jump_t < METER_LATE_S or now - ch.controller.last_change_t < max(METER_LATE_S, ch.controller.config.response_s)
+                    or (charger_w <= CHARGING_W and started is not None and now - started < CAR_WAKE_S)):
+                surplus = sun_with_car(surplus, ch.current_a * per_amp_w, charger_w)
+        seen = surplus
+        surplus = ch.sun.add(now, surplus)
+        if sun_mode != SUN_STANDARD and ch.current_a < lim.min_current_a:
+            surplus = min(surplus, seen)  # waiting for the sun: any moment without enough of it starts the wait again
+        solar_a = max(0.0, surplus) / per_amp_w
+        # how little the sun may be short of the current it charges at (or needs to start) and still be enough
+        slack_a = 0.5 if sun_mode == SUN_STANDARD else _f(ch.conf, CONF_EV_SUN_SLACK_W) / per_amp_w
+        if sun_mode != SUN_STANDARD and 0 < lim.min_current_a - solar_a <= slack_a:
+            solar_a = lim.min_current_a
         self._watch_car_stop(now, ch, power, dt if dt < 10 else 0.0)
         running = ch.sun_run and ch.current_a >= lim.min_current_a
+        if not running or sun_mode != SUN_HYBRID:
+            ch.sun_bridge.reset()
+        elif ch.sun_bridge.step(now, lim.min_current_a * per_amp_w - surplus, slack_a * per_amp_w, ch.sun_curve(),
+                                ch.sun_delays()[0], SUN_QUICK_WINDOW_S / 2):
+            ch.sun_bridge.reset()
+            solar_a, running = 0.0, False  # too little sun for longer than it may last
         if ch.car_stop.no_sun(now):
             solar_a, running = 0.0, False  # full by its own limit: the sun is for the others
         elif running:
-            if ch.current_a - 0.5 <= solar_a < ch.current_a:
+            if ch.current_a - slack_a <= solar_a < ch.current_a:
                 solar_a = ch.current_a  # around a whole amp: not up and down all the time
-            # too little sun now: down to the minimum, and a stop only after the stop delay
+            # too little sun now: down to the minimum, and a stop only after the stop delay (or as the way chosen says)
             solar_a = max(solar_a, 0.1)
         sun_a = solar_a if running or solar_a >= lim.min_current_a else 0.0  # what charging on the sun alone would be
         if self.identifying_car(ch, now):
@@ -314,7 +335,9 @@ class ChargerPart:
         # a start that is planned or asked for (not the sun): no waiting time to see the room stays (that guards
         # against a passing cloud); the connection's own checks (calm grid, the wait after a stop) still apply
         quick = reason in ("planned", EV_MODE_NORMAL, EV_MODE_FAST, "charge_on", "below_min_soc", "priority_kwh")
-        new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a, quick=quick)
+        start_s, stop_s = ch.sun_delays()
+        new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a, quick=quick,
+                                 start_delay_s=start_s, stop_delay_s=stop_s)
         ch.sun_run = new >= lim.min_current_a and (reason == "solar" or (reason == "negative_price" and wanted <= sun_a))
         await self._apply_charger(ch, new)
 

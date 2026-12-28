@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.8.3"
+VERSION = "1.8.4"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -470,6 +470,14 @@ CONF_EV_SOLAR_PRIORITY = "ev_solar_priority"
 # zero: what would be delivered)
 CONF_EV_NEGATIVE_CHARGE = "ev_negative_charge"
 CONF_EV_SUN_PAST_GOAL = "ev_sun_past_goal"  # solar surplus goes to the car in every mode, also past its target
+# how the car follows the solar surplus: standard (the start and stop delay), pure (sun only: too little is a stop at once)
+# or hybrid (a dip is filled up from the grid at the least current: the more it is short, the shorter)
+CONF_EV_SUN_MODE = "ev_sun_mode"
+CONF_EV_SUN_BACK_S = "ev_sun_back_s"  # pure and hybrid: enough sun without a break this long before it starts (again)
+# hybrid: the curve of how long a shortfall may last (W, s), four points
+CONF_EV_SUN_CURVE = tuple((f"ev_sun_short_w_{i}", f"ev_sun_short_s_{i}") for i in range(1, 5))
+EV_SUN_CURVE = ((50.0, 600.0), (100.0, 200.0), (300.0, 60.0), (800.0, 20.0))
+CONF_EV_SUN_SLACK_W = "ev_sun_slack_w"  # pure and hybrid: this little short of what is needed counts as enough
 # a reminder to plug the car in: at this time, when it is not plugged in and the next departure needs a charge
 CONF_EV_PLUG_REMINDER = "ev_plug_reminder"
 CONF_EV_PLUG_REMINDER_TIME = "ev_plug_reminder_time"
@@ -498,7 +506,8 @@ CONF_EV_TRIP_RESERVE_KM = "ev_trip_reserve_km"  # left in the battery on return
 CONF_EV_CONSUMPTION = "ev_consumption"  # kWh per 100 km, while the car's range has taught nothing
 # the charger's settings that can also be changed on the charger tab of the dashboard (reminders and trips)
 TRIP_KEYS = (CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH,
-             CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
+             CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_SUN_MODE, CONF_EV_SUN_BACK_S, CONF_EV_SUN_SLACK_W, *(k for pair in CONF_EV_SUN_CURVE for k in pair),
+             CONF_EV_PLUG_REMINDER, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_PLUG_REMINDER_PEOPLE,
              CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, CONF_EV_CALENDAR_FILTER, CONF_EV_CALENDAR_LEAD_MIN,
              CONF_EV_CALENDAR_DISTANCE, CONF_EV_CALENDAR_ROUTE, CONF_EV_CALENDAR_GEOCODE, CONF_EV_TRIP_RESERVE_KM,
              CONF_EV_CONSUMPTION)
@@ -749,6 +758,10 @@ DEFAULTS: dict[str, object] = {
     CONF_EV_SOLAR_PRIORITY: True,
     CONF_EV_NEGATIVE_CHARGE: True,
     CONF_EV_SUN_PAST_GOAL: False,
+    CONF_EV_SUN_MODE: "standard",
+    CONF_EV_SUN_BACK_S: 60.0,
+    **{k: x for pair, point in zip(CONF_EV_SUN_CURVE, EV_SUN_CURVE) for k, x in zip(pair, point)},
+    CONF_EV_SUN_SLACK_W: 50.0,
     CONF_EV_PLUG_REMINDER: False,
     CONF_EV_SURPLUS_NOTIFY: False,
     CONF_EV_SURPLUS_NOTIFY_W: 1500.0,

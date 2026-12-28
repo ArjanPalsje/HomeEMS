@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 
 from .core.backtest import CONTRACTS
+from .core.ev import SUN_MODES
 from .core.report import PERIOD_RE
 from .core.response_test import ResponseRefused
 from .ev_notify import EVENTS as EV_EVENTS
@@ -27,7 +28,7 @@ from .const import (
     CONF_ANOMALY_NOTICE, CONF_CO2_MODE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_EV_HARD_LIMIT, CONF_KIND, CONF_LEARN_THERMAL, CONF_LOOKBACK,
     CONF_NOTIFY_BUTTONS, CONF_PEAK_GUARD, CONF_RESERVE_MODE, CONF_WEATHER_LEARN, CONF_WEEK_REPORT,
 )
-from .const import CONF_SOLAR_PATHS, TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
+from .const import CONF_EV_SUN_CURVE, CONF_SOLAR_PATHS, TRIP_KEYS, CONF_EV_PLUG_REMINDER_TIME, CONF_EV_CALENDAR_LEAD_MIN, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, DEPARTURE_MAX_DAYS, CONF_CONTROL_INTERVAL_S, CONF_COVERS, CONF_EV_EFFICIENCY, CONF_MAX_A, CONF_RESPONSE_S, DEFAULTS, CONF_SOLAR_POWER, CONF_HOUSE_STYLE, CONF_WEATHER_ENTITY, DOMAIN
 from .runtime import HomeEMSRuntime
 
 
@@ -179,7 +180,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             "current_a": _r(ch.current_a, 1), "wanted_a": _r(ch.wanted_a, 1),
             # what it would charge at without the connection: never above the maximum set for the charger
             "want_a": _r(ch.controller.want_a, 1),
-            "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
+            "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "sun_bridge_until": _ms(ch.sun_bridge.until), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             # the car stopped by itself (True), and at which state of charge it did so the last time (its own limit)
             "car_done": ch.car_stop.done, "car_stop_soc": _r(ch.stop_soc, 0),
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
@@ -700,6 +701,9 @@ TRIP_VALUES = vol.Schema({
         "ev_negative_charge", "ev_sun_past_goal", "ev_plug_reminder", "ev_surplus_notify", "ev_calendar_distance", "ev_calendar_route", "ev_calendar_geocode")
 } | {
     vol.Optional(CONF_EV_PLUG_REMINDER_TIME): _clock,
+    vol.Optional("ev_sun_mode"): vol.In(SUN_MODES),
+    vol.Optional("ev_sun_back_s"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1800)),
+    vol.Optional("ev_sun_slack_w"): vol.All(vol.Coerce(float), vol.Range(min=0, max=500)),
     vol.Optional("ev_surplus_notify_w"): vol.All(vol.Coerce(float), vol.Range(min=100, max=20000)),
     vol.Optional("ev_surplus_notify_kwh"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=50)),
     vol.Optional("ev_plug_reminder_people"): [_of("person")],
@@ -709,7 +713,8 @@ TRIP_VALUES = vol.Schema({
     vol.Optional(CONF_EV_CALENDAR_LEAD_MIN): vol.All(vol.Coerce(float), vol.Range(min=0, max=240)),
     vol.Optional(CONF_EV_TRIP_RESERVE_KM): vol.All(vol.Coerce(float), vol.Range(min=0, max=500)),
     vol.Optional(CONF_EV_CONSUMPTION): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
-})
+} | {vol.Optional(w): vol.All(vol.Coerce(float), vol.Range(min=5, max=5000)) for w, _s in CONF_EV_SUN_CURVE}
+  | {vol.Optional(s): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)) for _w, s in CONF_EV_SUN_CURVE})
 
 
 @websocket_api.require_admin

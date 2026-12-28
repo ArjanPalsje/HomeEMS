@@ -116,6 +116,11 @@ test('EV charger', () => {
   has(fields('ev_charger', { charger_phases: '1', ev_plug_reminder: true, enable_entity: 'select.x', connected_entity: 'sensor.car', ev_calendar: 'calendar.x', ev_calendar_distance: true, v2x_mode: 'home', v2x_option_entity: 'select.y' }),
     [...V, ...CAL, 'charger_phase', 'connected_states', 'enable_on_option', 'enable_off_option', 'ev_plug_reminder_time', 'ev_plug_reminder_people', 'ev_calendar_route', 'ev_calendar_geocode', 'v2x_option_charge'], ['phase_switch_entity']);
   has(fields('ev_charger', { charger_phases: '3', phase_switch_entity: 'switch.p', enable_entity: 'switch.x', connected_entity: 'binary_sensor.c', ev_surplus_notify: true }), ['charger_phase', 'phase_interval_min', 'ev_surplus_notify_kwh', 'ev_plug_reminder_people'], ['phase_option_one', 'enable_on_option', 'connected_states']);
+  const CURVE = [1, 2, 3, 4].flatMap(i => ['ev_sun_short_w_' + i, 'ev_sun_short_s_' + i]), WAIT = ['ev_sun_back_s', 'ev_sun_slack_w'], OWN = ['start_delay_s', 'stop_delay_s'];
+  has(fields('ev_charger', {}), ['ev_sun_mode', ...OWN], [...WAIT, ...CURVE]);
+  has(fields('ev_charger', { ev_sun_mode: 'pure' }), ['ev_sun_mode', ...WAIT], [...OWN, ...CURVE]);
+  has(fields('ev_charger', { ev_sun_mode: 'hybrid' }), ['ev_sun_mode', ...WAIT, ...CURVE], OWN);
+  has(fields('ev_charger', { ev_sun_mode: 'hybrid' }, ctx(['ev_charger'])), [], ['ev_sun_mode', ...WAIT, ...CURVE]);
   has(fields('ev_charger', { phase_switch_entity: 'number.p' }), ['phase_option_one', 'phase_option_many'], []);
   has(fields('ev_charger', { ev_surplus_notify: true }, ctx(['ev_charger'])), [], ['ev_surplus_notify', 'ev_surplus_notify_w']);
 });

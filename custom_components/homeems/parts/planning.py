@@ -270,7 +270,7 @@ class PlanningPart:
                     # by the sun the waiting time set; a planned start is switched on early by what a start takes
                     # (only what is beyond that early start is lost), then it goes up to its power
                     volts=v, phases=phases, current_step_a=lim.current_step_a,
-                    start_delay_s=(ch.controller.config.start_delay_s if solar_only else max(
+                    start_delay_s=(ch.sun_delays()[0] if solar_only else max(
                         0.0, (ch.start_lag_s if ch.start_lag_s is not None else START_LAG_DEFAULT_S) - self._start_lead_s(ch)))
                     + ch.controller.config.response_s,
                     charging=ch.current_a > 0),

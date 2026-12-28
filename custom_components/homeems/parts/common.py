@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timedelta
 import logging
+import math
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -16,6 +17,7 @@ from ..adapters.battery import BatteryAdapter
 from ..adapters.charger import ChargerAdapter
 from ..adapters.flexload import FlexLoadAdapter
 from ..const import (
+    CONF_EV_SUN_BACK_S, CONF_EV_SUN_CURVE, CONF_EV_SUN_MODE,
     CONF_EV_HARD_LIMIT, CONF_EV_HARD_LIMIT_TRIP, KIND_COOLING, CONF_SUN_ONLY, CONF_SURPLUS_TEMP, CONF_EV_CALENDAR,
     CONF_EV_CALENDAR_URL, CONF_EV_TRIP_RESERVE_KM, CONF_EV_CONSUMPTION, TARGET_KM, TARGET_PERCENT, GOAL_CALENDAR,
     DEPARTURE_DATE, DEPARTURE_NEXT, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_DURATION_MIN,
@@ -34,7 +36,7 @@ from ..core.sensor_check import BatterySignCheck, ChargerCheck, SetpointCheck
 from ..core.flexload import LEVEL_NORMAL, LEVEL_OFF, THERMAL_KINDS, SwitchState, ThermalSettings
 from ..core.ev import (
     EV_MODE_SMART, CurrentController, ReactionLearner, ReactionLearners, SessionEnergy, SocEstimator, CarRange,
-    CarStop, SunSurplus, reaction_key,
+    CarStop, SunBridge, SunSurplus, SUN_MODES, SUN_PURE, SUN_STANDARD, reaction_key,
 )
 from ..core import trips as trip_calc
 from ..v2x import ChargerV2X
@@ -256,6 +258,7 @@ class ChargerRuntime:
     car_stop: CarStop = field(default_factory=CarStop)  # the car stopped charging by itself
     own_stop_soc: float | None = None  # where the charger's own car did so the last time (its own limit)
     sun: SunSurplus = field(default_factory=SunSurplus)  # the surplus it follows, without the blips
+    sun_bridge: SunBridge = field(default_factory=SunBridge)  # hybrid: too little sun, filled up from the grid
     sun_run: bool = False  # it charges on the sun: a dip is waited out (the stop delay), also when all of it is gone
     limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over
@@ -416,6 +419,24 @@ class ChargerRuntime:
             return needed
         eff = max(0.5, min(1.0, _f(self.car_conf, CONF_EV_EFFICIENCY)))
         return min(needed, max(0.0, (stop - soc) / 100 * cap / eff))
+
+    @property
+    def sun_mode(self) -> str:
+        """How it follows the solar surplus (see ``core.ev.SUN_MODES``)."""
+        mode = str(self.conf.get(CONF_EV_SUN_MODE) or SUN_STANDARD)
+        return mode if mode in SUN_MODES else SUN_STANDARD
+
+    def sun_delays(self) -> tuple[float, float]:
+        """(how long there must be enough sun before it starts, how long it goes on with too little)."""
+        c, mode = self.controller.config, self.sun_mode
+        if mode == SUN_STANDARD:
+            return c.start_delay_s, c.stop_delay_s
+        # hybrid: ``sun_bridge`` says when it stops
+        return _f(self.conf, CONF_EV_SUN_BACK_S), 0.0 if mode == SUN_PURE else math.inf
+
+    def sun_curve(self) -> list[tuple[float, float]]:
+        """Hybrid: how long (s) a shortfall (W) may last."""
+        return [(_f(self.conf, w), _f(self.conf, s)) for w, s in CONF_EV_SUN_CURVE]
 
     @property
     def hard_limit(self) -> float:

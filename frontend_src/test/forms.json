@@ -3492,6 +3492,53 @@
     },
     {
      "selector": {
+      "select": {
+       "options": [
+        "standard",
+        "pure",
+        "hybrid"
+       ],
+       "translation_key": "ev_sun_mode",
+       "multiple": false,
+       "custom_value": false,
+       "mode": "dropdown",
+       "sort": false
+      }
+     },
+     "name": "ev_sun_mode",
+     "required": true,
+     "default": "standard"
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 1800.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "ev_sun_back_s",
+     "required": true,
+     "default": 60.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 500.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "ev_sun_slack_w",
+     "required": true,
+     "default": 50.0
+    },
+    {
+     "selector": {
       "boolean": {}
      },
      "name": "ev_sun_past_goal",
@@ -3509,6 +3556,126 @@
    ],
    "expanded": true,
    "name": "car",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 5000.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "ev_sun_short_w_1",
+     "required": true,
+     "default": 50.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 3600.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "ev_sun_short_s_1",
+     "required": true,
+     "default": 600.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 5000.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "ev_sun_short_w_2",
+     "required": true,
+     "default": 100.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 3600.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "ev_sun_short_s_2",
+     "required": true,
+     "default": 200.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 5000.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "ev_sun_short_w_3",
+     "required": true,
+     "default": 300.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 3600.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "ev_sun_short_s_3",
+     "required": true,
+     "default": 60.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 5000.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "ev_sun_short_w_4",
+     "required": true,
+     "default": 800.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 3600.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "ev_sun_short_s_4",
+     "required": true,
+     "default": 20.0
+    }
+   ],
+   "expanded": true,
+   "name": "sun_curve",
    "required": true
   },
   {

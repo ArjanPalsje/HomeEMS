@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 import math
 import re
 from statistics import median
@@ -629,6 +630,65 @@ class SunSurplus:
         return median(w for _, w in self._seen)
 
 
+# how the car follows the sun: with the delays set for the charger; on the sun only (less than it needs: a stop at once);
+# or a dip filled up from the grid for a while, at the least current: the less it is short, the longer
+SUN_STANDARD, SUN_PURE, SUN_HYBRID = "standard", "pure", "hybrid"
+SUN_MODES = [SUN_STANDARD, SUN_PURE, SUN_HYBRID]
+SUN_WINDOW_S = 30.0
+SUN_QUICK_WINDOW_S = 10.0  # pure and hybrid: a dip is seen after about five seconds
+METER_LATE_S = 15.0  # the charger's own meter may show a change this much later than the grid meter does
+CAR_WAKE_S = 90.0  # after a start the car may take this long before it draws anything
+
+
+def bridge_s(short_w: float, curve: list[tuple[float, float]]) -> float:
+    """How long the grid may fill up a shortfall: the more it is, the shorter. ``curve``: (W, s) from little to much;
+    in between along the curve through the points (both on a logarithmic scale), past the ends the nearest point."""
+    pts = sorted((max(1.0, w), max(1.0, s)) for w, s in curve)
+    if not pts:
+        return 0.0
+    if short_w <= pts[0][0]:
+        return pts[0][1]
+    for (w0, s0), (w1, s1) in pairwise(pts):
+        if short_w <= w1:
+            return s1 if w1 <= w0 else math.exp(
+                math.log(s0) + math.log(short_w / w0) / math.log(w1 / w0) * (math.log(s1) - math.log(s0)))
+    return pts[-1][1]
+
+
+@dataclass
+class SunBridge:
+    """Too little sun filled up from the grid: each moment uses up a part of the time that this shortfall may last, so a
+    dip that gets deeper stops sooner. Enough sun gives it back, in full after ``back_s``."""
+
+    used: float = 0.0  # the part used up (1: over)
+    until: float | None = None  # when it stops, if the shortfall stays as it is (None: enough sun)
+    _t: float | None = None
+
+    def step(self, now: float, short_w: float, enough_w: float, curve: list[tuple[float, float]], back_s: float,
+             seen_late_s: float = 0.0) -> bool:
+        """True: it lasted too long. ``enough_w``: a shortfall up to this does not count; ``seen_late_s``: how long a
+        dip is there already when it shows."""
+        dt = 0.0 if self._t is None else min(10.0, max(0.0, now - self._t))
+        self._t = now
+        if short_w <= enough_w:
+            self.until = None
+            self.used = max(0.0, self.used - dt / max(1.0, back_s))
+            return False
+        may = bridge_s(short_w, curve)
+        self.used += (seen_late_s if self.until is None else dt) / may
+        self.until = now + max(0.0, 1.0 - self.used) * may
+        return self.used >= 1.0
+
+    def reset(self) -> None:
+        self.used, self.until, self._t = 0.0, None, None
+
+
+def sun_with_car(surplus_w: float, asked_w: float, drawn_w: float) -> float:
+    """The surplus while the charger's meter is still behind the grid meter: what the car draws already, but its meter
+    does not show, looks like the sun gone. At most what the car was given, so it is never a reason to go up."""
+    return max(surplus_w, min(surplus_w + max(0.0, asked_w - drawn_w), asked_w))
+
+
 CAR_DONE_S = 600.0  # a car that takes nothing this long of what it is offered, stopped by itself
 CAR_RESUME_DRAW_S = 60.0  # ... and drawing power this long it charges again (not a moment of balancing)
 CAR_RETRY_S = 3600.0  # the sun is offered again this long after the car stopped by itself
@@ -722,6 +782,8 @@ class CurrentController:
         wanted_a: float,
         charger_a_measured: float | None = None,
         quick: bool = False,
+        start_delay_s: float | None = None,
+        stop_delay_s: float | None = None,
     ) -> float:
         """New current (A, 0 = pause).
 
@@ -731,8 +793,11 @@ class CurrentController:
         ``wanted_a``: what the mode wants (max for fast/normal, surplus for
         solar, plan for smart), before connection limits.
         ``quick``: a start without ``start_delay_s`` (planned or asked for, not the sun's passing room).
+        ``start_delay_s``, ``stop_delay_s``: for this step instead of those in the config.
         """
         c, lim = self.config, self.limits
+        start_s = c.start_delay_s if start_delay_s is None else start_delay_s
+        stop_s = c.stop_delay_s if stop_delay_s is None else stop_delay_s
         cur = self.current_a
         if now < self._now - 1.0:
             self._clock_back(self._now - now)
@@ -778,7 +843,7 @@ class CurrentController:
                 # e.g. less sun: keep the minimum for a while before pausing
                 if self.below_min_since is None:
                     self.below_min_since = now
-                new = 0.0 if now - self.below_min_since >= c.stop_delay_s else lim.min_current_a
+                new = 0.0 if now - self.below_min_since >= stop_s else lim.min_current_a
             else:
                 if cur >= lim.min_current_a and safety_cut:
                     self._grid_stop(now)
@@ -790,7 +855,7 @@ class CurrentController:
                 # starting: needs room for the minimum for ``start_delay_s`` and a calm grid
                 if self.above_min_since is None:
                     self.above_min_since = now
-                if (not quick and now - self.above_min_since < c.start_delay_s) or not calm or \
+                if (not quick and now - self.above_min_since < start_s) or not calm or \
                         (self.restart_at is not None and now < self.restart_at):
                     new = 0.0
                 else:
@@ -815,7 +880,7 @@ class CurrentController:
         if self.grid_limited and self.last_tight_t < now and free_a > new + 0.5 and free_a >= lim.min_current_a:
             t = max(now, self.last_tight_t + c.upscale_delay_s, self.last_change_t + c.response_s)
             if new < lim.min_current_a and self.above_min_since is not None and not quick:
-                t = max(t, self.above_min_since + c.start_delay_s)
+                t = max(t, self.above_min_since + start_s)
             if new < lim.min_current_a and self.restart_at is not None:
                 t = max(t, self.restart_at)
             self.up_at = t

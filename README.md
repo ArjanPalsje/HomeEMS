@@ -163,6 +163,16 @@ An appointment with a **location** makes HomeEMS charge for the distance there a
 </tr>
 </table>
 
+**How the car follows the solar surplus** is a setting of the charger (on this tab, or under *Settings → the charger → Car*):
+
+| | Starts | With too little sun |
+|---|---|---|
+| **Standard** | after the start delay | goes on at the lowest current, and stops after the stop delay |
+| **Pure sun** | after a minute of enough sun without a break | stops at once (it takes a few seconds to tell a cloud from a kettle) |
+| **Hybrid** | after a minute of enough sun without a break | goes on at the lowest current with some grid power: the more it is short, the sooner it stops |
+
+For *Hybrid* you set the curve yourself with four points. Standard: 50 W short for 600 s, 100 W for 200 s, 300 W for 60 s, 800 W or more for 20 s. When the shortfall changes along the way, the time left changes with it. For *Pure sun* and *Hybrid* a shortfall of up to 50 W does not count, and that limit and the minute can be changed too. This is about charging on surplus: grid charging that *smart* mode planned goes on as planned.
+
 ### History
 
 **Day in review** for any day. It shows solar, house use (with the car apart), what went into the car, import and export with their cost, battery charge with the part from the sun, net cost and savings. The day is drawn per hour (energy) or per minute (power), and every device gets its share.

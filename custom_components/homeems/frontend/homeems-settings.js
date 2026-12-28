@@ -266,7 +266,9 @@ const RULES = {
     const meter = () => some(v.charger_power_entity, v.charger_energy_entity), cal = () => some(v.ev_calendar, v.ev_calendar_url);
     const sun = () => c.has('solar') && !!v.ev_surplus_notify, sw = () => !!v.phase_switch_entity;
     const words = () => sw() && !/^(switch|input_boolean)$/.test(domain(v.phase_switch_entity)), give = () => (v.v2x_mode || 'off') !== 'off';
-    const out = { charger_phase: () => Number(v.charger_phases) < c.phases || sw(),
+    const how = v.ev_sun_mode || 'standard', std = () => how === 'standard';
+    const out = { ev_sun_mode: () => c.has('solar'), ev_sun_back_s: () => c.has('solar') && !std(), ev_sun_slack_w: () => c.has('solar') && !std(),
+      start_delay_s: std, stop_delay_s: std, charger_phase: () => Number(v.charger_phases) < c.phases || sw(),
       energy_source: meter, charger_house_exclude: meter, ev_hard_limit_trip: () => cal() && Number(v.ev_hard_limit) < 100,
       ev_plug_reminder_time: () => !!v.ev_plug_reminder, ev_plug_reminder_people: () => !!v.ev_plug_reminder || sun(),
       ev_surplus_notify: () => c.has('solar'), ev_surplus_notify_w: sun, ev_surplus_notify_kwh: sun,
@@ -276,6 +278,7 @@ const RULES = {
       connected_states: () => !!v.connected_entity && (domain(v.connected_entity) !== 'binary_sensor' || some(v.connected_states)),
       phase_switch_entity: () => Number(v.charger_phases) > 1 || sw(), phase_option_one: words, phase_option_many: words, phase_interval_min: sw,
       v2x_option_discharge: () => give() && !!v.v2x_option_entity, v2x_option_charge: () => give() && !!v.v2x_option_entity };
+    for (const i of [1, 2, 3, 4]) out['ev_sun_short_w_' + i] = out['ev_sun_short_s_' + i] = () => c.has('solar') && how === 'hybrid';
     for (const k of ['v2x_setpoint_entity', 'v2x_setpoint_invert', 'v2x_option_entity', 'v2x_power_entity', 'v2x_max_w', 'v2x_min_soc', 'v2x_margin', 'v2x_wear_cost', 'v2x_efficiency']) out[k] = give;
     return out;
   },

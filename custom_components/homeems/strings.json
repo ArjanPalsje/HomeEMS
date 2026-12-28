@@ -824,6 +824,9 @@
                 "ev_charge_efficiency": "Charging efficiency",
                 "ev_solar_priority": "Solar surplus to the car first",
                 "battery_may_supply": "Home battery may charge the car",
+                "ev_sun_mode": "Charging on solar surplus",
+                "ev_sun_back_s": "Enough sun before starting",
+                "ev_sun_slack_w": "Shortfall that does not count",
                 "ev_sun_past_goal": "Solar surplus to the car in every mode",
                 "ev_negative_charge": "Charge on at a price below zero",
                 "ev_hard_limit": "Hard charge limit",
@@ -834,6 +837,9 @@
                 "ev_capacity_entity": "Optional. The usable capacity the car reports (kWh or Wh), e.g. from the car's own integration; while it has no value the capacity above counts.",
                 "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge.",
                 "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take.",
+                "ev_sun_mode": "Standard: with the start and stop delay under Current control. Pure sun: only solar surplus; with less than the charger needs, the charging stops at once. Hybrid: too little sun is filled up from the grid for a while, at the lowest charging power; the more it is short, the sooner the charging stops (set below). This is about charging on surplus: charging that the smart mode planned from the grid goes on. For sun only, choose the charging mode Solar as well.",
+                "ev_sun_back_s": "Pure sun and Hybrid: there must be enough surplus this long without a break before the charging starts, also after a stop. Short times make the charger switch more often; not every car can take that.",
+                "ev_sun_slack_w": "Pure sun and Hybrid: a surplus this little below what is needed still counts as enough, both for starting and for going on. That little then comes from the grid.",
                 "ev_sun_past_goal": "Off (default): the car stops at its target, also when the sun shines. On: solar surplus still goes to the car once its target is reached, in every charging mode except off, up to full or to the hard charge limit. The order of the solar surplus stays as set, so a home battery that comes first is charged first.",
                 "ev_negative_charge": "On (default): when the import price is below zero the car charges at full power from the grid, and when the export price is below zero it takes what would be delivered, also past its target (up to full). The general setting for prices below zero must be on as well.",
                 "ev_hard_limit": "Never charges above this state of charge, also not with free power, sun or charging on. 100%: no limit. Without a known state of charge the limit cannot be watched; extra charging then stops at the energy target.",
@@ -874,6 +880,20 @@
                 "ev_calendar_geocode": "Off (default). Ticking this is your consent: to turn the location of an event that is no zone and no coordinates into a place, HomeEMS sends that location text (for example 'Main Street 1, Springfield') to OpenStreetMap (nominatim.openstreetmap.org), once per address. Nothing else is sent: not your home, not the title or time of the event. The places found are kept in Home Assistant; untick it to withdraw the consent and they are removed. Without it only zones of Home Assistant and coordinates are recognised, and the distance is always computed in Home Assistant itself.",
                 "ev_trip_reserve_km": "What should be left in the battery after the trip.",
                 "ev_consumption": "Used for the distance until the car's range sensor has taught HomeEMS how far a percent goes."
+              }
+            },
+            "sun_curve": {
+              "name": "Hybrid: how long too little sun may last",
+              "description": "The more the sun is short of what the charger needs at least, the sooner the charging stops. In between the points HomeEMS follows the curve through them; past the last point the last time holds.",
+              "data": {
+                "ev_sun_short_w_1": "Shortfall 1",
+                "ev_sun_short_s_1": "... stop after",
+                "ev_sun_short_w_2": "Shortfall 2",
+                "ev_sun_short_s_2": "... stop after",
+                "ev_sun_short_w_3": "Shortfall 3",
+                "ev_sun_short_s_3": "... stop after",
+                "ev_sun_short_w_4": "Shortfall 4",
+                "ev_sun_short_s_4": "... stop after"
               }
             },
             "switching": {
@@ -1958,6 +1978,13 @@
         "off": "Off",
         "home": "For the house",
         "grid": "For the house, and sell to the grid"
+      }
+    },
+    "ev_sun_mode": {
+      "options": {
+        "standard": "Standard",
+        "pure": "Pure sun",
+        "hybrid": "Hybrid"
       }
     },
     "sun_room_level": {

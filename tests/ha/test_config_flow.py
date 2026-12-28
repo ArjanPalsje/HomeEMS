@@ -440,9 +440,10 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
         result = await hass.config_entries.subentries.async_configure(result["flow_id"], {
             "name": "Driveway", "current_entity": "number.c", "charger_phases": "1", "min_current_a": 6, "max_current_a": 16,
             "car": {"default_target_soc": 80, "default_departure": "07:00"},
-            "trips": {}, "switching": {}, "phase_switch": {}, "v2x": {}, "control": {}})
+            "trips": {}, "sun_curve": {"ev_sun_short_w_4": 900}, "switching": {}, "phase_switch": {}, "v2x": {}, "control": {}})
     assert result["type"] == "abort", result
     assert entry.subentries[charger.subentry_id].data["ev_capacity_kwh"] == 77
+    assert entry.subentries[charger.subentry_id].data["ev_sun_short_w_4"] == 900  # the curve is kept as well
 
 
 async def test_subentry_car_tag_used_by_another_car(recorder_mock, hass: HomeAssistant) -> None:

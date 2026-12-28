@@ -824,6 +824,9 @@
                 "ev_charge_efficiency": "Laadrendement",
                 "ev_solar_priority": "Zonne-overschot eerst naar de auto",
                 "battery_may_supply": "Thuisaccu mag de auto laden",
+                "ev_sun_mode": "Laden op zonoverschot",
+                "ev_sun_back_s": "Genoeg zon voor het starten",
+                "ev_sun_slack_w": "Tekort dat niet meetelt",
                 "ev_sun_past_goal": "Zonneoverschot in elke laadmodus naar de auto",
                 "ev_negative_charge": "Doorladen bij een prijs onder nul",
                 "ev_hard_limit": "Harde laadgrens",
@@ -834,6 +837,9 @@
                 "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh), bijv. uit de integratie van de auto; zolang die geen waarde heeft telt de capaciteit hierboven.",
                 "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
                 "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt.",
+                "ev_sun_mode": "Standaard: met de start- en stopvertraging onder Stroomregeling. Puur zon: alleen zonoverschot; is er minder dan de laadpaal nodig heeft, dan stopt het laden direct. Hybride: te weinig zon wordt een tijdje aangevuld uit het net, op het laagste laadvermogen; hoe groter het tekort, hoe eerder het laden stopt (hieronder in te stellen). Dit gaat over laden op overschot: laden dat de slimme modus van het net heeft gepland, gaat door. Wil je alleen zon, kies dan ook de laadmodus Zon.",
+                "ev_sun_back_s": "Puur zon en Hybride: zo lang moet er onafgebroken genoeg overschot zijn voordat het laden begint, ook na een stop. Bij een korte tijd schakelt de laadpaal vaker; niet elke auto kan daar goed tegen.",
+                "ev_sun_slack_w": "Puur zon en Hybride: is het overschot zo weinig lager dan nodig, dan geldt het nog als genoeg, voor het starten en voor het doorgaan. Dat beetje komt dan van het net.",
                 "ev_sun_past_goal": "Uit (standaard): de auto stopt bij zijn doel, ook als de zon schijnt. Aan: zonneoverschot gaat ook na het bereiken van het doel naar de auto, in elke laadmodus behalve Uit, tot vol of tot de harde laadgrens. De ingestelde volgorde van het zonneoverschot blijft gelden: gaat de thuisbatterij voor, dan wordt die eerst geladen.",
                 "ev_negative_charge": "Aan (standaard): bij een afnameprijs onder nul laadt de auto op vol vermogen uit het net, bij een terugleverprijs onder nul neemt hij wat anders teruggeleverd zou worden, ook voorbij het doel (tot vol). De algemene instelling voor prijzen onder nul moet ook aan staan.",
                 "ev_hard_limit": "Boven deze laadtoestand wordt nooit geladen, ook niet bij gratis stroom, zon of doorladen. 100%: geen grens. Is de laadtoestand onbekend, dan kan de grens niet bewaakt worden; extra laden stopt dan bij het laaddoel in kWh.",
@@ -874,6 +880,20 @@
                 "ev_calendar_geocode": "Uit (standaard). Aanvinken is je toestemming: om de locatie van een afspraak die geen zone en geen coördinaten is om te zetten naar een plaats, stuurt HomeEMS die locatietekst (bijv. 'Stationsplein 1, Utrecht') naar OpenStreetMap (nominatim.openstreetmap.org), één keer per adres. Verder gaat er niets heen: niet je thuisadres, niet de titel of tijd van de afspraak. De gevonden plaatsen blijven in Home Assistant; vink uit om de toestemming in te trekken, dan worden ze gewist. Zonder toestemming worden alleen zones uit Home Assistant en coördinaten herkend; de afstand wordt altijd in Home Assistant zelf berekend.",
                 "ev_trip_reserve_km": "Wat er na de rit nog in de accu moet zitten.",
                 "ev_consumption": "Gebruikt voor de afstand zolang de actieradius van de auto HomeEMS nog niet geleerd heeft hoe ver een procent komt."
+              }
+            },
+            "sun_curve": {
+              "name": "Hybride: hoe lang te weinig zon mag duren",
+              "description": "Hoe groter het tekort ten opzichte van wat de laadpaal minimaal nodig heeft, hoe eerder het laden stopt. Tussen de punten volgt HomeEMS de curve erdoor; voorbij het laatste punt geldt de laatste tijd.",
+              "data": {
+                "ev_sun_short_w_1": "Tekort 1",
+                "ev_sun_short_s_1": "... stoppen na",
+                "ev_sun_short_w_2": "Tekort 2",
+                "ev_sun_short_s_2": "... stoppen na",
+                "ev_sun_short_w_3": "Tekort 3",
+                "ev_sun_short_s_3": "... stoppen na",
+                "ev_sun_short_w_4": "Tekort 4",
+                "ev_sun_short_s_4": "... stoppen na"
               }
             },
             "switching": {
@@ -1958,6 +1978,13 @@
         "off": "Uit",
         "home": "Voor het huis",
         "grid": "Voor het huis, en verkopen aan het net"
+      }
+    },
+    "ev_sun_mode": {
+      "options": {
+        "standard": "Standaard",
+        "pure": "Puur zon",
+        "hybrid": "Hybride"
       }
     },
     "sun_room_level": {

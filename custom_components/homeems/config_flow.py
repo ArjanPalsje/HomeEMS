@@ -25,6 +25,7 @@ from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from . import ownership
 from .core.co2 import MODE_OFF, MODES as CO2_MODES
 from .core.consumption import RESERVE_MODES
+from .core.ev import SUN_MODES
 from .core.sun_room import ROOM_LEVELS
 from .const import (
     CONF_ANOMALY_NOTICE, CONF_ANOMALY_SENSITIVITY, CONF_CO2_ENTITY, CONF_CO2_MODE, CONF_CO2_PRICE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_TECH_LOG_DAYS,
@@ -73,7 +74,7 @@ from .const import (
     CONF_SAFETY_MARGIN_A, CONF_SETPOINT_ENTITY, CONF_SETPOINT_INVERT, CONF_SETTLE_S, CONF_SLOT_MINUTES,
     CONF_SOC_ENTITY, CONF_SURPLUS_TEMP, CONF_SOLAR_VALUE, SOLAR_VALUES, CONF_SOLAR_COMBINE, CONF_SOLAR_MODELS, CONF_SOLAR_KWP, CONF_SOLAR_TILT, CONF_SOLAR_AZIMUTH, SOLAR_MODELS,
     CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH, CONF_EV_SURPLUS_NOTIFY, CONF_EV_SURPLUS_NOTIFY_W, CONF_EV_SURPLUS_NOTIFY_KWH, CONF_SOLAR_ENTITIES, CONF_SOLAR_ENTRIES, CONF_SOLAR_POWER,
-    CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_WEATHER_ENTITY, CONF_HOUSE_STYLE, CONF_SOLAR_PATHS, CONF_COVERS, HOUSE_STYLES, CONF_START_DELAY_S, CONF_START_ENTITY, CONF_STATE_ENTITY, CONF_STOP_DELAY_S,
+    CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_WEATHER_ENTITY, CONF_EV_SUN_MODE, CONF_EV_SUN_BACK_S, CONF_EV_SUN_CURVE, CONF_EV_SUN_SLACK_W, CONF_HOUSE_STYLE, CONF_SOLAR_PATHS, CONF_COVERS, HOUSE_STYLES, CONF_START_DELAY_S, CONF_START_ENTITY, CONF_STATE_ENTITY, CONF_STOP_DELAY_S,
     CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, CONF_TARIFF_TYPE, CONF_TERMINAL_FACTOR, CONF_UPSCALE_DELAY_S,
     CONF_VAT_PCT, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY, CONF_WEAR_COST, CONF_BATTERY_PRICE, CONF_BATTERY_CYCLES, CONF_WEEKDAY_WEIGHT, CONF_WEEKEND_LOW,
     CONF_WRITE_MIN_DELTA_W, CONF_WRITE_MIN_INTERVAL_S, CONTROL_DIRECTION, CONTROL_SIGNED, DEFAULTS, DOMAIN,
@@ -676,7 +677,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "switching", "detection", "comfort", "price", "v2x", "phase_switch", "devices", "trigger")
+SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "sun_curve", "switching", "detection", "comfort", "price", "v2x", "phase_switch", "devices", "trigger")
 _NAME_CACHE = "homeems_default_names"
 
 
@@ -1046,9 +1047,14 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 **({} if self._has_cars() else {_req(CONF_EV_EFFICIENCY, c): _num(0.5, 1, 0.01)}),
                 _req(CONF_EV_HARD_LIMIT, c): _num(50, 100, 1, "%"),
                 _req(CONF_EV_HARD_LIMIT_TRIP, c): BOOL,
+                _req(CONF_EV_SUN_MODE, c): _choice(SUN_MODES, "ev_sun_mode"),
+                _req(CONF_EV_SUN_BACK_S, c): _num(0, 1800, 5, "s"),
+                _req(CONF_EV_SUN_SLACK_W, c): _num(0, 500, 5, "W"),
                 _req(CONF_EV_SUN_PAST_GOAL, c): BOOL,
                 _req(CONF_EV_NEGATIVE_CHARGE, c): BOOL,
             }, False),
+            ("sun_curve", {k: v for w, s in CONF_EV_SUN_CURVE for k, v in (
+                (_req(w, c), _num(5, 5000, 5, "W")), (_req(s, c), _num(5, 3600, 5, "s")))}, False),
             ("trips", {
                 _req(CONF_EV_PLUG_REMINDER, c): BOOL,
                 _req(CONF_EV_PLUG_REMINDER_TIME, c): TIME,

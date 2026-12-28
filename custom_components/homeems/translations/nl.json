@@ -499,6 +499,7 @@
         "title": "Weergave",
         "data": {
           "house_style": "Huis",
+          "solar_paths": "Lijnen op zonnestroom in geel",
           "weather_entity": "Weer",
           "cover_down": "Rolluik: groot raam beneden",
           "cover_up1": "Rolluik: linker raam boven",
@@ -512,6 +513,7 @@
         },
         "data_description": {
           "house_style": "Het huis dat op het overzicht wordt getekend.",
+          "solar_paths": "In de tekening wordt de lijn naar het huis, de auto of de accu geel zolang de zon 80% of meer van het vermogen levert, en de lijn naar het net als je zonnestroom teruglevert. Uit: deze lijnen zijn altijd groen.",
           "weather_entity": "Wordt getoond in de lucht boven het huis op het overzicht: regen, mist, wolken, zon, maan, sneeuw.",
           "cover_down": "Een cover-entiteit: het rolluik in de tekening beweegt mee. Tik erop in de tekening om het te bedienen.",
           "cover_up1": "Niet bij een vrijstaand huis (geen ramen boven in de tekening).",
@@ -627,7 +629,7 @@
                 "max_soc": "HomeEMS laadt de accu nooit verder dan dit.",
                 "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
                 "keep_sun_room": "Bij het laden van het net rekent HomeEMS dan niet met één zonvoorspelling, maar met meerdere manieren waarop de dag kan lopen: wat elke voorspelling zegt en hoe ver de voorspelling er op eerdere dagen naast zat. Hij houdt zoveel van de accu vrij als met de prijzen van die dag loont: meer als stroom overdag bijna net zo goedkoop is als 's nachts, minder als die veel duurder is. Blijft de zon weg, dan laadt hij de rest later bij op het goedkoopste moment. Werkt het best met meerdere zonvoorspellingen en een sensor voor het zonvermogen.",
-                "sun_room_level": "Hoe sterk HomeEMS rekening houdt met meer (of minder) zon dan voorspeld. Normaal weegt alle manieren mee waarop de dag kan lopen; bij weinig en heel weinig telt de gewone voorspelling zwaarder, waardoor de accu meestal voller wordt geladen van het net. Hoeveel er vrij blijft, hangt ook dan af van de prijzen en de verwachte zon.",
+                "sun_room_level": "Hoeveel van de accu vrij blijft voor zon. Normaal weegt elke manier waarop de dag kan lopen even zwaar als die waarschijnlijk is; bij meer en veel meer ruimte tellen de zonnige zwaarder, waardoor er vooraf minder van het net wordt geladen. Blijft de zon dan weg, dan wordt er later meer bijgekocht, soms duurder. Hoeveel er vrij blijft, hangt ook dan af van de prijzen en de verwachte zon.",
                 "care_mode": "Houd de accu tussen de twee grenzen hieronder zolang dat niets kost: goed voor zijn levensduur. Verder laden of ontladen mag nog steeds als dat geld oplevert. Op een dag waarop de zon de accu duidelijk helemaal vol kan laden, mag hij de nacht ervoor tot de laagste laadtoestand ontladen en op die zon tot 100 % laden.",
                 "care_min_soc": "Liefst niet lager dan deze laadtoestand, bijv. 20 %.",
                 "care_max_soc": "Liefst niet hoger dan deze laadtoestand, bijv. 80 %.",
@@ -1960,9 +1962,9 @@
     },
     "sun_room_level": {
       "options": {
-        "very_little": "Heel weinig",
-        "little": "Weinig",
-        "normal": "Normaal"
+        "normal": "Normaal",
+        "more": "Meer ruimte",
+        "much_more": "Veel meer ruimte"
       }
     },
     "reserve_mode": {

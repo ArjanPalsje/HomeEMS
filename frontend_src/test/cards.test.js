@@ -333,3 +333,28 @@ test('a charger that does not answer, or waits for a tag, says so on every card'
   for (const html of show({}, 'nl')) assert.doesNotMatch(html, /bereikbaar|wachten op tag/);
   for (const html of show({ waits_tag: true, paused: true }, 'nl')) assert.doesNotMatch(html, /wachten op tag/);
 });
+
+test('a line turns yellow while the sun gives 80 % or more of its power, and can stay green', () => {
+  const Flow = customElements.get('homeems-flow-card'), { Fmt } = window.__homeemsTest, SUN = '#f5c542', GREEN = '#7ee396';
+  // the colour per line, in the order they are drawn (the sun's own line left out)
+  const count = (live, extra = {}, conf = {}, style = 'detached', c = new Flow()) => {
+    c.setConfig({ type: 'x', ...conf }); c._hass = hass;
+    const [s, h, e, b] = live, d = plan({ house_style: style, chargers: [{ id: 'c', name: 'Charger', connected: true }], ...extra, live: { solar_w: s, has_solar: true, house_w: h, devices_w: 0, ev_w: e, ev_given_w: 0, battery_w: b, grid_w: h + e + b - s } });
+    d.battery.power_w = b; d.chargers[0].power_w = e;
+    const on = [...c.body(d, new Fmt(hass, d)).matchAll(/<path d="[^"]*" fill="none" stroke="(#\w+)" stroke-width="1\.7"/g)].map(m => m[1].toLowerCase());
+    return `${on.filter(x => x === SUN).length - (s >= 15 ? 1 : 0)} yellow, ${on.filter(x => x === GREEN).length} green`;
+  };
+  for (const style of ['detached', 'semi_detached', 'semi_detached_front', 'terraced', ...Object.keys(window.__homeemsTest.EXTRA_HOUSES)]) {
+    assert.equal(count([5000, 500, 1400, 2000], {}, {}, style), '4 yellow, 0 green', style); // all on the sun, and exporting it
+    assert.equal(count([0, 500, 1400, 2000], {}, {}, style), '0 yellow, 4 green', style); // all from the grid
+    assert.equal(count([5000, 500, 1400, 2000], { solar_paths: false }, {}, style), '0 yellow, 4 green', style);
+  }
+  assert.equal(count([5000, 500, 1400, 2000], {}, { green_paths: true }), '0 yellow, 4 green'); // off on this card only
+  assert.equal(count([400, 500, 0, 0]), '1 yellow, 1 green'); // 80 % of the house, the rest from the grid
+  assert.equal(count([390, 500, 0, 0]), '0 yellow, 2 green');
+  assert.equal(count([1000, 500, 1400, 0]), '1 yellow, 2 green'); // the car mostly from the grid
+  assert.equal(count([1000, 500, 0, 2000]), '1 yellow, 2 green'); // the battery mostly from the grid
+  assert.equal(count([0, 500, 0, -3000]), '0 yellow, 3 green'); // the battery's power sold
+  const c = new Flow(); // no flicker around the limit
+  assert.deepEqual([400, 380, 370, 390].map(s => count([s, 500, 0, 0], {}, {}, 'detached', c)[0]), ['1', '1', '0', '0']);
+});

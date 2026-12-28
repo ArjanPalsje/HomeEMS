@@ -882,6 +882,14 @@
   },
   {
    "selector": {
+    "boolean": {}
+   },
+   "name": "solar_paths",
+   "required": true,
+   "default": true
+  },
+  {
+   "selector": {
     "select": {
      "options": [
       "combined",
@@ -2512,9 +2520,9 @@
      "selector": {
       "select": {
        "options": [
-        "very_little",
-        "little",
-        "normal"
+        "normal",
+        "more",
+        "much_more"
        ],
        "translation_key": "sun_room_level",
        "multiple": false,

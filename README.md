@@ -55,6 +55,8 @@ The live picture on the *Now* tab and on the flow card comes in thirteen kinds: 
 </tr>
 </table>
 
+The line to the house, the car or the battery turns yellow while the sun gives 80% or more of its power, and the line to the grid when you export solar power. Prefer them always green? Switch it off under **Settings → Display**, or on one card with *Lines always green*.
+
 ---
 
 ## Contents
@@ -347,7 +349,7 @@ When nothing is set up yet, the step-by-step setup opens by itself. You can also
 
 ### Change it later
 
-Everything you set stays available on the **Settings** page, with a search box and with explanations. Fields appear only when they apply: *How much room* (very little, little or normal), for example, shows only while *Keep room for unexpected sun* is on.
+Everything you set stays available on the **Settings** page, with a search box and with explanations. Fields appear only when they apply: *How much room* (normal, more or much more), for example, shows only while *Keep room for unexpected sun* is on.
 
 <img src="docs/images/settings.png" alt="The Settings page: search, smart functions and everything by subject">
 

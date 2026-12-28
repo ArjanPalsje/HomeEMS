@@ -499,6 +499,7 @@
         "title": "Display",
         "data": {
           "house_style": "House",
+          "solar_paths": "Lines on solar power in yellow",
           "weather_entity": "Weather",
           "cover_down": "Roller shutter: big window downstairs",
           "cover_up1": "Roller shutter: left window upstairs",
@@ -512,6 +513,7 @@
         },
         "data_description": {
           "house_style": "The house drawn on the overview.",
+          "solar_paths": "In the picture the line to the house, the car or the battery turns yellow while the sun gives 80% or more of its power, and the line to the grid when you export solar power. Off: these lines are always green.",
           "weather_entity": "Shown in the sky above the house on the overview: rain, fog, clouds, sun, moon, snow.",
           "cover_down": "A cover entity: the shutter in the picture moves with it. Tap it in the picture to operate it.",
           "cover_up1": "Not for a detached house (no windows upstairs in the picture).",
@@ -627,7 +629,7 @@
                 "max_soc": "HomeEMS never charges above this.",
                 "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above.",
                 "keep_sun_room": "When charging from the grid, HomeEMS then does not reckon with one solar forecast, but with several ways the day can go: what each forecast source says and how far off the forecast was on past days. It keeps as much of the battery free as pays off with the prices of that day: more when power by day is nearly as cheap as at night, less when it is much dearer. When the sun stays away, it charges the rest later at the cheapest moment. Works best with several solar forecasts and a sensor for the solar power.",
-                "sun_room_level": "How strongly HomeEMS reckons with more (or less) sun than forecast. Normal weighs all the ways the day can go; with little and very little the plain forecast counts for more, so the battery is usually charged fuller from the grid. How much stays free still depends on the prices and the sun expected.",
+                "sun_room_level": "How much of the battery stays free for sun. Normal weighs all the ways the day can go as likely as they are; with more and much more room the sunny ones count for more, so less is charged from the grid beforehand. When the sun then stays away, more is bought later, sometimes dearer. How much stays free still depends on the prices and the sun expected.",
                 "care_mode": "Keep the battery between the two limits below whenever that costs nothing: kind to its lifetime. Going further is still allowed when it saves money. On a day whose sun can clearly fill the battery, it may go down to the lowest state of charge in the night before and be filled to the top by that sun.",
                 "care_min_soc": "Preferred lowest state of charge, e.g. 20 %.",
                 "care_max_soc": "Preferred highest state of charge, e.g. 80 %.",
@@ -1960,9 +1962,9 @@
     },
     "sun_room_level": {
       "options": {
-        "very_little": "Very little",
-        "little": "Little",
-        "normal": "Normal"
+        "normal": "Normal",
+        "more": "More room",
+        "much_more": "Much more room"
       }
     },
     "reserve_mode": {

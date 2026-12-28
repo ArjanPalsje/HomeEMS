@@ -27,9 +27,9 @@ MAX_RATIO = 4.0
 SMALL_KWH = 0.3  # on a day with hardly any sun a few watt-hours are no large surprise
 CASES = 4  # ways a day can go the optimiser reckons with
 SUN_W = 20.0
-# how much room to keep: how far the plan reckons with the ways the day can go; the rest is the plain forecast. Every
-# step lies between not keeping room at all (0) and the full weighing (1)
-ROOM_LEVELS = {"very_little": 0.35, "little": 0.6, "normal": 1.0}
+# how much room to keep: how many times likelier the plan takes each sunnier way of the day than the one before it.
+# Normal: each as likely as it was found; more: it would rather have room left over than sun it cannot store
+ROOM_LEVELS = {"normal": 1.0, "more": 1.6, "much_more": 3.0}
 SAME_DAY_S = 3 * 3600.0  # a shorter pause in the sun is still the same day
 
 Curve = tuple[float, list[float]]  # (weight, solar power per slot)
@@ -75,7 +75,7 @@ def curves(slots: Sequence[Slot], solar: SolarForecast, own: Mapping[str, float]
 
 def sun_runs(slots: Sequence[Slot], ways: Sequence[Curve], cases: int = CASES, level: str = "normal") -> list[SunRun]:
     """Per day of sun the ways it can go, brought down to a few equally likely ones (from little to much sun). With a
-    ``level`` below normal the forecast itself is one more way, with the chance the others leave."""
+    ``level`` above normal the sunny ones count for more, so the battery keeps more room."""
     if not ways:
         return []
     runs: list[list[int]] = []
@@ -102,10 +102,8 @@ def sun_runs(slots: Sequence[Slot], ways: Sequence[Curve], cases: int = CASES, l
                 p, room = p - take, room - take
                 if room <= 1e-12 and i < cases - 1:
                     i, room = i + 1, share
-        weight = ROOM_LEVELS.get(level, 1.0)
-        found = tuple((weight / cases, tuple(b)) for b in bins)
-        plain = ((1 - weight, tuple(slots[k].solar_w for k in span)),) if weight < 1 else ()
-        out.append(SunRun(a, z + 1, found + plain))
+        chances = [ROOM_LEVELS.get(level, 1.0) ** i for i in range(cases)]
+        out.append(SunRun(a, z + 1, tuple((c / sum(chances), tuple(b)) for c, b in zip(chances, bins))))
     return out
 
 

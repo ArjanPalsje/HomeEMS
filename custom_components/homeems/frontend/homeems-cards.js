@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -1128,23 +1128,23 @@ const COMMON_LABELS = {
   en: { title: 'Title', hours: 'Hours ahead', window: 'Cheapest block (hours)', device: 'Device', weather: 'Weather entity', house: 'House',
     hide_title: 'Hide the title', details: 'Technical details and the efficiency test', hide_legend: 'Hide the legend', hide_details: 'Hide explanations and sub-lines',
     hide_labels: 'Hide the labels on the picture', text_scale: 'Text size', low_power: 'Light mode (slow screen or wall panel)', scroll_still: 'Hold still while scrolling',
-    parts: 'What to show', refresh: 'New values every', tap_path: 'Open on tap',
+    green_paths: 'Lines always green', parts: 'What to show', refresh: 'New values every', tap_path: 'Open on tap',
     cover_down: 'Roller shutter: big window downstairs', cover_up1: 'Roller shutter: left window upstairs',
     cover_up2: 'Roller shutter: middle window upstairs', cover_up3: 'Roller shutter: right window upstairs',
     hide_devices: 'Hide the devices layer', hide_price: 'Hide the price stripe' },
   nl: { title: 'Titel', hours: 'Uren vooruit', window: 'Goedkoopste blok (uren)', device: 'Apparaat', weather: 'Weer-entiteit', house: 'Huis',
     hide_title: 'Titel verbergen', details: 'Technische details en de rendementstest', hide_legend: 'Legenda verbergen', hide_details: 'Toelichting en onderschriften verbergen',
     hide_labels: 'Labels op de afbeelding verbergen', text_scale: 'Tekstgrootte', low_power: 'Lichte modus (traag scherm of wandpaneel)', scroll_still: 'Stilstaan tijdens het scrollen',
-    parts: 'Wat tonen', refresh: 'Nieuwe waarden elke', tap_path: 'Openen bij tikken',
+    green_paths: 'Lijnen altijd groen', parts: 'Wat tonen', refresh: 'Nieuwe waarden elke', tap_path: 'Openen bij tikken',
     cover_down: 'Rolluik: groot raam beneden', cover_up1: 'Rolluik: linker raam boven',
     cover_up2: 'Rolluik: middelste raam boven', cover_up3: 'Rolluik: rechter raam boven',
     hide_devices: 'Apparatenlaag verbergen', hide_price: 'Prijsstrook verbergen' },
 };
 const COMMON_HELP = {
   en: { text_scale: '1 = normal; 0.8 is smaller, 1.3 larger', low_power: 'No animations, glow or blur, live values every 5 seconds and charts every minute.', scroll_still: 'No new values and no movement while the page scrolls. Only useful when a page scrolls unevenly.',
-    parts: 'Empty: everything.' },
+    green_paths: 'Off: a line turns yellow while the sun gives 80 % or more of its power (unless that is off in the settings of HomeEMS).', parts: 'Empty: everything.' },
   nl: { text_scale: '1 = normaal; 0,8 is kleiner, 1,3 groter', low_power: 'Geen animaties, gloed of vervaging, live waarden elke 5 seconden en grafieken elke minuut.', scroll_still: 'Geen nieuwe waarden en geen beweging zolang de pagina scrolt. Alleen nuttig als een pagina schokkerig scrolt.',
-    parts: 'Leeg: alles.' },
+    green_paths: 'Uit: een lijn wordt geel zolang de zon 80 % of meer van het vermogen levert (tenzij dat in de instellingen van HomeEMS uit staat).', parts: 'Leeg: alles.' },
 };
 const formLang = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('nl') ? 'nl' : 'en';
 function withCommon(form, picture = false) {
@@ -4167,7 +4167,7 @@ function weatherFront(wx, VB, id) {
 const EXTRA_HOUSES = { modern: { K: 15.5 }, barn: { K: 15.5 }, brick: { K: 14.5 }, apartment: { K: 11 },
   small: { K: 17 }, semi_brick: { K: 13.8 }, semi_modern: { K: 13.8 }, terraced_brick: { K: 12.6 }, terraced_modern: { K: 12.6 } };
 function extraHouse(style, T) {
-  const { P, poly, path, box, cable, id, parts, lay, dark, lit, wx, snowy, snowRim, roller, carModel, hasSolar, solar, charger, charging, carHere, evW, evBack, b, bat, grid, use, C, VB } = T;
+  const { P, poly, path, box, cable, id, parts, lay, dark, lit, wx, snowy, snowRim, roller, carModel, hasSolar, solar, charger, charging, carHere, evW, evBack, b, bat, grid, use, C, VB, tint } = T;
   const put = (...x) => parts.push(...x), yw = -0.04;
   // a colour for the dusk and one for the day (as rgb(), which the lift of the other houses by day leaves alone)
   const c = (night, day) => { if (dark) return night; const n = parseInt(day.slice(1), 16); return `rgb(${n >> 16},${(n >> 8) & 255},${n & 255})`; };
@@ -4201,11 +4201,11 @@ function extraHouse(style, T) {
   // e: { j: [x, z] box, sun: points above it, use: points to the window, grid: points, bat: [x, z], ev: [x, z], car: [x0, x1, nose y] }
   const energy = (e, s = 1) => {
     const [jx, jz] = e.j, jw = 0.5 * s, jh = 0.7 * s, m = jx + jw / 2, mz = jz + jh / 2;
-    if (hasSolar) put(cable([...e.sun(m), [m, yw, jz + jh]], solar, false, '#f5c542'));
-    put(cable(e.use(jx + jw, mz), use, false), cable([[m, yw, jz], ...e.grid(m)], grid || 0, (grid || 0) > 0));
+    if (hasSolar) put(cable([...e.sun(m), [m, yw, jz + jh]], solar, false, SUN_LINE));
+    put(cable(e.use(jx + jw, mz), use, false, tint.house), cable([[m, yw, jz], ...e.grid(m)], grid || 0, (grid || 0) > 0, tint.grid));
     if (b) {
       const [bx, bz] = e.bat, bw = 0.85 * s, bh = 1.75 * s, bm = bx + bw / 2, left = bx < jx;
-      put(cable([[left ? jx : jx + jw, yw, jz + jh * 0.25], [left ? bx + bw : bx, yw, jz + jh * 0.25]], bat, bat < 0));
+      put(cable([[left ? jx : jx + jw, yw, jz + jh * 0.25], [left ? bx + bw : bx, yw, jz + jh * 0.25]], bat, bat < 0, tint.bat));
       put(soft([[bx - 0.1, -0.02, bz - 0.05], [bx + bw + 0.15, -0.02, bz - 0.05], [bx + bw + 0.15, -0.02, bz + bh], [bx, -0.02, bz + bh]], 0.3, 1.5));
       put(box(bx, bx + bw, -0.3 * s, 0, bz, bz + bh, { top: c('#ffffff', '#ffffff'), side: c('#b9c0c9', '#c3cad3'), front: grad('xbat', c('#dfe3e8', '#f3f5f7'), c('#f6f7f9', '#fdfdfe'), '0 0 1 0') }));
       const lv = clamp(b.soc || 0, 0, 100) / 100, zl = bz + 0.18 * s, hl = bh - 0.36 * s, yl = -0.31 * s;
@@ -4216,7 +4216,7 @@ function extraHouse(style, T) {
     put(box(jx, jx + jw, -0.14, 0, jz, jz + jh, { top: c('#6a7079', '#c5cad1'), side: c('#3d424a', '#9aa1ab'), front: c('#565c66', '#d9dde2') }));
     if (charger) {
       const [ex, ez] = e.ev, ew = 0.36 * s, eh = 0.75 * s;
-      put(cable([[jx + (ex < jx ? 0 : jw), yw, jz + jh * 0.75], [ex + ew / 2, yw, jz + jh * 0.75], [ex + ew / 2, yw, ez + (ez > jz ? 0 : eh)]], charging ? evW : 0, evBack));
+      put(cable([[jx + (ex < jx ? 0 : jw), yw, jz + jh * 0.75], [ex + ew / 2, yw, jz + jh * 0.75], [ex + ew / 2, yw, ez + (ez > jz ? 0 : eh)]], charging ? evW : 0, evBack, tint.ev));
       put(box(ex, ex + ew, -0.2, 0, ez, ez + eh, { top: c('#3a3f47', '#4c525b'), side: c('#22262b', '#2c3138'), front: c('#2b3037', '#3b4048') }));
       put(poly([[ex + 0.07 * s, -0.21, ez + eh * 0.68], [ex + ew - 0.07 * s, -0.21, ez + eh * 0.68], [ex + ew - 0.07 * s, -0.21, ez + eh * 0.78], [ex + 0.07 * s, -0.21, ez + eh * 0.78]], charging ? '#7ee396' : '#8fb7ff'));
       lay.ev = [P(ex, -0.2, ez + eh / 2), ...e.evAt];
@@ -4533,10 +4533,25 @@ function extraHouse(style, T) {
   }
 }
 
+const SUN_LINE = '#f5c542';
+// Which lines carry the sun's power: 80 % or more of what goes through them. The sun goes to the house first, then to
+// the car, then into the battery, and what is left goes to the grid (as the words below the picture count it). A line
+// that was the sun's stays so down to 75 %, so it does not flicker around the limit.
+function sunPaths({ solar, house, ev, bat, grid }, was = {}) {
+  let left = Math.max(0, solar || 0);
+  const out = {};
+  for (const [k, w] of [['house', house], ['ev', ev], ['bat', bat], ['grid', -grid]]) {
+    const part = Math.min(left, Math.max(0, w || 0));
+    left -= part;
+    out[k] = w >= 15 && part / w >= ((was || {})[k] ? 0.75 : 0.8);
+  }
+  return out;
+}
 class HomeEMSFlowCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }, { name: 'weather', selector: { entity: { domain: 'weather' } } },
     { name: 'house', selector: { select: { mode: 'dropdown', options: [{ value: 'detached', label: 'Detached / Vrijstaand' }, { value: 'semi_detached', label: 'Semi-detached / Twee-onder-een-kap' }, { value: 'semi_detached_front', label: 'Semi-detached, front / Twee-onder-een-kap, vooraanzicht' }, { value: 'terraced', label: 'Terraced / Rijtjeshuis' }, { value: 'modern', label: 'Modern villa / Moderne villa' }, { value: 'barn', label: 'Barn house / Schuurwoning' }, { value: 'brick', label: 'Brick house, more detail / Bakstenen huis, realistischer' }, { value: 'apartment', label: 'Apartment / Appartement' }, { value: 'small', label: 'Small cottage / Klein huis' }, { value: 'semi_brick', label: 'Semi-detached, brick / Twee-onder-een-kap, baksteen' }, { value: 'semi_modern', label: 'Semi-detached, modern / Twee-onder-een-kap, modern' }, { value: 'terraced_brick', label: 'Terraced, brick / Rijtjeshuis, baksteen' }, { value: 'terraced_modern', label: 'Terraced, modern / Rijtjeshuis, modern' }] } } },
-    { type: 'expandable', name: '', title: 'Roller shutters / Rolluiken', schema: COVER_WINDOWS.map(w => ({ name: `cover_${w}`, selector: { entity: { domain: 'cover' } } })) }] }, true); }
+    { type: 'expandable', name: '', title: 'Roller shutters / Rolluiken', schema: COVER_WINDOWS.map(w => ({ name: `cover_${w}`, selector: { entity: { domain: 'cover' } } })) },
+    { name: 'green_paths', selector: { boolean: {} } }] }, true); }
   get css() { return super.css + FLOW_CSS; }
   // the weather in the sky: the card's own `weather` entity, else the one set in the integration (Display)
   _weather(d) {
@@ -4620,6 +4635,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     // W: length of the detached house; D: depth; h: eaves; H: ridge; o: roof overhang
     const W = 15, D = semi ? 6 : row ? 8 : 6, h = row ? 5.2 : 3.4, H = semi ? 7.5 : row ? 8.4 : 6.3, o = 0.4, he = h - o * (H - h) / (D / 2);
     const C = { wallTop: '#40454d', wallBot: '#2c2f35', end: '#25282d', roof: '#1a1c21', verge: '#3b4048', line: '#7ee396', idle: '#3c424c' };
+    // a line that carries (nearly) only the sun's power gets the sun's colour, unless switched off
+    const paths = d.solar_paths === false || this._config.green_paths ? {} : sunPaths({ solar, house: (house || 0) + dev, ev: evBack ? 0 : ev, bat, grid: grid || 0 }, this._sunny);
+    this._sunny = paths;
+    const tint = Object.fromEntries(['house', 'ev', 'bat', 'grid'].map(k => [k, paths[k] ? SUN_LINE : C.line]));
     const parts = [];
     // sky, ground and a few trees in the dusk
     const hz = -50, wx = this._weather(d), sky = weatherSky(wx);
@@ -4681,10 +4700,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       const cT = P(nearX, Yc(0.41), semi ? 0.45 : 0.85);
       car.push(`<ellipse cx="${P((cx0 + cx1) / 2, yN + 2.05, 0)[0].toFixed(1)}" cy="${P(0, yN + 2.05, 0)[1].toFixed(1)}" rx="27" ry="12" fill="rgba(0,0,0,.5)" filter="blur(2px)"/>`);
       // while it charges a soft green glow on the ground in the shape of the car, slowly breathing
-      if (charging) car.push(poly([[cx0 - 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(0.1), 0], [cx0 - 0.3, Yc(0.1), 0]], C.line,
+      if (charging) car.push(poly([[cx0 - 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(5.0), 0], [cx1 + 0.3, Yc(0.1), 0], [cx0 - 0.3, Yc(0.1), 0]], tint.ev,
         // a CSS animation with a negative delay from the clock: a redraw continues the breath instead of restarting it
         ` class="breathe" filter="blur(4px)" style="animation-delay:-${((Date.now() % 4800) / 1000).toFixed(2)}s"`));
-      car.push(`<path d="${rpath([from, [from[0], cT[1]], cT], 4)}" fill="none" stroke="${charging ? C.line : '#4a505a'}" stroke-width="1.3"${charging ? ` style="filter:drop-shadow(0 0 2px ${C.line})"` : ''}/>`);
+      car.push(`<path d="${rpath([from, [from[0], cT[1]], cT], 4)}" fill="none" stroke="${charging ? tint.ev : '#4a505a'}" stroke-width="1.3"${charging ? ` style="filter:drop-shadow(0 0 2px ${tint.ev})"` : ''}/>`);
       const faces = [];
       for (let i = 0; i < prof.length; i++) {
         const [ua, za] = prof[i], [ub, zb] = prof[(i + 1) % prof.length];
@@ -4733,7 +4752,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     if (other) {
       const later = [];
       extraHouse(style, { P, poly, path, box, cable, id, parts, lay, dark: this.dark, lit, wx, snowy, snowRim, roller, carModel, hasSolar, solar, charger, charging, carHere, evW, evBack, b, bat, grid,
-        use: (house || 0) + dev, C, VB, later });
+        use: (house || 0) + dev, C, VB, later, tint });
       if (!hasSolar) delete lay.solar;
       parts.push(...later.map(f => f())); // in front of the house: the car, a balcony's rail
     } else if (semi) {
@@ -4853,21 +4872,21 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       // front) or one short level step (from the side) from the front wall into the left side of the meter cupboard
       const my = cb - 0.12, lift = (my - yw) * 0.42, zs = 1.05, zh = 0.55;
       const chx0 = 8.3, chx1 = 8.65;
-      if (hasSolar) parts.push(cable([[Xr - 0.35, yw, h - 0.05], [Xr - 0.35, yw, zs + lift], [Xr, yw, zs + lift], [Xr, my, zs], [mx0, my, zs]], solar, false, '#f5c542'));
-      parts.push(cable([[mx0, my, zh], [Xr, my, zh], [Xr, yw, zh + lift], [bw1, yw, zh + lift]], (house || 0) + dev, false));
+      if (hasSolar) parts.push(cable([[Xr - 0.35, yw, h - 0.05], [Xr - 0.35, yw, zs + lift], [Xr, yw, zs + lift], [Xr, my, zs], [mx0, my, zs]], solar, false, SUN_LINE));
+      parts.push(cable([[mx0, my, zh], [Xr, my, zh], [Xr, yw, zh + lift], [bw1, yw, zh + lift]], (house || 0) + dev, false, tint.house));
       // the grid line comes from the bottom edge up the drive, parallel to its side and about halfway between the
       // car and the drive's edge, then across the carport floor and up into the bottom of the meter cupboard
       const gx = mx1 - 0.07, gdx = 14.6, gyB = -(VB[1] + VB[3] + 4) / (K * 0.42), gyL = -(VB[1] + VB[3] - 14) / (K * 0.42);
-      parts.push(cable([[gx, my, mz0], [gx, my, 0.02], [gx, -0.35, 0], [gdx, -0.35, 0], [gdx, gyB, 0]], grid || 0, (grid || 0) > 0));
+      parts.push(cable([[gx, my, mz0], [gx, my, 0.02], [gx, -0.35, 0], [gdx, -0.35, 0], [gdx, gyB, 0]], grid || 0, (grid || 0) > 0, tint.grid));
       if (charger) {
         // along the foot of the wall, then up and into the charger's right side
         const cx = chx1 + 0.3;
-        parts.push(cable([[mx0 + 0.08, my, mz0], [mx0 + 0.08, my, 0.02], [mx0 + 0.08, -0.12, 0.02], [cx, -0.12, 0.02], [cx, -0.12, 0.9], [chx1, -0.12, 0.9]], charging ? evW : 0, evBack));
+        parts.push(cable([[mx0 + 0.08, my, mz0], [mx0 + 0.08, my, 0.02], [mx0 + 0.08, -0.12, 0.02], [cx, -0.12, 0.02], [cx, -0.12, 0.9], [chx1, -0.12, 0.9]], charging ? evW : 0, evBack, tint.ev));
       }
       const bx0 = 14.2, bx1 = 15.05, by = cb - 0.45;
       if (b) {
         // out of the right side of the meter cupboard along the back wall (the battery hides the last bit)
-        parts.push(cable([[mx1, my, 0.75], [bx0 + 0.3, my, 0.75]], bat, bat < 0));
+        parts.push(cable([[mx1, my, 0.75], [bx0 + 0.3, my, 0.75]], bat, bat < 0, tint.bat));
       }
       // the charger low on the wall right of the big window, the car on the drive beside it while it is plugged in
       let carSvg = '';
@@ -4979,15 +4998,15 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       }
       // light lines on the wall, all meeting at the box between the upstairs windows
       const jx0 = X0 + 2.9, jx1 = X0 + 3.45, jxc = (jx0 + jx1) / 2, jz0 = 2.5, jz1 = 3.15;
-      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, jz1]], solar, false, '#f5c542'));
-      parts.push(cable([[jx0, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.32]], (house || 0) + dev, false));
+      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, jz1]], solar, false, SUN_LINE));
+      parts.push(cable([[jx0, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.8], [(bw0 + bw1) / 2 + 0.3, yw, 2.32]], (house || 0) + dev, false, tint.house));
       const gY = sY + 5, gEnd = [VB[0] + VB[2] - 4, gY], gx = X1 - 0.2;
-      parts.push(cable([[jx1, yw, 2.95], [gx, yw, 2.95], [P(gx, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
+      parts.push(cable([[jx1, yw, 2.95], [gx, yw, 2.95], [P(gx, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0, tint.grid));
       // the charger on the wall left of the big window, the car on the front garden in front of it while it is plugged in
       let carSvg = '';
       if (charger) {
         const cx0 = X0 + 0.2, cx1 = X0 + 0.55, cxm = (cx0 + cx1) / 2;
-        parts.push(cable([[jx0, yw, 2.95], [cxm, yw, 2.95], [cxm, yw, 1.7]], charging ? evW : 0, evBack));
+        parts.push(cable([[jx0, yw, 2.95], [cxm, yw, 2.95], [cxm, yw, 1.7]], charging ? evW : 0, evBack, tint.ev));
         parts.push(box(cx0, cx1, -0.2, 0, 0.9, 1.7, { top: '#c9ced6', side: '#e8ebef', front: '#b9bfc8' }));
         parts.push(poly([[cx0 + 0.08, -0.21, 1.42], [cx1 - 0.08, -0.21, 1.42], [cx1 - 0.08, -0.21, 1.5], [cx0 + 0.08, -0.21, 1.5]], charging ? '#7ee396' : '#8b929c'));
         if (carHere) carSvg = carModel(X0 + 0.3, X0 + 2.25, -5.5, P(cxm, -0.2, 0.9));
@@ -4995,7 +5014,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       }
       if (b) {
         const ba0 = X0 + 3.5, ba1 = X0 + 4.2, bam = (ba0 + ba1) / 2;
-        parts.push(cable([[jx1, yw, 2.62], [bam, yw, 2.62], [bam, yw, 2.0]], bat, bat < 0));
+        parts.push(cable([[jx1, yw, 2.62], [bam, yw, 2.62], [bam, yw, 2.0]], bat, bat < 0, tint.bat));
         parts.push(box(ba0, ba1, -0.3, 0, 0.45, 2.0, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
         const soc = clamp(b.soc || 0, 0, 100) / 100;
         parts.push(poly([[ba0 + 0.1, -0.31, 0.6], [ba0 + 0.17, -0.31, 0.6], [ba0 + 0.17, -0.31, 0.6 + 1.25 * soc], [ba0 + 0.1, -0.31, 0.6 + 1.25 * soc]], C.line, ` style="filter:drop-shadow(0 0 2px ${C.line})"`));
@@ -5067,14 +5086,14 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       }
       // light lines on the wall, all meeting at the box in the middle
       const jx0 = 8.45, jx1 = 9.0, jxc = (jx0 + jx1) / 2, yw = -0.04;
-      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, '#f5c542'));
-      parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false));
+      if (hasSolar) parts.push(cable([[jxc, yw, h - 0.05], [jxc, yw, 2.15]], solar, false, SUN_LINE));
+      parts.push(cable([[jx1, yw, 1.8], [wx0, yw, 1.8]], (house || 0) + dev, false, tint.house));
       const gY = P(0, -1.1, 0)[1], gEnd = [P(W + 1.3, 0, 0)[0], gY];
-      parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0));
-      if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, evBack));
+      parts.push(cable([[jxc, yw, 1.45], [P(jxc, yw, 0)[0], gY], gEnd], grid || 0, (grid || 0) > 0, tint.grid));
+      if (charger) parts.push(cable([[jx0 + 0.12, yw, 2.15], [jx0 + 0.12, yw, 2.95], [gx1 + 0.1, yw, 2.95]], charging ? evW : 0, evBack, tint.ev));
       let batAnchor = null;
       if (b) {
-        parts.push(cable([[jx0, yw, 1.8], [7.45, yw, 1.8]], bat, bat < 0));
+        parts.push(cable([[jx0, yw, 1.8], [7.45, yw, 1.8]], bat, bat < 0, tint.bat));
         // a white wall battery with a light strip that shows its charge
         parts.push(box(6.25, 7.45, -0.34, 0, 0.2, 2.45, { top: '#ffffff', side: '#c5cbd3', front: `url(#${id('bat')})` }));
         const soc = clamp(b.soc || 0, 0, 100) / 100;

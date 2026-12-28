@@ -76,7 +76,8 @@ test('grid, meters, control, display: by what is set up', () => {
   has(fields('meters', { grid_fast_power_entity: 'sensor.f', phase_current_entities: ['sensor.l1'] }), ['grid_fast_invert', 'grid_fast_delay_s'], ['phase_estimate']);
   has(fields('control', {}, ctx([])), ['control_interval_s', 'plan_interval_s', 'slot_minutes'], ['pi_kp', 'settle_s', 'terminal_factor', 'economic_gate']);
   has(fields('control', {}, ctx(ALL, { fast: false })), ['pi_kp', 'terminal_factor'], ['pi_fast_step_w']);
-  has(fields('display', {}, ctx(['solar'])), ['display_grid', 'display_solar'], ['display_battery']);
+  has(fields('display', {}, ctx(['solar'])), ['display_grid', 'display_solar', 'solar_paths'], ['display_battery']);
+  has(fields('display', {}, ctx(['battery'])), ['display_battery'], ['solar_paths']);
 });
 test('the tariff: the parts of the price and the way of paying for export', () => {
   has(fields('tariff_current', { price_all_in: true, price_forecast: 'flat' }), ['vat_pct', 'price_scale'], ['markup_pct', 'markup_fixed', 'energy_tax', 'price_history_days']);

@@ -299,7 +299,7 @@ const hass = {
     if (msg.type === 'homeems/battery_table') { const e = plan.battery.efficiency; e.table = msg.points.length ? msg.points.map(([w, p]) => [w, p / 100]) : null; e.mode = e.table ? 'manual' : 'internet'; e.source = e.table ? 'manual' : 'internet'; plan.created = Date.now(); return { table: msg.points }; }
     if (msg.type !== 'homeems/plan') throw { code: 'unknown_command' }; window.fetches = (window.fetches || 0) + 1;
     // as the integration answers: ``rev`` names the plan and measurements, left out when the card has them
-    const out = Object.assign({}, plan, { grid_w: Math.round(200 + Math.random() * 600) }), rev = 'r' + plan.slots.length + '-' + plan.history.length;
+    const out = Object.assign({}, plan, { grid_w: /[?&]live=/.test(location.search) ? plan.live.grid_w : Math.round(200 + Math.random() * 600) }), rev = 'r' + plan.slots.length + '-' + plan.history.length;
     out.now = plan.now + Math.round(performance.now()); out.live = Object.assign({}, plan.live, { grid_w: out.grid_w });
     if (msg.have === undefined) return out;
     out.rev = rev;
@@ -386,7 +386,7 @@ if (location.search.includes('set')) {
   // ``guide``: the step-by-step setup for the screenshots: every form as the integration makes it, filled in like a real home
   const guide = location.search.includes('guide');
   const DEMO = { phases: '3', fuse_a: 25, grid_power_entity: 'sensor.smart_meter_power', name_battery: 'Home battery', soc_entity: 'sensor.home_battery_charge', capacity_kwh: 10, setpoint_entity: 'number.home_battery_power', max_charge_w: 5000, max_discharge_w: 5000,
-    keep_sun_room: true, sun_room_level: 'little', price_entity: 'sensor.electricity_prices', solar_power_entity: 'sensor.solar_power', solar_forecast_entities: ['sensor.solar_forecast'], tariff_type: 'blocks' };
+    keep_sun_room: true, sun_room_level: 'more', price_entity: 'sensor.electricity_prices', solar_power_entity: 'sensor.solar_power', solar_forecast_entities: ['sensor.solar_forecast'], tariff_type: 'blocks' };
   const demo = list => list.map(x => x.schema ? { ...x, schema: demo(x.schema) } : DEMO[x.name] !== undefined ? { ...x, description: { suggested_value: DEMO[x.name] } } : x);
   if (guide) {
     const names = { s1: 'Solar panels', b1: 'Home battery', c1: 'Driveway charger', v1: 'Family car', d1: 'Heat pump', d2: 'Pool pump', d3: 'Dishwasher' };
@@ -511,6 +511,9 @@ s.onload = () => {
     hass.states['sun.sun'] = { entity_id: 'sun.sun', state: q.includes('night') ? 'below_horizon' : 'above_horizon', attributes: {} };
   }
   { const hs = q.match(/house=(\w+)/); if (hs) plan.house_style = hs[1]; }
+  // ?live=solar,house,car,battery: what flows now (W); the grid is the rest; &green: the yellow lines switched off
+  { const lv = q.match(/live=([-\d,]+)/); if (lv) { const [s, h, e, b] = lv[1].split(',').map(Number); plan.live = { ...plan.live, solar_w: s, house_w: h, devices_w: 0, ev_w: e, battery_w: b, grid_w: h + e + b - s };
+    plan.battery.power_w = b; plan.chargers.forEach((c, i) => { c.power_w = i ? 0 : e; if (!i) c.connected = true; }); } if (/[?&]green/.test(q)) plan.solar_paths = false; }
   if (/[?&]semi/.test(q)) plan.house_style = 'semi_detached';
   if (/[?&]terraced/.test(q)) plan.house_style = 'terraced';
   if (q.includes('front')) plan.house_style = 'semi_detached_front';

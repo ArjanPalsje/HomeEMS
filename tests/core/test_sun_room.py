@@ -61,17 +61,19 @@ def test_the_sun_that_comes_is_taken_and_a_grey_day_still_fills_the_battery():
     assert evening < 0.3
 
 
-def test_every_level_lies_between_no_room_and_the_full_weighing():
-    for price, sun in ((0.16, 1200.0), (0.18, 600.0), (0.21, 1200.0)):
+def test_every_level_keeps_more_room_than_the_one_before():
+    noticed = []
+    for price, sun in ((0.16, 1200.0), (0.18, 600.0), (0.21, 1200.0), (0.25, 1200.0)):
         slots = _slots(day_price=price, sun=sun)
         ways = curves(slots, SolarForecast(), {}, WILD)
         soc = [optimise(slots, _bat(), 17000, 17000, runs).dispatch[40].soc
-               for runs in ([], *(sun_runs(slots, ways, level=k) for k in ("very_little", "little", "normal")))]
+               for runs in ([], *(sun_runs(slots, ways, level=k) for k in ("normal", "more", "much_more")))]
         assert soc[0] >= soc[1] >= soc[2] >= soc[3] and soc[0] > soc[3] + 15
-        assert soc[1] > soc[3] + 5  # a choice that is noticed
-    for level in ("very_little", "little", "normal"):
+        noticed.append((soc[1] - soc[2], soc[2] - soc[3]))
+    assert max(a for a, _b in noticed) > 5 and max(b for _a, b in noticed) > 5  # choices that are noticed
+    for level in ("normal", "more", "much_more"):
         assert abs(sum(p for p, _c in sun_runs(slots, ways, level=level)[0].cases) - 1) < 1e-9
-    assert sun_runs(slots, ways, level="normal") == sun_runs(slots, ways) == sun_runs(slots, ways, level="unknown")
+    assert sun_runs(slots, ways, level="normal") == sun_runs(slots, ways) == sun_runs(slots, ways, level="little")
 
 
 def test_one_certain_way_gives_the_same_plan_as_the_forecast():

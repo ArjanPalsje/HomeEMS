@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.8.2"
+VERSION = "1.8.3"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -203,6 +203,7 @@ CONF_TECH_LOG = "tech_log"  # everything technical in a file per day
 CONF_TECH_LOG_DAYS = "tech_log_days"  # how many days of it are kept
 CONF_LOOKBACK = "lookback"
 CONF_HOUSE_STYLE = "house_style"
+CONF_SOLAR_PATHS = "solar_paths"  # in the picture: lines that carry the sun's power are yellow
 # roller shutters on the windows of the house picture: (window key, option); the picture follows their position
 COVER_WINDOWS = ("down", "up1", "up2", "up3")
 CONF_COVERS = tuple(f"cover_{w}" for w in COVER_WINDOWS)
@@ -345,7 +346,7 @@ CONF_BATTERY_PRICE = "battery_price"  # what the battery cost: with its cycles, 
 CONF_BATTERY_CYCLES = "battery_cycles"
 CONF_ALLOW_GRID_CHARGE = "allow_grid_charge"
 CONF_KEEP_SUN_ROOM = "keep_sun_room"  # the plan reckons with more (or less) sun than forecast when it charges from the grid
-CONF_SUN_ROOM_LEVEL = "sun_room_level"  # how much room: very_little, little, normal
+CONF_SUN_ROOM_LEVEL = "sun_room_level"  # how much room: normal, more, much_more
 CONF_ALLOW_EXPORT = "allow_export"
 CONF_TRADE_MIN_MARGIN = "trade_min_margin"
 CONF_TRADE_RESERVE_SOC = "trade_reserve_soc"
@@ -668,6 +669,7 @@ DEFAULTS: dict[str, object] = {
     CONF_SOLAR_VALUE: SOLAR_CHEAP,
     CONF_PHASE_ESTIMATE: PHASE_WORST,
     CONF_HOUSE_STYLE: HOUSE_DETACHED,
+    CONF_SOLAR_PATHS: True,
     CONF_CONTROL_INTERVAL_S: 1.0,
     CONF_PLAN_INTERVAL_S: 300.0,
     CONF_PI_KP: 0.7,

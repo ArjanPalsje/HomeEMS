@@ -884,7 +884,7 @@
             },
             "sun_curve": {
               "name": "Hybrid: how long too little sun may last",
-              "description": "The more the sun is short of what the charger needs at least, the sooner the charging stops. In between the points HomeEMS follows the curve through them; past the last point the last time holds.",
+              "description": "The more the sun is short of what the charger needs at least, the sooner the charging stops.",
               "data": {
                 "ev_sun_short_w_1": "Shortfall 1",
                 "ev_sun_short_s_1": "... stop after",

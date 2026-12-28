@@ -884,7 +884,7 @@
             },
             "sun_curve": {
               "name": "Hybride: hoe lang te weinig zon mag duren",
-              "description": "Hoe groter het tekort ten opzichte van wat de laadpaal minimaal nodig heeft, hoe eerder het laden stopt. Tussen de punten volgt HomeEMS de curve erdoor; voorbij het laatste punt geldt de laatste tijd.",
+              "description": "Hoe groter het tekort ten opzichte van wat de laadpaal minimaal nodig heeft, hoe eerder het laden stopt.",
               "data": {
                 "ev_sun_short_w_1": "Tekort 1",
                 "ev_sun_short_s_1": "... stoppen na",

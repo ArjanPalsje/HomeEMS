@@ -236,7 +236,7 @@ def test_the_curve_of_too_little_sun() -> None:
 
     curve = list(EV_SUN_CURVE)
     assert [round(bridge_s(w, curve)) for w in (20, 50, 100, 300, 800, 1400)] == [600, 600, 200, 60, 20, 20]
-    assert 60 < bridge_s(200, curve) < 200 and bridge_s(200, curve[::-1]) == bridge_s(200, curve)
+    assert round(bridge_s(200, curve)) == 94 and bridge_s(200, curve[::-1]) == bridge_s(200, curve)
     assert bridge_s(100, [(100, 60)] * 4) == 60 and bridge_s(500, [(100, 60)] * 4) == 60 and bridge_s(9, []) == 0
     # a dip that gets deeper: half of the time used at 100 W leaves half of the time at 800 W
     b, t = SunBridge(), 0.0

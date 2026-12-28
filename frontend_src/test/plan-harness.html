@@ -484,9 +484,12 @@ if (location.search.includes('set')) {
         ha-form details{border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;margin:0 0 14px}ha-form summary{list-style:none;cursor:pointer;padding:13px 16px;font-size:16px}ha-form summary::after{content:'';float:right;margin-top:4px;width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}ha-form details>div{padding:6px 16px 4px}</style>`;
       const open = new Set([...this.querySelectorAll('details[open]')].map(x => x.dataset.s)), first = !this._was; this._was = true;
       this.innerHTML = css + (this._e && this._e.base ? `<small class="e">${this.computeError(this._e.base)}</small>` : '') + this._s.map(f => f.type === 'expandable'
-        ? `<details data-s="${f.name}" ${(first ? f.expanded : open.has(f.name)) ? 'open' : ''}><summary>${this.computeLabel(f)}</summary><div>${f.schema.map(g => fld(g, (this._d[f.name] || {})[g.name], f.name + '.' + g.name)).join('')}</div></details>`
-        : fld(f, this._d[f.name], f.name)).join('');
+        ? `<details data-s="${f.name}" ${(first ? f.expanded : open.has(f.name)) ? 'open' : ''}><summary>${this.computeLabel(f)}</summary><div>${f.schema.map(g => g.type === 'homeems_graphic' ? `<ha-form-homeems_graphic data-s="${f.name}" data-g="${g.graph}"></ha-form-homeems_graphic>` : fld(g, (this._d[f.name] || {})[g.name], f.name + '.' + g.name)).join('')}</div></details>`
+        : f.type === 'homeems_graphic' ? `<ha-form-homeems_graphic data-g="${f.graph}"></ha-form-homeems_graphic>` : fld(f, this._d[f.name], f.name)).join('');
       this.querySelectorAll('[data-f]').forEach(l => (l.name = l.dataset.f));
+      this.querySelectorAll('ha-form-homeems_graphic').forEach(el => { const k = el.dataset.s, list = k ? this._s.find(x => x.name === k).schema : this._s;
+        el.schema = list.find(x => x.graph === el.dataset.g); el.hass = hass; el.data = k ? this._d[k] || {} : this._d;
+        el.addEventListener('value-changed', ev => { ev.stopPropagation(); this.dispatchEvent(new CustomEvent('value-changed', { detail: { value: k ? { ...this._d, [k]: ev.detail.value } : { ...this._d, ...ev.detail.value } } })); }); });
       this.querySelectorAll('[data-p]').forEach(i => i.addEventListener('change', () => {
         const d = JSON.parse(JSON.stringify(this._d)), path = i.dataset.p.split('.');
         const v = i.type === 'checkbox' ? i.checked : i.type === 'number' ? Number(i.value) : i.value;
@@ -500,6 +503,7 @@ if (location.search.includes('set')) {
 if (location.search.includes('rep')) {
   const c = document.createElement('script'); c.src = '../../custom_components/homeems/frontend/homeems-ev-report-card.js?v=' + Date.now(); document.head.appendChild(c);
 }
+{ const g = document.createElement('script'); g.src = '../../custom_components/homeems/frontend/homeems-graphics.js?v=' + Date.now(); g.async = false; document.head.appendChild(g); }
 const s = document.createElement('script');
 s.src = '../../custom_components/homeems/frontend/homeems-cards.js?v=' + Date.now();
 s.onload = () => {

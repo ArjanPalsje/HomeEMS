@@ -1118,12 +1118,13 @@ class HomeEMSSettings extends HTMLElement {
     const open = this._focus && secs[this._focus]; // the section of the field looked for
     form._has = n => (form._fields || []).some(x => x.name === n || (x.schema || []).some(y => y.name === n));
     const names = s => JSON.stringify(s.map(x => [x.name, (x.schema || []).map(y => y.name)]));
+    // what is clearer to see than to read is drawn (homeems-graphics.js); not loaded: plain fields
+    const subs = new Set(), G = window.__homeemsGraphics, own = this;
+    const drawn = s => G ? G.withGraphics(s, { subs, step: f.step, data: () => f.data, errors: f.errors, error: x => own.L(`${errBase}.${x}`, f.placeholders) || x, label: x => form.computeLabel(x), help: x => form.computeHelper(x) }) : s;
     const fit = () => { // only when the fields change: a new schema draws the form again
-      const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s);
-      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = open ? s.map(x => x.name === open ? { ...x, expanded: true } : x) : s; }
+      const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s) + JSON.stringify(f.errors || {});
+      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = drawn(open ? s.map(x => x.name === open ? { ...x, expanded: true } : x) : s); }
     };
-    form._fit = fit;
-    fit();
     form.data = f.data;
     form.error = f.errors;
     form.disabled = false;
@@ -1139,10 +1140,13 @@ class HomeEMSSettings extends HTMLElement {
     };
     form.computeError = (err) => this.L(`${errBase}.${err}`, f.placeholders) || err;
     form.localizeValue = (key) => this.L(`selector.${key}`);
+    form._fit = fit;
+    fit();
     form.addEventListener('value-changed', ev => {
       f.data = ev.detail.value;
       form.data = f.data;
       fit();
+      subs.forEach(draw => draw());
       const reset = this.shadowRoot.querySelector('[data-act=reset]');
       if (reset) reset.disabled = !this.dirty;
     });

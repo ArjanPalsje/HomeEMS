@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.8.4';
+const VERSION = '1.8.5';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -308,7 +308,7 @@ Object.assign(I18N.en, {
   unit_pct: 'Percent', unit_km: 'Kilometres',
   tr_title: 'Reminders and trips', tr_sm: 'Charging on solar surplus', tr_sm_l: 'How', tr_sm_standard: 'Standard', tr_sm_pure: 'Pure sun', tr_sm_hybrid: 'Hybrid',
   tr_sm_about_standard: 'With the start and stop delay from the settings of the charger.', tr_sm_about_pure: 'Sun only: with too little surplus the charging stops at once. It starts again once there is enough without a break.',
-  tr_sm_about_hybrid: 'Too little sun is filled up from the grid for a while, at the lowest charging power. The more it is short, the sooner the charging stops.', tr_sm_curve: 'Short of this much power: stop after this many seconds. In between HomeEMS follows the curve through the points.', tr_sm_short: 'Point {n}', tr_sm_back: 'Enough sun without a break before starting', tr_sm_slack: 'A shortfall that does not count, up to',
+  tr_sm_about_hybrid: 'Too little sun is filled up from the grid for a while, at the lowest charging power. The more it is short, the sooner the charging stops.', tr_sm_back: 'Enough sun without a break before starting', tr_sm_slack: 'A shortfall that does not count, up to',
   tr_sun: 'Solar surplus to the car in every mode, also past its target', tr_negative: 'Charge on at a price below zero', tr_reminder: 'Reminder to plug in',
   tr_reminder_on: 'Remind me when the car is not plugged in and the next departure needs a charge', tr_time: 'At', tr_people: 'Also on the phone of',
   tr_calendar: 'Departures from a calendar', tr_cal: 'Calendar', tr_none: 'None', tr_no_cal: 'No calendar in Home Assistant: use a calendar link.',
@@ -356,7 +356,7 @@ Object.assign(I18N.nl, {
   unit_pct: 'Procent', unit_km: 'Kilometers',
   tr_title: 'Herinneringen en ritten', tr_sm: 'Laden op zonoverschot', tr_sm_l: 'Manier', tr_sm_standard: 'Standaard', tr_sm_pure: 'Puur zon', tr_sm_hybrid: 'Hybride',
   tr_sm_about_standard: 'Met de start- en stopvertraging uit de instellingen van de laadpaal.', tr_sm_about_pure: 'Alleen zon: bij te weinig overschot stopt het laden direct. Het begint weer als er onafgebroken genoeg is.',
-  tr_sm_about_hybrid: 'Te weinig zon wordt een tijdje aangevuld uit het net, op het laagste laadvermogen. Hoe groter het tekort, hoe eerder het laden stopt.', tr_sm_curve: 'Bij zoveel vermogen tekort: stoppen na zoveel seconden. Daartussen volgt HomeEMS de curve door de punten.', tr_sm_short: 'Punt {n}', tr_sm_back: 'Onafgebroken genoeg zon voor het starten', tr_sm_slack: 'Tekort dat niet meetelt, tot',
+  tr_sm_about_hybrid: 'Te weinig zon wordt een tijdje aangevuld uit het net, op het laagste laadvermogen. Hoe groter het tekort, hoe eerder het laden stopt.', tr_sm_back: 'Onafgebroken genoeg zon voor het starten', tr_sm_slack: 'Tekort dat niet meetelt, tot',
   tr_sun: 'Zonneoverschot in elke laadmodus naar de auto, ook voorbij het doel', tr_negative: 'Doorladen bij een prijs onder nul', tr_reminder: 'Herinnering om de stekker in te steken',
   tr_reminder_on: 'Herinner me als de auto niet aangesloten is en het volgende vertrek lading nodig heeft', tr_time: 'Om', tr_people: 'Ook op de telefoon van',
   tr_calendar: 'Vertrektijden uit een agenda', tr_cal: 'Agenda', tr_none: 'Geen', tr_no_cal: 'Geen agenda in Home Assistant: gebruik een agenda-link.',
@@ -3477,7 +3477,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       ${d0 && d0.live && d0.live.has_solar === false ? '' : `<div class="tr-h">${esc(f.s('tr_sm'))}</div>
       ${this._row(f.s('tr_sm_l'), `<select data-trip="ev_sun_mode"${dis}>${['standard', 'pure', 'hybrid'].map(k => `<option value="${k}"${k === (t.ev_sun_mode || 'standard') ? ' selected' : ''}>${esc(f.s('tr_sm_' + k))}</option>`).join('')}</select>`)}
       <div class="tr-p"><small>${esc(f.s('tr_sm_about_' + (t.ev_sun_mode || 'standard')))}</small></div>
-      ${t.ev_sun_mode === 'hybrid' ? `<div class="tr-p"><small>${esc(f.s('tr_sm_curve'))}</small></div>` + [1, 2, 3, 4].map(i => this._row(f.s('tr_sm_short', { n: i }), `<span class="tr-n"><input type="number" data-trip="ev_sun_short_w_${i}" aria-label="W" min="5" max="5000" step="5" value="${esc(t['ev_sun_short_w_' + i] ?? '')}"${dis}> W</span> <span class="tr-n"><input type="number" data-trip="ev_sun_short_s_${i}" aria-label="s" min="5" max="3600" step="5" value="${esc(t['ev_sun_short_s_' + i] ?? '')}"${dis}> s</span>`)).join('') : ''}
+      ${t.ev_sun_mode === 'hybrid' ? `<homeems-graphic data-curve="${esc(c.id)}"></homeems-graphic>` : ''}
       ${t.ev_sun_mode === 'pure' || t.ev_sun_mode === 'hybrid' ? num('ev_sun_back_s', f.s('tr_sm_back'), 0, 1800, 5, 's') + num('ev_sun_slack_w', f.s('tr_sm_slack'), 0, 500, 5, 'W') : ''}`}
       ${chk('ev_sun_past_goal', f.s('tr_sun'))}
       ${chk('ev_negative_charge', f.s('tr_negative'))}
@@ -3525,6 +3525,20 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       // fields that show or hide others; a moment later, so a click on Save that left this field still lands
       if (el.type === 'checkbox' || el.type === 'url' || el.tagName === 'SELECT') setTimeout(() => this.rerender(), el.type === 'url' ? 300 : 0);
     }));
+    // the curve of too little sun: its values go with the others; the card is not drawn again while it is used
+    root.querySelectorAll('homeems-graphic').forEach(el => {
+      const id = el.dataset.curve, ch = ((d && d.chargers) || []).find(x => x.id === id) || {}, use = { over: false, focus: false };
+      el.schema = { graph: 'curve' }; el.hass = this._hass; el.disabled = !!(this._hass && this._hass.user && !this._hass.user.is_admin);
+      el.data = Object.fromEntries(Object.entries({ ...ch.trips_conf, ...((this._tripDraft || {})[id] || {}) }).filter(([k]) => k.startsWith('ev_sun_short_')));
+      const tell = () => this.hover(use.over || use.focus || el.busy);
+      el.addEventListener('value-changed', ev => { ev.stopPropagation(); Object.assign(draft(id), ev.detail.value); (this._tripMsg || {})[id] = ''; });
+      el.addEventListener('pointerenter', ev => { use.over = ev.pointerType === 'mouse'; tell(); });
+      el.addEventListener('pointerleave', () => { use.over = false; tell(); });
+      el.addEventListener('pointerdown', () => tell());
+      el.addEventListener('focusin', () => { use.focus = true; tell(); });
+      el.addEventListener('focusout', () => { use.focus = false; setTimeout(tell, 300); });
+      for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, () => setTimeout(tell, 0));
+    });
     // consent to look addresses up: asked, given, or withdrawn (all saved with Save)
     const geo = (attr, fn) => root.querySelectorAll(`[${attr}]`).forEach(b => b.addEventListener('click', () => {
       const id = b.getAttribute(attr); this._geoAsk = this._geoAsk || {}; fn(id, draft(id)); (this._tripMsg || {})[id] = ''; this.rerender();

@@ -171,7 +171,7 @@ An appointment with a **location** makes HomeEMS charge for the distance there a
 | **Pure sun** | after a minute of enough sun without a break | stops at once (it takes a few seconds to tell a cloud from a kettle) |
 | **Hybrid** | after a minute of enough sun without a break | goes on at the lowest current with some grid power: the more it is short, the sooner it stops |
 
-For *Hybrid* you set the curve yourself with four points. Standard: 50 W short for 600 s, 100 W for 200 s, 300 W for 60 s, 800 W or more for 20 s. When the shortfall changes along the way, the time left changes with it. For *Pure sun* and *Hybrid* a shortfall of up to 50 W does not count, and that limit and the minute can be changed too. This is about charging on surplus: grid charging that *smart* mode planned goes on as planned.
+For *Hybrid* you set the curve yourself: a graph with four points you can drag, with the values of each point below it. Standard: 50 W short for 600 s, 100 W for 200 s, 300 W for 60 s, 800 W or more for 20 s. When the shortfall changes along the way, the time left changes with it. For *Pure sun* and *Hybrid* a shortfall of up to 50 W does not count, and that limit and the minute can be changed too. This is about charging on surplus: grid charging that *smart* mode planned goes on as planned.
 
 ### History
 
@@ -365,7 +365,18 @@ Everything you set stays available on the **Settings** page, with a search box a
 
 <img src="docs/images/settings-battery.png" alt="Charge limits of the home battery, with the choice how much room is kept for unexpected sun">
 
-The same forms are also in Home Assistant itself, under **Configure** (grid & meters, tariff, forecasts, control tuning) and under **Reconfigure** on each device.
+Settings that are clearer to see than to read are drawn, and you drag the points to change them. The values are below the drawing, so you can type them too:
+
+* **Battery**: the charge limits, Battery Care Mode, the reserve for grid peaks and the buffer for trading, as a battery
+* **EV charger**: the lowest and highest current (with the power that gives), the charge target and the hard limit, and the curve of *Hybrid*
+* **Heating, cooling and hot water**: the temperature limits, and what happens in cheap and expensive hours on an example day
+* **Solar panels**: a compass for the direction and a roof for the slope
+* **Day/night tariff**: the day with its low hours and both prices
+* **Forecast**: how heavily each past day counts
+
+<img src="docs/images/settings-drawn.png" alt="Drawn settings: the charge limits as a battery, and extra or less heating in cheap and expensive hours">
+
+The same forms are also in Home Assistant itself, with plain fields, under **Configure** (grid & meters, tariff, forecasts, control tuning) and under **Reconfigure** on each device.
 
 ### Which devices
 

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>HomeEMS drawn settings</title>
+<style>body{margin:0;padding:14px;font-family:Roboto,Segoe UI,sans-serif;background:var(--card-background-color)}section{max-width:760px;margin:0 0 26px}
+:root{--primary-text-color:#1c1c1e;--secondary-text-color:#6b6b70;--card-background-color:#fff;--primary-color:#007aff;--divider-color:rgba(127,127,127,.25);--secondary-background-color:#ececee}
+.dark{--primary-text-color:#f4f4f6;--secondary-text-color:#a0a0a6;--card-background-color:#1c1c1e;--primary-color:#0a84ff;--secondary-background-color:#333336;color-scheme:dark}</style>
+<script src="../../custom_components/homeems/frontend/homeems-graphics.js"></script>
+<script>
+// every drawn setting on its own, with the real forms and texts (?en, ?dark, ?only=battery,sun)
+(async () => {
+  const q = new URLSearchParams(location.search), lang = q.has('en') ? 'en' : 'nl', only = (q.get('only') || '').split(',').filter(Boolean);
+  if (q.has('dark')) document.documentElement.className = 'dark';
+  const forms = await (await fetch('forms.json')).json(), tr = await (await fetch(`../../custom_components/homeems/translations/${lang}.json`)).json(), seen = new Set(), names = {}, helps = {};
+  const walk = o => { for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object') { if (k === 'data') for (const [a, b] of Object.entries(v)) names[a] = names[a] || b; if (k === 'data_description') for (const [a, b] of Object.entries(v)) helps[a] = helps[a] || b; walk(v); } };
+  walk(tr);
+  for (const [name, form] of Object.entries(forms)) for (const list of [form, ...form.filter(f => f.schema).map(f => f.schema)]) {
+    const G = window.__homeemsGraphics.withGraphics(list, { data: () => ({ comfort_temperature: name.endsWith('cooling') ? 24 : name.endsWith('water') ? 50 : 20, charger_phases: '1' }), step: name.split(':')[1], label: f => names[f.name] || f.name, help: f => helps[f.name] || '', errors: {}, error: x => x });
+    for (const g of G.filter(f => f.type === 'homeems_graphic')) {
+      const id = g.graph + (g.graph === 'price' || g.graph === 'comfort' ? ':' + name.split(':')[1] : ''); if (seen.has(id) || (only.length && !only.includes(id))) continue; seen.add(id);
+      const s = document.createElement('section'), el = document.createElement('homeems-graphic'); s.dataset.g = id; el.schema = g; el.hass = { language: lang }; el.data = g.defaults; s.appendChild(el); document.body.appendChild(s);
+      el.addEventListener('value-changed', ev => (window.last = ev.detail.value));
+    }
+  }
+  document.body.dataset.ready = [...seen].join();
+})();
+</script>

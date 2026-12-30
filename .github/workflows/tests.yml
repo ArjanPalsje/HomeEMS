@@ -18,10 +18,15 @@ jobs:
       # brings the Home Assistant release it was made for (2026.10.4), pytest and pytest-xdist; the constraints are
       # that release's own: without them newer versions come in than it works with
       # (the last three: what the voice assistant of that release needs)
+      # (taken from its package: raw.githubusercontent.com refuses with "too many requests" now and then)
+      - run: |
+          pip download -q --no-deps --retries 10 -d "$RUNNER_TEMP/ha" homeassistant==2026.10.4
+          unzip -p "$RUNNER_TEMP"/ha/homeassistant-*.whl homeassistant/package_constraints.txt > "$RUNNER_TEMP/constraints.txt"
+          test -s "$RUNNER_TEMP/constraints.txt"
       - run: >-
           pip install pytest-homeassistant-custom-component==0.13.375 ruff==0.17.8 mypy==2.5.0
           hassil home-assistant-intents gazetteer-matcher==1.1.0
-          -c https://raw.githubusercontent.com/home-assistant/core/2026.10.4/homeassistant/package_constraints.txt
+          -c "$RUNNER_TEMP/constraints.txt"
       - run: ruff check custom_components scripts tests
       # the calculations (core/) know nothing of Home Assistant: their types are checked in full
       - run: python -m mypy --config-file ../pyproject.toml -p homeems.core

@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -26,7 +26,7 @@ const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/
 const I18N = {
   en: {
     status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
-    dy_cov: 'Measured {p} of the time: gaps (no grid meter, a restart) are not in these totals.', dy_money: 'Not all energy had a known price: the amounts are incomplete.', dy_bat_src: 'Battery energy from the battery\'s own counters.', lim_cannot_pause: 'This charger cannot pause: at its minimum instead', lim_pause_ignored: 'The charger keeps charging despite the pause: it is sent again', lim_write_failed: 'The charger did not take the last command', lim_safe_state_failed: 'The safe setting was not confirmed', lim_no_tag: 'The charger waits for a charging card: hold it to the charger', lim_no_energy_proof: 'No state of charge, kWh meter or power: charging ends at the departure', tab_overview: 'Now', tab_planning: 'Plan', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', dy_bat_sun: 'of which solar {v} ({p})', 
+    dy_cov: 'Measured {p} of the time: gaps (no grid meter, a restart) are not in these totals.', dy_money: 'Not all energy had a known price: the amounts are incomplete.', dy_bat_src: 'Battery energy from the battery\'s own counters.', lim_cannot_pause: 'This charger cannot pause: at its minimum instead', lim_pause_ignored: 'The charger keeps charging despite the pause: it is sent again', lim_write_failed: 'The charger did not take the last command', lim_safe_state_failed: 'The safe setting was not confirmed', lim_no_tag: 'The charger waits for a charging card: hold it to the charger', lim_no_energy_proof: 'No state of charge, kWh meter or power: charging ends at the departure', tab_overview: 'Today', tab_planning: 'Upcoming', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', dy_bat_sun: 'of which solar {v} ({p})', 
     ins_review: 'Looking back', ins_review_sub: 'plan against what really happened', ins_learn: 'Self-learning and sensors',
     ins_learn_sub: 'what HomeEMS learned about this home and how the meters behave', ins_devices: 'Per device',
     ins_devices_sub: 'efficiency and reaction as measured', fold_settings: 'Settings', fold_tests: 'Settings and tests', fold_eff: 'Efficiency by power and capacity', rt_not_yet: 'Not measured yet.', rt_not_avail: 'Not available for this device.', sect_goal: 'Goal', sect_plan: 'Plan',
@@ -167,7 +167,7 @@ const I18N = {
   },
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
-    dy_cov: '{p} van de tijd gemeten: gaten (geen netmeter, een herstart) zitten niet in deze totalen.', dy_money: 'Niet alle energie had een bekende prijs: de bedragen zijn onvolledig.', dy_bat_src: 'Batterij-energie uit de eigen tellers van de batterij.', lim_cannot_pause: 'Deze laadpaal kan niet pauzeren: in plaats daarvan op zijn minimum', lim_pause_ignored: 'De laadpaal laadt door ondanks de pauze: die wordt opnieuw gestuurd', lim_write_failed: 'De laadpaal nam de laatste opdracht niet over', lim_safe_state_failed: 'De veilige stand is niet bevestigd', lim_no_tag: 'De laadpaal wacht op een laadpas: houd de pas ervoor', lim_no_energy_proof: 'Geen laadstand, kWh-meter of vermogen: het laden stopt bij vertrek', tab_overview: 'Nu', tab_planning: 'Plan', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', dy_bat_sun: 'waarvan zon {v} ({p})', 
+    dy_cov: '{p} van de tijd gemeten: gaten (geen netmeter, een herstart) zitten niet in deze totalen.', dy_money: 'Niet alle energie had een bekende prijs: de bedragen zijn onvolledig.', dy_bat_src: 'Batterij-energie uit de eigen tellers van de batterij.', lim_cannot_pause: 'Deze laadpaal kan niet pauzeren: in plaats daarvan op zijn minimum', lim_pause_ignored: 'De laadpaal laadt door ondanks de pauze: die wordt opnieuw gestuurd', lim_write_failed: 'De laadpaal nam de laatste opdracht niet over', lim_safe_state_failed: 'De veilige stand is niet bevestigd', lim_no_tag: 'De laadpaal wacht op een laadpas: houd de pas ervoor', lim_no_energy_proof: 'Geen laadstand, kWh-meter of vermogen: het laden stopt bij vertrek', tab_overview: 'Vandaag', tab_planning: 'Toekomst', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', dy_bat_sun: 'waarvan zon {v} ({p})', 
     ins_review: 'Terugblik', ins_review_sub: 'het plan tegenover wat er echt gebeurde', ins_learn: 'Zelflerend en sensoren',
     ins_learn_sub: 'wat HomeEMS van dit huis leerde en hoe de meters zich gedragen', ins_devices: 'Per apparaat',
     ins_devices_sub: 'rendement en reactie zoals gemeten', fold_settings: 'Instellingen', fold_tests: 'Instellingen en tests', fold_eff: 'Rendement per vermogen en capaciteit', rt_not_yet: 'Nog niet gemeten.', rt_not_avail: 'Niet beschikbaar voor dit apparaat.', sect_goal: 'Doel', sect_plan: 'Plan',
@@ -320,7 +320,7 @@ Object.assign(I18N.en, {
   unit_pct: 'Percent', unit_km: 'Kilometres',
   tr_title: 'Reminders and trips', tr_sm: 'Charging on solar surplus', tr_sm_l: 'How', tr_sm_standard: 'Standard', tr_sm_pure: 'Pure sun', tr_sm_hybrid: 'Hybrid',
   tr_sm_about_standard: 'With the start and stop delay from the settings of the charger.', tr_sm_about_pure: 'Sun only: with too little surplus the charging stops at once. It starts again once there is enough without a break.',
-  tr_sm_about_hybrid: 'Too little sun is filled up from the grid for a while, at the lowest charging power. The more it is short, the sooner the charging stops.', tr_sm_back: 'Enough sun without a break before starting', tr_sm_slack: 'A shortfall that does not count, up to',
+  tr_sm_about_hybrid: 'Too little sun is filled up from the grid for a while, at the lowest charging power. The more it is short, the sooner the charging stops. How soon is set in the settings of HomeEMS, at the charger.', tr_sm_back: 'Enough sun without a break before starting', tr_sm_slack: 'A shortfall that does not count, up to',
   tr_sun: 'Solar surplus to the car in every mode, also past its target', tr_negative: 'Charge on at a price below zero', tr_reminder: 'Reminder to plug in',
   tr_reminder_on: 'Remind me when the car is not plugged in and the next departure needs a charge', tr_time: 'At', tr_people: 'Also on the phone of',
   tr_calendar: 'Departures from a calendar', tr_cal: 'Calendar', tr_none: 'None', tr_no_cal: 'No calendar in Home Assistant: use a calendar link.',
@@ -368,7 +368,7 @@ Object.assign(I18N.nl, {
   unit_pct: 'Procent', unit_km: 'Kilometers',
   tr_title: 'Herinneringen en ritten', tr_sm: 'Laden op zonoverschot', tr_sm_l: 'Manier', tr_sm_standard: 'Standaard', tr_sm_pure: 'Puur zon', tr_sm_hybrid: 'Hybride',
   tr_sm_about_standard: 'Met de start- en stopvertraging uit de instellingen van de laadpaal.', tr_sm_about_pure: 'Alleen zon: bij te weinig overschot stopt het laden direct. Het begint weer als er onafgebroken genoeg is.',
-  tr_sm_about_hybrid: 'Te weinig zon wordt een tijdje aangevuld uit het net, op het laagste laadvermogen. Hoe groter het tekort, hoe eerder het laden stopt.', tr_sm_back: 'Onafgebroken genoeg zon voor het starten', tr_sm_slack: 'Tekort dat niet meetelt, tot',
+  tr_sm_about_hybrid: 'Te weinig zon wordt een tijdje aangevuld uit het net, op het laagste laadvermogen. Hoe groter het tekort, hoe eerder het laden stopt. Hoe snel stel je in bij de instellingen van HomeEMS, bij de laadpaal.', tr_sm_back: 'Onafgebroken genoeg zon voor het starten', tr_sm_slack: 'Tekort dat niet meetelt, tot',
   tr_sun: 'Zonneoverschot in elke laadmodus naar de auto, ook voorbij het doel', tr_negative: 'Doorladen bij een prijs onder nul', tr_reminder: 'Herinnering om de stekker in te steken',
   tr_reminder_on: 'Herinner me als de auto niet aangesloten is en het volgende vertrek lading nodig heeft', tr_time: 'Om', tr_people: 'Ook op de telefoon van',
   tr_calendar: 'Vertrektijden uit een agenda', tr_cal: 'Agenda', tr_none: 'Geen', tr_no_cal: 'Geen agenda in Home Assistant: gebruik een agenda-link.',
@@ -418,6 +418,13 @@ const LINE_ICONS = {
   grid: '<path d="M12 3L8 21M12 3l4 18M6.5 8h11M5.5 13h13M8.6 8l6.2 5M15.4 8l-6.2 5"/>',
   car: '<path d="M4 15.5V12l2.1-4.6c.3-.6.8-.9 1.5-.9h8.8c.7 0 1.2.3 1.5.9L20 12v3.5"/><path d="M3.5 15.5h17v2.5h-17z"/><path d="M5 18v1.5h2.5V18M16.5 18v1.5H19V18M4.5 12h15"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
+  heating: '<path d="M10 14.2V5.5a2 2 0 0 1 4 0v8.7a4 4 0 1 1-4 0z"/><path d="M12 9v8.5"/>',
+  cooling: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="M9.8 4.6L12 6.5l2.2-1.9M9.8 19.4l2.2-1.9 2.2 1.9"/>',
+  hot_water: '<path d="M12 3.5s6 6.3 6 10.5a6 6 0 0 1-12 0c0-4.2 6-10.5 6-10.5z"/><path d="M9.2 14.3a2.8 2.8 0 0 0 2.3 2.5"/>',
+  switched: '<path d="M12 3.5v8"/><path d="M7.2 6.8a7 7 0 1 0 9.6 0"/>',
+  washer: '<rect x="4.5" y="3" width="15" height="18" rx="2.2"/><circle cx="12" cy="13.5" r="4.3"/><path d="M7.5 6.3h2M15 6.3h1.5"/>',
+  hybrid: '<path d="M12 3.5c.6 3.2 4.8 5 4.8 9.7a4.8 4.8 0 0 1-9.6 0c0-2.2 1.2-3.4 2-4.7.5 1 1 1.5 1.7 1.8.2-2.6-.2-4.7 1.1-6.8z"/>',
+  tune: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   plug: '<path d="M9 3v4.5M15 3v4.5"/><path d="M6.5 7.5h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.2V21"/>',
 };
 const lineIcon = (name, size = 24, color = 'currentColor', width = 1.7) =>
@@ -1111,8 +1118,8 @@ const BASE_CSS = `
   .top .n{font-weight:600;letter-spacing:-.015em}
   .top .k,.sect,.gh{font-weight:600;letter-spacing:.04em;color:var(--a-label)}
   .big .v{font-weight:300!important;letter-spacing:-.035em;font-size:2.1em!important;font-variant-numeric:tabular-nums}
-  .seg{background:var(--a-fill)!important;border-radius:9px!important;padding:2px!important;gap:0!important;flex-wrap:nowrap!important}
-  .seg button{border-radius:7px!important;font-weight:500;color:var(--a-ink)!important;padding:6px 6px!important;transition:background .2s,box-shadow .2s;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .seg{background:var(--a-fill)!important;border-radius:9px!important;padding:2px!important;gap:0!important;flex-wrap:wrap!important}
+  .seg button{flex:1 1 auto;border-radius:7px!important;font-weight:500;color:var(--a-ink)!important;padding:6px 6px!important;max-width:100%;transition:background .2s,box-shadow .2s;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .seg button.on{background:var(--a-knob)!important;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)!important;font-weight:600}
   .seg button:hover:not(.on){background:transparent!important;opacity:.7}
   .step{border:none!important;background:var(--a-fill);border-radius:9px!important;gap:0!important}
@@ -1837,7 +1844,9 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
         if (bw < 2) continue;
         const bc = b.a === 'charge_sun' ? p.solar : b.a === 'charge' ? p.battery : p.discharge;
         parts.push(`<rect x="${bx}" y="${top - 18}" width="${bw}" height="${bottom - top + 18}" fill="${bc}" fill-opacity="${this.dark ? 0.13 : 0.09}"/>`);
-        if (bw > 46) parts.push(text(bx + 4, top - 6, ({ charge: '↑ ', charge_sun: '☀ ', discharge: '↓ ', export: f.cur === 'EUR' ? '€ ' : '$ ' })[b.a] + f.s('band_' + b.a), 'start', bc, 'font-weight="600"'));
+        // the word only where it fits in its own band, else just the sign
+        const word = f.s('band_' + b.a), fits = bw > 24 + word.length * 6.2;
+        if (bw > 14) parts.push(text(fits ? bx + 4 : bx + bw / 2, top - 6, ({ charge: '↑ ', charge_sun: '☀ ', discharge: '↓ ', export: f.cur === 'EUR' ? '€ ' : '$ ' })[b.a] + (fits ? word : ''), fits ? 'start' : 'middle', bc, 'font-weight="600"'));
       }
     }
 
@@ -2216,6 +2225,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
     .dv{border:1px solid var(--divider-color,rgba(0,0,0,.1));border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
     .top{display:flex;align-items:center;gap:10px}
+    .dic{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
     .top .n{font-weight:500;font-size:1.02em;color:var(--primary-text-color);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .top .k{font-size:.74em;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.05em}
     .why{font-size:.88em;line-height:1.45;color:var(--secondary-text-color)}
@@ -2248,7 +2258,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     const ent = id => (d.entities || {})[id] || {};
     if (d.battery) {
       const b = d.battery, e = ent(b.id);
-      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.battery}"></span><span class="n">${esc(b.name)}</span><span class="k">${esc(f.s('battery'))}</span></div>
+      tiles.push(`<div class="dv"><div class="top"><span class="dic" style="--c:${p.battery}">${lineIcon('battery', 19)}</span><span class="n">${esc(b.name)}</span><span class="k">${esc(f.s('battery'))}</span></div>
         <div class="big"><span class="v">${esc(f.pct(b.soc))}</span><span class="s">${b.power_w ? esc(f.watt(b.power_w)) : ''}</span></div>
         ${this._bar(b.soc, null, p.battery)}
         <div class="why">${esc(f.s('r_' + (b.reason || 'no_plan')))}</div>
@@ -2259,7 +2269,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       const e = ent(c.id);
       const dep = !!c.departure;
       const depVal = c.departure_time || (dep ? f.hm(c.departure) : '');
-      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span><span class="k">${esc(c.connected ? '🔌' : '')}</span></div>
+      tiles.push(`<div class="dv"><div class="top"><span class="dic" style="--c:${p.devices}">${lineIcon('car', 19)}</span><span class="n">${esc(c.name)}</span><span class="k">${c.connected ? lineIcon('plug', 17) : ''}</span></div>
         ${c.connected ? `<div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${esc([c.range_km != null ? f._n0.format(c.range_km) + ' km' : '', c.soc_estimated ? f.s('soc_est') : '', c.power_w ? f.watt(c.power_w) : ''].filter(Boolean).join(' · '))}</span></div>
         ${this._bar(c.soc, c.target_soc, p.devices)}` : ''}
         <div class="why">${esc(evWhy(c, f))}</div>
@@ -2273,7 +2283,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       const e = ent(l.id);
       const main = l.thermal ? f.temp(l.temperature) : (l.on ? f.s('on_lbl') : f.s('e_off'));
       const sub = l.thermal && l.target != null ? `${f.s('target_temp')} ${f.temp(l.target)}` : l.power_w ? f.watt(l.power_w) : '';
-      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(l.name)}</span><span class="k">${esc(f.s('k_' + l.kind))}</span></div>
+      tiles.push(`<div class="dv"><div class="top"><span class="dic" style="--c:${p.devices}">${lineIcon(LINE_ICONS[l.kind] ? l.kind : 'plug', 19)}</span><span class="n">${esc(l.name)}</span><span class="k">${esc(f.s('k_' + l.kind))}</span></div>
         <div class="big"><span class="v">${esc(main)}</span><span class="s">${esc(sub)}</span></div>
         <div class="why">${esc(f.load(l, d.active))}</div>
         ${l.thermal && e.load_comfort_temperature && l.comfort != null ? `<div class="row"><span class="l">${esc(f.s('comfort'))}</span>${this._stepper(f.temp(l.comfort), `num|${e.load_comfort_temperature}|${l.comfort}|0.5|-50|100`, v => f.temp(v))}</div>` : ''}
@@ -2287,7 +2297,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     for (const a of d.appliances) {
       const e = ent(a.id), busy = ['waiting', 'starting', 'running'].includes(a.status);
       const info = a.status === 'waiting' && a.planned_start ? `${f.s('planned')} ${f.when(a.planned_start, d.now)}${a.finish_by ? ' · ' + f.s('ready_by') + ' ' + f.when(a.finish_by, d.now) : ''}` : '';
-      tiles.push(`<div class="dv"><div class="top"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(a.name)}</span><span class="k">${esc(f.s('s_' + a.status))}</span></div>
+      tiles.push(`<div class="dv"><div class="top"><span class="dic" style="--c:${p.devices}">${lineIcon('washer', 19)}</span><span class="n">${esc(a.name)}</span><span class="k">${esc(f.s('s_' + a.status))}</span></div>
         <div class="why">${esc(info)}${a.status === 'waiting' && a.planned_cost != null && a.cost_if_now != null ? '<br>' + esc(f.s('cost_planned', { v: f.money(a.planned_cost) }) + ' · ' + f.s('cost_now', { v: f.money(a.cost_if_now) })) : ''}</div>
         <div class="btns">${e.appliance_schedule && !busy ? `<button class="btn pri" data-act="press|${e.appliance_schedule}">${esc(f.s('plan_run'))}</button>` : ''}
           ${e.appliance_cancel && busy ? `<button class="btn" data-act="press|${e.appliance_cancel}">${esc(f.s('cancel'))}</button>` : ''}</div>
@@ -2308,7 +2318,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     const out = c => f.temp(f.tu === '°F' ? c * 1.8 + 32 : c), hours = h.hours.filter(x => x.e > d.now && x.src).slice(0, 24);
     const cells = hours.map(x => `<i title="${esc(`${f.time(x.s)} · ${src(x.src)}${x.el != null && x.gas != null ? ` · ${src('electricity')} ${f.price(x.el)} · ${src('gas')} ${f.price(x.gas)}` : ''}${x.c != null ? ' · ' + f.s('hy_out', { t: out(x.c), c: x.cop == null ? '—' : f.n1(x.cop) }) : ''}`)}" style="flex:1;height:14px;border-radius:2px;background:${col[x.src]}"></i>`).join('');
     const used = [...new Set(hours.map(x => x.src))];
-    return `<div class="dv"><div class="top"><span class="sw" style="background:${col[h.source] || p.devices}"></span><span class="n">${esc(h.name)}</span><span class="k">${esc(f.s('k_hybrid'))}</span></div>
+    return `<div class="dv"><div class="top"><span class="dic" style="--c:${col[h.source] || p.devices}">${lineIcon('hybrid', 19)}</span><span class="n">${esc(h.name)}</span><span class="k">${esc(f.s('k_hybrid'))}</span></div>
       <div class="big"><span class="v">${esc(src(h.source))}</span><span class="s">${esc(!d.active && h.wanted && h.wanted !== h.source ? `→ ${src(h.wanted)}` : now && now.c != null ? out(now.c) : '')}</span></div>
       <div class="why">${esc([h.enabled ? (h.reason ? f.s('hy_' + h.reason) : '') : f.s('l_not_controlled'), now && now.el != null && now.gas != null ? f.s('hy_cost', { e: f.price(now.el), g: f.price(now.gas) }) : ''].filter(Boolean).join(' '))}</div>
       ${hours.length > 1 ? `<div class="row" style="display:block"><span class="l">${esc(f.s('hy_strip'))}</span><div style="display:flex;gap:2px;margin:6px 0 4px">${cells}</div>
@@ -2381,7 +2391,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       rows.push([f.s('t_check', { h: Math.round(k.hours) }), f.s('t_check_v', { e: kwh(k.expected_kwh), m: kwh(k.measured_kwh),
         p: k.diff_pct == null ? '–' : (k.diff_pct > 0 ? '+' : '') + k.diff_pct + '%' })]);
     }
-    return `<div class="dv"><div class="top"><span class="sw" style="background:var(--primary-color)"></span><span class="n">${esc(f.s('tuning'))}</span>
+    return `<div class="dv"><div class="top"><span class="dic" style="--c:var(--primary-color)">${lineIcon('tune', 19)}</span><span class="n">${esc(f.s('tuning'))}</span>
         ${infoBtn('tuning', f)}<span class="k">${esc(f.s('t_' + t.state))}</span></div>
       ${infoText('tuning', esc(f.s('t_intro')))}
       ${rows.map(([k, v]) => `<div class="row"><span class="l">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}
@@ -3513,7 +3523,6 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       ${d0 && d0.live && d0.live.has_solar === false ? '' : `<div class="tr-h">${esc(f.s('tr_sm'))}</div>
       ${this._row(f.s('tr_sm_l'), `<select data-trip="ev_sun_mode"${dis}>${['standard', 'pure', 'hybrid'].map(k => `<option value="${k}"${k === (t.ev_sun_mode || 'standard') ? ' selected' : ''}>${esc(f.s('tr_sm_' + k))}</option>`).join('')}</select>`)}
       <div class="tr-p"><small>${esc(f.s('tr_sm_about_' + (t.ev_sun_mode || 'standard')))}</small></div>
-      ${t.ev_sun_mode === 'hybrid' ? `<homeems-graphic data-curve="${esc(c.id)}"></homeems-graphic>` : ''}
       ${t.ev_sun_mode === 'pure' || t.ev_sun_mode === 'hybrid' ? num('ev_sun_back_s', f.s('tr_sm_back'), 0, 1800, 5, 's') + num('ev_sun_slack_w', f.s('tr_sm_slack'), 0, 500, 5, 'W') : ''}`}
       ${chk('ev_sun_past_goal', f.s('tr_sun'))}
       ${chk('ev_negative_charge', f.s('tr_negative'))}
@@ -3561,20 +3570,6 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       // fields that show or hide others; a moment later, so a click on Save that left this field still lands
       if (el.type === 'checkbox' || el.type === 'url' || el.tagName === 'SELECT') setTimeout(() => this.rerender(), el.type === 'url' ? 300 : 0);
     }));
-    // the curve of too little sun: its values go with the others; the card is not drawn again while it is used
-    root.querySelectorAll('homeems-graphic').forEach(el => {
-      const id = el.dataset.curve, ch = ((d && d.chargers) || []).find(x => x.id === id) || {}, use = { over: false, focus: false };
-      el.schema = { graph: 'curve' }; el.hass = this._hass; el.disabled = !!(this._hass && this._hass.user && !this._hass.user.is_admin);
-      el.data = Object.fromEntries(Object.entries({ ...ch.trips_conf, ...((this._tripDraft || {})[id] || {}) }).filter(([k]) => k.startsWith('ev_sun_short_')));
-      const tell = () => this.hover(use.over || use.focus || el.busy);
-      el.addEventListener('value-changed', ev => { ev.stopPropagation(); Object.assign(draft(id), ev.detail.value); (this._tripMsg || {})[id] = ''; });
-      el.addEventListener('pointerenter', ev => { use.over = ev.pointerType === 'mouse'; tell(); });
-      el.addEventListener('pointerleave', () => { use.over = false; tell(); });
-      el.addEventListener('pointerdown', () => tell());
-      el.addEventListener('focusin', () => { use.focus = true; tell(); });
-      el.addEventListener('focusout', () => { use.focus = false; setTimeout(tell, 300); });
-      for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, () => setTimeout(tell, 0));
-    });
     // consent to look addresses up: asked, given, or withdrawn (all saved with Save)
     const geo = (attr, fn) => root.querySelectorAll(`[${attr}]`).forEach(b => b.addEventListener('click', () => {
       const id = b.getAttribute(attr); this._geoAsk = this._geoAsk || {}; fn(id, draft(id)); (this._tripMsg || {})[id] = ''; this.rerender();
@@ -5903,7 +5898,16 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
   }
 }
 
-const TABS = ['overview', 'planning', 'devices', 'charging', 'history', 'advanced', 'debug', 'notices', 'settings'];
+const TABS = ['overview', 'planning', 'history', 'devices', 'charging', 'advanced', 'debug', 'notices', 'settings'];
+// what is, what comes and what was, then the devices; each with its icon
+const TAB_ICONS = {
+  overview: 'M12 3 2 12h3v8h6v-6h2v6h6v-8h3L12 3z',
+  planning: 'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11zm-8-9 5 3.5-5 3.5v-7z',
+  history: 'M13 3a9 9 0 0 0-9 9H1l3.9 3.9L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12z',
+  devices: 'M4 5h16v2H4V5zm0 6h10v2H4v-2zm0 6h7v2H4v-2zm14-6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  charging: 'M14.5 11 11 17v-4H8.5l3.5-6v4h2.5zM17 3H7a2 2 0 0 0-2 2v16h14V5a2 2 0 0 0-2-2zm0 16H7V5h10v14z',
+  advanced: 'M5 21V10h3v11H5zm5.5 0V3h3v18h-3zM16 21v-7h3v7h-3z',
+};
 class HomeEMSPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this._cards = []; this._onStore = () => this._update();
@@ -5989,6 +5993,8 @@ class HomeEMSPanel extends HTMLElement {
       nav{display:flex;gap:4px;max-width:1600px;margin:0 auto;padding:0 20px 12px;overflow-x:auto;scrollbar-width:none;box-sizing:border-box}
       nav .pl{display:inline-flex;gap:0;padding:2px;border-radius:10px;background:rgba(118,118,128,.24)}
       nav button{border:none;background:none;color:var(--primary-text-color);font:inherit;font-size:13.5px;font-weight:500;padding:7px 16px;border-radius:8px;cursor:pointer;white-space:nowrap;transition:background .2s}
+      nav button svg{width:16px;height:16px;fill:currentColor;opacity:.75;vertical-align:-3px;margin-right:7px} nav button.on svg{opacity:1}
+      nav .sep{width:1px;margin:7px 5px;background:var(--divider-color);flex:none}
       nav button.on{background:#636366;color:#fff;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
       nav button:hover{color:var(--primary-text-color)}
       main{max-width:1600px;margin:0 auto;padding:20px;box-sizing:border-box}
@@ -6021,6 +6027,7 @@ class HomeEMSPanel extends HTMLElement {
       .nb-e{color:var(--secondary-text-color);font-size:14px;margin:4px}
       @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px} .tri{gap:12px}
         .bar{padding:10px 12px 8px} nav{padding:0 12px 10px} h1{font-size:22px} .st{display:none}}
+      @media (max-width:760px){nav button{padding:7px 12px} nav button svg{display:none}}
       @media (max-width:520px){.live .lb,.live.prf{display:none} .logo{display:none}}
     </style>
     <header><div class="bar"><span id="menu"></span><img class="logo" src="${ASSET_BASE}homeems-logo.png" alt="">
@@ -6030,7 +6037,7 @@ class HomeEMSPanel extends HTMLElement {
       <button class="live" id="ctl" title=""><span class="dt"></span><span class="lb" id="ctl-l"></span></button>
       <button class="live rp" id="replan" title=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="lb" id="replan-l"></span></button><span class="clock" id="clock"></span>
       <button class="live gear" id="gear" title="" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button></div>
-      <nav><div class="pl" id="tabs">${TABS.map(t => `<button data-tab="${t}" id="t-${t}"></button>`).join('')}</div></nav>
+      <nav><div class="pl" id="tabs">${TABS.map(t => `${t === 'devices' ? '<i class="sep"></i>' : ''}<button data-tab="${t}" id="t-${t}">${TAB_ICONS[t] ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${TAB_ICONS[t]}"/></svg>` : ''}<span></span></button>`).join('')}</div></nav>
       <div class="busy" id="busy" hidden><div class="trk"><i id="busy-i"></i></div><span id="busy-t"></span></div></header>
     <main>
       <section class="pane ov" id="p-overview">
@@ -6270,12 +6277,16 @@ class HomeEMSPanel extends HTMLElement {
     this.shadowRoot.getElementById('ttl').textContent = f.s('tab_' + tab);
     for (const t of TABS) {
       const b = this.shadowRoot.getElementById('t-' + t);
-      b.textContent = f.s('tab_' + t);
+      b.querySelector('span').textContent = f.s('tab_' + t);
       b.classList.toggle('on', t === tab);
       b.style.display = (t === 'charging' && !this._ev) || (t === 'debug' && !this._dbgCard) || t === 'notices' || t === 'settings' ? 'none' : '';
       this.shadowRoot.getElementById('p-' + t).classList.toggle('on', t === tab);
     }
-    if (this._shown !== tab) { this._shown = tab; for (const c of this._cards) if (c.rerender && c.offsetParent) { c._out = false; c.rerender(); } }
+    if (this._shown !== tab) {
+      // on a phone the row of tabs is wider than the screen: the chosen one comes into view
+      const b = this.shadowRoot.getElementById('t-' + tab), nav = b && b.closest('nav');
+      if (nav && b.offsetWidth) nav.scrollLeft = b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2;
+      this._shown = tab; for (const c of this._cards) if (c.rerender && c.offsetParent) { c._out = false; c.rerender(); } }
   }
 }
 // The bell in the header (orange with the number of notifications) and the notifications page it opens.
@@ -6638,6 +6649,7 @@ class HomeEMSUsageCard extends HomeEMSSingleCard {
   }
 }
 const DAY_CSS = `
+  .rp-h{padding-right:30px}
   .dy-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .dy-nav button.ar{font:inherit;font-size:1.05em;line-height:1;width:32px;height:32px;border:none;border-radius:10px;cursor:pointer;
     background:rgba(127,127,127,.12);color:var(--primary-text-color)} .dy-nav button.ar[disabled]{opacity:.35;cursor:default}

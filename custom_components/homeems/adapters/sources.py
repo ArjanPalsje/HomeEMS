@@ -23,7 +23,7 @@ from ..const import (
     CONF_SOLAR_MODELS, CONF_SOLAR_SCALE, CONF_TARIFF_TYPE, CONF_VAT_PCT, CONF_WEEKEND_LOW, EXPORT_ENTITY, EXPORT_FIXED,
     TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_TOMORROW_ATTRIBUTE,
     CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT,
-    TARIFF_DAY_NIGHT, TARIFF_DYNAMIC, TARIFF_PERIODS, CONF_PRICE_PERIODS,
+    TARIFF_DAY_NIGHT, TARIFF_DYNAMIC, TARIFF_PERIODS, CONF_PRICE_PERIODS, EXPORT_MARKET, EXPORT_SERVICE, TARIFF_SERVICE,
 )
 from ..core.prices import (
     blocks_from_profile, day_list_error, merge_blocks, parse_day, parse_forecast, positional, profile_from_history,
@@ -31,7 +31,7 @@ from ..core.prices import (
 from ..core.solar import SolarForecast, blocks_from_attributes, blocks_from_energy_platform
 from ..core.tariff import DynamicTariff, ExportRule, FixedTariff, NetMetering, PriceComposition, Tariff
 from ..core.tariff import PeriodTariff, PricePeriod
-from . import as_float, open_meteo, reported_at
+from . import as_float, open_meteo, price_source, reported_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -223,7 +223,7 @@ def _export_blocks(hass: HomeAssistant, entities: list[str], scale: float, now: 
 
 def _export_rule(conf: dict[str, Any], mode: str) -> ExportRule:
     return ExportRule(
-        mode="fixed" if mode == EXPORT_ENTITY else mode,
+        mode="fixed" if mode in (EXPORT_ENTITY, EXPORT_SERVICE) else mode,
         fixed_price=float(conf.get(CONF_EXPORT_FIXED) or 0),
         adjust=float(conf.get(CONF_EXPORT_ADJUST) or 0),
         include_vat=bool(conf.get(CONF_EXPORT_INCLUDE_VAT)),
@@ -279,7 +279,16 @@ def build_tariff(
     value_key = conf.get(CONF_PRICE_VALUE_KEY)
     market = None
     export_blocks = None
-    if kind == TARIFF_CURRENT:
+    if kind == TARIFF_SERVICE and mode == EXPORT_MARKET and price_source.domain(conf) in price_source.ALL_IN_ONLY:
+        mode = EXPORT_SERVICE  # these have no market price: not known, rather than the full price
+    if kind == TARIFF_SERVICE:
+        got = price_source.cached(hass, conf)
+        imp, market, export_blocks = list(got.imp), list(got.market or []) or None, list(got.export or []) or None
+        if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
+            export_blocks = _export_blocks(
+                hass, conf[CONF_EXPORT_ENTITIES], 1.0, now, market or imp,
+                lambda e: day_blocks(hass, now, e, None, None, None, conf.get(CONF_EXPORT_VALUE_KEY), 1.0))
+    elif kind == TARIFF_CURRENT:
         forecast = conf.get(CONF_PRICE_FORECAST, PRICE_FORECAST_HISTORY)
         use_profile = profile if forecast == PRICE_FORECAST_HISTORY else None
         imp = _current_blocks(hass, conf.get(CONF_PRICE_ENTITY), scale, now, use_profile)
@@ -311,7 +320,7 @@ def build_tariff(
         export_blocks=export_blocks,
         market_blocks=market,
         composition=PriceComposition(
-            all_in=bool(conf.get(CONF_PRICE_ALL_IN, True)),
+            all_in=price_source.all_in(conf) if kind == TARIFF_SERVICE else bool(conf.get(CONF_PRICE_ALL_IN, True)),
             markup_pct=float(conf.get(CONF_MARKUP_PCT) or 0),
             markup_fixed=float(conf.get(CONF_MARKUP_FIXED) or 0),
             energy_tax=float(conf.get(CONF_ENERGY_TAX) or 0),
@@ -319,7 +328,8 @@ def build_tariff(
         ),
         export_rule=_export_rule(conf, mode),
         # a fixed price filled in next to the sensor is what to use when it has none; without one it is not known
-        export_own=mode == EXPORT_ENTITY and bool(conf.get(CONF_EXPORT_ENTITIES)) and not conf.get(CONF_EXPORT_FIXED),
+        export_own=not conf.get(CONF_EXPORT_FIXED) and (
+            (mode == EXPORT_ENTITY and bool(conf.get(CONF_EXPORT_ENTITIES))) or (mode == EXPORT_SERVICE and kind == TARIFF_SERVICE)),
         net_metering=nm,
         export_cost=float(conf.get(CONF_EXPORT_COST) or 0),
     )
@@ -329,6 +339,8 @@ def price_entity_ids(conf: dict[str, Any]) -> list[str]:
     """All sensors the tariff reads."""
     if tariff_type(conf) in (TARIFF_FIXED, TARIFF_DAY_NIGHT, TARIFF_PERIODS):
         return []
+    if tariff_type(conf) == TARIFF_SERVICE:
+        return sorted(set(conf.get(CONF_EXPORT_ENTITIES) or [])) if conf.get(CONF_EXPORT_MODE) == EXPORT_ENTITY else []
     ids = [conf.get(CONF_PRICE_ENTITY), conf.get(CONF_PRICE_TOMORROW_ENTITY)]
     ids += list(conf.get(CONF_PRICE_ENTITIES) or []) + list(conf.get(CONF_EXPORT_ENTITIES) or [])
     return sorted({i for i in ids if i})

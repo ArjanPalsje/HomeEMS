@@ -80,6 +80,18 @@ test('grid, meters, control, display: by what is set up', () => {
   has(fields('display', {}, ctx(['battery'])), ['display_battery', 'battery_paths', 'battery_color'], ['solar_paths', 'solar_color']);
   has(fields('display', { battery_paths: false }, ctx(['battery', 'solar'])), ['battery_paths', 'solar_color'], ['battery_color']);
 });
+test('prices of another integration: only what that one needs', () => {
+  const all = ['price_area', 'price_interval', 'price_all_in', 'markup_fixed', 'energy_tax', 'vat_pct'], f = (from, more) => fields('tariff_integration', { price_source: from + ':x', ...more });
+  const see = (s, yes) => has(s, ['price_source', 'price_predict_h', ...yes], all.filter(k => !yes.includes(k)));
+  see(f('nordpool', { price_all_in: true }), ['price_area', 'price_interval', 'markup_fixed', 'energy_tax', 'vat_pct']);
+  see(f('energyzero', { price_all_in: true }), ['price_interval', 'price_all_in']); see(f('energyzero', { price_all_in: false }), all.slice(1));
+  see(f('tibber'), ['price_area']); see(f('amberelectric'), []);
+});
+test('a switch or a list: only the fields of what is chosen', () => {
+  has(fields('ev_charger', { enable_entity: 'switch.x' }), ['enable_invert'], ['enable_on_option']); has(fields('ev_charger', { enable_entity: 'select.x' }), ['enable_on_option'], ['enable_invert']);
+  has(fields('ev_charger', {}), [], ['enable_invert', 'enable_on_option']);
+  has(fields('appliance:program', { actuator: 'select', start_entity: 'select.x' }), ['start_option'], []); has(fields('appliance:program', { actuator: 'button', start_entity: 'button.x' }), [], ['start_option']);
+});
 test('the tariff: the parts of the price and the way of paying for export', () => {
   has(fields('tariff_current', { price_all_in: true, price_forecast: 'flat' }), ['vat_pct', 'price_scale'], ['markup_pct', 'markup_fixed', 'energy_tax', 'price_history_days']);
   has(fields('tariff_current', { price_all_in: false, price_forecast: 'history' }), ['markup_pct', 'energy_tax', 'price_history_days'], []);

@@ -36,7 +36,8 @@ from .adapters.battery import BatteryAdapter
 from .adapters.fleet import FLEET_KEY, BatteryFleet, FleetMember
 from .adapters.charger import CHARGING_W, ChargerAdapter
 from .adapters.flexload import FlexLoadAdapter
-from .adapters.sources import price_entity_ids, price_signature
+from .adapters import price_source
+from .adapters.sources import price_entity_ids, price_signature, tariff_type
 from .const import (
     CONF_EV_HARD_LIMIT, CONF_RESERVE_MODE, KIND_COOLING, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, TARGET_KM, TARGET_UNITS, GOAL_SOURCES, DEPARTURE_DATE, DEPARTURE_MAX_DAYS,
@@ -55,7 +56,7 @@ from .const import (
     CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_RECENT_WEIGHT,
     CONF_RESPONSE_S, CONF_SAFETY_BAND_A, CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SOLAR_POWER, CONF_START_DELAY_S,
-    CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY,
+    CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY, TARIFF_SERVICE,
     CONF_STOP_CURRENT_A, CONF_STOP_DELAY_S, CONF_UPSCALE_DELAY_S, CONF_VOLTAGE, CONF_VOLTAGE_ENTITY,
     CONF_WEEKDAY_WEIGHT, DEFAULTS, DOMAIN, STORAGE_VERSION, SUBENTRY_APPLIANCE, SUBENTRY_BATTERY, KIND_MONITOR, KIND_HYBRID,
     CONF_VOICE,
@@ -833,6 +834,11 @@ class HomeEMSRuntime(
             self.fast_ticks += 1
             self.entry.async_create_background_task(self.hass, self._async_tick(), f"{DOMAIN}_fast_tick")
 
+    def _prices_due(self) -> bool:
+        """An integration that gives its prices through an action is asked again when planning."""
+        now = time.time()
+        return tariff_type(self.conf) == TARIFF_SERVICE and now - self.last_plan_t > 30 and price_source.due(self.hass, self.conf, now)
+
     def request_replan(self) -> None:
         self._replan_requested = True
 
@@ -1042,7 +1048,7 @@ class HomeEMSRuntime(
                     self._log_failure("tech_log", "The technical log missed a step")
             if self._replan_requested and not self._planning:
                 self.entry.async_create_background_task(self.hass, self.async_plan(), f"{DOMAIN}_plan")
-            elif time.time() - self.last_plan_t > _f(self.conf, CONF_PLAN_INTERVAL_S) and not self._planning:
+            elif not self._planning and (time.time() - self.last_plan_t > _f(self.conf, CONF_PLAN_INTERVAL_S) or self._prices_due()):
                 self.entry.async_create_background_task(self.hass, self.async_plan(), f"{DOMAIN}_plan")
             self._notify()
 

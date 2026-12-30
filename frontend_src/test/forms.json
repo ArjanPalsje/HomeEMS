@@ -1089,8 +1089,9 @@
    "selector": {
     "select": {
      "options": [
-      "current",
+      "integration",
       "blocks",
+      "current",
       "fixed",
       "day_night",
       "periods"
@@ -1105,6 +1106,132 @@
    "name": "tariff_type",
    "required": true,
    "default": "blocks"
+  }
+ ],
+ "tariff_integration": [
+  {
+   "selector": {
+    "select": {
+     "options": [
+      {
+       "value": "energyzero:prices",
+       "label": "EnergyZero"
+      }
+     ],
+     "mode": "list",
+     "multiple": false,
+     "custom_value": false,
+     "sort": false
+    }
+   },
+   "name": "price_source",
+   "required": true,
+   "default": "energyzero:prices"
+  },
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "price_area",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "select": {
+     "options": [
+      "hour",
+      "quarter"
+     ],
+     "translation_key": "price_interval",
+     "multiple": false,
+     "custom_value": false,
+     "mode": "dropdown",
+     "sort": false
+    }
+   },
+   "name": "price_interval",
+   "required": true,
+   "default": "hour"
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 96.0,
+     "step": 1.0,
+     "mode": "box",
+     "unit_of_measurement": "h"
+    }
+   },
+   "name": "price_predict_h",
+   "required": true,
+   "default": 72
+  },
+  {
+   "selector": {
+    "boolean": {}
+   },
+   "name": "price_all_in",
+   "required": true,
+   "default": true
+  },
+  {
+   "selector": {
+    "number": {
+     "min": -100.0,
+     "max": 100.0,
+     "step": 0.01,
+     "mode": "box",
+     "unit_of_measurement": "%"
+    }
+   },
+   "name": "markup_pct",
+   "required": true,
+   "default": 0.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": -1000.0,
+     "max": 1000.0,
+     "step": "any",
+     "mode": "box"
+    }
+   },
+   "name": "markup_fixed",
+   "required": true,
+   "default": 0.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 1000.0,
+     "step": "any",
+     "mode": "box"
+    }
+   },
+   "name": "energy_tax",
+   "required": true,
+   "default": 0.0
+  },
+  {
+   "selector": {
+    "number": {
+     "min": 0.0,
+     "max": 100.0,
+     "step": 0.1,
+     "mode": "box",
+     "unit_of_measurement": "%"
+    }
+   },
+   "name": "vat_pct",
+   "required": true,
+   "default": 21.0
   }
  ],
  "tariff_current": [
@@ -3941,6 +4068,14 @@
      "selector": {
       "boolean": {}
      },
+     "name": "enable_invert",
+     "required": true,
+     "default": false
+    },
+    {
+     "selector": {
+      "boolean": {}
+     },
      "name": "pause_by_current",
      "required": true,
      "default": false
@@ -4751,6 +4886,7 @@
     "select": {
      "options": [
       "button",
+      "select",
       "switch",
       "script",
       "none"
@@ -4772,6 +4908,8 @@
      "multiple": false,
      "domain": [
       "button",
+      "select",
+      "input_select",
       "switch",
       "input_boolean",
       "script"
@@ -4780,6 +4918,17 @@
     }
    },
    "name": "start_entity",
+   "required": false,
+   "optional": true
+  },
+  {
+   "selector": {
+    "text": {
+     "multiline": false,
+     "multiple": false
+    }
+   },
+   "name": "start_option",
    "required": false,
    "optional": true
   },

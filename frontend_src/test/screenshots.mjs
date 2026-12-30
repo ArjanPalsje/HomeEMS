@@ -37,14 +37,17 @@ const PANEL = sel => `(async () => { const p = document.querySelector('homeems-p
 const GUIDE = (step, more = '', done = {}) => PANEL('settings') + `.then(async () => { const s = __tag('homeems-settings'), r = s.shadowRoot, wait = ms => new Promise(x => setTimeout(x, ms));
   for (let i = 0; i < 30 && s._busy; i++) await wait(100);
   s._guide = { at: 'welcome', done: ${JSON.stringify(done)} }; s._gTo('${step}', true); await wait(900); ${more} await wait(500); })`;
+const NEXT = `[...r.querySelectorAll('button')].find(b => /^(Next|Save and go on|Save)$/.test(b.textContent.trim())).click(); await wait(1000);`;
+const ADD = `r.querySelector('[data-gopen="new:battery"]').click(); await wait(1200);`;
 const READY = Object.fromEntries(['grid', 'meters', 'tariff', 'solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'forecast', 'planning', 'order', 'gorder', 'smart', 'notify', 'display'].map(k => [k, 'ok']));
 const UNTIL = n => Object.fromEntries(Object.entries(READY).slice(0, n)), WIDE = { w: 1000, page: true, dsf: 1.5 };
 const HOUSES = ['modern', 'barn', 'brick', 'apartment', 'small', 'semi_brick', 'semi_modern', 'terraced_brick', 'terraced_modern'];
 const SHOTS = [
   { name: 'setup-grid', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('grid'), maxH: 900 },
-  { name: 'setup-tariff', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('tariff', '', UNTIL(2)), maxH: 620 },
+  { name: 'setup-tariff', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('tariff', NEXT, UNTIL(2)), maxH: 900 },
   { name: 'setup-question', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('battery', '', UNTIL(4)), maxH: 560 },
-  { name: 'setup-battery', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('battery', `r.querySelector('[data-gopen="new:battery"]').click(); await wait(1200);`, UNTIL(4)), maxH: 900 },
+  { name: 'setup-device', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('battery', ADD, UNTIL(4)), maxH: 620 },
+  { name: 'setup-battery', q: '?panel&set&guide&empty', ...WIDE, before: GUIDE('battery', ADD + NEXT, UNTIL(4)), maxH: 900 },
   { name: 'setup-order', q: '?panel&set&guide', ...WIDE, before: GUIDE('order', '', UNTIL(10)), maxH: 760 },
   { name: 'setup-smart', q: '?panel&set&guide', ...WIDE, before: GUIDE('smart', '', UNTIL(12)), maxH: 900 },
   { name: 'setup-done', q: '?panel&set&guide', ...WIDE, before: GUIDE('done', '', READY), maxH: 900 },

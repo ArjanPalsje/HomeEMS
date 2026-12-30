@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -93,7 +93,13 @@ TARIFF_PERIODS = "periods"  # a price per part of the day, the week and the year
 CONF_PRICE_PERIODS = "price_periods"  # its rows; outside them the normal price
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TARIFF_DYNAMIC = "dynamic"  # legacy name of TARIFF_BLOCKS
-TARIFF_TYPES = [TARIFF_CURRENT, TARIFF_BLOCKS, TARIFF_FIXED, TARIFF_DAY_NIGHT, TARIFF_PERIODS]
+TARIFF_SERVICE = "integration"  # an integration that gives its prices through an action (adapters.price_source)
+TARIFF_TYPES = [TARIFF_SERVICE, TARIFF_BLOCKS, TARIFF_CURRENT, TARIFF_FIXED, TARIFF_DAY_NIGHT, TARIFF_PERIODS]
+CONF_PRICE_SOURCE = "price_source"  # "<domain>:<config entry id>"
+CONF_PRICE_AREA = "price_area"
+CONF_PRICE_INTERVAL = "price_interval"
+PRICE_HOUR = "hour"
+PRICE_QUARTER = "quarter"
 CONF_PRICE_ENTITY = "price_entity"
 CONF_PRICE_TOMORROW_ENTITY = "price_tomorrow_entity"
 CONF_PRICE_TOMORROW_ATTRIBUTE = "price_tomorrow_attribute"
@@ -117,6 +123,7 @@ EXPORT_MARKET = "market"
 EXPORT_FIXED = "fixed"
 EXPORT_IMPORT = "import"
 EXPORT_IMPORT_MINUS = "import_minus"
+EXPORT_SERVICE = "integration"  # the price integration knows the price for delivery too
 CONF_EXPORT_BELOW = "export_below_import"
 CONF_EXPORT_ENTITIES = "export_entities"
 CONF_EXPORT_VALUE_KEY = "export_value_key"
@@ -269,11 +276,27 @@ PRESET_MARSTEK = "marstek_modbus"
 PRESET_SESSY = "sessy"
 PRESET_ZENDURE = "zendure_ha"
 PRESET_SOLAREDGE = "solaredge_modbus_multi"
+PRESET_SOLAREDGE_CORE = "solaredge_modbus"  # the one that is part of Home Assistant
 # EV chargers
 PRESET_WALLBOX = "wallbox"
 PRESET_ZAPTEC = "zaptec"
 PRESET_PEBLAR = "peblar"
 PRESET_OCPP = "ocpp"
+PRESET_V2C = "v2c"
+PRESET_LEKTRICO = "lektrico"
+PRESET_NRGKICK = "nrgkick"
+PRESET_OPENEVSE = "openevse"
+# cars
+PRESET_TESLA_FLEET = "tesla_fleet"
+PRESET_TESLEMETRY = "teslemetry"
+PRESET_TESSIE = "tessie"
+PRESET_RENAULT = "renault"
+PRESET_VOLVO = "volvo"
+# appliances of integrations that are part of Home Assistant
+PRESET_MIELE_CORE = "miele"
+PRESET_HOME_CONNECT = "home_connect"
+PRESET_SMARTTHINGS = "smartthings"
+PRESET_LG = "lg_thinq"
 # solar inverters (the preset is the integration's domain)
 PRESET_GOODWE = "goodwe"
 PRESET_ENPHASE = "enphase_envoy"
@@ -283,8 +306,13 @@ PRESET_FRONIUS = "fronius"
 PRESET_APSYSTEMS = "apsystems"
 PRESET_HUAWEI = "huawei_solar"
 PRESET_GROWATT = "growatt_server"
+PRESET_KOSTAL = "kostal_plenticore"
+PRESET_SOLARLOG = "solarlog"
+PRESET_ZEVERSOLAR = "zeversolar"
+PRESET_IMEON = "imeon_inverter"
 SOLAR_PRESETS = [PRESET_GOODWE, PRESET_ENPHASE, PRESET_SOLAREDGE_CLOUD, PRESET_SOLAREDGE, PRESET_SMA, PRESET_FRONIUS,
-                 PRESET_APSYSTEMS, PRESET_HUAWEI, PRESET_GROWATT]
+                 PRESET_APSYSTEMS, PRESET_HUAWEI, PRESET_GROWATT, PRESET_SOLAREDGE_CORE, PRESET_KOSTAL, PRESET_SOLARLOG,
+                 PRESET_ZEVERSOLAR, PRESET_IMEON]
 CONF_DEVICE = "device_id"
 CONF_SOC_ENTITY = "soc_entity"
 CONF_CAPACITY_KWH = "capacity_kwh"
@@ -369,6 +397,7 @@ CONF_CURRENT_ENTITY = "current_entity"
 CONF_ENABLE_ENTITY = "enable_entity"
 CONF_ENABLE_ON = "enable_on_option"
 CONF_ENABLE_OFF = "enable_off_option"
+CONF_ENABLE_INVERT = "enable_invert"  # a switch that pauses: on means no charging
 CONF_CHARGER_POWER = "charger_power_entity"
 CONF_CHARGER_ENERGY = "charger_energy_entity"
 # the charger's power is taken off the house consumption (live house power and the consumption forecast)
@@ -521,6 +550,8 @@ CONF_ACTUATOR = "actuator"
 ACTUATOR_BUTTON = "button"
 ACTUATOR_SWITCH = "switch"
 ACTUATOR_SCRIPT = "script"
+ACTUATOR_SELECT = "select"  # a list whose choice starts it (the program, or "start")
+CONF_START_OPTION = "start_option"
 ACTUATOR_NONE = "none"
 CONF_START_ENTITY = "start_entity"
 CONF_STOP_ENTITY = "stop_entity"
@@ -669,6 +700,7 @@ DEFAULTS: dict[str, object] = {
     CONF_ENERGY_TAX: 0.0,
     CONF_VAT_PCT: 21.0,
     CONF_EXPORT_MODE: EXPORT_FIXED,
+    CONF_PRICE_INTERVAL: PRICE_HOUR,
     CONF_EXPORT_FIXED: 0.0,
     CONF_EXPORT_ADJUST: 0.0,
     CONF_EXPORT_INCLUDE_VAT: False,
@@ -821,6 +853,7 @@ DEFAULTS: dict[str, object] = {
     CONF_V2X_MODE: V2X_OFF,
     CONF_PHASE_INTERVAL_MIN: 10.0,
     CONF_PAUSE_BY_CURRENT: False,
+    CONF_ENABLE_INVERT: False,
     CONF_V2X_INVERT: False,
     CONF_V2X_MAX_W: 5000.0,
     CONF_V2X_MIN_SOC: 40.0,

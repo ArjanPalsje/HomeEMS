@@ -124,6 +124,10 @@ const ICON = {
   ev_charger: 'M5 3h8a2 2 0 0 1 2 2v6h1a2 2 0 0 1 2 2v4a1 1 0 0 0 2 0V9l-2-2 1.4-1.4L22 8.2V17a3 3 0 0 1-6 0v-4h-1v8H3V5a2 2 0 0 1 2-2zm1 3v5h6V6zm3 7-2 4h2v3l2-4H9z',
   vehicle: 'M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11a2 2 0 0 1 1.5 2v3.5a1 1 0 0 1-1 1H19a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0h-.5a1 1 0 0 1-1-1V13A2 2 0 0 1 5 11zm2.2-.2h9.6l-1.1-3a.8.8 0 0 0-.7-.5H9a.8.8 0 0 0-.7.5z',
   appliance: 'M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM8 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4 16a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm-2.8-3.2a4 4 0 0 0 5.6 0z',
+  heating: 'M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zm-3-9a1 1 0 0 1 1 1v3h-2V5a1 1 0 0 1 1-1z',
+  cooling: 'M11 2h2v8.3l7.2-4.2 1 1.7L14 12l7.2 4.2-1 1.7L13 13.7V22h-2v-8.3l-7.2 4.2-1-1.7L10 12 2.8 7.8l1-1.7L11 10.3z',
+  hot_water: 'M12 20a6 6 0 0 1-6-6c0-4 6-10.75 6-10.75S18 10 18 14a6 6 0 0 1-6 6z',
+  switched: 'M16.56 5.44 15.11 6.89A6 6 0 1 1 8.88 6.88L7.44 5.44a8 8 0 1 0 9.12 0zM13 3h-2v10h2z',
   profile: 'M12 2 1 9l11 7 9-5.7V17h2V9zM5 13.2V17c0 1.7 3.1 4 7 4s7-2.3 7-4v-3.8l-7 4.5z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -202,7 +206,7 @@ const domain = e => String(e || '').split('.')[0];
 const some = (...x) => x.some(y => Array.isArray(y) ? y.length : y);
 const isSelect = e => /select$/.test(domain(e));
 const exportRules = v => ({
-  export_fixed_price: () => v.export_mode === 'fixed' || v.export_mode === 'entity', // next to a sensor: when it has no price
+  export_fixed_price: () => ['fixed', 'entity', 'integration'].includes(v.export_mode), // next to a sensor: when it has no price
   export_below_import: () => v.export_mode === 'import_minus',
   export_adjust: () => v.export_mode === 'market', export_include_vat: () => v.export_mode === 'market',
   export_entities: () => v.export_mode === 'entity', export_value_key: () => v.export_mode === 'entity',
@@ -221,6 +225,13 @@ const RULES = {
   }),
   tariff_current: v => ({ price_history_days: () => v.price_forecast === 'history', ...priceRules(v) }),
   tariff_blocks: priceRules,
+  // what each integration gives (adapters/price_source.py): only the market price, or only the full price
+  tariff_integration: v => {
+    const from = String(v.price_source || '').split(':')[0], market = ['nordpool', 'omie'].includes(from);
+    const both = ['energyzero', 'easyenergy'].includes(from), parts = () => market || (both && !v.price_all_in);
+    return { price_area: () => ['nordpool', 'omie', 'tibber'].includes(from), price_interval: () => market || both, price_all_in: () => both,
+      markup_pct: parts, markup_fixed: parts, energy_tax: parts, vat_pct: () => parts() || (both && v.export_mode === 'market') };
+  },
   tariff_export: exportRules, tariff_fixed: exportRules, tariff_day_night: exportRules, tariff_periods: exportRules,
   forecast: v => ({ house_entity: () => v.house_source === 'sensor' }),
   planning: (v, c) => {
@@ -274,7 +285,7 @@ const RULES = {
       ev_surplus_notify: () => c.has('solar'), ev_surplus_notify_w: sun, ev_surplus_notify_kwh: sun,
       ev_calendar_filter: cal, ev_calendar_lead_min: cal, ev_calendar_distance: cal, ev_trip_reserve_km: cal,
       ev_calendar_route: () => cal() && !!v.ev_calendar_distance, ev_calendar_geocode: () => cal() && !!v.ev_calendar_distance,
-      enable_on_option: () => isSelect(v.enable_entity), enable_off_option: () => isSelect(v.enable_entity),
+      enable_on_option: () => isSelect(v.enable_entity), enable_off_option: () => isSelect(v.enable_entity), enable_invert: () => !!v.enable_entity && !isSelect(v.enable_entity),
       connected_states: () => !!v.connected_entity && (domain(v.connected_entity) !== 'binary_sensor' || some(v.connected_states)),
       phase_switch_entity: () => Number(v.charger_phases) > 1 || sw(), phase_option_one: words, phase_option_many: words, phase_interval_min: sw,
       v2x_option_discharge: () => give() && !!v.v2x_option_entity, v2x_option_charge: () => give() && !!v.v2x_option_entity };
@@ -319,7 +330,7 @@ const RULES = {
       });
     }
     if (inForm.has('actuator')) Object.assign(out, {
-      start_entity: () => v.actuator !== 'none',
+      start_entity: () => v.actuator !== 'none', start_option: () => v.actuator !== 'none' && isSelect(v.start_entity),
       ready_states: () => !!v.ready_entity, running_states: () => !!v.state_entity,
       switch_off_after_run: () => v.actuator === 'switch',
     });

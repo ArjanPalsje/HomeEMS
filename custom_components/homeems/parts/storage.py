@@ -13,9 +13,11 @@ from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from ..adapters import price_source
+from ..adapters.sources import tariff_type
 from ..const import (
     CONF_EV_CALENDAR_GEOCODE, TARGET_PERCENT, TARGET_UNITS, GOAL_CALENDAR, GOAL_SOURCES, DEPARTURE_DAYS,
-    CONF_AUTO_SCHEDULE, CONF_AC_POWER, EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODES, check_roundtrip_table,
+    TARIFF_SERVICE, CONF_AUTO_SCHEDULE, CONF_AC_POWER, EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODES, check_roundtrip_table,
 )
 from ..core.appliance import Job
 from ..core.battery_control import BATTERY_MODES, MODE_AUTO, ChargeCostLedger
@@ -128,8 +130,16 @@ class StoragePart:
         for key, learner in self.lag_learners.items():
             learner.restore(self._lag_saved.get(key))
         self.house_judge.restore(auto.get("house"))
+        if data.get("price_fc_of") != self._price_kind():
+            return  # learned from prices of another kind (with tax, without): start again
         for key, fc in self.price_fc.items():
             fc.restore((data.get("price_fc") or {}).get(key))
+
+    def _price_kind(self) -> str | None:
+        """What the learned prices are; None for a sensor, as it always was."""
+        if tariff_type(self.conf) != TARIFF_SERVICE:
+            return None
+        return f"{price_source.domain(self.conf)}:{'all_in' if price_source.all_in(self.conf) else 'market'}"
 
     def _restore_tuning(self, data: dict) -> None:
         tune = data.get("tuning") or {}
@@ -338,6 +348,7 @@ class StoragePart:
                       "last": {str(k): v for k, v in self._plan_last.items()}},
             "autoconf": {"lags": {k: v.to_dict() for k, v in self.lag_learners.items()}, "house": self.house_judge.to_dict()},
             "price_fc": {k: v.to_dict() for k, v in self.price_fc.items() if v.hours},
+            "price_fc_of": self._price_kind(),
             "tuning": {
                 "enabled": self.self_tuning,
                 "battery_id": self._battery_key(),  # what was learned is of this battery

@@ -21,6 +21,7 @@ from homeassistant.helpers import selector as sel
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
+from .adapters import price_source
 from .adapters.sources import build_tariff, solar_forecast_entries, tariff_type
 from . import ownership
 from .adapters.flexload import FlexLoadAdapter
@@ -47,7 +48,11 @@ from .const import (
     CONF_PROFILE_BATTERY_MODE, CONF_PROFILE_EV_MODE, CONF_PROFILE_EV_TARGET, CONF_PROFILE_KIND, CONF_PROFILE_NO_V2X,
     CONF_PROFILE_PAUSE, CONF_PROFILE_RESERVE_SOC, CONF_PROFILE_SETBACK, CONF_PROFILE_SOLAR_VALUE, CONF_PROFILE_TRADING,
     CONF_PROFILE_TRIGGER, CONF_PROFILE_TRIGGER_STATES, PROFILE_KINDS, PROFILE_PRESETS, SUBENTRY_PROFILE,
-    ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_ALLOW_EXPORT,
+    ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SELECT, ACTUATOR_SWITCH, CONF_START_OPTION, CONF_ENABLE_INVERT,
+    CONF_PRICE_AREA, CONF_PRICE_ENTITIES, CONF_PRICE_INTERVAL, CONF_PRICE_SOURCE, EXPORT_SERVICE, PRICE_HOUR, PRICE_QUARTER, TARIFF_SERVICE,
+    PRESET_HOME_CONNECT, PRESET_LEKTRICO, PRESET_LG, PRESET_MIELE_CORE, PRESET_NRGKICK, PRESET_OPENEVSE, PRESET_RENAULT,
+    PRESET_SMARTTHINGS, PRESET_SOLAREDGE_CORE, PRESET_TESLA_FLEET, PRESET_TESLEMETRY, PRESET_TESSIE, PRESET_V2C, PRESET_VOLVO,
+    CONF_ACTUATOR, CONF_ALLOW_EXPORT,
     CONF_TRADE_MAX_EXPORT_W, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC,
     CONF_ALLOW_GRID_CHARGE, CONF_KEEP_SUN_ROOM, CONF_SUN_ROOM_LEVEL, CONF_AUTO_SCHEDULE, CONF_BATTERY_MAY_SUPPLY, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_AC_ENERGY, CONF_AC_POWER, CONF_BATTERY_POWER,
     CONF_BATTERY_POWER_INVERT, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_POWER, CONF_BATTERY_FAST_INVERT, CONF_BATTERY_FAST_DELAY_S,
@@ -101,7 +106,7 @@ from .const import (
 from .core.battery_control import BATTERY_MODES
 from .core.ev import EV_MODES, vehicle_tags
 from .core.solar import COMBINE_METHODS
-from .presets import suggestions
+from .presets import detect, device_preset, suggestions
 
 # ------------------------------------------------------------------ selectors
 
@@ -240,8 +245,46 @@ def meters_schema(c: dict[str, Any]) -> vol.Schema:
     })
 
 
-def tariff_type_schema(c: dict[str, Any]) -> vol.Schema:
-    return vol.Schema({vol.Required(CONF_TARIFF_TYPE, default=tariff_type(c)): _choice(TARIFF_TYPES, "tariff_type")})
+def tariff_type_schema(hass: HomeAssistant, c: dict[str, Any]) -> vol.Schema:
+    """The first time: straight from an integration when there is one that has the prices."""
+    fresh = not c.get(CONF_TARIFF_TYPE) and not c.get(CONF_PRICE_ENTITY) and not c.get(CONF_PRICE_ENTITIES)
+    default = TARIFF_SERVICE if fresh and price_source.available(hass) else tariff_type(c)
+    return vol.Schema({vol.Required(CONF_TARIFF_TYPE, default=default): _choice(TARIFF_TYPES, "tariff_type")})
+
+
+def tariff_type_errors(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]:
+    if user_input[CONF_TARIFF_TYPE] == TARIFF_SERVICE and not price_source.available(hass):
+        return {CONF_TARIFF_TYPE: "no_price_integration"}
+    return {}
+
+
+def service_schema(hass: HomeAssistant, c: dict[str, Any]) -> vol.Schema:
+    """Prices from an integration without a sensor for them."""
+    found = price_source.available(hass)
+    chosen = c.get(CONF_PRICE_SOURCE)
+    if chosen and chosen not in found:
+        found[chosen] = f"{price_source.SOURCES.get(price_source.domain(c), chosen)} (not found)"
+    more = _composition(c)
+    more.pop(next(k for k in more if str(k) == CONF_PRICE_SCALE))
+    return vol.Schema({
+        vol.Required(CONF_PRICE_SOURCE, default=chosen or next(iter(found), "")): sel.SelectSelector(sel.SelectSelectorConfig(
+            options=[sel.SelectOptionDict(value=k, label=v) for k, v in found.items()], mode=sel.SelectSelectorMode.LIST)),
+        _opt(CONF_PRICE_AREA, c): TEXT,
+        _req(CONF_PRICE_INTERVAL, c): _choice([PRICE_HOUR, PRICE_QUARTER], "price_interval"),
+        _req(CONF_PRICE_PREDICT_H, c): _num(0, 96, 1, "h"),
+        **more,
+    })
+
+
+async def check_service(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """Asks the integration once, to see that there are prices. Not loaded now: accepted, checked while running."""
+    if not price_source.loaded(hass, data):
+        return {}, {"reason": "-"}
+    try:
+        await price_source.fetch(hass, data)
+    except Exception as err:  # noqa: BLE001 - whatever the other integration raises
+        return {CONF_PRICE_SOURCE: "no_prices_integration"}, {"reason": str(err) or type(err).__name__}
+    return {}, {"reason": "-"}
 
 
 def _composition(c: dict[str, Any]) -> dict:
@@ -289,9 +332,14 @@ def _net(c: dict[str, Any]) -> dict:
 
 def export_schema(c: dict[str, Any]) -> vol.Schema:
     """Export compensation for the dynamic price types."""
+    modes = list(DYNAMIC_EXPORT)
+    if tariff_type(c) == TARIFF_SERVICE and price_source.domain(c) in price_source.OWN_EXPORT:
+        modes.insert(0, EXPORT_SERVICE)
+    if tariff_type(c) == TARIFF_SERVICE and price_source.domain(c) in price_source.ALL_IN_ONLY:
+        modes.remove(EXPORT_MARKET)  # these only give the full price
     return vol.Schema({
-        vol.Required(CONF_EXPORT_MODE, default=c.get(CONF_EXPORT_MODE) if c.get(CONF_EXPORT_MODE) in DYNAMIC_EXPORT
-                     else EXPORT_FIXED): _choice(DYNAMIC_EXPORT, "export_mode"),
+        vol.Required(CONF_EXPORT_MODE, default=c.get(CONF_EXPORT_MODE) if c.get(CONF_EXPORT_MODE) in modes
+                     else EXPORT_FIXED): _choice(modes, "export_mode"),
         _req(CONF_EXPORT_FIXED, c): _num(-1000, 1000, 0.00001),
         _req(CONF_EXPORT_BELOW, c): _num(-1000, 1000, 0.00001),
         _req(CONF_EXPORT_ADJUST, c): _num(-1000, 1000, 0.00001),
@@ -351,6 +399,7 @@ def periods_schema(c: dict[str, Any]) -> vol.Schema:
 
 
 TARIFF_STEPS = {
+    TARIFF_SERVICE: "tariff_integration",
     TARIFF_PERIODS: "tariff_periods",
     TARIFF_CURRENT: "tariff_current",
     TARIFF_BLOCKS: "tariff_blocks",
@@ -509,11 +558,24 @@ class HomeEMSConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="user", data_schema=schema)
 
     async def async_step_tariff_type(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
+        errors = tariff_type_errors(self.hass, user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
             self._data.update(user_input)
             self._data.pop(CONF_FIXED_DUAL, None)
             return await getattr(self, f"async_step_{TARIFF_STEPS[user_input[CONF_TARIFF_TYPE]]}")()
-        return self.async_show_form(step_id="tariff_type", data_schema=tariff_type_schema(self._data))
+        return self.async_show_form(step_id="tariff_type", data_schema=tariff_type_schema(self.hass, {**self._data, **(user_input or {})}),
+                                    errors=errors)
+
+    async def async_step_tariff_integration(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"reason": "-"}
+        if user_input is not None:
+            self._data = _merged(self._data, service_schema(self.hass, self._data), user_input)
+            errors, placeholders = await check_service(self.hass, self._data)
+            if not errors:
+                return await self.async_step_tariff_export()
+        return self.async_show_form(step_id="tariff_integration", data_schema=service_schema(self.hass, self._data), errors=errors,
+                                    description_placeholders=placeholders)
 
     async def _price_step(self, step_id: str, schema_fn, user_input: dict[str, Any] | None, next_step) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -631,11 +693,27 @@ class HomeEMSOptionsFlow(OptionsFlow):
         return await self._simple("display", display_schema(self._conf), user_input)
 
     async def async_step_tariff_type(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
+        errors = tariff_type_errors(self.hass, user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
             self._conf.update(user_input)
             self._conf.pop(CONF_FIXED_DUAL, None)
             return await getattr(self, f"async_step_{TARIFF_STEPS[user_input[CONF_TARIFF_TYPE]]}")()
-        return self.async_show_form(step_id="tariff_type", data_schema=tariff_type_schema(self._conf))
+        return self.async_show_form(step_id="tariff_type", data_schema=tariff_type_schema(self.hass, {**self._conf, **(user_input or {})}),
+                                    errors=errors)
+
+    async def async_step_tariff_integration(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"reason": "-"}
+        schema = service_schema(self.hass, self._conf)
+        if user_input is not None:
+            data = _merged(self._conf, schema, user_input)
+            errors, placeholders = await check_service(self.hass, data)
+            if not errors:
+                self._store(user_input, schema)
+                return await self.async_step_tariff_export()
+            schema = service_schema(self.hass, data)
+        return self.async_show_form(step_id="tariff_integration", data_schema=schema, errors=errors,
+                                    description_placeholders=placeholders)
 
     async def _price_step(self, step_id: str, schema_fn, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -754,7 +832,8 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
     """Common steps: choose a preset (+ device), then fill in the details."""
 
     presets: list[str] = [PRESET_GENERIC]
-    preset_kind: str | None = None  # "solar": the presets of solar inverters
+    preset_kind: str | None = None  # "solar", "vehicle": presets of their own
+    detect_kind = ""  # what to look for on a device of any other integration
     name_key = "device"
     name_fallback = "Device"
 
@@ -776,12 +855,18 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
     async def _preset_step(self, step_id: str, user_input: dict[str, Any] | None) -> SubentryFlowResult:
         if user_input is not None or len(self.presets) == 1:
             preset = (user_input or {}).get(CONF_PRESET, PRESET_GENERIC)
-            self._data = {**self._data, **suggestions(self.hass, preset, (user_input or {}).get(CONF_DEVICE), self.preset_kind)}
+            device = (user_input or {}).get(CONF_DEVICE)
+            if preset == PRESET_GENERIC:  # the device tells which one it is
+                preset = device_preset(self.hass, device, self.presets) or PRESET_GENERIC
+            found = (detect(self.hass, device, self.detect_kind) if preset == PRESET_GENERIC and device and self.detect_kind
+                     else suggestions(self.hass, preset, device, self.preset_kind))
+            self._data = {**self._data, **found}
             self._data[CONF_PRESET] = preset
             return await self.async_step_details()
-        fields: dict[Any, Any] = {vol.Required(CONF_PRESET, default=PRESET_GENERIC): _choice(self.presets, "preset")}
-        fields[vol.Optional(CONF_DEVICE)] = sel.DeviceSelector(sel.DeviceSelectorConfig(
-            filter=[sel.DeviceFilterSelectorConfig(integration=i) for i in self.presets if i != PRESET_GENERIC]))
+        # any device: of an integration without a preset HomeEMS looks at what its entities measure
+        fields: dict[Any, Any] = {vol.Optional(CONF_DEVICE): sel.DeviceSelector(sel.DeviceSelectorConfig())}
+        if self.preset_kind != "vehicle":
+            fields[vol.Required(CONF_PRESET, default=PRESET_GENERIC)] = _choice(self.presets, "preset")
         return self.async_show_form(step_id=step_id, data_schema=vol.Schema(fields))
 
     async def _form(self, step_id: str, user_input: dict[str, Any] | None, base: dict[str, Any]) -> SubentryFlowResult:
@@ -842,7 +927,7 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
     """The solar panels: their power meter (and a fast one), the forecast, and the inverter's limit."""
 
     presets = [PRESET_GENERIC, *SOLAR_PRESETS]
-    preset_kind = "solar"
+    preset_kind = detect_kind = "solar"
     name_key = "solar"
     name_fallback = "Solar panels"
     _entries: dict[str, str] = {}
@@ -907,7 +992,8 @@ class SolarSubentryFlow(_DeviceSubentryFlow):
 
 
 class BatterySubentryFlow(_DeviceSubentryFlow):
-    presets = [PRESET_GENERIC, PRESET_ANKER, PRESET_MARSTEK, PRESET_SESSY, PRESET_ZENDURE, PRESET_SOLAREDGE]
+    presets = [PRESET_GENERIC, PRESET_ANKER, PRESET_MARSTEK, PRESET_SESSY, PRESET_ZENDURE, PRESET_SOLAREDGE, PRESET_SOLAREDGE_CORE]
+    detect_kind = "battery"
     name_key = "battery"
     name_fallback = "Home battery"
 
@@ -1023,7 +1109,9 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
 
 
 class ChargerSubentryFlow(_DeviceSubentryFlow):
-    presets = [PRESET_GENERIC, PRESET_GOE, PRESET_WALLBOX, PRESET_ZAPTEC, PRESET_PEBLAR, PRESET_OCPP]
+    presets = [PRESET_GENERIC, PRESET_GOE, PRESET_WALLBOX, PRESET_ZAPTEC, PRESET_PEBLAR, PRESET_OCPP, PRESET_V2C, PRESET_LEKTRICO,
+               PRESET_NRGKICK, PRESET_OPENEVSE]
+    detect_kind = "ev_charger"
     # the battery's help as set per charger by an older version, until the battery's own setting replaces it
     keep_keys = (CONF_EV_SOLAR_PRIORITY, CONF_BATTERY_MAY_SUPPLY, CONF_EV_CALENDAR_GEOCODE_CONSENT)  # the sun before the battery: now set in the order of the solar surplus
     name_key = "ev_charger"
@@ -1086,6 +1174,7 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                 _opt(CONF_ENABLE_ENTITY, c): _ent(["switch", "input_boolean", "select", "input_select"]),
                 _opt(CONF_ENABLE_ON, c): TEXT,
                 _opt(CONF_ENABLE_OFF, c): TEXT,
+                _req(CONF_ENABLE_INVERT, c): BOOL,
                 _req(CONF_PAUSE_BY_CURRENT, c): BOOL,
                 _opt(CONF_CONNECTED_STATES, c): _text_list(),
             }, True),
@@ -1177,6 +1266,8 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
 class VehicleSubentryFlow(_DeviceSubentryFlow):
     """A car of its own at a charger, told apart by the tag (card) it charges with: its own state of charge."""
 
+    presets = [PRESET_GENERIC, PRESET_TESLA_FLEET, PRESET_TESLEMETRY, PRESET_TESSIE, PRESET_RENAULT, PRESET_VOLVO]
+    preset_kind = detect_kind = "vehicle"
     name_key = "vehicle"
     name_fallback = "Car"
 
@@ -1193,7 +1284,7 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
         chargers = self._chargers()
         if chargers:
             self._data[CONF_VEHICLE_CHARGER] = chargers[0].subentry_id
-        return await self.async_step_details()
+        return await self._preset_step("user", user_input)
 
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         chargers = [sel.SelectOptionDict(value=s.subentry_id, label=s.title) for s in self._chargers()]
@@ -1313,7 +1404,8 @@ class ProfileSubentryFlow(_DeviceSubentryFlow):
 class ApplianceSubentryFlow(_DeviceSubentryFlow):
     """First the kind of device, then a form that fits it."""
 
-    presets = [PRESET_GENERIC, PRESET_MIELE]
+    presets = [PRESET_GENERIC, PRESET_MIELE_CORE, PRESET_MIELE, PRESET_HOME_CONNECT, PRESET_SMARTTHINGS, PRESET_LG]
+    detect_kind = "appliance"
     _freezer = False  # added as a freezer: cooling, with other values to start from
 
     @property
@@ -1402,8 +1494,9 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         return _layout(
             {
                 vol.Required(CONF_NAME, default=name): TEXT,
-                _req(CONF_ACTUATOR, c): _choice([ACTUATOR_BUTTON, ACTUATOR_SWITCH, ACTUATOR_SCRIPT, ACTUATOR_NONE], "actuator"),
-                _opt(CONF_START_ENTITY, c): _ent(["button", "switch", "input_boolean", "script"]),
+                _req(CONF_ACTUATOR, c): _choice([ACTUATOR_BUTTON, ACTUATOR_SELECT, ACTUATOR_SWITCH, ACTUATOR_SCRIPT, ACTUATOR_NONE], "actuator"),
+                _opt(CONF_START_ENTITY, c): _ent(["button", "select", "input_select", "switch", "input_boolean", "script"]),
+                _opt(CONF_START_OPTION, c): TEXT,
                 _opt(CONF_POWER_ENTITY, c): POWER,
                 _opt(CONF_ENERGY_ENTITY, c): _ent(["sensor"], device_class="energy"),
                 **_energy_source(c),
@@ -1577,6 +1670,12 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
         if kind == KIND_PROGRAM:
             if data.get(CONF_ACTUATOR) != ACTUATOR_NONE and not data.get(CONF_START_ENTITY):
                 return {CONF_START_ENTITY: "start_entity_required"}
+            start = str(data.get(CONF_START_ENTITY) or "")
+            if data.get(CONF_ACTUATOR) != ACTUATOR_NONE and start.split(".")[0] in ("select", "input_select"):
+                st = self.hass.states.get(start)
+                options = list((st.attributes.get("options") if st is not None else None) or [])
+                if not data.get(CONF_START_OPTION) or (options and data[CONF_START_OPTION] not in options):
+                    return {CONF_START_OPTION: "start_option_required"}
             return {}
         if kind == KIND_MONITOR:  # only measured: nothing to control
             return {}

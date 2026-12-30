@@ -36,6 +36,27 @@
           "tariff_type": "Tariff type"
         }
       },
+      "tariff_integration": {
+        "title": "Prices from an integration",
+        "data": {
+          "price_source": "Integration",
+          "price_area": "Area or home",
+          "price_interval": "Price per",
+          "price_all_in": "Prices are all-in",
+          "markup_pct": "Markup (percent)",
+          "markup_fixed": "Markup per kWh",
+          "energy_tax": "Energy tax per kWh",
+          "vat_pct": "VAT",
+          "price_predict_h": "Predict the price ahead"
+        },
+        "data_description": {
+          "price_area": "Only when the integration has more than one: the price area (NL, SE3, …), the name of the home, or es / pt. Empty: the first one.",
+          "price_interval": "How your contract is billed. Prices per quarter are averaged per hour when you choose hour.",
+          "price_all_in": "On: the price you pay, with tax, VAT and markup. Off: the bare market price, to which HomeEMS adds what you fill in below.",
+          "price_predict_h": "Beyond the known prices HomeEMS predicts the price this far ahead, learned from the prices of the last weeks (and the sun). Only the car charging plans with it, when the departure is further away than the known prices; a predicted price counts with a margin for its error. 0: off."
+        },
+        "description": "HomeEMS asks this integration for the prices of today and tomorrow itself. No sensor or template needed."
+      },
       "tariff_current": {
         "title": "Current price",
         "data": {
@@ -195,6 +216,8 @@
     "error": {
       "price_not_numeric": "This sensor has no numeric price right now.",
       "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
+      "no_prices_integration": "The integration gave no prices: {reason}",
+      "no_price_integration": "No integration with prices found. Add one first (Nord Pool, EnergyZero, easyEnergy, Tibber, OMIE, Green Planet Energy or Amber Electric), or choose another type.",
       "house_entity_required": "Choose a house consumption sensor.",
       "capacity_required": "Enter a capacity or a capacity sensor.",
       "direction_required": "A direction select with both options is required.",
@@ -282,6 +305,27 @@
         "data": {
           "tariff_type": "Tariff type"
         }
+      },
+      "tariff_integration": {
+        "title": "Prices from an integration",
+        "data": {
+          "price_source": "Integration",
+          "price_area": "Area or home",
+          "price_interval": "Price per",
+          "price_all_in": "Prices are all-in",
+          "markup_pct": "Markup (percent)",
+          "markup_fixed": "Markup per kWh",
+          "energy_tax": "Energy tax per kWh",
+          "vat_pct": "VAT",
+          "price_predict_h": "Predict the price ahead"
+        },
+        "data_description": {
+          "price_area": "Only when the integration has more than one: the price area (NL, SE3, …), the name of the home, or es / pt. Empty: the first one.",
+          "price_interval": "How your contract is billed. Prices per quarter are averaged per hour when you choose hour.",
+          "price_all_in": "On: the price you pay, with tax, VAT and markup. Off: the bare market price, to which HomeEMS adds what you fill in below.",
+          "price_predict_h": "Beyond the known prices HomeEMS predicts the price this far ahead, learned from the prices of the last weeks (and the sun). Only the car charging plans with it, when the departure is further away than the known prices; a predicted price counts with a margin for its error. 0: off."
+        },
+        "description": "HomeEMS asks this integration for the prices of today and tomorrow itself. No sensor or template needed."
       },
       "tariff_current": {
         "title": "Current price",
@@ -560,6 +604,8 @@
     "error": {
       "price_not_numeric": "This sensor has no numeric price right now.",
       "no_prices_found": "No prices found for today. Attributes with lists on this sensor: {attributes}.",
+      "no_prices_integration": "The integration gave no prices: {reason}",
+      "no_price_integration": "No integration with prices found. Add one first (Nord Pool, EnergyZero, easyEnergy, Tibber, OMIE, Green Planet Energy or Amber Electric), or choose another type.",
       "house_entity_required": "Choose a house consumption sensor.",
       "capacity_required": "Enter a capacity or a capacity sensor.",
       "direction_required": "A direction select with both options is required.",
@@ -587,13 +633,10 @@
         "user": {
           "title": "Home battery",
           "data": {
-            "preset": "Device type",
+            "preset": "Type",
             "device_id": "Device"
           },
-          "data_description": {
-            "preset": "Known integrations fill in the entities for you."
-          },
-          "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
+          "description": "Choose the device and HomeEMS fills in the entities it recognises, whatever integration it belongs to. You check them on the next page. Without a device you fill in everything yourself."
         },
         "details": {
           "title": "Home battery",
@@ -787,13 +830,10 @@
         "user": {
           "title": "EV charger",
           "data": {
-            "preset": "Device type",
+            "preset": "Type",
             "device_id": "Device"
           },
-          "data_description": {
-            "preset": "Known integrations fill in the entities for you."
-          },
-          "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
+          "description": "Choose the device and HomeEMS fills in the entities it recognises, whatever integration it belongs to. You check them on the next page. Without a device you fill in everything yourself."
         },
         "details": {
           "title": "EV charger",
@@ -909,11 +949,13 @@
                 "enable_entity": "Charging on / off",
                 "enable_on_option": "Option for charging",
                 "enable_off_option": "Option for stopping",
+                "enable_invert": "The switch pauses the charging",
                 "connected_states": "States that mean 'connected'",
                 "pause_by_current": "Pause with 0 A"
               },
               "data_description": {
                 "enable_entity": "Switch or select that allows or stops charging. Optional.",
+                "enable_invert": "On: this switch stops the charging when it is on (a \"paused\" switch).",
                 "connected_states": "Leave empty for on / true.",
                 "pause_by_current": "On: a pause is a charging current of 0 A, and the on/off entity is only used to start. For chargers whose session ends when they are switched off (OCPP)."
               }
@@ -1031,20 +1073,18 @@
         "program": {
           "title": "Program device",
           "data": {
-            "preset": "Device type",
+            "preset": "Type",
             "device_id": "Device"
           },
-          "data_description": {
-            "preset": "Known integrations fill in the entities for you."
-          },
-          "description": "Choose a known device to fill in the entities automatically, or 'Other / manual'."
+          "description": "Choose the device and HomeEMS fills in the entities it recognises, whatever integration it belongs to. You check them on the next page. Without a device you fill in everything yourself."
         },
         "details": {
           "title": "Program device",
           "data": {
             "name": "Name",
             "actuator": "How to start",
-            "start_entity": "Start button or switch",
+            "start_entity": "Start button, list or switch",
+            "start_option": "Option that starts it",
             "power_entity": "Power",
             "duration_min": "Usual run time",
             "energy_kwh": "Energy per run",
@@ -1057,7 +1097,8 @@
             "power_entity": "Measured power of this device. Optional, improves detection and learning.",
             "auto_schedule_when_ready": "As soon as the device reports it is ready for a remote start.",
             "energy_source": "How this device's energy is counted in the day review, the reports and a car's session: its power from the slow (calibrated) meter, its power from the fast meter, or the device's own kWh counter.",
-            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with."
+            "energy_entity": "Optional: the device's own energy counter (kWh, rising), to count its energy with.",
+            "start_option": "The choice in the list that starts the device, exactly as the list has it: \"start\", \"run\", or the program (Home Connect)."
           },
           "sections": {
             "detection": {
@@ -1521,7 +1562,8 @@
         "legionella_above_max": "The temperature against legionella lies above the upper limit.",
         "hybrid_options_required": "Enter the option for electricity and the one for gas, two different ones.",
         "hybrid_unknown_option": "The list has no option with this name. Write it exactly as in the list.",
-        "gas_price_required": "Enter the gas price, or choose an entity with it."
+        "gas_price_required": "Enter the gas price, or choose an entity with it.",
+        "start_option_required": "Fill in an option of this list."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1536,13 +1578,10 @@
       "step": {
         "user": {
           "title": "Solar panels",
-          "description": "Choose the brand of your inverter and its device: HomeEMS fills in the entities it knows. With Other / manual you choose them yourself.",
+          "description": "Choose the device and HomeEMS fills in the entities it recognises, whatever integration it belongs to. You check them on the next page. Without a device you fill in everything yourself.",
           "data": {
-            "preset": "Device type",
+            "preset": "Type",
             "device_id": "Device"
-          },
-          "data_description": {
-            "preset": "Known integrations fill in the entities for you."
           }
         },
         "details": {
@@ -1630,6 +1669,13 @@
       },
       "entry_type": "Car",
       "step": {
+        "user": {
+          "title": "Add a car",
+          "data": {
+            "device_id": "The car (optional)"
+          },
+          "description": "Choose the device and HomeEMS fills in the entities it recognises, whatever integration it belongs to. You check them on the next page. Without a device you fill in everything yourself."
+        },
         "details": {
           "title": "Car",
           "description": "A car of its own, recognised by the tag (card) it charges with, by its own plug sensor, or chosen on the dashboard. It gets its own state of charge: estimated from the energy that only goes into this car, and its own reading when it has a sensor. A car that is not recognised uses the car settings of the charger.",
@@ -1765,6 +1811,7 @@
     },
     "tariff_type": {
       "options": {
+        "integration": "Straight from an integration (Nord Pool, EnergyZero, Tibber, …)",
         "current": "Current price (a sensor with only the price right now)",
         "blocks": "Price blocks (24 / 96 prices for today, optionally tomorrow)",
         "fixed": "One price",
@@ -1778,7 +1825,8 @@
         "import_minus": "Import price minus an amount",
         "import": "Same as import price",
         "market": "Market price",
-        "entity": "From price sensor"
+        "entity": "From price sensor",
+        "integration": "From the same integration as the price"
       }
     },
     "price_forecast": {
@@ -1820,14 +1868,14 @@
     },
     "preset": {
       "options": {
-        "generic": "Other / manual",
+        "generic": "Automatic, or by hand",
         "anker_solix_official": "Anker SOLIX",
         "goecharger_api2": "go-e Charger",
-        "miele_lan": "Miele",
+        "miele_lan": "Miele (LAN)",
         "marstek_modbus": "Marstek Venus (Modbus)",
         "sessy": "Sessy",
         "zendure_ha": "Zendure",
-        "solaredge_modbus_multi": "SolarEdge (Modbus)",
+        "solaredge_modbus_multi": "SolarEdge (Modbus Multi)",
         "wallbox": "Wallbox",
         "zaptec": "Zaptec",
         "peblar": "Peblar",
@@ -1839,12 +1887,31 @@
         "fronius": "Fronius",
         "apsystems": "APsystems (local)",
         "huawei_solar": "Huawei Solar",
-        "growatt_server": "Growatt"
+        "growatt_server": "Growatt",
+        "solaredge_modbus": "SolarEdge (Modbus, Home Assistant)",
+        "v2c": "V2C Trydan",
+        "lektrico": "Lektrico",
+        "nrgkick": "NRGkick",
+        "openevse": "OpenEVSE",
+        "tesla_fleet": "Tesla Fleet",
+        "teslemetry": "Teslemetry",
+        "tessie": "Tessie",
+        "renault": "Renault",
+        "volvo": "Volvo",
+        "miele": "Miele",
+        "home_connect": "Home Connect (Bosch, Siemens, …)",
+        "smartthings": "SmartThings (Samsung)",
+        "lg_thinq": "LG ThinQ",
+        "kostal_plenticore": "Kostal Plenticore",
+        "solarlog": "Solar-Log",
+        "zeversolar": "Zeversolar",
+        "imeon_inverter": "Imeon"
       }
     },
     "actuator": {
       "options": {
         "button": "Button",
+        "select": "List (choose an option)",
         "switch": "Switch",
         "script": "Script",
         "none": "None (plan and notify only)"
@@ -2115,6 +2182,12 @@
         "low": "Low, only large rises",
         "normal": "Normal",
         "high": "High, small rises too"
+      }
+    },
+    "price_interval": {
+      "options": {
+        "hour": "Hour",
+        "quarter": "Quarter of an hour"
       }
     }
   },

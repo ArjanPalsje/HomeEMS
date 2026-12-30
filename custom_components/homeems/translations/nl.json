@@ -36,6 +36,27 @@
           "tariff_type": "Soort tarief"
         }
       },
+      "tariff_integration": {
+        "title": "Prijzen van een integratie",
+        "data": {
+          "price_source": "Integratie",
+          "price_area": "Gebied of huis",
+          "price_interval": "Prijs per",
+          "price_all_in": "Prijzen zijn all-in",
+          "markup_pct": "Opslag (procent)",
+          "markup_fixed": "Opslag per kWh",
+          "energy_tax": "Energiebelasting per kWh",
+          "vat_pct": "Btw",
+          "price_predict_h": "Prijs voorspellen tot"
+        },
+        "data_description": {
+          "price_area": "Alleen als de integratie er meer dan één heeft: het prijsgebied (NL, SE3, …), de naam van het huis, of es / pt. Leeg: de eerste.",
+          "price_interval": "Hoe je contract afrekent. Prijzen per kwartier worden per uur gemiddeld als je uur kiest.",
+          "price_all_in": "Aan: de prijs die je betaalt, met belasting, btw en opslag. Uit: de kale marktprijs, waar HomeEMS bij optelt wat je hieronder invult.",
+          "price_predict_h": "Na de bekende prijzen voorspelt HomeEMS de prijs tot zo ver vooruit, geleerd uit de prijzen van de afgelopen weken (en de zon). Alleen het laden van de auto plant ermee, als het vertrek verder weg ligt dan de bekende prijzen; een voorspelde prijs telt met een marge voor de fout die hij maakt. 0: uit."
+        },
+        "description": "HomeEMS vraagt de prijzen van vandaag en morgen zelf op bij deze integratie. Een sensor of template is niet nodig."
+      },
       "tariff_current": {
         "title": "Huidige prijs",
         "data": {
@@ -195,6 +216,8 @@
     "error": {
       "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
       "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
+      "no_prices_integration": "De integratie gaf geen prijzen: {reason}",
+      "no_price_integration": "Geen integratie met prijzen gevonden. Voeg er eerst een toe (Nord Pool, EnergyZero, easyEnergy, Tibber, OMIE, Green Planet Energy of Amber Electric), of kies een ander type.",
       "house_entity_required": "Kies een sensor voor het huisverbruik.",
       "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
       "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -282,6 +305,27 @@
         "data": {
           "tariff_type": "Soort tarief"
         }
+      },
+      "tariff_integration": {
+        "title": "Prijzen van een integratie",
+        "data": {
+          "price_source": "Integratie",
+          "price_area": "Gebied of huis",
+          "price_interval": "Prijs per",
+          "price_all_in": "Prijzen zijn all-in",
+          "markup_pct": "Opslag (procent)",
+          "markup_fixed": "Opslag per kWh",
+          "energy_tax": "Energiebelasting per kWh",
+          "vat_pct": "Btw",
+          "price_predict_h": "Prijs voorspellen tot"
+        },
+        "data_description": {
+          "price_area": "Alleen als de integratie er meer dan één heeft: het prijsgebied (NL, SE3, …), de naam van het huis, of es / pt. Leeg: de eerste.",
+          "price_interval": "Hoe je contract afrekent. Prijzen per kwartier worden per uur gemiddeld als je uur kiest.",
+          "price_all_in": "Aan: de prijs die je betaalt, met belasting, btw en opslag. Uit: de kale marktprijs, waar HomeEMS bij optelt wat je hieronder invult.",
+          "price_predict_h": "Na de bekende prijzen voorspelt HomeEMS de prijs tot zo ver vooruit, geleerd uit de prijzen van de afgelopen weken (en de zon). Alleen het laden van de auto plant ermee, als het vertrek verder weg ligt dan de bekende prijzen; een voorspelde prijs telt met een marge voor de fout die hij maakt. 0: uit."
+        },
+        "description": "HomeEMS vraagt de prijzen van vandaag en morgen zelf op bij deze integratie. Een sensor of template is niet nodig."
       },
       "tariff_current": {
         "title": "Huidige prijs",
@@ -560,6 +604,8 @@
     "error": {
       "price_not_numeric": "Deze sensor heeft nu geen prijs als getal.",
       "no_prices_found": "Geen prijzen voor vandaag gevonden. Attributen met lijsten op deze sensor: {attributes}.",
+      "no_prices_integration": "De integratie gaf geen prijzen: {reason}",
+      "no_price_integration": "Geen integratie met prijzen gevonden. Voeg er eerst een toe (Nord Pool, EnergyZero, easyEnergy, Tibber, OMIE, Green Planet Energy of Amber Electric), of kies een ander type.",
       "house_entity_required": "Kies een sensor voor het huisverbruik.",
       "capacity_required": "Vul een capaciteit of een capaciteitssensor in.",
       "direction_required": "Een keuzelijst voor de richting met beide opties is nodig.",
@@ -587,13 +633,10 @@
         "user": {
           "title": "Thuisaccu",
           "data": {
-            "preset": "Soort apparaat",
+            "preset": "Soort",
             "device_id": "Apparaat"
           },
-          "data_description": {
-            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
-          },
-          "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
+          "description": "Kies het apparaat en HomeEMS vult de entiteiten in die het herkent, van welke integratie het ook is. Op de volgende pagina controleer je ze. Zonder apparaat vul je alles zelf in."
         },
         "details": {
           "title": "Thuisaccu",
@@ -787,13 +830,10 @@
         "user": {
           "title": "Laadpaal",
           "data": {
-            "preset": "Soort apparaat",
+            "preset": "Soort",
             "device_id": "Apparaat"
           },
-          "data_description": {
-            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
-          },
-          "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
+          "description": "Kies het apparaat en HomeEMS vult de entiteiten in die het herkent, van welke integratie het ook is. Op de volgende pagina controleer je ze. Zonder apparaat vul je alles zelf in."
         },
         "details": {
           "title": "Laadpaal",
@@ -909,11 +949,13 @@
                 "enable_entity": "Laden aan / uit",
                 "enable_on_option": "Keuze voor laden",
                 "enable_off_option": "Keuze voor stoppen",
+                "enable_invert": "De schakelaar pauzeert het laden",
                 "connected_states": "Toestanden voor 'aangesloten'",
                 "pause_by_current": "Pauzeren met 0 A"
               },
               "data_description": {
                 "enable_entity": "Schakelaar of keuzelijst die laden toestaat of stopt. Optioneel.",
+                "enable_invert": "Aan: deze schakelaar stopt het laden als hij aan staat (een schakelaar \"gepauzeerd\").",
                 "connected_states": "Leeg laten voor on / true.",
                 "pause_by_current": "Aan: een pauze is een laadstroom van 0 A en aan / uit wordt alleen gebruikt om te starten. Voor laadpalen waarvan de sessie stopt bij uitschakelen (OCPP)."
               }
@@ -1031,20 +1073,18 @@
         "program": {
           "title": "Programma-apparaat",
           "data": {
-            "preset": "Soort apparaat",
+            "preset": "Soort",
             "device_id": "Apparaat"
           },
-          "data_description": {
-            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
-          },
-          "description": "Kies een bekend apparaat om de entiteiten automatisch in te vullen, of 'Overig / handmatig'."
+          "description": "Kies het apparaat en HomeEMS vult de entiteiten in die het herkent, van welke integratie het ook is. Op de volgende pagina controleer je ze. Zonder apparaat vul je alles zelf in."
         },
         "details": {
           "title": "Programma-apparaat",
           "data": {
             "name": "Naam",
             "actuator": "Hoe starten",
-            "start_entity": "Startknop of schakelaar",
+            "start_entity": "Startknop, keuzelijst of schakelaar",
+            "start_option": "Keuze die het apparaat start",
             "power_entity": "Vermogen",
             "duration_min": "Gebruikelijke looptijd",
             "energy_kwh": "Energie per keer",
@@ -1057,7 +1097,8 @@
             "power_entity": "Gemeten vermogen van dit apparaat. Optioneel, verbetert herkenning en leren.",
             "auto_schedule_when_ready": "Zodra het apparaat meldt dat het klaar is om op afstand te starten.",
             "energy_source": "Hoe de energie van dit apparaat geteld wordt in het dagoverzicht, de rapporten en de laadsessie van een auto: het vermogen van de trage (gekalibreerde) meter, het vermogen van de snelle meter, of de eigen kWh-teller van het apparaat.",
-            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen."
+            "energy_entity": "Optioneel: de eigen energieteller van het apparaat (kWh, oplopend), om de energie mee te tellen.",
+            "start_option": "De keuze in de lijst die het apparaat start, precies zoals die in de lijst staat: \"start\", \"run\", of het programma (Home Connect)."
           },
           "sections": {
             "detection": {
@@ -1521,7 +1562,8 @@
         "legionella_above_max": "De temperatuur tegen legionella ligt boven de bovengrens.",
         "hybrid_options_required": "Vul de optie voor stroom en die voor gas in, twee verschillende.",
         "hybrid_unknown_option": "De lijst heeft geen optie met deze naam. Schrijf hem precies zoals in de lijst.",
-        "gas_price_required": "Vul de gasprijs in, of kies een entiteit met de gasprijs."
+        "gas_price_required": "Vul de gasprijs in, of kies een entiteit met de gasprijs.",
+        "start_option_required": "Vul een keuze uit deze lijst in."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1536,13 +1578,10 @@
       "step": {
         "user": {
           "title": "Zonnepanelen",
-          "description": "Kies het merk van je omvormer en het apparaat: HomeEMS vult de bekende entiteiten in. Bij Anders / handmatig kies je ze zelf.",
+          "description": "Kies het apparaat en HomeEMS vult de entiteiten in die het herkent, van welke integratie het ook is. Op de volgende pagina controleer je ze. Zonder apparaat vul je alles zelf in.",
           "data": {
-            "preset": "Soort apparaat",
+            "preset": "Soort",
             "device_id": "Apparaat"
-          },
-          "data_description": {
-            "preset": "Bij bekende integraties worden de entiteiten automatisch ingevuld."
           }
         },
         "details": {
@@ -1630,6 +1669,13 @@
       },
       "entry_type": "Auto",
       "step": {
+        "user": {
+          "title": "Auto toevoegen",
+          "data": {
+            "device_id": "De auto (niet verplicht)"
+          },
+          "description": "Kies het apparaat en HomeEMS vult de entiteiten in die het herkent, van welke integratie het ook is. Op de volgende pagina controleer je ze. Zonder apparaat vul je alles zelf in."
+        },
         "details": {
           "title": "Auto",
           "description": "Een eigen auto, herkend aan de tag (laadpas) waarmee hij laadt, aan zijn eigen stekkersensor, of gekozen op het dashboard. Hij krijgt een eigen laadtoestand: geschat uit de energie die alleen in deze auto gaat, en zijn eigen meting als hij een sensor heeft. Een auto die niet wordt herkend, gebruikt de auto-instellingen van de laadpaal.",
@@ -1765,6 +1811,7 @@
     },
     "tariff_type": {
       "options": {
+        "integration": "Rechtstreeks van een integratie (Nord Pool, EnergyZero, Tibber, …)",
         "current": "Huidige prijs (een sensor met alleen de prijs van nu)",
         "blocks": "Prijsblokken (24 / 96 prijzen voor vandaag, eventueel morgen)",
         "fixed": "Eén prijs",
@@ -1778,7 +1825,8 @@
         "import_minus": "Afnameprijs min een bedrag",
         "import": "Gelijk aan afnameprijs",
         "market": "Marktprijs",
-        "entity": "Uit prijssensor"
+        "entity": "Uit prijssensor",
+        "integration": "Van dezelfde integratie als de prijs"
       }
     },
     "price_forecast": {
@@ -1820,14 +1868,14 @@
     },
     "preset": {
       "options": {
-        "generic": "Overig / handmatig",
+        "generic": "Automatisch, of met de hand",
         "anker_solix_official": "Anker SOLIX",
         "goecharger_api2": "go-e Charger",
-        "miele_lan": "Miele",
+        "miele_lan": "Miele (LAN)",
         "marstek_modbus": "Marstek Venus (Modbus)",
         "sessy": "Sessy",
         "zendure_ha": "Zendure",
-        "solaredge_modbus_multi": "SolarEdge (Modbus)",
+        "solaredge_modbus_multi": "SolarEdge (Modbus Multi)",
         "wallbox": "Wallbox",
         "zaptec": "Zaptec",
         "peblar": "Peblar",
@@ -1839,12 +1887,31 @@
         "fronius": "Fronius",
         "apsystems": "APsystems (local)",
         "huawei_solar": "Huawei Solar",
-        "growatt_server": "Growatt"
+        "growatt_server": "Growatt",
+        "solaredge_modbus": "SolarEdge (Modbus, Home Assistant)",
+        "v2c": "V2C Trydan",
+        "lektrico": "Lektrico",
+        "nrgkick": "NRGkick",
+        "openevse": "OpenEVSE",
+        "tesla_fleet": "Tesla Fleet",
+        "teslemetry": "Teslemetry",
+        "tessie": "Tessie",
+        "renault": "Renault",
+        "volvo": "Volvo",
+        "miele": "Miele",
+        "home_connect": "Home Connect (Bosch, Siemens, …)",
+        "smartthings": "SmartThings (Samsung)",
+        "lg_thinq": "LG ThinQ",
+        "kostal_plenticore": "Kostal Plenticore",
+        "solarlog": "Solar-Log",
+        "zeversolar": "Zeversolar",
+        "imeon_inverter": "Imeon"
       }
     },
     "actuator": {
       "options": {
         "button": "Knop",
+        "select": "Keuzelijst (een keuze maken)",
         "switch": "Schakelaar",
         "script": "Script",
         "none": "Geen (alleen plannen en melden)"
@@ -2115,6 +2182,12 @@
         "low": "Laag, alleen grote stijgingen",
         "normal": "Normaal",
         "high": "Hoog, ook kleine stijgingen"
+      }
+    },
+    "price_interval": {
+      "options": {
+        "hour": "Uur",
+        "quarter": "Kwartier"
       }
     }
   },

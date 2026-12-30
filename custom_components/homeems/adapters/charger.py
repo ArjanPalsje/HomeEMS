@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 
 from ..const import (
     CONF_CHARGER_ENERGY, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CONNECTED_ENTITY, CONF_CONNECTED_STATES, CONF_CURRENT_ENTITY,
-    CONF_CURRENT_WRITE_INTERVAL_S, CONF_ENABLE_ENTITY, CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_EV_SOC_ENTITY, DEFAULTS,
+    CONF_CURRENT_WRITE_INTERVAL_S, CONF_ENABLE_ENTITY, CONF_ENABLE_INVERT, CONF_ENABLE_OFF, CONF_ENABLE_ON, CONF_EV_SOC_ENTITY, DEFAULTS,
     CONF_PAUSE_BY_CURRENT, CONF_PHASE_ENTITY, CONF_PHASE_MANY, CONF_PHASE_ONE, CONF_V2X_INVERT, CONF_V2X_MODE, CONF_V2X_OPTION_CHARGE,
     CONF_V2X_OPTION_DISCHARGE, CONF_V2X_OPTION_ENTITY, CONF_V2X_POWER, CONF_V2X_SETPOINT, V2X_OFF,
 )
@@ -173,7 +173,7 @@ class ChargerAdapter:
         if domain_of(entity) in ("select", "input_select"):
             on, off = self.conf.get(CONF_ENABLE_ON), self.conf.get(CONF_ENABLE_OFF)
             return True if state.state == on else False if state.state == off else None
-        return state.state == "on"
+        return (state.state == "on") != bool(self.conf.get(CONF_ENABLE_INVERT))
 
     def _shows_neither(self) -> bool:
         """The select shows a choice of its own that is neither on nor off (go-e: "neutral", which it goes back to an
@@ -184,6 +184,10 @@ class ChargerAdapter:
             return False
         options, off = state.attributes.get("options") or [], self.conf.get(CONF_ENABLE_OFF)
         return off in options and state.state in options and state.state not in (off, self.conf.get(CONF_ENABLE_ON))
+
+    def _turn(self, enabled: bool) -> str:
+        """The action on the switch: the other way round for one that pauses."""
+        return "turn_on" if enabled != bool(self.conf.get(CONF_ENABLE_INVERT)) else "turn_off"
 
     async def _set_enabled(self, enabled: bool) -> None:
         entity = self.conf.get(CONF_ENABLE_ENTITY)
@@ -232,7 +236,7 @@ class ChargerAdapter:
             if option:
                 await self._call(domain, "select_option", {"entity_id": entity, "option": option})
         else:
-            await self._call("homeassistant", "turn_on" if enabled else "turn_off", {"entity_id": entity})
+            await self._call("homeassistant", self._turn(enabled), {"entity_id": entity})
         self._last_enabled = enabled
         self._enabled_sent_t = now
 
@@ -379,7 +383,7 @@ class ChargerAdapter:
             if option:
                 await self._call(domain, "select_option", {"entity_id": entity, "option": option})
         else:
-            await self._call("homeassistant", "turn_on" if on else "turn_off", {"entity_id": entity})
+            await self._call("homeassistant", self._turn(on), {"entity_id": entity})
         self._last_enabled = on
 
     # ------------------------------------------------------------- one or all phases

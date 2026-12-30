@@ -394,7 +394,7 @@ if (location.search.includes('set')) {
   // ``guide``: the step-by-step setup for the screenshots: every form as the integration makes it, filled in like a real home
   const guide = location.search.includes('guide');
   const DEMO = { phases: '3', fuse_a: 25, grid_power_entity: 'sensor.smart_meter_power', name_battery: 'Home battery', soc_entity: 'sensor.home_battery_charge', capacity_kwh: 10, setpoint_entity: 'number.home_battery_power', max_charge_w: 5000, max_discharge_w: 5000,
-    keep_sun_room: true, sun_room_level: 'more', price_entity: 'sensor.electricity_prices', solar_power_entity: 'sensor.solar_power', solar_forecast_entities: ['sensor.solar_forecast'], tariff_type: 'blocks' };
+    keep_sun_room: true, sun_room_level: 'more', price_entity: 'sensor.electricity_prices', solar_power_entity: 'sensor.solar_power', solar_forecast_entities: ['sensor.solar_forecast'], tariff_type: 'integration', price_source: 'nordpool:prices', price_all_in: false, energy_tax: 0.11, device_id: 'Home battery' };
   const demo = list => list.map(x => x.schema ? { ...x, schema: demo(x.schema) } : DEMO[x.name] !== undefined ? { ...x, description: { suggested_value: DEMO[x.name] } } : x);
   if (guide) {
     const names = { s1: 'Solar panels', b1: 'Home battery', c1: 'Driveway charger', v1: 'Family car', d1: 'Heat pump', d2: 'Pool pump', d3: 'Dishwasher' };
@@ -402,7 +402,12 @@ if (location.search.includes('set')) {
     window.sunItems = { c1: { key: 'c1', name: names.c1, kind: 'ev_charger' }, battery: { key: 'battery', name: names.b1, kind: 'battery' }, k1: { key: 'k1', name: names.d1, kind: 'heating' }, f1: { key: 'f1', name: names.d2, kind: 'switched' }, b2: { key: 'b2', name: 'Boiler', kind: 'hot_water' } };
     window.sunOrder = ['battery', 'c1', 'b2', 'k1', 'f1'];
   }
+  // a new device starts with the device itself: HomeEMS recognises its entities
+  const PICK = { battery: ['generic', 'anker_solix_official', 'marstek_modbus', 'sessy', 'zendure_ha', 'solaredge_modbus_multi', 'solaredge_modbus'], ev_charger: ['generic', 'goecharger_api2', 'wallbox', 'zaptec', 'peblar', 'ocpp'] };
+  const pick = type => ({ type: 'form', step_id: 'user', data_schema: demo([{ name: 'device_id', selector: { device: {} } }, { name: 'preset', required: true, default: 'generic', selector: { select: { options: PICK[type], translation_key: 'preset' } } }]) });
   const formFor = (kind, step) => {
+    if (guide && step === 'tariff_integration' && deviceForms) return { type: 'form', step_id: step, data_schema: demo(deviceForms[step]).map(x => x.name === 'price_source' ? { ...x, selector: { select: { ...x.selector.select,
+      options: [['nordpool:prices', 'Nord Pool'], ['energyzero:prices', 'EnergyZero'], ['tibber:prices', 'Tibber']].map(([value, label]) => ({ value, label })) } } } : x) };
     if (guide && deviceForms) { const k = step.replace(/^details_/, ''), real = deviceForms[k === 'details' ? 'solar' : k];
       if (real) return { type: 'form', step_id: step.startsWith('details') ? 'details' : step, data_schema: demo(real).map(x => smart[x.name] !== undefined ? { ...x, description: { suggested_value: smart[x.name] } } : x) }; }
     if (step === 'grid') return { type: 'form', step_id: 'grid', data_schema: [
@@ -429,12 +434,15 @@ if (location.search.includes('set')) {
       flows[id] = { kind, type, sub: body.subentry_id };
       if (!body.subentry_id && type === 'solar' && subs.some(x => x.subentry_type === 'solar')) { delete flows[id]; return { type: 'abort', flow_id: id, reason: 'solar_exists' }; }
       if (type === 'appliance' && body.subentry_id) { const k = { d1: 'heating', d2: 'switched', d3: 'program', d4: 'freezer', d5: 'hot_water', d6: 'hybrid' }[body.subentry_id]; return { flow_id: id, type: 'form', step_id: { program: 'details', freezer: 'cooling' }[k] || k, data_schema: deviceForms['appliance:' + k] }; }
+      if (guide && !body.subentry_id && PICK[type]) return Object.assign({ flow_id: id }, pick(type));
       return Object.assign({ flow_id: id }, formFor(kind, type === 'solar' ? 'details' : 'details_' + type));
     }
     if ((m = path.match(/^config\/config_entries\/(options|subentries)\/flow\/(\w+)$/))) {
       const fl = flows[m[2]];
       if (method === 'DELETE') { delete flows[m[2]]; return {}; }
       if (body && body.next_step_id) return Object.assign({ flow_id: m[2] }, formFor(fl.kind, body.next_step_id));
+      if (guide && body && body.tariff_type) return Object.assign({ flow_id: m[2] }, formFor(fl.kind, 'tariff_' + body.tariff_type));
+      if (guide && body && body.preset) return Object.assign({ flow_id: m[2] }, formFor(fl.kind, 'details_' + fl.type));
       if (body && body.fuse_a !== undefined && body.fuse_a < 10) return Object.assign({ flow_id: m[2], errors: { fuse_a: 'too_small' } }, formFor(fl.kind, 'grid'));
       Object.assign(conf, body, body.solar_forecast || {}); delete flows[m[2]];
       for (const k of Object.keys(smart)) if (body[k] !== undefined) smart[k] = body[k];

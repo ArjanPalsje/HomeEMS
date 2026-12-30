@@ -20,7 +20,7 @@ from test_init import OPTIONS
 
 FORMS = Path(__file__).parents[2] / "frontend_src/test/forms.json"
 KINDS = ["program", "heating", "cooling", "freezer", "hot_water", "hybrid", "switched", "monitor"]
-TARIFFS = {"current": "tariff_current", "blocks": "tariff_blocks", "fixed": "tariff_fixed", "day_night": "tariff_day_night",
+TARIFFS = {"integration": "tariff_integration", "current": "tariff_current", "blocks": "tariff_blocks", "fixed": "tariff_fixed", "day_night": "tariff_day_night",
            "periods": "tariff_periods"}
 
 
@@ -34,6 +34,7 @@ async def _forms(hass: HomeAssistant) -> dict:
         ConfigSubentryData(subentry_type="appliance", title="Heater", unique_id=None, subentry_id="heater",
                            data={"kind": "heating", "name": "Heater"})])
     entry.add_to_hass(hass)
+    MockConfigEntry(domain="energyzero", title="EnergyZero", entry_id="prices").add_to_hass(hass)
     options, subs = hass.config_entries.options, hass.config_entries.subentries
     out = {}
 
@@ -58,7 +59,7 @@ async def _forms(hass: HomeAssistant) -> dict:
     for kind in ("solar", "battery", "ev_charger"):
         flow = await start(kind)
         keep(kind, await subs.async_configure(flow["flow_id"], {"preset": "generic"}), "details")
-    keep("vehicle", await start("vehicle"), "details")
+    keep("vehicle", await subs.async_configure((await start("vehicle"))["flow_id"], {}), "details")
     keep("profile", await subs.async_configure((await start("profile"))["flow_id"], {"profile_kind": "away"}), "details")
     for kind in KINDS:
         result = await subs.async_configure((await start("appliance"))["flow_id"], {"kind": kind})

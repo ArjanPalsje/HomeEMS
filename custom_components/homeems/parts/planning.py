@@ -13,13 +13,14 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
+from ..adapters import price_source
 from ..adapters.sources import build_solar, build_tariff, hourly_means, price_hours, price_signature, tariff_type
 from ..const import (
     KIND_COOLING, CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, DEPARTURE_DATE,
     DEPARTURE_DAY_LATER, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN, CONF_SOLAR_VALUE, SOLAR_SELF,
     CONF_TRADE_MAX_EXPORT_W, CONF_ALLOW_GRID_CHARGE, CONF_KEEP_SUN_ROOM, CONF_SUN_ROOM_LEVEL, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
     CONF_ECONOMIC_GATE, CONF_EV_EFFICIENCY, CONF_EV_SOLAR_PRIORITY, CONF_PV_LIMIT_ENTITY, CONF_NEGATIVE_LOADS,
-    CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_HORIZON_H, CONF_PRICE_ENTITY, CONF_PRICE_PREDICT_H, TARIFF_CURRENT,
+    CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_HORIZON_H, CONF_PRICE_ENTITY, CONF_PRICE_PREDICT_H, TARIFF_CURRENT, TARIFF_SERVICE,
     CONF_PROTECTED, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_TERMINAL_FACTOR, DOMAIN, CONF_CHEAP_PCT,
     CONF_EXPENSIVE_PCT, CONF_MIN_ON_MIN, CONF_RATED_POWER_W, CONF_SURPLUS_W,
 )
@@ -108,9 +109,13 @@ class PlanningPart:
         fc = self.price_fc["imp"]
         if fc.days() >= 28:
             return
+        if tariff_type(self.conf) == TARIFF_SERVICE and not price_source.all_in(self.conf):
+            return  # the bare market price: HomeEMS's own sensor has tax and VAT in it
         await self._seed_own_price_stats(fc)
         if fc.days() >= 28:
             return
+        if tariff_type(self.conf) == TARIFF_SERVICE:
+            return  # no sensor: a price sensor chosen before belongs to another contract
         pts = await price_hours(self.hass, self.conf.get(CONF_PRICE_ENTITY), 35)
         both = [(pts[h], fc.hours[h]) for h in pts if h in fc.hours]
         if len(both) < 8:
@@ -650,6 +655,8 @@ class PlanningPart:
                 # a new day: the history is read again beside the planning, which goes on with what it has
                 self._history_day = dt_util.now().date().isoformat()
                 self.entry.async_create_background_task(self.hass, self._async_daily_history(), f"{DOMAIN}_history")
+            if tariff_type(self.conf) == TARIFF_SERVICE:
+                await price_source.refresh(self.hass, self.conf, now)
             self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
             jobs = {sid: app.job.job_id for sid, app in self.appliances.items() if app.job is not None}
             self._price_sig = price_signature(self.hass, self.conf)

@@ -416,6 +416,7 @@ async def test_subentry_car_by_its_tag(recorder_mock, hass: HomeAssistant) -> No
     entry.add_to_hass(hass)
     hass.states.async_set("select.goe_123_trx", "2", {"options": ["null", "0", "1", "2"]})
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "vehicle"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})  # no device chosen
     assert result["step_id"] == "details"
     keys = {str(k): k for k in result["data_schema"].schema}
     assert "vehicle_charger" not in keys  # one charger: nothing to choose
@@ -462,6 +463,7 @@ async def test_subentry_car_tag_used_by_another_car(recorder_mock, hass: HomeAss
     entry.add_to_hass(hass)
     hass.states.async_set("select.goe_123_trx", "null")
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "vehicle"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})  # no device chosen
     form = {"name": "Leaf", "vehicle_tag_entity": "select.goe_123_trx", "vehicle_tag": ["2", "3"], "ev_capacity_kwh": 40,
             "ev_charge_efficiency": 0.9}
     bad = await hass.config_entries.subentries.async_configure(result["flow_id"], form)

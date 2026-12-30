@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from ..const import (
     ACTUATOR_BUTTON, ACTUATOR_NONE, ACTUATOR_SCRIPT, ACTUATOR_SWITCH, CONF_ACTUATOR, CONF_POWER_ENTITY,
     CONF_READY_ENTITY, CONF_READY_STATES, CONF_RUNNING_STATES, CONF_RUNNING_THRESHOLD_W, CONF_START_ENTITY,
-    CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, DEFAULTS,
+    CONF_START_OPTION, CONF_STATE_ENTITY, CONF_STOP_ENTITY, CONF_SWITCH_OFF_AFTER, DEFAULTS,
 )
 from . import call_service, domain_of, read, state_in
 
@@ -55,6 +55,10 @@ class ApplianceAdapter:
         # by what the entity is, whatever start method was chosen: a button is pressed, anything else turned on
         if domain in ("button", "input_button"):
             await call_service(self.hass, domain, "press", {"entity_id": entity}, blocking=True)
+        elif domain in ("select", "input_select"):
+            option = self.conf.get(CONF_START_OPTION)
+            if option:
+                await call_service(self.hass, domain, "select_option", {"entity_id": entity, "option": option}, blocking=True)
         elif domain == "script":
             await call_service(self.hass, domain, "turn_on", {"entity_id": entity}, blocking=True)
         elif kind in (ACTUATOR_BUTTON, ACTUATOR_SCRIPT, ACTUATOR_SWITCH):

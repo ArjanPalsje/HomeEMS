@@ -197,7 +197,7 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
             # what it would charge at without the connection: never above the maximum set for the charger
             "want_a": _r(ch.controller.want_a, 1),
             "grid_limited": ch.controller.grid_limited, "up_at": _ms(ch.controller.up_at), "sun_bridge_until": _ms(ch.sun_bridge.until),
-            "sun_has": ch.sun_run or ch.sun_hold.has, "sun_low": _sun_low(ch), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
+            "sun_has": ch.sun_run or ch.sun_hold.has, "sun_low": _sun_low(rt, ch), "reason": ch.reason, "paused": ch.paused, "charge_on": ch.charge_on,
             # the car stopped by itself (True), and at which state of charge it did so the last time (its own limit)
             "car_done": ch.car_stop.done, "car_stop_soc": _r(ch.stop_soc, 0),
             "reaction_s": ch.reaction.value, "response_s": _r(ch.controller.config.response_s, 1),
@@ -311,11 +311,11 @@ def plan_payload(rt: HomeEMSRuntime) -> dict[str, Any]:
     }
 
 
-def _sun_low(ch: Any) -> dict[str, Any] | None:
+def _sun_low(rt: HomeEMSRuntime, ch: Any) -> dict[str, Any] | None:
     """Too little sun for the car, filled up from the grid for a while: how much, which part of the time is used up,
     and what happens then (the charging stops, or the car charges on and the sun is for the battery)."""
     for bridge, then in ((ch.sun_bridge, "stop"), (ch.sun_hold.bridge, "battery")):
-        if bridge.until is not None:
+        if bridge.until is not None and (then == "stop" or rt.battery_takes_sun()):
             return {"w": _r(bridge.short_w), "used": _r(min(1.0, bridge.used), 3), "until": _ms(bridge.until), "then": then}
     return None
 

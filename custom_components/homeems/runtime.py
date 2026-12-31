@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 from functools import partial
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
@@ -247,6 +248,7 @@ class HomeEMSRuntime(
         self.response_results: dict[str, dict] = {}  # what the last reaction test of each device measured
         self._battery_w = 0.0  # the battery's power in this control step (+ charging)
         self._surplus_est: tuple[float, float] | None = None  # (time, smoothed solar surplus W)
+        self._surplus_last: deque[float] = deque(maxlen=5)  # the last ones as measured
         # with an order set: the surplus each one may use this control step (what those before it left)
         self._sun_avail: dict[str, float] | None = None
         self._sun_counted: set[str] = set()

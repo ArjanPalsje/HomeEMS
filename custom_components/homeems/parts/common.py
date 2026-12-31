@@ -432,6 +432,12 @@ class ChargerRuntime:
         mode = str(self.conf.get(CONF_EV_SUN_MODE) or SUN_STANDARD)
         return mode if mode in SUN_MODES else SUN_STANDARD
 
+    def no_sun(self) -> None:
+        """It does not charge now (off, paused, unplugged, not known): nothing about the sun goes on."""
+        self.sun_run = False
+        self.sun_bridge.reset()
+        self.sun_hold.reset()
+
     def sun_delays(self) -> tuple[float, float]:
         """(how long there must be enough sun before it starts, how long it goes on with too little)."""
         c, mode = self.controller.config, self.sun_mode

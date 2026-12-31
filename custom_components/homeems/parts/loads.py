@@ -442,8 +442,10 @@ class LoadPart:
         """Solar surplus measured now: battery − grid (= solar − house), with no solar sensor needed. Smoothed over
         ~30 s: the battery and the meter report at different moments, so one sample may mix old and new."""
         if battery_w is None or grid_w is None:
+            self._surplus_last.clear()
             return None
         raw = battery_w - grid_w
+        self._surplus_last.append(raw)
         last = self._surplus_est
         if last is None or now - last[0] > 120:
             self._surplus_est = (now, raw)

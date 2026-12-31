@@ -79,8 +79,7 @@ class ChargerPart:
             ch.car_manual = None  # chosen for the car that was there
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
             ch.car_stop.reset()
-            ch.sun_run = False
-            ch.sun_hold.reset()
+            ch.no_sun()
             if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
                 ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
             ch.unplugged_t = None if ch.connected else now
@@ -158,6 +157,7 @@ class ChargerPart:
             # what it does then is taken over (as after a start)
             self._stop_response_test(now, ch)
             ch.adopted, ch.first_t, ch.start_sent_t, ch.wanted_a = False, None, None, 0.0
+            ch.no_sun()
             if ch.offline:
                 ch.reason = "unreachable"
             return
@@ -172,8 +172,8 @@ class ChargerPart:
             return
         self._stop_response_test(now, ch)
         if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
-            ch.slot_hold, ch.sun_run = None, False
-            ch.sun_hold.reset()
+            ch.slot_hold = None
+            ch.no_sun()
             ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
             await self._apply_charger(ch, new)
@@ -248,6 +248,7 @@ class ChargerPart:
             # which car is plugged in is not known yet (its tag comes a moment later): nothing yet, also no
             # fallback charging of the charger; the plan follows once the car is known
             ch.slot_hold = None
+            ch.no_sun()
             ch.wanted_a, ch.reason = 0.0, "identifying_car"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
             await self._apply_charger(ch, new)

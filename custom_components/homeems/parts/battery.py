@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import partial
 from dataclasses import replace
+from statistics import median
 import time
 
 from ..adapters.fleet import BatteryFleet
@@ -19,6 +20,8 @@ from ..core.ev import EV_MODE_FAST
 from .common import (
     BAT_SOC_GRACE_S, BAT_SOC_STALE_S, BatteryRuntime, CHARGER_SETTLE_S, ChargerRuntime, GRID_CHARGING, _f,
 )
+
+SUN_LEFT_SLACK_W = 100.0  # the meters differ a little: the control on the grid meter settles the last bit
 
 
 class BatteryPart:
@@ -44,6 +47,21 @@ class BatteryPart:
 
     def _sold_by_cars_w(self) -> float:
         return sum(min(ch.v2x.export_w, ch.v2x.power_w) for ch in self.chargers.values() if ch.v2x is not None)
+
+    def battery_takes_sun(self) -> bool:
+        """The home battery would charge on solar surplus now: it is there, on, and not full."""
+        bat = self.battery
+        if bat is None or bat.mode == "off":
+            return False
+        r = bat.adapter.reading()
+        return r.soc is not None and r.soc < r.max_soc
+
+    def _sun_left_w(self, inputs: BatteryInputs) -> float:
+        """The most to charge at when a car has the sun first: what it leaves, as measured the last moments. The battery
+        gives way at once, where its control on the grid meter would take half a minute."""
+        if inputs.sun_first_w <= 0 or len(self._surplus_last) < 3:
+            return float("inf")
+        return max(0.0, median(self._surplus_last) + inputs.protected_load_w - inputs.sun_first_w)
 
     def _sun_first_w(self) -> float:
         """What the cars use that have the sun before the battery now."""
@@ -159,6 +177,7 @@ class BatteryPart:
             # charger's own (slower) meter, which the battery leaves to the grid, a few seconds later. Answering
             # that gap would swing the battery from full discharge to charging: it holds until both agree
             setpoint = max(-decision.max_discharge_w, min(decision.max_charge_w, bat.setpoint_w))
+            setpoint = min(setpoint, self._sun_left_w(inputs))
             st = bat.pi.state
             st.output = st.integral = setpoint  # the PI goes on from here, as if it had held itself
             st.t, st.hold_until, st.hold_error, st.pending_until = time.monotonic(), 0.0, 0.0, 0.0
@@ -183,6 +202,9 @@ class BatteryPart:
                 )
             finally:
                 bat.pi.config.fast_step_w = fast_step
+            left = self._sun_left_w(inputs) + SUN_LEFT_SLACK_W
+            if setpoint > left:
+                setpoint = bat.pi.state.output = bat.pi.state.integral = left
         setpoint, decision = self._guard_battery(now, bat, r, setpoint, decision, grid_w, phase_i)
         if decision.kind != "off" and decision.reason not in ("grid_guard", "efficiency_test", "response_test"):
             setpoint, helps = self.extras.battery_setpoint(now, setpoint, grid_w, r.soc, r.min_soc, r.max_discharge_w,

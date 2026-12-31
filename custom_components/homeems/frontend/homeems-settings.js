@@ -21,6 +21,13 @@ const TEXT = {
     gorder_none: 'Add a home battery and an EV charger to set this order.', gorder_auto: 'Not set: this follows the solar surplus order (the home battery above every car there: the battery first here).',
     order_default: 'Back to the default', order_none: 'Nothing uses the solar surplus yet: a home battery, an EV charger, or a device with "Use solar surplus" on.',
     order_auto: 'Default order: cars with solar priority, the home battery, the other cars, then the devices.', order_saved: 'Saved. The new order counts right away.',
+    ex_name: 'Detailed setup', ex_card: 'For who wants to know and tune everything: each device apart, every field with its default and range, the measurements, the control and an overview of what you changed.',
+    ex_welcome: 'Setting up HomeEMS in every detail', ex_welcome_d: 'In {n} steps you go through every setting, device by device. Under each field stand its default, the range and the name it has in HomeEMS. Nothing changes until you save a step, and you can stop and go on later.',
+    ex_dev_d: 'All settings of this device, with every part opened.', ex_test: 'Measure: {n}', ex_test_d: 'Measure instead of guess: how fast it reacts, and for a battery its efficiency and capacity too. What comes out can be taken over in the settings. A test really switches the device, only when you start it.',
+    ex_control: 'Control and planning', ex_control_d: 'How often and how strongly HomeEMS controls the battery (Kp, Ki, fastest change) and how fine it plans. HomeEMS tunes itself around these values where it can.',
+    ex_tuning: 'Fine-tuning', ex_tuning_d: 'How long HomeEMS averages and waits, and what it tolerates. These stand nowhere else.',
+    ex_changed: 'What differs from the defaults', ex_changed_d: 'Everything you set differently. Press one to go to it.', ex_same: 'Everything is at its default.', ex_dflt: 'All back to default',
+    ex_def: 'Default: {v}', ex_go: 'Set every detail', ex_more: 'Rather set everything yourself?', a_tuning: 'Averaging, waiting times and limits inside the control',
     gd_name: 'Step-by-step setup', gd_card: 'HomeEMS goes through everything with you: your connection, meters, contract, devices and wishes. You can stop and go on later.', gd_begin: 'Start', gd_go: 'Go on', gd_again: 'Go through it again',
     gd_n: 'Step {a} of {b}', gd_back: 'Back', gd_skip: 'Skip', gd_next: 'Next', gd_savenext: 'Save and go on', gd_stop: 'Stop for now', gd_all: 'All steps', gd_yes: 'Yes, add', gd_more: 'Add another', gd_no: 'No, next', gd_have: 'Set up already. Press one to look at it or change it.', gd_ready: 'done', gd_skipped: 'skipped', gd_open: 'not done yet', gd_busy: 'HomeEMS is taking over the settings…',
     gd_welcome: 'Setting up HomeEMS together', gd_welcome_d: 'In about {n} steps you go through everything. Each step says what it is for, and what is already filled in is kept. A step that does not apply to you can be skipped, and everything can be changed later. Have your contract and the size of your main fuse at hand; the devices must already be in Home Assistant.',
@@ -69,6 +76,13 @@ home: 'Overview', smart: 'Smart functions', smart_d: 'Everything here works on i
     gorder_none: 'Voeg een thuisaccu en een laadpaal toe om deze volgorde in te stellen.', gorder_auto: 'Niet ingesteld: dit volgt de volgorde van het zonne-overschot (staat de thuisaccu daar boven alle auto\'s, dan gaat hij hier voor).',
     order_default: 'Standaard herstellen', order_none: 'Nog niets gebruikt het zonne-overschot: een thuisaccu, een laadpaal of een apparaat met "Zonne-overschot gebruiken" aan.',
     order_auto: 'Standaardvolgorde: auto\'s met zonvoorrang, de thuisaccu, de andere auto\'s en dan de apparaten.', order_saved: 'Opgeslagen. De nieuwe volgorde geldt meteen.',
+    ex_name: 'Uitgebreid instellen', ex_card: 'Voor wie alles wil weten en afstellen: elk apparaat apart, elk veld met standaardwaarde en bereik, de metingen, de regeling en een overzicht van wat je hebt gewijzigd.',
+    ex_welcome: 'HomeEMS tot in detail instellen', ex_welcome_d: 'In {n} stappen loop je elke instelling door, apparaat voor apparaat. Onder elk veld staan de standaardwaarde, het bereik en de naam die het in HomeEMS heeft. Er verandert niets totdat je een stap opslaat, en je kunt tussendoor stoppen en later verdergaan.',
+    ex_dev_d: 'Alle instellingen van dit apparaat, met elk onderdeel opengeklapt.', ex_test: 'Meten: {n}', ex_test_d: 'Meten in plaats van schatten: hoe snel het reageert, en bij een batterij ook het rendement en de capaciteit. Wat eruit komt kun je overnemen in de instellingen. Een test schakelt het apparaat echt, en alleen als jij hem start.',
+    ex_control: 'Regeling en planning', ex_control_d: 'Hoe vaak en hoe sterk HomeEMS de batterij bijstuurt (Kp, Ki, snelste verandering) en hoe fijn er wordt gepland. Waar dat kan, stelt HomeEMS zichzelf rond deze waarden af.',
+    ex_tuning: 'Fijnafstelling', ex_tuning_d: 'Hoe lang HomeEMS middelt en wacht, en wat het door de vingers ziet. Dit staat nergens anders.',
+    ex_changed: 'Wat afwijkt van de standaard', ex_changed_d: 'Alles wat jij anders hebt ingesteld. Druk op een regel om erheen te gaan.', ex_same: 'Alles staat op de standaardwaarde.', ex_dflt: 'Alles terug naar standaard',
+    ex_def: 'Standaard: {v}', ex_go: 'Alles instellen', ex_more: 'Liever alles zelf instellen?', a_tuning: 'Middelen, wachttijden en grenzen binnenin de regeling',
     gd_name: 'Stap voor stap instellen', gd_card: 'HomeEMS loopt alles met je door: je aansluiting, meters, contract, apparaten en wensen. Je kunt tussendoor stoppen en later verdergaan.', gd_begin: 'Beginnen', gd_go: 'Verdergaan', gd_again: 'Opnieuw doorlopen',
     gd_n: 'Stap {a} van {b}', gd_back: 'Terug', gd_skip: 'Overslaan', gd_next: 'Volgende', gd_savenext: 'Opslaan en verder', gd_stop: 'Nu stoppen', gd_all: 'Alle stappen', gd_yes: 'Ja, toevoegen', gd_more: 'Nog een toevoegen', gd_no: 'Nee, verder', gd_have: 'Al ingesteld. Druk erop om het te bekijken of te wijzigen.', gd_ready: 'klaar', gd_skipped: 'overgeslagen', gd_open: 'nog niet gedaan', gd_busy: 'HomeEMS neemt de instellingen over…',
     gd_welcome: 'HomeEMS samen instellen', gd_welcome_d: 'In ongeveer {n} stappen loop je alles door. Bij elke stap staat waar het voor is, en wat al is ingevuld blijft staan. Een stap die niet voor jou geldt sla je over, en alles is later nog te wijzigen. Houd je energiecontract en de grootte van je hoofdzekering bij de hand; de apparaten moeten al in Home Assistant staan.',
@@ -108,9 +122,11 @@ home: 'Overzicht', smart: 'Slimme functies', smart_d: 'Alles hier werkt los van 
 };
 const DOMAIN = 'homeems';
 // the integration's own options, in the order of its menu
-const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'display'];
+const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'tuning', 'display'];
 const TYPES = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'];
 // steps after which more follow (the button says Next)
+// forms with nothing of the home itself: they can go back to the defaults as a whole
+const ALL_DEFAULT = new Set(['control', 'tuning']);
 const MORE = new Set(['user', 'tariff_type', 'tariff_current', 'tariff_blocks']);
 const ICON = {
   grid: 'M11 2h2v3h3l-1 4h-2v3h4l1 4h-5v6h-2v-6H6l1-4h4V9H9L8 5h3z',
@@ -136,7 +152,7 @@ const ICON = {
   order: 'M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z',
 };
 // the parts in groups, as in the menu; the devices come after the third
-const GROUPS = [['g_house', ['g:grid', 'g:meters', 'g:tariff_type', 'gorder']], ['g_plan', ['g:planning', 'g:forecast', 'order']], ['g_msg', ['g:notify']], ['g_adv', ['g:display', 'g:control']]];
+const GROUPS = [['g_house', ['g:grid', 'g:meters', 'g:tariff_type', 'gorder']], ['g_plan', ['g:planning', 'g:forecast', 'order']], ['g_msg', ['g:notify']], ['g_adv', ['g:display', 'g:control', 'g:tuning']]];
 // the smart functions with a switch: the form and field each belongs to, when it is on, what on and off set, and the
 // field that must be chosen first
 const flag = (key, step, field, when) => ({ key, step, field, is: v => !!v[field], on: { [field]: true }, off: { [field]: false }, when });
@@ -245,6 +261,12 @@ const RULES = {
     const bat = () => c.has('battery');
     return { pi_kp: bat, pi_ki: bat, pi_max_step_w_per_s: bat, pi_target_w: bat, pi_deadband_w: bat, settle_s: bat,
       pi_fast_step_w: () => bat() && c.fast, economic_gate: bat, terminal_factor: bat };
+  },
+  tuning: (v, c) => {
+    const bat = () => c.has('battery'), ev = () => c.has('ev_charger'), sun = () => c.has('solar'), both = () => bat() && ev(), car = () => ev() && sun();
+    return { tune_sun_window_s: car, tune_sun_quick_s: car, tune_car_wake_s: car, tune_car_retry_min: car, tune_phase_wait_s: () => car() && c.phases > 1, tune_restart_first_s: ev,
+      tune_charger_settle_s: both, tune_sun_left_slack_w: both, tune_battery_idle_s: both, tune_bridge_pct: () => bat() && c.has('appliance'),
+      tune_curtail_export_w: sun, tune_curtail_start_s: sun, tune_curtail_write_s: sun, tune_curtail_switch_min: sun };
   },
   display: (v, c) => ({ display_solar: () => c.has('solar'), solar_paths: () => c.has('solar'), solar_color: () => c.has('solar'), battery_paths: () => c.has('battery'), battery_color: () => c.has('battery') && v.battery_paths !== false, display_battery: () => c.has('battery') }),
   solar: v => {
@@ -362,6 +384,21 @@ function guideSteps(subs) {
     form('forecast'), form('planning'), ...(has('solar') && ['battery', 'ev_charger', 'appliance'].some(has) ? [{ key: 'order', sel: 'order' }] : []),
     ...(has('battery') && has('ev_charger') ? [{ key: 'gorder', sel: 'gorder' }] : []), { key: 'smart' }, form('notify'), dev('profile'), form('display'), form('control'), { key: 'done' }];
 }
+// the steps of the detailed setup: every device apart (and its measurements, ``tests(id)``), the tuning, and what differs
+function expertSteps(subs, tests) {
+  const quick = guideSteps(subs), out = [];
+  for (const s of quick) {
+    if (s.key === 'done') out.push({ key: 'changed' });
+    if (s.key === 'control') continue;
+    if (s.key === 'smart') { out.push(s, { key: 'control', sel: 'g:control' }, { key: 'tuning', sel: 'g:tuning' }); continue; }
+    out.push(s);
+    if (s.type) for (const x of (subs || []).filter(y => y.subentry_type === s.type)) {
+      out.push({ key: `dev:${x.subentry_id}`, sel: `s:${x.subentry_id}:${s.type}`, title: x.title });
+      if (tests && tests(x.subentry_id)) out.push({ key: `test:${x.subentry_id}`, sel: `t:${x.subentry_id}:${s.type}`, title: x.title, test: true });
+    }
+  }
+  return out;
+}
 // a field that must be filled in and is empty
 function lacking(schema, data) {
   return (schema || []).some(f => f.type === 'expandable' ? lacking(f.schema, (data || {})[f.name]) : f.required && [undefined, null, ''].includes((data || {})[f.name]));
@@ -434,7 +471,7 @@ class HomeEMSSettings extends HTMLElement {
     } catch (e) { this._fatal = this.t('err', { e: this._why(e) }); this._busy = false; this._render(); return; }
     this._busy = false;
     // the first time, with nothing set up yet: the step-by-step setup
-    if (this._sel === 'home' && !this._subs.length && !this._gLoad()) { this._gStart(true); return; }
+    if (this._sel === 'home' && !this._subs.length && !this._gLoad() && !this._gLoad(true)) { this._gStart(true); return; }
     await this._open(this._sel);
   }
   async _loadSubs() {
@@ -745,7 +782,7 @@ class HomeEMSSettings extends HTMLElement {
   }
   _homePane() {
     const smart = this._smartList();
-    return `${this._gCard()}<h2>${esc(this.t('smart'))}</h2><p class="desc">${esc(this.t('smart_d'))}</p>${smart}
+    return `${this._gCard()}${this._gCard(true)}<h2>${esc(this.t('smart'))}</h2><p class="desc">${esc(this.t('smart_d'))}</p>${smart}
       <h2 class="sec">${esc(this.t('all'))}</h2>
       ${this._groups().map(g => `<h3>${esc(g.title)}</h3><div class="types">${g.items.map(x => `<button class="ty" data-sel="${esc(x.sel)}"><span class="ic">${svg(ICON[x.icon] || ICON.appliance)}</span><span class="tx">${esc(x.label)}<small>${esc(x.about)}</small></span></button>`).join('')}</div>`).join('')}`;
   }
@@ -788,14 +825,22 @@ class HomeEMSSettings extends HTMLElement {
 
   // ---- the step-by-step setup: the same forms, one after the other, each with its question. How far it is, is kept in
   // this browser; what was filled in is saved per step, as always.
-  _gKey() { return `homeems-guide-${this._entryId || ''}`; }
-  _gLoad() { try { return JSON.parse(localStorage.getItem(this._gKey())) || null; } catch (e) { return null; } }
-  _gKeep() { try { localStorage.setItem(this._gKey(), JSON.stringify({ at: this._guide.at, done: this._guide.done })); } catch (e) { /* private window: from the start next time */ } }
-  get _gSteps() { return guideSteps(this._subs); }
-  _gStart(again) {
+  _gKey(x) { return `homeems-guide-${x ? 'x-' : ''}${this._entryId || ''}`; }
+  _gLoad(x) { try { return JSON.parse(localStorage.getItem(this._gKey(x))) || null; } catch (e) { return null; } }
+  _gKeep() { try { localStorage.setItem(this._gKey(this._guide.expert), JSON.stringify({ at: this._guide.at, done: this._guide.done })); } catch (e) { /* private window: from the start next time */ } }
+  _gAll(x) { return x ? expertSteps(this._subs, id => this._tests(id)) : guideSteps(this._subs); }
+  get _gSteps() { return this._gAll(this._guide && this._guide.expert); }
+  // the name of a step, and what it is for
+  _gName(s) {
+    if (s.title) return s.test ? this.t('ex_test', { n: s.title }) : s.title;
+    return this._gText(s.key);
+  }
+  _gText(k, v) { return this.t(this._guide.expert && TEXT.en['ex_' + k] ? 'ex_' + k : 'gd_' + k, v); }
+  _gStart(again, expert) {
     if (this.dirty && !window.confirm(this.t('leave_q'))) return;
-    const k = !again && this._gLoad();
-    this._guide = { at: 'welcome', done: {}, ...(k || {}) };
+    const k = !again && this._gLoad(expert);
+    if (this._guide) this._gKeep();
+    this._guide = { at: 'welcome', done: {}, ...(k || {}), expert: !!expert };
     if (!this._gSteps.some(s => s.key === this._guide.at)) this._guide.at = 'welcome';
     this._gTo(this._guide.at, true);
   }
@@ -829,31 +874,31 @@ class HomeEMSSettings extends HTMLElement {
     const f = this._flow;
     if (!f || !f.schema) return;
     const more = f.last === false || (f.last == null && MORE.has(f.step));
-    if (f.kind === 'options' && !more && f.step === f.target && !this.dirty && !lacking(f.schema, f.data)) { this._gNext('ok', true); return; }
+    if ((f.kind === 'options' ? f.step === f.target : f.sub && this._guide.at.startsWith('dev:')) && !more && !this.dirty && !lacking(f.schema, f.data)) { this._gNext('ok', true); return; }
     this._submit();
   }
   async _gLive() {
     try { this._live = await this._ws('plan'); } catch (e) { this._live = null; }
     if (this._guide && this._guide.at === 'done' && this._sel === 'guide') this._render();
   }
-  _gCard() {
-    const k = this._gLoad(), n = this._gSteps.length - 2, d = k ? Object.keys(k.done || {}).length : 0, fin = k && k.at === 'done';
-    return `<div class="gcard"><div><b>${esc(this.t('gd_name'))}</b><small>${esc(this.t('gd_card'))}${k && !fin && d ? ' ' + esc(this.t('gd_n', { a: Math.min(n, Math.max(1, this._gSteps.findIndex(s => s.key === k.at))), b: n })) + '.' : ''}</small></div>
-      <button class="btn pri" data-guide="${fin ? 'again' : 'go'}">${esc(this.t(fin ? 'gd_again' : k && d ? 'gd_go' : 'gd_begin'))}</button></div>`;
+  _gCard(x) {
+    const k = this._gLoad(x), all = this._gAll(x), n = all.length - 2, d = k ? Object.keys(k.done || {}).length : 0, fin = k && k.at === 'done';
+    return `<div class="gcard"><div><b>${esc(this.t(x ? 'ex_name' : 'gd_name'))}</b><small>${esc(this.t(x ? 'ex_card' : 'gd_card'))}${k && !fin && d ? ' ' + esc(this.t('gd_n', { a: Math.min(n, Math.max(1, all.findIndex(s => s.key === k.at))), b: n })) + '.' : ''}</small></div>
+      <button class="btn ${x ? 'ghost' : 'pri'}" data-guide="${fin ? 'again' : 'go'}"${x ? ' data-x="1"' : ''}>${esc(this.t(fin ? 'gd_again' : k && d ? 'gd_go' : 'gd_begin'))}</button></div>`;
   }
   // around every step: how far you are, the question and what it is for
   _gHead() {
     const g = this._guide, list = this._gSteps, i = list.findIndex(s => s.key === g.at), n = list.length - 2, s = list[i];
-    const desc = this.t(`gd_${s.key}_d`, { n });
+    const desc = s.title ? this.t(s.test ? 'ex_test_d' : 'ex_dev_d') : this._gText(`${s.key}_d`, { n }), name = this._gText('name');
     const jump = `<details class="gall"><summary>${esc(this.t('gd_all'))}</summary><div>${this._gList()}</div></details>`;
-    return `<div class="gtop"><span class="stp">${esc(i > 0 && i <= n ? this.t('gd_n', { a: i, b: n }) : this.t('gd_name'))}</span><button class="btn ghost" data-guide="stop">${esc(this.t(g.at === 'done' ? 'gd_close' : 'gd_stop'))}</button></div>
-      <div class="gbar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${Math.min(i, n)}" aria-label="${esc(this.t('gd_name'))}"><i style="width:${(Math.min(i, n + 1) / (n + 1) * 100).toFixed(0)}%"></i></div>
-      ${i > 0 && g.at !== 'done' ? jump : ''}<h2 class="gq" tabindex="-1">${esc(this.t(`gd_${s.key}`))}</h2>${desc ? `<p class="desc">${esc(desc)}</p>` : ''}`;
+    return `<div class="gtop"><span class="stp">${esc(i > 0 && i <= n ? this.t('gd_n', { a: i, b: n }) : name)}</span><button class="btn ghost" data-guide="stop">${esc(this.t(g.at === 'done' ? 'gd_close' : 'gd_stop'))}</button></div>
+      <div class="gbar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${Math.min(i, n)}" aria-label="${esc(name)}"><i style="width:${(Math.min(i, n + 1) / (n + 1) * 100).toFixed(0)}%"></i></div>
+      ${i > 0 && g.at !== 'done' ? jump : ''}<h2 class="gq" tabindex="-1">${esc(this._gName(s))}</h2>${desc ? `<p class="desc">${esc(desc)}</p>` : ''}`;
   }
   _gList() {
     const g = this._guide;
     return this._gSteps.slice(1, -1).map((s, k) => { const v = g.done[s.key] || (s.type && this._subs.some(x => x.subentry_type === s.type) ? 'ok' : '');
-      return `<button class="gst ${v}${s.key === g.at ? ' on' : ''}" data-gto="${s.key}"><span class="no">${v === 'ok' ? '✓' : k + 1}</span><span class="nm">${esc(this.t('gd_' + s.key))}</span><small>${esc(this.t(v === 'ok' ? 'gd_ready' : v ? 'gd_skipped' : 'gd_open'))}</small></button>`; }).join('');
+      return `<button class="gst ${v}${s.key === g.at ? ' on' : ''}" data-gto="${s.key}"><span class="no">${v === 'ok' ? '✓' : k + 1}</span><span class="nm">${esc(this._gName(s))}</span><small>${esc(this.t(v === 'ok' ? 'gd_ready' : v ? 'gd_skipped' : 'gd_open'))}</small></button>`; }).join('');
   }
   _gActs(right, skip) {
     return `<div class="acts gacts">${this._guide.at === 'welcome' ? '' : `<button class="btn ghost" data-guide="back"${this._busy ? ' disabled' : ''}>‹ ${esc(this.t('gd_back'))}</button>`}<span class="sp"></span>
@@ -863,21 +908,56 @@ class HomeEMSSettings extends HTMLElement {
   _gFormActs() {
     const f = this._flow, step = this._gSteps.find(s => s.key === this._guide.at), off = this._busy ? ' disabled' : '', b = (a, l) => `<button class="btn pri" ${a}${off}>${esc(this.t(l))}</button>`;
     if (this._sel === 'order' || this._sel === 'gorder') return [b(this.dirty ? 'data-act="osave"' : 'data-guide="next"', this.dirty ? 'save' : 'gd_next'), false];
+    if (this._sel.startsWith('t:')) return [b('data-guide="next"', 'gd_next'), true];
     if (!f || !f.schema) return ['', !step.type];
     const more = f.last === false || (f.last == null && MORE.has(f.step));
-    return [b('data-act="save"', more ? 'gd_next' : f.kind === 'sub' ? 'save' : 'gd_savenext'), !step.type];
+    return [b('data-act="save"', more ? 'gd_next' : step.type ? 'save' : 'gd_savenext'), !step.type];
   }
   // the steps without a form of their own: the welcome, a question about a kind of device, the smart functions, the end
   _gPane() {
     const s = this._gSteps.find(x => x.key === this._guide.at), off = this._busy ? ' disabled' : '';
     const go = (what, label, ghost) => `<button class="btn ${ghost ? 'ghost' : 'pri'}" data-guide="${what}"${off}>${esc(this.t(label))}</button>`;
-    if (s.key === 'welcome') return this._gActs(go('next', 'gd_begin'));
+    if (s.key === 'welcome') return `${this._guide.expert ? '' : `<p class="desc">${esc(this.t('ex_more'))} <button class="lnk" data-guide="go" data-x="1">${esc(this.t('ex_go'))}</button></p>`}${this._gActs(go('next', 'gd_begin'))}`;
+    if (s.key === 'changed') return this._gChanged() + this._gActs(go('next', 'gd_next'));
     if (s.key === 'smart') return this._smartList() + this._gActs(go('next', 'gd_next'));
     if (s.key === 'done') return this._gDone() + this._gActs(go('stop', 'gd_close'));
     const have = this._subs.filter(x => x.subentry_type === s.type), one = s.type === 'solar' && have.length;
     return `${have.length ? `<p class="desc sm">${esc(this.t('gd_have'))}</p><div class="types">${have.map(x => `<button class="ty" data-gopen="s:${esc(x.subentry_id)}:${esc(s.type)}"${off}><span class="ic">${svg(ICON[s.type])}</span><span class="tx">${esc(x.title)}<small>${esc(this._typeName(s.type))}</small></span></button>`).join('')}${one ? '' : `<button class="ty" data-gopen="new:${s.type}"${off}><span class="ic">${svg(ICON.add || ICON[s.type])}</span><span class="tx">${esc(this.t('gd_more'))}</span></button>`}</div>` : ''}
       ${this._gActs(have.length ? go('next', 'gd_next')
         : `${go('skip', 'gd_no', true)}<button class="btn pri" data-gopen="new:${s.type}"${off}>${esc(this.t('gd_yes'))}</button>`)}`;
+  }
+  // a value as it reads: on and off, a choice by its name, a number in the user's way
+  _value(v, name, select) {
+    if (typeof v === 'boolean') return this.t(v ? 'on' : 'off');
+    const key = (select && select.translation_key) || name, own = this.L(`selector.${key}.options.${v}`);
+    if (own) return own;
+    return typeof v === 'number' ? v.toLocaleString(this.lang, { maximumFractionDigits: 4 }) : String(v);
+  }
+  // under a field of the detailed setup: its default, what it may be, and its own name
+  _spec(s) {
+    const d = ((this._told || {}).defaults || {})[s.name], n = (s.selector || {}).number, unit = n && n.unit_of_measurement ? ` ${n.unit_of_measurement}` : '', num = v => Number(v).toLocaleString(this.lang);
+    return [d !== undefined && d !== null && !Array.isArray(d) ? this.t('ex_def', { v: this._value(d, s.name, (s.selector || {}).select) + unit }) : '',
+      n && n.min !== undefined && n.max !== undefined ? `${num(n.min)} – ${num(n.max)}${unit}` : '', s.name].filter(Boolean).join(' · ');
+  }
+  // everything that differs from its default, per part
+  _changedList() {
+    const T = this._told || {}, out = [];
+    for (const c of T.changed || []) {
+      const sub = c.id && this._subs.find(s => s.subentry_id === c.id);
+      if (c.id && !sub) continue;
+      const kind = (T.kinds || {})[c.id], hits = (this._idx || []).filter(x => x.field === c.field && (sub ? x.type === sub.subentry_type && (x.type !== 'appliance' || !kind || x.step === kind) : x.kind === 'options'));
+      if (!hits.length || Array.isArray(c.value)) continue; // no field of a form (any more), or a colour
+      const x = hits[0], at = sub ? `s:${c.id}:${sub.subentry_type}` : x.step;
+      out.push({ at, part: sub ? sub.title : this._generalName(x.step.slice(2)), field: c.field, label: x.label, value: this._value(c.value, c.field), def: this._value(c.default, c.field) });
+    }
+    return out;
+  }
+  _gChanged() {
+    if (!this._idx || this._idxLang !== this.lang) { this._loadIndex().then(() => { if (this._guide && this._guide.at === 'changed') this._render(); }); return `<p class="desc">${esc(this.t('loading'))}</p>`; }
+    const list = this._changedList(), parts = [...new Set(list.map(x => x.at))];
+    if (!list.length) return `<p class="desc">${esc(this.t('ex_same'))}</p>`;
+    return parts.map(p => { const rows = list.filter(x => x.at === p);
+      return `<h3>${esc(rows[0].part)}</h3><div class="glist">${rows.map(x => `<button class="gst" data-gchg="${esc(`${x.at}#${x.field}`)}"><span class="nm">${esc(x.label)}<small class="df">${esc(this.t('ex_def', { v: x.def }))}</small></span><b>${esc(x.value)}</b></button>`).join('')}</div>`; }).join('');
   }
   _gDone() {
     const d = this._live, L = (d && d.live) || {}, num = (v, dig = 0) => Number(v).toLocaleString(this.lang, { maximumFractionDigits: dig }), W = v => v == null ? null : `${num(v)} W`;
@@ -890,9 +970,14 @@ class HomeEMSSettings extends HTMLElement {
       <h3>${esc(this.t('gd_all'))}</h3><div class="glist">${this._gList()}</div><p class="desc sm">${esc(this.t('gd_tests'))}</p>`;
   }
   _gWire(root) {
-    root.querySelectorAll('[data-guide]').forEach(b => b.addEventListener('click', () => ({ go: () => this._gStart(false), again: () => this._gStart(true), stop: () => this._gStop(),
+    root.querySelectorAll('[data-guide]').forEach(b => b.addEventListener('click', () => ({ go: () => this._gStart(false, !!b.dataset.x), again: () => this._gStart(true, !!b.dataset.x), stop: () => this._gStop(),
       back: () => this._gBack(), next: () => this._gNext('ok'), skip: () => this._gNext('skip') })[b.dataset.guide]()));
     root.querySelectorAll('[data-gto]').forEach(b => b.addEventListener('click', () => this._gTo(b.dataset.gto)));
+    root.querySelectorAll('[data-gchg]').forEach(b => b.addEventListener('click', () => {
+      const s = this._gSteps.find(x => x.sel === b.dataset.gchg.split('#')[0]);
+      if (!s) return;
+      this._guide.at = s.key; this._gKeep(); this._msg = null; this._form = null; this._open(b.dataset.gchg);
+    }));
     root.querySelectorAll('[data-gopen]').forEach(b => b.addEventListener('click', () => { this._msg = null; this._gTop = true; this._open(b.dataset.gopen); }));
     if (this._gTop && this._guide && !this._busy) { // a new step starts at its top, also for who does not see the screen
       this._gTop = false;
@@ -976,7 +1061,7 @@ class HomeEMSSettings extends HTMLElement {
     return T.includes(dev) ? dev : null;
   }
   _tabs(id, type, tests) {
-    if (!this._tests(id)) return '';
+    if (this._guide || !this._tests(id)) return '';
     return `<div class="tabs" role="tablist">${[['s', 'settings_t'], ['t', 'tests']].map(([k, l]) => `<button role="tab" aria-selected="${tests === (k === 't')}" class="${tests === (k === 't') ? 'on' : ''}" data-sel="${k}:${esc(id)}:${esc(type)}">${esc(this.t(l))}</button>`).join('')}</div>`;
   }
   _testPane() {
@@ -1026,7 +1111,7 @@ class HomeEMSSettings extends HTMLElement {
       body = `<div class="types">${f.menu.map(o => `<button class="ty" data-menu="${esc(o)}">${esc(this.L(`${p}.menu_options.${o}`) || o)}</button>`).join('')}</div>`;
     } else {
       const next = f.last === false || (f.last == null && MORE.has(f.step));
-      body = `<div class="form"></div>
+      body = `<div class="form"></div>${ALL_DEFAULT.has(f.step) && f.kind === 'options' && (this._told || {}).defaults ? `<button class="btn ghost dflt" data-act="defaults">${esc(this.t('ex_dflt'))}</button>` : ''}
         <div class="acts">
           ${sub && !this._guide ? `<button class="btn del" data-act="del">${esc(this.t('del'))}</button>` : ''}
           <span class="sp"></span>
@@ -1086,6 +1171,7 @@ class HomeEMSSettings extends HTMLElement {
       if (a === 'save') { if (this._guide) this._gSubmit(); else this._submit(); }
       else if (a === 'del') this._delete();
       else if (a === 'reset') { const f = this._flow; if (f) { f.data = JSON.parse(f.start); this._form = null; this._render(); } }
+      else if (a === 'defaults') this._toDefaults();
       else if (a === 'osave') this._saveOrder(false);
       else if (a === 'odefault') this._saveOrder(true);
       else if (a === 'oreset') { this._order.keys = this._order.start.split(','); this._render(); }
@@ -1134,11 +1220,21 @@ class HomeEMSSettings extends HTMLElement {
     if (!c || c.sun_has === undefined) return null;
     return x ? { state: 'short', w: x.w, used: x.used, then: x.then, left: (x.until - d.now - (Date.now() - S.lastFetch[S.key(this._entryId)])) / 1000 } : { state: c.sun_has ? 'ok' : 'off' };
   }
+  // every field of the form shown to its default (saved only with the button, as any change)
+  _toDefaults() {
+    const f = this._flow, D = (this._told || {}).defaults;
+    if (!f || !f.schema || !D) return;
+    const set = (list, data) => { const out = { ...data }; for (const x of list) {
+      if (x.type === 'expandable') out[x.name] = set(x.schema || [], out[x.name] || {});
+      else if (D[x.name] !== undefined && D[x.name] !== null) out[x.name] = x.selector && x.selector.select ? String(D[x.name]) : D[x.name]; } return out; };
+    f.data = set(f.schema, f.data); this._form = null; this._render();
+  }
   _makeForm(f) {
     if (this._form && this._form._flow === f) { this._form.data = f.data; this._form.error = f.errors; this._form._fit(); return this._form; }
     const form = document.createElement('ha-form');
     const p = this._prefix(f), secs = sectionsOf(f.schema);
     const errBase = f.kind === 'options' ? 'options.error' : `config_subentries.${f.type}.error`;
+    const all = this._guide && this._guide.expert; // the detailed setup: every section open, every field with its details
     form._flow = f;
     form.hass = this._hass;
     const open = this._focus && secs[this._focus]; // the section of the field looked for
@@ -1149,7 +1245,7 @@ class HomeEMSSettings extends HTMLElement {
     const drawn = s => G ? G.withGraphics(s, { subs, live: () => this._sunNow(f.sub), step: f.step, data: () => f.data, errors: f.errors, error: x => own.L(`${errBase}.${x}`, f.placeholders) || x, label: x => form.computeLabel(x), help: x => form.computeHelper(x) }) : s;
     const fit = () => { // only when the fields change: a new schema draws the form again
       const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s) + JSON.stringify(f.errors || {});
-      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = drawn(open ? s.map(x => x.name === open ? { ...x, expanded: true } : x) : s); }
+      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = drawn(open || all ? s.map(x => x.type === 'expandable' && (all || x.name === open) ? { ...x, expanded: true } : x) : s); }
     };
     form.data = f.data;
     form.error = f.errors;
@@ -1161,8 +1257,8 @@ class HomeEMSSettings extends HTMLElement {
     };
     form.computeHelper = (s) => {
       if (s.type === 'expandable') return this.L(`${p}.sections.${s.name}.description`);
-      const sec = secs[s.name];
-      return (sec && this.L(`${p}.sections.${sec}.data_description.${s.name}`)) || this.L(`${p}.data_description.${s.name}`);
+      const sec = secs[s.name], help = (sec && this.L(`${p}.sections.${sec}.data_description.${s.name}`)) || this.L(`${p}.data_description.${s.name}`);
+      return all ? [help, this._spec(s)].filter(Boolean).join(' — ') : help;
     };
     form.computeError = (err) => this.L(`${errBase}.${err}`, f.placeholders) || err;
     form.localizeValue = (key) => this.L(`selector.${key}`);
@@ -1270,6 +1366,7 @@ const CSS = `
   .gbar{height:6px;border-radius:3px;background:var(--secondary-background-color,rgba(127,127,127,.2));overflow:hidden;margin-bottom:14px} .gbar i{display:block;height:100%;border-radius:3px;background:var(--primary-color);transition:width .3s}
   .gq{font-size:24px;outline:none;margin-top:12px} .gd .desc{font-size:15px}
   .gall{font-size:14px;color:var(--secondary-text-color)} .gall summary{cursor:pointer;padding:4px 0}
+  .gst .df{display:block;font-weight:400} .lnk{border:0;background:none;padding:6px 2px;font:inherit;color:var(--primary-color);cursor:pointer;text-decoration:underline} .dflt{margin:0 0 6px;padding-left:0}
   .glist{display:flex;flex-direction:column}
   .gst{display:flex;align-items:center;gap:12px;width:100%;border:0;border-top:1px solid var(--divider-color,rgba(127,127,127,.2));background:none;color:var(--primary-text-color);font:inherit;font-size:15px;text-align:left;padding:10px 4px;cursor:pointer;min-height:44px}
   .gst:first-child{border-top:0} .gst:hover .nm{color:var(--primary-color)} .gst.on .nm{font-weight:600} .gst .nm{flex:1;min-width:0} .gst small{color:var(--secondary-text-color);font-size:13px} .gst b{font-weight:600;font-variant-numeric:tabular-nums} .gst b.none{color:var(--error-color,#db4437)}
@@ -1291,5 +1388,5 @@ const CSS = `
 `;
 
 if (!customElements.get('homeems-settings')) customElements.define('homeems-settings', HomeEMSSettings);
-window.__homeemsSettings = { initialData, sectionsOf, shown, setup, RULES, GENERAL, GROUPS, SMART, TEXT, indexOf, norm, guideSteps, lacking };
+window.__homeemsSettings = { initialData, sectionsOf, shown, setup, RULES, GENERAL, GROUPS, SMART, TEXT, indexOf, norm, guideSteps, expertSteps, lacking };
 })();

@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.10.2"
+VERSION = "1.11.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -944,3 +944,35 @@ SOLAR_KEYS = (
     CONF_SOLAR_SCALE, CONF_SOLAR_LEARN, CONF_PV_LIMIT_ENTITY, CONF_PV_LIMIT_ON, CONF_PV_LIMIT_SWITCH,
     CONF_PV_PEAK_W, CONF_SOLAR_VALUE, CONF_SOLAR_PLANES,
 )
+
+# Values inside the control that suit nearly every home, for who wants to tune them (the form "Fine-tuning"): per
+# section the key, the default, the least, the most, the step and the unit
+TUNING: dict[str, tuple[tuple[str, float, float, float, float, str | None], ...]] = {
+    "tune_sun": (
+        ("tune_sun_window_s", 30.0, 5, 120, 1, "s"),
+        ("tune_sun_quick_s", 10.0, 2, 60, 1, "s"),
+        ("tune_car_wake_s", 90.0, 10, 600, 5, "s"),
+        ("tune_car_retry_min", 60.0, 5, 720, 5, "min"),
+        ("tune_phase_wait_s", 120.0, 30, 1800, 10, "s"),
+        ("tune_restart_first_s", 60.0, 60, 900, 10, "s"),
+    ),
+    "tune_battery": (
+        ("tune_surplus_smooth_s", 30.0, 2, 180, 1, "s"),
+        ("tune_charger_settle_s", 12.0, 3, 60, 1, "s"),
+        ("tune_sun_left_slack_w", 100.0, 0, 500, 10, "W"),
+        ("tune_battery_idle_s", 90.0, 30, 900, 10, "s"),
+        ("tune_bridge_pct", 4.0, 1, 20, 0.5, "%"),
+    ),
+    "tune_inverter": (
+        ("tune_curtail_export_w", 100.0, 0, 1000, 10, "W"),
+        ("tune_curtail_start_s", 20.0, 5, 300, 5, "s"),
+        ("tune_curtail_write_s", 10.0, 2, 120, 1, "s"),
+        ("tune_curtail_switch_min", 5.0, 1, 60, 1, "min"),
+    ),
+    "tune_prices": (
+        ("tune_price_half_life_d", 10.0, 2, 42, 1, "d"),
+        ("tune_price_fade_h", 48.0, 6, 168, 1, "h"),
+        ("tune_co2_factor", 4.0, 0.5, 20, 0.5, None),
+    ),
+}
+DEFAULTS.update({key: default for fields in TUNING.values() for key, default, *_ in fields})

@@ -41,7 +41,8 @@ def _daytype(weekday: int) -> int:
 class PriceForecaster:
     """The price per hour ahead from the prices seen (one series: import, or the market price)."""
 
-    def __init__(self) -> None:
+    def __init__(self, half_life_d: float = HALF_LIFE_D, fade_h: float = LEVEL_FADE_H) -> None:
+        self.half_life_d, self.fade_h = half_life_d, fade_h
         self.hours: dict[int, float] = {}  # hour start (epoch) -> price
         self.sun: dict[int, float] = {}  # hour start -> the panels' production (kWh), for the sun's effect
         # hour start -> {horizon: (made at, forecast)} not yet scored: the first forecast of every horizon, so the
@@ -102,7 +103,7 @@ class PriceForecaster:
         allday: dict[int, list[float]] = {}
         for h, v in self.hours.items():
             wd, hr = local(h)
-            w = 0.5 ** (max(0.0, now - h) / 86400 / HALF_LIFE_D)
+            w = 0.5 ** (max(0.0, now - h) / 86400 / self.half_life_d)
             for s in (acc.setdefault((_daytype(wd), hr), [0.0, 0.0]), allday.setdefault(hr, [0.0, 0.0])):
                 s[0] += v * w
                 s[1] += w
@@ -195,7 +196,7 @@ class PriceForecaster:
             if base is None:
                 break
             ahead = max(0.0, (t - level_at) / HOUR)
-            v = base + level * 0.5 ** (ahead / LEVEL_FADE_H) + anchor * 0.5 ** (ahead / ANCHOR_FADE_H)
+            v = base + level * 0.5 ** (ahead / self.fade_h) + anchor * 0.5 ** (ahead / ANCHOR_FADE_H)
             if sun_kwh and beta and peak > 0 and usual.get(hr, 0.0) >= 0.05:
                 s = sun_kwh(t, t + HOUR)
                 if s is not None:

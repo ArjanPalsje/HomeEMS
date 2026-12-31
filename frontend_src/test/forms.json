@@ -850,6 +850,291 @@
    "default": 0.9
   }
  ],
+ "tuning": [
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 120.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_sun_window_s",
+     "required": true,
+     "default": 30.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 2.0,
+       "max": 60.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_sun_quick_s",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 10.0,
+       "max": 600.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_car_wake_s",
+     "required": true,
+     "default": 90.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 720.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "tune_car_retry_min",
+     "required": true,
+     "default": 60.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 30.0,
+       "max": 1800.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_phase_wait_s",
+     "required": true,
+     "default": 120.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 60.0,
+       "max": 900.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_restart_first_s",
+     "required": true,
+     "default": 60.0
+    }
+   ],
+   "expanded": true,
+   "name": "tune_sun",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 2.0,
+       "max": 180.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_surplus_smooth_s",
+     "required": true,
+     "default": 30.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 3.0,
+       "max": 60.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_charger_settle_s",
+     "required": true,
+     "default": 12.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 500.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "tune_sun_left_slack_w",
+     "required": true,
+     "default": 100.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 30.0,
+       "max": 900.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_battery_idle_s",
+     "required": true,
+     "default": 90.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 20.0,
+       "step": 0.5,
+       "mode": "box",
+       "unit_of_measurement": "%"
+      }
+     },
+     "name": "tune_bridge_pct",
+     "required": true,
+     "default": 4.0
+    }
+   ],
+   "expanded": true,
+   "name": "tune_battery",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 0.0,
+       "max": 1000.0,
+       "step": 10.0,
+       "mode": "box",
+       "unit_of_measurement": "W"
+      }
+     },
+     "name": "tune_curtail_export_w",
+     "required": true,
+     "default": 100.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 5.0,
+       "max": 300.0,
+       "step": 5.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_curtail_start_s",
+     "required": true,
+     "default": 20.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 2.0,
+       "max": 120.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "s"
+      }
+     },
+     "name": "tune_curtail_write_s",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 1.0,
+       "max": 60.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "min"
+      }
+     },
+     "name": "tune_curtail_switch_min",
+     "required": true,
+     "default": 5.0
+    }
+   ],
+   "expanded": true,
+   "name": "tune_inverter",
+   "required": true
+  },
+  {
+   "type": "expandable",
+   "schema": [
+    {
+     "selector": {
+      "number": {
+       "min": 2.0,
+       "max": 42.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "d"
+      }
+     },
+     "name": "tune_price_half_life_d",
+     "required": true,
+     "default": 10.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 6.0,
+       "max": 168.0,
+       "step": 1.0,
+       "mode": "box",
+       "unit_of_measurement": "h"
+      }
+     },
+     "name": "tune_price_fade_h",
+     "required": true,
+     "default": 48.0
+    },
+    {
+     "selector": {
+      "number": {
+       "min": 0.5,
+       "max": 20.0,
+       "step": 0.5,
+       "mode": "box"
+      }
+     },
+     "name": "tune_co2_factor",
+     "required": true,
+     "default": 4.0
+    }
+   ],
+   "expanded": true,
+   "name": "tune_prices",
+   "required": true
+  }
+ ],
  "display": [
   {
    "selector": {

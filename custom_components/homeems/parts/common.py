@@ -734,7 +734,6 @@ def legionella_guard(kind: str | None, conf: dict) -> LegionellaGuard | None:
 
 
 CHARGER_JUMP_W = 1000.0  # a change of a charger's power this large is a car starting or stopping
-CHARGER_SETTLE_S = 12.0  # after a charger was switched or jumped: the battery holds this long (see _charger_settling)
 GRID_GRACE_S = 20.0  # grid meter gone: the devices hold their last setting this long before the safe state
 GRID_START_S = 60.0  # ... and after a start this long for its first value (Home Assistant is still starting it)
 BAT_SOC_STALE_S = 1800.0  # a state of charge not reported again (not even unchanged) for this long is unknown
@@ -775,6 +774,5 @@ PV_RELEASE_TRIES = 10  # with control off the inverter gets its power back at mo
 STOP_WAIT_S = 10.0  # unload / shadow mode: how long the stop is waited for (it still goes out after that)
 SAFE_BAT_RESIDUAL_W = 150.0  # a stopped battery measured above this has not stopped (a late command, ignored stop)
 SAFE_BAT_RETRIES = 3  # stops sent again at most, after which it is reported
-BAT_SUN_CONFIRM_S = 90.0  # a battery offered the sun that takes nothing for this long gives its room to the car
 BAT_RAISE_WINDOW_S = 20.0  # a higher battery charge counts as pending this long before the meter must show it
 CHARGER_RATIO_MIN_S = 120.0  # steady charging before the plan uses what the car really takes

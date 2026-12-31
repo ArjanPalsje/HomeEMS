@@ -72,7 +72,6 @@ from .core.solar import SolarForecast, SolarLearner, SourceTracker
 from .debug import DebugMonitor
 from .core.grid_guard import GridGuard
 from .core.guard_refill import GuardRefill
-from .core.curtail import SolarLimiter
 from .core.report import EnergyLedger
 from .core.sensor_check import GridResponseCheck
 from .core.consumption import ConsumptionForecast, ConsumptionSettings
@@ -187,7 +186,7 @@ class HomeEMSRuntime(
         self.house_judge = HouseMeterJudge(signature=config_signature(
             c.get(CONF_GRID_POWER), c.get(CONF_GRID_FAST_POWER), c.get(CONF_SOLAR_POWER), c.get(CONF_SOLAR_FAST_POWER)))
         # the price beyond the known prices: per series (import, market, export), learned from the prices seen
-        self.price_fc: dict[str, PriceForecaster] = {k: PriceForecaster() for k in ("imp", "mkt", "exp")}
+        self.price_fc: dict[str, PriceForecaster] = {k: PriceForecaster(_f(self.conf, "tune_price_half_life_d"), _f(self.conf, "tune_price_fade_h")) for k in ("imp", "mkt", "exp")}
         self._counter_hour: int | None = None  # the local hour the battery's counter statistics were last read
         self._lag_t = 0.0
         self._lag_saved: dict | None = None
@@ -231,7 +230,7 @@ class HomeEMSRuntime(
         self.export_price: float | None = None
         self.price_quality = "unknown"  # the price now: known / predicted (not acted on) / unknown (stale or missing)
         self.export_price_nonet: float | None = None  # what export would earn without net metering
-        self.limiter = SolarLimiter()  # the solar inverter at prices below zero
+        self.limiter = self.new_limiter()  # the solar inverter at prices below zero
         self.pv_limited = False  # HomeEMS limited or switched off the inverter (and must give it back)
         self.pv_restore: float | None = None  # the limit's value before HomeEMS limited it
         # which actuator that value belongs to (entity and unit): it is never written to another one
@@ -504,7 +503,7 @@ class HomeEMSRuntime(
             response_s=_f(conf, CONF_RESPONSE_S) + _f(conf, CONF_MEASURE_DELAY_S),
             max_up_step_a=_f(conf, CONF_MAX_UP_STEP_A), start_delay_s=_f(conf, CONF_START_DELAY_S),
             stop_delay_s=_f(conf, CONF_STOP_DELAY_S),
-            overload_confirm_s=OVERLOAD_CONFIRM_S, overload_hard_a=OVERLOAD_HARD_A,
+            restart_first_s=_f(self.conf, "tune_restart_first_s"), overload_confirm_s=OVERLOAD_CONFIRM_S, overload_hard_a=OVERLOAD_HARD_A,
         )
         rt = ChargerRuntime(
             sub.subentry_id, sub.title, conf, ChargerAdapter(self.hass, conf), CurrentController(limits, cfg),
@@ -514,10 +513,11 @@ class HomeEMSRuntime(
         rt.target_soc = _f(conf, CONF_DEFAULT_TARGET_SOC)
         rt.departure = _parse_time(conf.get(CONF_DEFAULT_DEPARTURE), "07:00:00")
         rt.base_response_s = cfg.response_s
+        rt.car_stop.retry_s = _f(self.conf, "tune_car_retry_min") * 60
         if v2x_on(conf):
             rt.v2x = ChargerV2X(self, rt)
         if conf.get(CONF_PHASE_ENTITY) and limits.phases > 1:
-            rt.phase_switch = PhaseSwitcher(limits.phases, _f(conf, CONF_PHASE_INTERVAL_MIN) * 60)
+            rt.phase_switch = PhaseSwitcher(limits.phases, _f(conf, CONF_PHASE_INTERVAL_MIN) * 60, _f(self.conf, "tune_phase_wait_s"))
         return rt
 
     def _appliance_runtime(self, sub: ConfigSubentry) -> ApplianceRuntime:
@@ -534,6 +534,7 @@ class HomeEMSRuntime(
         kind = sub.data.get(CONF_KIND)
         conf = {**DEFAULTS, **KIND_DEFAULTS.get(kind, {}), **sub.data}
         rt = FlexRuntime(sub.subentry_id, sub.title, conf, FlexLoadAdapter(self.hass, conf), kind)
+        rt.bridge.band_pct = _f(self.conf, "tune_bridge_pct")
         rt.comfort = float(conf[CONF_COMFORT_TEMP]) if conf.get(CONF_COMFORT_TEMP) is not None else None
         rt.daily_hours = float(conf.get(CONF_DAILY_HOURS) or 0)
         rt.legionella, rt.legionella_f = legionella_guard(kind, conf), "F" in str(self.hass.config.units.temperature_unit)

@@ -244,6 +244,7 @@
           "planning": "Smart planning",
           "notify": "Messages and looking back",
           "control": "Control and planning",
+          "tuning": "Fine-tuning (experts)",
           "display": "Display"
         }
       },
@@ -537,6 +538,76 @@
           "economic_gate": "Without a valid plan or in zero-grid mode: compare the current price with the cost of the stored energy. A plan already weighs each discharge against refilling later.",
           "terminal_factor": "What energy still in the battery is worth at the end of the horizon, as a fraction of a usual low price (the price that a third of the hours stay below).",
           "pi_fast_step_w": "With a fast grid meter: a change in power of at least this much is answered at once with the full correction, instead of step by step, and the next control step comes right away. The battery then holds for its reaction time. 0 = off. Without a fast meter this does nothing."
+        }
+      },
+      "tuning": {
+        "title": "Fine-tuning (experts)",
+        "description": "Values inside the control that suit nearly every home. Change one at a time and look for a day what it does.",
+        "sections": {
+          "tune_sun": {
+            "name": "Car on solar power",
+            "data": {
+              "tune_sun_window_s": "Averaging the sun (Standard)",
+              "tune_sun_quick_s": "Averaging the sun (Solar only and Hybrid)",
+              "tune_car_wake_s": "Time a car may take to start",
+              "tune_car_retry_min": "Offer the sun again after",
+              "tune_phase_wait_s": "Wait before switching phases on the sun",
+              "tune_restart_first_s": "Wait after a stop by the connection"
+            },
+            "data_description": {
+              "tune_sun_window_s": "The solar surplus is averaged over this time before the charger follows it. Longer: calmer, but later with a cloud.",
+              "tune_sun_quick_s": "The same for the two quick ways. A dip is seen after about half of this time.",
+              "tune_car_wake_s": "After a start the car may draw nothing for this long before that counts as too little sun.",
+              "tune_car_retry_min": "The car stopped by itself (its own limit): the sun goes to the others, and is offered to the car again after this time.",
+              "tune_phase_wait_s": "The sun must ask for the other number of phases this long. Shorter: more switching, more wear.",
+              "tune_restart_first_s": "The first new start waits this long; it doubles with each further stop within the hour, up to 30 minutes."
+            }
+          },
+          "tune_battery": {
+            "name": "Home battery",
+            "data": {
+              "tune_surplus_smooth_s": "Smoothing of the measured solar surplus",
+              "tune_charger_settle_s": "Battery waits after a charger switches",
+              "tune_sun_left_slack_w": "Slack when the car has the sun first",
+              "tune_battery_idle_s": "Give up the battery's room after",
+              "tune_bridge_pct": "What the battery lends a device on the sun"
+            },
+            "data_description": {
+              "tune_surplus_smooth_s": "The time constant with which HomeEMS follows the surplus. Shorter reacts faster, but also to meters that report at different moments.",
+              "tune_charger_settle_s": "The charger's own meter is behind the grid meter: the battery holds this long. Set it to how late your charger's meter is.",
+              "tune_sun_left_slack_w": "The battery takes at most what the car leaves plus this. It covers the difference between the meters.",
+              "tune_battery_idle_s": "A battery that is offered the sun and takes nothing for this long gives its room to the car.",
+              "tune_bridge_pct": "The full battery makes up a small shortfall for a device, at most this much of its charge; then it fills up again first."
+            }
+          },
+          "tune_inverter": {
+            "name": "Limiting the solar inverter",
+            "data": {
+              "tune_curtail_export_w": "Export before limiting starts",
+              "tune_curtail_start_s": "... for at least",
+              "tune_curtail_write_s": "Least time between two limits",
+              "tune_curtail_switch_min": "Least time between switching off and on"
+            },
+            "data_description": {
+              "tune_curtail_export_w": "When exporting costs money: only from this power.",
+              "tune_curtail_start_s": "A short peak does not start it.",
+              "tune_curtail_write_s": "For an inverter with a power limit. Some keep the value in a memory that wears: then choose longer.",
+              "tune_curtail_switch_min": "For an inverter on a switch."
+            }
+          },
+          "tune_prices": {
+            "name": "Price forecast and CO₂",
+            "data": {
+              "tune_price_half_life_d": "Memory of the price pattern",
+              "tune_price_fade_h": "Dear or cheap days last",
+              "tune_co2_factor": "Weight of CO₂ with \"cleanest\""
+            },
+            "data_description": {
+              "tune_price_half_life_d": "A day this long ago counts half in the usual prices per hour. Shorter follows a change of season faster.",
+              "tune_price_fade_h": "How far the last prices are off the usual ones halves every this many hours ahead.",
+              "tune_co2_factor": "How many times the difference in CO₂ weighs that of the price. Only with the choice for the cleanest hours."
+            }
+          }
         }
       },
       "display": {

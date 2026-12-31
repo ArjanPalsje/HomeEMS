@@ -233,7 +233,7 @@ test('smart planning and messages: only what goes with the choices', () => {
 test('the step-by-step setup: every form of the settings has its step, and only steps that apply', () => {
   const { guideSteps, lacking, GENERAL, TEXT } = window.__homeemsSettings;
   const keys = t => guideSteps(t.map(x => ({ subentry_type: x }))), all = keys(ALL), none = keys([]).map(s => s.key);
-  for (const g of GENERAL) assert.ok(all.some(s => s.sel === 'g:' + g), 'no step for ' + g);
+  for (const g of GENERAL) assert.equal(all.some(s => s.sel === 'g:' + g), g !== 'tuning', 'no step for ' + g); // that one is for the detailed setup
   for (const t of [...ALL, 'profile']) assert.ok(all.some(s => s.type === t), 'no step for ' + t);
   assert.ok(all.some(s => s.key === 'order') && all.some(s => s.key === 'gorder'));
   for (const k of ['vehicle', 'order', 'gorder']) assert.ok(!none.includes(k), k);
@@ -242,4 +242,17 @@ test('the step-by-step setup: every form of the settings has its step, and only 
   assert.deepStrictEqual(Object.keys(TEXT.nl).sort(), Object.keys(TEXT.en).sort());
   const f = [{ name: 'a', required: true }, { name: 'b' }, { name: 's', type: 'expandable', schema: [{ name: 'c', required: true }] }];
   assert.ok(lacking(f, { a: 1, s: {} }) && lacking(f, { s: { c: 0 } }) && !lacking(f, { a: false, s: { c: 0 } }));
+});
+test('the detailed setup has every form, every device apart with its measurements, and what differs at the end', () => {
+  const { expertSteps, GENERAL, TEXT, RULES } = window.__homeemsSettings;
+  const subs = [['b1', 'battery'], ['b2', 'battery'], ['c1', 'ev_charger'], ['s1', 'solar'], ['d1', 'appliance']].map(([subentry_id, subentry_type]) => ({ subentry_id, subentry_type, title: subentry_id }));
+  const all = expertSteps(subs, id => id !== 'd1' && id !== 's1'), keys = all.map(s => s.key);
+  for (const g of GENERAL) assert.equal(all.filter(s => s.sel === 'g:' + g).length, 1, g);
+  for (const x of subs) assert.ok(keys.includes('dev:' + x.subentry_id));
+  assert.deepStrictEqual(keys.filter(k => k.startsWith('test:')), ['test:b1', 'test:b2', 'test:c1']);
+  assert.ok(keys.indexOf('battery') < keys.indexOf('dev:b1') && keys.indexOf('dev:b1') + 1 === keys.indexOf('test:b1'));
+  assert.equal(new Set(keys).size, keys.length); assert.deepStrictEqual(keys.slice(-2), ['changed', 'done']);
+  for (const l of ['en', 'nl']) for (const s of all) if (!s.title) assert.ok(TEXT[l]['ex_' + s.key] || TEXT[l]['gd_' + s.key], s.key);
+  has(fields('tuning', {}, ctx([])), ['tune_price_fade_h', 'tune_surplus_smooth_s'], ['tune_sun_quick_s', 'tune_curtail_start_s', 'tune_bridge_pct', 'tune_restart_first_s']);
+  has(fields('tuning', {}, ctx(['battery', 'ev_charger', 'solar', 'appliance'])), flat(FORMS.tuning), []);
 });

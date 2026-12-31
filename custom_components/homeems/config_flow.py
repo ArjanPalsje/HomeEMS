@@ -30,6 +30,7 @@ from .core.consumption import RESERVE_MODES
 from .core.ev import SUN_MODES
 from .core.sun_room import ROOM_LEVELS
 from .const import (
+    TUNING,
     CONF_ANOMALY_NOTICE, CONF_ANOMALY_SENSITIVITY, CONF_CO2_ENTITY, CONF_CO2_MODE, CONF_CO2_PRICE, CONF_DECISION_LOG, CONF_TECH_LOG, CONF_TECH_LOG_DAYS,
     CONF_EV_HARD_LIMIT, CONF_EV_HARD_LIMIT_TRIP, CONF_LEARN_THERMAL, CONF_LOOKBACK, CONF_NOTIFY_BUTTONS, CONF_NOTIFY_PEOPLE,
     CONF_OUTDOOR_TEMP, CONF_PEAK_FLOOR_W, CONF_PEAK_GUARD, CONF_PEAK_PRICE, CONF_RESERVE_MODE, CONF_WEATHER_LEARN,
@@ -516,6 +517,11 @@ def control_schema(c: dict[str, Any]) -> vol.Schema:
     })
 
 
+def tuning_schema(c: dict[str, Any]) -> vol.Schema:
+    return _layout({}, *((name, {_req(key, c): _num(lo, hi, step, unit) for key, _default, lo, hi, step, unit in fields}, False)
+                         for name, fields in TUNING.items()))
+
+
 def _normalise(data: dict[str, Any]) -> dict[str, Any]:
     out = dict(data)
     for key in _INT_CHOICES:
@@ -656,7 +662,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
         return self.async_create_entry(data=self._conf)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "planning", "notify", "control", "display"])
+        return self.async_show_menu(step_id="init", menu_options=["grid", "meters", "tariff_type", "forecast", "planning", "notify", "control", "tuning", "display"])
 
     async def _simple(self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         if user_input is not None:
@@ -688,6 +694,9 @@ class HomeEMSOptionsFlow(OptionsFlow):
 
     async def async_step_control(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._simple("control", control_schema(self._conf), user_input)
+
+    async def async_step_tuning(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._simple("tuning", tuning_schema(self._conf), None if user_input is None else _flatten(user_input))
 
     async def async_step_display(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._simple("display", display_schema(self._conf), user_input)
@@ -765,7 +774,7 @@ class HomeEMSOptionsFlow(OptionsFlow):
 # Device forms show the essentials at the top; everything else sits in
 # sections (collapsed when the defaults are usually right).
 
-SECTIONS = ("solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "sun_curve", "switching", "detection", "comfort", "price", "legionella_run", "gas", "heat_pump", "v2x", "phase_switch", "devices", "trigger")
+SECTIONS = (*TUNING, "solar_forecast", "solar_limit", "limits", "grid_guard", "trading", "measurement", "control", "advanced", "car", "trips", "sun_curve", "switching", "detection", "comfort", "price", "legionella_run", "gas", "heat_pump", "v2x", "phase_switch", "devices", "trigger")
 _NAME_CACHE = "homeems_default_names"
 
 

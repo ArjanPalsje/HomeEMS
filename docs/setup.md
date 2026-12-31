@@ -27,6 +27,17 @@ When nothing is set up yet, the step-by-step setup opens by itself. You can also
 </tr>
 </table>
 
+### Every detail yourself
+
+For who wants to tune everything there is a second route, *Settings → Detailed setup*. It goes through the same forms, and more:
+
+- every device has a step of its own, with all its sections open, followed by its measurements (reaction time; for a battery also efficiency and capacity);
+- under each field stand its default, its range and its name in HomeEMS;
+- *Control and planning* and *Fine-tuning* hold the control itself: the gains, averaging and waiting times, limits for the inverter, and the memory of the price forecast. Both can go back to the defaults in one press;
+- the last step lists everything that differs from the defaults. Press a line to go to it.
+
+What you leave alone works as it always did. The values that guard your connection when it is overloaded are fixed.
+
 ## Change it later
 
 Everything you set stays available on the **Settings** page, with a search box and with explanations. Fields appear only when they apply: *How much room* (normal, more or much more), for example, shows only while *Keep room for unexpected sun* is on.

@@ -1912,7 +1912,7 @@ async def test_battery_holds_while_a_car_starts_or_stops(hass: HomeAssistant, en
     """The car stops: the grid meter shows it at once, the charger's slower meter later. The battery leaves the car
     to the grid, so for a moment it would see 3 kW too little import and swing to full discharge (seen in a real
     home: ±3.5 kW swings). It holds until the charger settled, then follows the house again."""
-    from custom_components.homeems.parts.common import CHARGER_SETTLE_S
+    from custom_components.homeems.const import DEFAULTS
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -1934,7 +1934,7 @@ async def test_battery_holds_while_a_car_starts_or_stops(hass: HomeAssistant, en
     await tick(0, "3300")  # the car stopped: the grid meter shows it, the charger's meter not yet
     await tick(0, "0")  # now it does: its power jumped
     assert bat.setpoint_w == before and rt._charger_settling(time.time())
-    for _ in range(int(CHARGER_SETTLE_S) + 1):
+    for _ in range(int(DEFAULTS["tune_charger_settle_s"]) + 1):
         await tick(0, "0")
     assert not rt._charger_settling(time.time())
     await tick(500, "0")

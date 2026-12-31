@@ -274,7 +274,7 @@ class LoadPart:
             self.pv_limited = False
             self.pv_restore = self.pv_restore_for = None
             self._pv_release_n = 0
-            self.limiter = SolarLimiter()
+            self.limiter = self.new_limiter()
             self._schedule_save()
             return
         if time.monotonic() - self._pv_release_t < 30 and not force:
@@ -438,9 +438,14 @@ class LoadPart:
             return threshold if threshold > 0 and pool >= threshold else 0.0
         return 0.0
 
+    def new_limiter(self) -> SolarLimiter:
+        c = self.conf
+        return SolarLimiter(_f(c, "tune_curtail_export_w"), _f(c, "tune_curtail_start_s"), _f(c, "tune_curtail_write_s"),
+                            _f(c, "tune_curtail_switch_min") * 60)
+
     def _measured_surplus(self, now: float, battery_w: float | None, grid_w: float | None) -> float | None:
         """Solar surplus measured now: battery − grid (= solar − house), with no solar sensor needed. Smoothed over
-        ~30 s: the battery and the meter report at different moments, so one sample may mix old and new."""
+        a while (~30 s): the battery and the meter report at different moments, so one sample may mix old and new."""
         if battery_w is None or grid_w is None:
             self._surplus_last.clear()
             return None
@@ -451,7 +456,7 @@ class LoadPart:
             self._surplus_est = (now, raw)
         else:
             dt = max(0.0, now - last[0])
-            self._surplus_est = (now, last[1] + (raw - last[1]) * dt / (dt + 30.0))
+            self._surplus_est = (now, last[1] + (raw - last[1]) * dt / (dt + _f(self.conf, "tune_surplus_smooth_s")))
         return self._surplus_est[1]
 
     def _bridge_state(self, now: float, load: FlexRuntime, surplus_w: float, power_w: float, delay: float) -> bool:

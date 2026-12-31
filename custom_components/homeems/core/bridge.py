@@ -38,7 +38,8 @@ class BridgeInputs:
 
 
 class BatteryBridge:
-    def __init__(self) -> None:
+    def __init__(self, band_pct: float = BAND_PCT) -> None:
+        self.band_pct = band_pct
         self.state = IDLE
         self.help_w = 0.0  # what the battery supplies now (estimate: the shortfall)
         self._since: float | None = None
@@ -62,7 +63,7 @@ class BatteryBridge:
             self.state = IDLE
         if self.state == IDLE:
             self.help_w = 0.0
-            ok = full and 0 < short <= i.max_help_w and self._refill_ok(i, BAND_PCT)
+            ok = full and 0 < short <= i.max_help_w and self._refill_ok(i, self.band_pct)
             if not ok:
                 self._since = None
                 return False
@@ -71,7 +72,7 @@ class BatteryBridge:
                 return False
             self.state, self._bad_since = BRIDGING, None
         # bridging: until the battery lent its share, the sun drops too far, or it could not refill any more
-        if i.soc <= i.max_soc - BAND_PCT or not self._refill_ok(i, 0.0):
+        if i.soc <= i.max_soc - self.band_pct or not self._refill_ok(i, 0.0):
             self.state, self.help_w, self._since = RECHARGING, 0.0, None
             return False
         if short > 1.2 * i.max_help_w:

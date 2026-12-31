@@ -18,8 +18,8 @@ from ..const import (
     CONF_CHARGER_ENERGY, CONF_EV_SOLAR_PRIORITY, CONF_NEGATIVE_LOADS, CONF_MAX_A, CONF_MIN_A, CONF_EV_SOC_ENTITY,
 )
 from ..core.ev import (
-    CAR_WAKE_S, EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SOLAR, METER_LATE_S, STOP_SOC_LEAST, STOP_SOC_PAST,
-    SUN_HYBRID, SUN_QUICK_WINDOW_S, SUN_STANDARD, SUN_WINDOW_S, immediate_cost, sun_with_car,
+    EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SOLAR, METER_LATE_S, STOP_SOC_LEAST, STOP_SOC_PAST,
+    SUN_HYBRID, SUN_STANDARD, immediate_cost, sun_with_car,
 )
 from ..core.phases import FULL, KEEP, POWER, SUN
 from .common import (
@@ -207,11 +207,12 @@ class ChargerPart:
             surplus -= -battery_w  # export from a discharging battery is not sun for the car
         lim = ch.controller.limits
         sun_mode = ch.sun_mode
-        ch.sun.window_s = SUN_WINDOW_S if sun_mode == SUN_STANDARD else SUN_QUICK_WINDOW_S
+        quick_s = _f(self.conf, "tune_sun_quick_s")
+        ch.sun.window_s = _f(self.conf, "tune_sun_window_s") if sun_mode == SUN_STANDARD else quick_s
         if sun_mode != SUN_STANDARD and power is not None and ch.current_a >= lim.min_current_a:
             started = ch.controller.started_t
             if (now - ch.power_jump_t < METER_LATE_S or now - ch.controller.last_change_t < max(METER_LATE_S, ch.controller.config.response_s)
-                    or (charger_w <= CHARGING_W and started is not None and now - started < CAR_WAKE_S)):
+                    or (charger_w <= CHARGING_W and started is not None and now - started < _f(self.conf, "tune_car_wake_s"))):
                 surplus = sun_with_car(surplus, ch.current_a * per_amp_w, charger_w)
         seen = surplus
         surplus = ch.sun.add(now, surplus)
@@ -227,7 +228,7 @@ class ChargerPart:
         if not running or sun_mode != SUN_HYBRID:
             ch.sun_bridge.reset()
         elif ch.sun_bridge.step(now, lim.min_current_a * per_amp_w - surplus, slack_a * per_amp_w, ch.sun_curve(),
-                                ch.sun_delays()[0], SUN_QUICK_WINDOW_S / 2):
+                                ch.sun_delays()[0], quick_s / 2):
             ch.sun_bridge.reset()
             solar_a, running = 0.0, False  # too little sun for longer than it may last
             ch.sun_hold.has = False  # the battery's now, also when it charges on for another reason
@@ -235,7 +236,7 @@ class ChargerPart:
         start_s, stop_s = ch.sun_delays()
         ch.sun_hold.step(now, ch.current_a >= lim.min_current_a and self._sun_before_battery(ch.subentry_id), running,
                          lim.min_current_a * per_amp_w - surplus, slack_a * per_amp_w,
-                         ch.sun_curve() if sun_mode == SUN_HYBRID else None, start_s, stop_s, SUN_QUICK_WINDOW_S / 2)
+                         ch.sun_curve() if sun_mode == SUN_HYBRID else None, start_s, stop_s, quick_s / 2)
         if ch.car_stop.no_sun(now):
             solar_a, running = 0.0, False  # full by its own limit: the sun is for the others
         elif running:

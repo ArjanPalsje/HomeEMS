@@ -35,7 +35,7 @@ from ..core.price_forecast import PriceForecaster
 from ..core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult
 from ..core.tariff import DynamicTariff
 from .common import (
-    BAT_PLAN_SOC_KEEP_S, BAT_SUN_CONFIRM_S, CHARGER_RATIO_MIN_S, CONNECTION_LOST_S, ChargerRuntime, FlexRuntime, PLAN_MAX_AGE_S,
+    BAT_PLAN_SOC_KEEP_S, CHARGER_RATIO_MIN_S, CONNECTION_LOST_S, ChargerRuntime, FlexRuntime, PLAN_MAX_AGE_S,
     START_LAG_DEFAULT_S, _f, next_occurrence,
 )
 
@@ -340,7 +340,7 @@ class PlanningPart:
         if room > 100 and battery_w < 50:
             if self._sun_idle_t is None:
                 self._sun_idle_t = now
-            if now - self._sun_idle_t >= BAT_SUN_CONFIRM_S:
+            if now - self._sun_idle_t >= _f(self.conf, "tune_battery_idle_s"):
                 self.sun_room_released = True
                 return 0.0
         else:

@@ -26,6 +26,7 @@ KEEP = "keep"
 class PhaseSwitcher:
     many: int  # the phases of the charger (2 or 3)
     interval_s: float = 600.0  # at least this long between two switches while the car charges
+    sun_wait_s: float = SUN_WAIT_S
     active: int = 0  # the phases in use now
     target: int | None = None  # a switch is going on
     since: float = 0.0  # when this step of the switch began
@@ -58,7 +59,7 @@ class PhaseSwitcher:
             return self.active
         if kind == SUN:
             self._edge_t = self._edge_t if self._edge_t is not None else now
-            if now - self._edge_t < SUN_WAIT_S:
+            if now - self._edge_t < self.sun_wait_s:
                 return self.active
         return 1 if self.active != 1 else self.many
 

@@ -46,7 +46,7 @@ async def _forms(hass: HomeAssistant) -> dict:
         flow = await options.async_init(entry.entry_id)
         return await options.async_configure(flow["flow_id"], {"next_step_id": step})
 
-    for step in ("grid", "meters", "forecast", "planning", "notify", "control", "display", "tariff_type"):
+    for step in ("grid", "meters", "forecast", "planning", "notify", "control", "tuning", "display", "tariff_type"):
         keep(step, await menu(step), step)
     for kind, step in TARIFFS.items():
         flow = await menu("tariff_type")

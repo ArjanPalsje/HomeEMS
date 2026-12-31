@@ -244,6 +244,7 @@
           "planning": "Slim plannen",
           "notify": "Meldingen en terugkijken",
           "control": "Regeling en planning",
+          "tuning": "Fijnafstelling (experts)",
           "display": "Weergave"
         }
       },
@@ -537,6 +538,76 @@
           "economic_gate": "Zonder geldige planning of in nul-op-de-meter: vergelijk de huidige prijs met de kosten van de opgeslagen energie. Een planning weegt elke ontlading al af tegen later bijladen.",
           "terminal_factor": "Wat de energie in de accu aan het eind van de horizon nog waard is, als deel van een gebruikelijke lage prijs (een derde van de uren is goedkoper).",
           "pi_fast_step_w": "Met een snelle netmeter: een verandering van minstens dit vermogen wordt meteen in één keer gecorrigeerd in plaats van stapje voor stapje, en de regeling reageert direct. Daarna wacht de accu zijn reactietijd af. 0 = uit. Zonder snelle meter doet dit niets."
+        }
+      },
+      "tuning": {
+        "title": "Fijnafstelling (experts)",
+        "description": "Waarden binnenin de regeling die bij bijna elk huis passen. Wijzig er een tegelijk en kijk een dag wat het doet.",
+        "sections": {
+          "tune_sun": {
+            "name": "Auto op zonne-energie",
+            "data": {
+              "tune_sun_window_s": "Middelen van de zon (Standaard)",
+              "tune_sun_quick_s": "Middelen van de zon (Puur zon en Hybride)",
+              "tune_car_wake_s": "Tijd die een auto mag nemen om te starten",
+              "tune_car_retry_min": "Zon opnieuw aanbieden na",
+              "tune_phase_wait_s": "Wachten met fasen wisselen op de zon",
+              "tune_restart_first_s": "Wachten na een stop door de aansluiting"
+            },
+            "data_description": {
+              "tune_sun_window_s": "Het zonoverschot wordt over deze tijd gemiddeld voordat de laadpaal het volgt. Langer: rustiger, maar later bij een wolk.",
+              "tune_sun_quick_s": "Hetzelfde voor de twee snelle manieren. Een dip is na ongeveer de helft van deze tijd te zien.",
+              "tune_car_wake_s": "Na een start mag de auto zo lang niets afnemen voordat dat als te weinig zon telt.",
+              "tune_car_retry_min": "De auto is uit zichzelf gestopt (eigen limiet): de zon gaat naar de anderen, en na deze tijd krijgt de auto hem weer aangeboden.",
+              "tune_phase_wait_s": "De zon moet zo lang om het andere aantal fasen vragen. Korter: vaker schakelen, meer slijtage.",
+              "tune_restart_first_s": "De eerste nieuwe start wacht zo lang; bij elke volgende stop binnen het uur verdubbelt dat, tot 30 minuten."
+            }
+          },
+          "tune_battery": {
+            "name": "Thuisbatterij",
+            "data": {
+              "tune_surplus_smooth_s": "Afvlakken van het gemeten zonoverschot",
+              "tune_charger_settle_s": "Batterij wacht nadat een laadpaal schakelt",
+              "tune_sun_left_slack_w": "Speling als de auto de zon het eerst krijgt",
+              "tune_battery_idle_s": "Ruimte van de batterij vrijgeven na",
+              "tune_bridge_pct": "Wat de batterij een apparaat op zon leent"
+            },
+            "data_description": {
+              "tune_surplus_smooth_s": "De tijdconstante waarmee HomeEMS het overschot volgt. Korter reageert sneller, maar ook op meters die op verschillende momenten melden.",
+              "tune_charger_settle_s": "De meter van de laadpaal loopt achter op de netmeter: de batterij wacht zo lang. Zet dit op hoe laat de meter van jouw laadpaal is.",
+              "tune_sun_left_slack_w": "De batterij neemt hooguit wat de auto overlaat plus dit. Het vangt het verschil tussen de meters op.",
+              "tune_battery_idle_s": "Een batterij die de zon krijgt aangeboden en zo lang niets neemt, geeft zijn ruimte aan de auto.",
+              "tune_bridge_pct": "De volle batterij vult een klein tekort voor een apparaat aan, hooguit zoveel van zijn lading; daarna vult hij eerst weer bij."
+            }
+          },
+          "tune_inverter": {
+            "name": "Zonne-omvormer begrenzen",
+            "data": {
+              "tune_curtail_export_w": "Teruglevering voordat begrenzen begint",
+              "tune_curtail_start_s": "... gedurende minstens",
+              "tune_curtail_write_s": "Minste tijd tussen twee begrenzingen",
+              "tune_curtail_switch_min": "Minste tijd tussen uit- en inschakelen"
+            },
+            "data_description": {
+              "tune_curtail_export_w": "Als terugleveren geld kost: pas vanaf dit vermogen.",
+              "tune_curtail_start_s": "Een korte piek start het niet.",
+              "tune_curtail_write_s": "Voor een omvormer met een vermogensgrens. Sommige bewaren de waarde in geheugen dat slijt: kies dan langer.",
+              "tune_curtail_switch_min": "Voor een omvormer op een schakelaar."
+            }
+          },
+          "tune_prices": {
+            "name": "Prijsvoorspelling en CO₂",
+            "data": {
+              "tune_price_half_life_d": "Geheugen van het prijspatroon",
+              "tune_price_fade_h": "Dure of goedkope dagen houden aan",
+              "tune_co2_factor": "Gewicht van CO₂ bij \"schoonste\""
+            },
+            "data_description": {
+              "tune_price_half_life_d": "Een dag van zo lang geleden telt half mee in de gebruikelijke prijzen per uur. Korter volgt een wisseling van seizoen sneller.",
+              "tune_price_fade_h": "Hoe ver de laatste prijzen afwijken van de gebruikelijke, halveert elke zoveel uur vooruit.",
+              "tune_co2_factor": "Hoeveel keer het verschil in CO₂ zwaarder weegt dan dat van de prijs. Alleen bij de keuze voor de schoonste uren."
+            }
+          }
         }
       },
       "display": {

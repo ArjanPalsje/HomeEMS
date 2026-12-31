@@ -600,6 +600,7 @@ class CurrentControlConfig:
     safety_band_a: float = 2.0
     upscale_delay_s: float = 120.0
     response_s: float = 15.0
+    restart_first_s: float = 60.0  # after a stop by the connection: the first new start waits this long
     max_up_step_a: float = 2.0
     start_delay_s: float = 60.0
     stop_delay_s: float = 300.0
@@ -634,10 +635,7 @@ class SunSurplus:
 # or a dip filled up from the grid for a while, at the least current: the less it is short, the longer
 SUN_STANDARD, SUN_PURE, SUN_HYBRID = "standard", "pure", "hybrid"
 SUN_MODES = [SUN_STANDARD, SUN_PURE, SUN_HYBRID]
-SUN_WINDOW_S = 30.0
-SUN_QUICK_WINDOW_S = 10.0  # pure and hybrid: a dip is seen after about five seconds
 METER_LATE_S = 15.0  # the charger's own meter may show a change this much later than the grid meter does
-CAR_WAKE_S = 90.0  # after a start the car may take this long before it draws anything
 
 
 def bridge_s(short_w: float, curve: list[tuple[float, float]]) -> float:
@@ -750,6 +748,7 @@ class CarStop:
     done: bool = False
     done_t: float = 0.0
     idle_s: float = 0.0  # how long it takes nothing of what it is offered
+    retry_s: float = CAR_RETRY_S
     draw_s: float = 0.0  # how long it draws power again
 
     def step(self, now: float, dt: float, drawing: bool, offered: bool, took: bool) -> str | None:
@@ -774,7 +773,7 @@ class CarStop:
 
     def no_sun(self, now: float) -> bool:
         """Not offered the sun now: it stopped by itself a short while ago."""
-        return self.done and now - self.done_t < CAR_RETRY_S
+        return self.done and now - self.done_t < self.retry_s
 
     def reset(self) -> None:
         self.done, self.done_t, self.idle_s, self.draw_s = False, 0.0, 0.0, 0.0
@@ -954,7 +953,7 @@ class CurrentController:
         stop in the last hour."""
         self.grid_stops = [t for t in self.grid_stops if now - t < RESTART_MEMORY_S] + [now]
         n = len(self.grid_stops)
-        self.restart_at = now + min(RESTART_MAX_S, RESTART_FIRST_S * 2 ** (n - 1))
+        self.restart_at = now + min(RESTART_MAX_S, self.config.restart_first_s * 2 ** (n - 1))
         self.started_t = None
 
     def amps_for_power(self, watts: float) -> float:

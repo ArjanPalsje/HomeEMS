@@ -17,7 +17,8 @@ CLEAN_FACTOR = 4.0  # the spread of the CO₂ weighs this many times the spread 
 Block = tuple[float, float, float]
 
 
-def weight(mode: str, price_per_kg: float, prices: Sequence[float], grams: Sequence[float]) -> float:
+def weight(mode: str, price_per_kg: float, prices: Sequence[float], grams: Sequence[float],
+           clean_factor: float = CLEAN_FACTOR) -> float:
     """Currency per kg CO₂ in the plan."""
     if mode == MODE_MIX:
         return max(0.0, price_per_kg)
@@ -28,7 +29,7 @@ def weight(mode: str, price_per_kg: float, prices: Sequence[float], grams: Seque
         return 0.0  # equally clean all day: the price decides
     spread_p = max(prices) - min(prices)
     level = sorted(abs(p) for p in prices)[len(prices) // 2]
-    return CLEAN_FACTOR * max(spread_p, 0.25 * level) / (spread_g / 1000)
+    return clean_factor * max(spread_p, 0.25 * level) / (spread_g / 1000)
 
 
 def surcharge(blocks: Sequence[Block], per_kg: float) -> list[Block]:

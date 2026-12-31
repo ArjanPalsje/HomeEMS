@@ -58,7 +58,9 @@ class CurtailInputs:
 
 
 class SolarLimiter:
-    def __init__(self) -> None:
+    def __init__(self, export_w: float = START_EXPORT_W, start_s: float = START_S, write_s: float = MIN_WRITE_S,
+                 switch_s: float = MIN_SWITCH_S) -> None:
+        self.export_w, self.start_s, self.write_s, self.switch_s = export_w, start_s, write_s, switch_s
         self.state = FREE
         self.reason: str | None = None
         self.limit_w: float | None = None  # the limit written last (number); None: no limit
@@ -92,7 +94,7 @@ class SolarLimiter:
             return True  # not known: on again, to measure
         # without any surplus there is nothing to sell: what the panels give then only replaces use one is paid for
         pays = surplus > max(0.0, even + HYST_W if off else even - HYST_W)
-        if pays is off and i.now - self._choice_t < MIN_SWITCH_S:
+        if pays is off and i.now - self._choice_t < self.switch_s:
             return not off
         if pays is off:
             self._choice_t = i.now
@@ -109,11 +111,11 @@ class SolarLimiter:
             return 0.0
         # export price below zero: only once delivering for a while, and only what the battery cannot take
         if self.state == FREE:
-            if i.grid_w < -START_EXPORT_W and not i.battery_room:
+            if i.grid_w < -self.export_w and not i.battery_room:
                 self._export_since = self._export_since if self._export_since is not None else i.now
             else:
                 self._export_since = None
-            if self._export_since is None or i.now - self._export_since < START_S:
+            if self._export_since is None or i.now - self._export_since < self.start_s:
                 return None
             self.state, self.reason = LIMIT, why
             self.limit_w = i.solar_w if i.solar_w is not None else i.peak_w
@@ -135,7 +137,7 @@ class SolarLimiter:
         if proposed >= i.peak_w - 1:
             self._free()
             return None
-        if i.now - self._written_t < MIN_WRITE_S and self.limit_w is not None:
+        if i.now - self._written_t < self.write_s and self.limit_w is not None:
             return self.limit_w
         self.limit_w, self._written_t = proposed, i.now
         return proposed
@@ -152,11 +154,11 @@ class SolarLimiter:
         even = max(0.0, i.use_w) * ip / price if price > 0 else float("inf")
         if self.on:
             measured = max(0.0, -i.grid_w)
-            if measured >= START_EXPORT_W and measured > even + HYST_W:
+            if measured >= self.export_w and measured > even + HYST_W:
                 self._pays_since = self._pays_since if self._pays_since is not None else i.now
             else:
                 self._pays_since = None
-            return self._pays_since is None or i.now - self._pays_since < START_S
+            return self._pays_since is None or i.now - self._pays_since < self.start_s
         self._pays_since = None
         if i.surplus_w is not None:
             surplus = i.surplus_w  # the forecast
@@ -182,7 +184,7 @@ class SolarLimiter:
             want = self._export_negative(i)
         else:
             self._pays_since = None
-        if want != self.on and i.now - self._switched_t >= MIN_SWITCH_S:
+        if want != self.on and i.now - self._switched_t >= self.switch_s:
             self.on, self._switched_t = want, i.now
         if not self.on:
             self.state, self.reason = OFF, why or self.reason

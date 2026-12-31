@@ -371,7 +371,9 @@ async def test_battery_that_takes_no_sun_gives_its_room_to_the_car(hass: HomeAss
                                                                    freezer: FrozenDateTimeFactory) -> None:
     """Point 41: 1800 W exported, a battery that could take 2000 W but takes 0 W: after the confirmation window the
     car gets the room; a battery that really charges keeps its priority."""
-    from custom_components.homeems.parts.common import BAT_SUN_CONFIRM_S
+    from custom_components.homeems.const import DEFAULTS
+
+    BAT_SUN_CONFIRM_S = DEFAULTS["tune_battery_idle_s"]
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data

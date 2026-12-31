@@ -888,6 +888,21 @@ def ws_grid_order_set(hass: HomeAssistant, connection: websocket_api.ActiveConne
     connection.send_result(msg["id"], rt.grid_order_info())
 
 
+def _changed(rt: HomeEMSRuntime) -> list[dict[str, Any]]:
+    """Every setting that is not at its default: ``id`` of the device (None: the general settings)."""
+    def same(a: Any, b: Any) -> bool:
+        if isinstance(a, bool) or isinstance(b, bool) or not isinstance(b, int | float):
+            return a == b
+        try:
+            return abs(float(a) - b) < 1e-9
+        except (TypeError, ValueError):
+            return False
+
+    parts = [(None, rt.entry.options), *((sid, sub.data) for sid, sub in rt.entry.subentries.items())]
+    return [{"id": sid, "field": key, "value": value, "default": DEFAULTS[key]} for sid, data in parts
+            for key, value in data.items() if DEFAULTS.get(key) is not None and value is not None and not same(value, DEFAULTS[key])]
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings_context", vol.Optional("entry_id"): str})
 @websocket_api.require_admin
 @callback
@@ -911,6 +926,7 @@ def ws_settings_context(hass: HomeAssistant, connection: websocket_api.ActiveCon
                      for x in rt.loads.values() if x.thermal],
         "kinds": {sid: sub.data.get(CONF_KIND, DEFAULTS[CONF_KIND]) for sid, sub in rt.entry.subentries.items()
                   if sub.subentry_type == "appliance"},
+        "defaults": DEFAULTS, "changed": _changed(rt),
         "tests": [*(["battery"] if rt.battery is not None else []), *(["solar"] if rt.conf.get(CONF_SOLAR_POWER) else []), *rt.chargers],
     })
 

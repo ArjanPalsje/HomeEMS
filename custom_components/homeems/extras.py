@@ -228,7 +228,8 @@ class Extras:
             return []
         ahead = [(a, b, v) for a, b, v in self.co2_blocks if b > now and a < end]
         prices = [imp for _a, _b, imp, _e in tariff.blocks(now, min(end, tariff.known_end(now)))]
-        self.co2_per_kg = co2.weight(self.co2_mode, _num(self.rt.conf, CONF_CO2_PRICE), prices, [v for _a, _b, v in ahead])
+        self.co2_per_kg = co2.weight(self.co2_mode, _num(self.rt.conf, CONF_CO2_PRICE), prices, [v for _a, _b, v in ahead],
+                                     _num(self.rt.conf, "tune_co2_factor"))
         return co2.surcharge(ahead, self.co2_per_kg)
 
     def make_plan(self, args: tuple, flex: list) -> tuple[PlanResult, float | None]:

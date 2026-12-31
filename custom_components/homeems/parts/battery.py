@@ -18,10 +18,8 @@ from ..core.battery_control import MODE_AUTO, MODE_ZERO_GRID, BatteryDecision, B
 from ..core.bridge import BRIDGING
 from ..core.ev import EV_MODE_FAST
 from .common import (
-    BAT_SOC_GRACE_S, BAT_SOC_STALE_S, BatteryRuntime, CHARGER_SETTLE_S, ChargerRuntime, GRID_CHARGING, _f,
+    BAT_SOC_GRACE_S, BAT_SOC_STALE_S, BatteryRuntime, ChargerRuntime, GRID_CHARGING, _f,
 )
-
-SUN_LEFT_SLACK_W = 100.0  # the meters differ a little: the control on the grid meter settles the last bit
 
 
 class BatteryPart:
@@ -43,7 +41,7 @@ class BatteryPart:
     def _charger_settling(self, now: float) -> bool:
         """A charger was switched on or off or given a much other current, or its car started or stopped, a moment
         ago (small steps, as when following the sun, do not count)."""
-        return any(now - ch.power_jump_t < CHARGER_SETTLE_S for ch in self.chargers.values())
+        return any(now - ch.power_jump_t < _f(self.conf, "tune_charger_settle_s") for ch in self.chargers.values())
 
     def _sold_by_cars_w(self) -> float:
         return sum(min(ch.v2x.export_w, ch.v2x.power_w) for ch in self.chargers.values() if ch.v2x is not None)
@@ -202,7 +200,7 @@ class BatteryPart:
                 )
             finally:
                 bat.pi.config.fast_step_w = fast_step
-            left = self._sun_left_w(inputs) + SUN_LEFT_SLACK_W
+            left = self._sun_left_w(inputs) + _f(self.conf, "tune_sun_left_slack_w")  # the meters differ a little
             if setpoint > left:
                 setpoint = bat.pi.state.output = bat.pi.state.integral = left
         setpoint, decision = self._guard_battery(now, bat, r, setpoint, decision, grid_w, phase_i)

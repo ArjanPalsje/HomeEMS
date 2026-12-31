@@ -391,7 +391,7 @@ if (location.search.includes('set')) {
     { subentry_id: 'd1', subentry_type: 'appliance', title: 'Verwarming slaapkamer' }, { subentry_id: 'd2', subentry_type: 'appliance', title: 'Vriezer' }, { subentry_id: 'd3', subentry_type: 'appliance', title: 'Vaatwasser' }, ...(location.search.includes('heat') ? [['d4', 'Vriezer'], ['d5', 'Boiler'], ['d6', 'Hybride warmtepomp']].map(([subentry_id, title]) => ({ subentry_id, subentry_type: 'appliance', title })) : [])];
   if (location.search.includes('empty')) subs.length = 0;
   // the real forms, as the integration makes them (tests/ha/test_settings_forms.py keeps them equal)
-  let deviceForms = null; fetch('forms.json').then(r => r.json()).then(d => (deviceForms = d));
+  let deviceForms = null; fetch('forms.json').then(r => r.json()).then(d => { deviceForms = d; window.defaults = {}; for (const f of Object.values(d)) for (const x of f) for (const y of x.schema || [x]) if (y.default !== undefined && y.name !== 'name') window.defaults[y.name] = y.default; });
   const conf = window.conf = { phases: 3, fuse_a: 25, battery_first: true, solar_value: 'cheap', solar_power_entity: 'sensor.pv', solar_scale: 1 };
   const flows = window.flows = {};
   let fid = 1;
@@ -433,7 +433,7 @@ if (location.search.includes('set')) {
     let m;
     if (method === 'POST' && (m = path.match(/^config\/config_entries\/(options|subentries)\/flow$/))) {
       const id = 'f' + fid++, kind = m[1];
-      if (kind === 'options') { flows[id] = { kind }; return { type: 'menu', flow_id: id, step_id: 'init', menu_options: ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'display'] }; }
+      if (kind === 'options') { flows[id] = { kind }; return { type: 'menu', flow_id: id, step_id: 'init', menu_options: ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'tuning', 'display'] }; }
       const [, type] = body.handler;
       flows[id] = { kind, type, sub: body.subentry_id };
       if (!body.subentry_id && type === 'solar' && subs.some(x => x.subentry_type === 'solar')) { delete flows[id]; return { type: 'abort', flow_id: id, reason: 'solar_exists' }; }
@@ -461,7 +461,7 @@ if (location.search.includes('set')) {
     if (msg.type === 'frontend/get_translations') { const r = await texts(msg.language); return { resources: Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith(`component.homeems.${msg.category}.`))) }; }
     if (msg.type === 'homeems/tech_log') return { on: smart.tech_log, entry_id: 'e1', days: smart.tech_log ? [0, 1, 2].map(i => ({ day: new Date(Date.now() - i * 864e5).toLocaleDateString('sv'), bytes: [3400000, 610000, 48000][i] })) : [] };
     if (msg.type === 'homeems/settings_context') return { phases: 3, fast: true, v2x: false, thermal: true, smart: { ...smart }, limits: [{ id: 'c1', type: 'ev_charger', name: 'Laadpaal oprit', value: 80 }, { id: 'v1', type: 'vehicle', name: 'ID.4', value: null }],
-      thermals: [{ id: 'd1', name: 'Verwarming slaapkamer', on: true }], kinds: { d1: 'heating', d2: 'switched', d3: 'program', d4: 'cooling', d5: 'hot_water', d6: 'hybrid' }, tests: ['battery', 'solar', 'c1'] };
+      thermals: [{ id: 'd1', name: 'Verwarming slaapkamer', on: true }], kinds: { d1: 'heating', d2: 'switched', d3: 'program', d4: 'cooling', d5: 'hot_water', d6: 'hybrid' }, tests: ['battery', 'solar', 'c1'], defaults: window.defaults || {}, changed: [{ id: null, field: 'phases', value: 3, default: 1 }, { id: null, field: 'tune_sun_quick_s', value: 6, default: 10 }, { id: null, field: 'pi_kp', value: 0.5, default: 0.7 }, { id: 'b1', field: 'capacity_kwh', value: 10, default: 5 }, { id: 'c1', field: 'ev_sun_mode', value: 'hybrid', default: 'standard' }, { id: 'd1', field: 'learn_thermal', value: true, default: false }] };
     const sunItems = window.sunItems = window.sunItems || { c1: { key: 'c1', name: 'Laadpaal oprit', kind: 'ev_charger' }, battery: { key: 'battery', name: 'Thuisbatterij', kind: 'battery' },
       k1: { key: 'k1', name: 'Kacheltje', kind: 'switched' }, f1: { key: 'f1', name: 'Vriezer SuperFreeze', kind: 'switched' }, b2: { key: 'b2', name: 'Boiler', kind: 'hot_water' } };
     const sunInfo = () => ({ order: (window.sunOrder || ['c1', 'battery', 'k1', 'f1', 'b2']).map(k => sunItems[k]), custom: !!window.sunCustom });

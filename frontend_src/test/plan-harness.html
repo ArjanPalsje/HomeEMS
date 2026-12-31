@@ -143,6 +143,10 @@ const plan = {
   slots: location.search.includes('short') ? slots.slice(0, 48) : slots,
 };
 // ?lag=1: the plan started a while ago and the last measurements are not in yet (as in Home Assistant)
+if (location.search.includes('lowsun')) { // too little sun for the car, filled up from the grid for a while
+  Object.assign(plan.chargers[0], { mode: 'solar', reason: 'solar', current_a: 6, wanted_a: 6, power_w: 1380, sun_has: true, sun_low: { w: 290, used: 0.35, until: plan.now + 45000, then: location.search.includes('tobat') ? 'battery' : 'stop' } });
+  if (!location.search.includes('tobat')) plan.chargers[0].sun_bridge_until = plan.now + 45000;
+}
 if (location.search.includes("lag")) plan.now += 40 * 60000;
 // ?smart: the smart functions on, with what they learned
 if (location.search.includes('smart')) {

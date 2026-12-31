@@ -29,6 +29,19 @@ test('the curve of too little sun: as the control follows it, and dragged within
   assert.deepStrictEqual([20, 60, 95, 600, 3600, 3700].map(s => secs(s, 'h')), ['20 s', '1 min', '1 min 35 s', '10 min', '1 h', '1 h 1 min']);
 });
 
+test('what goes on now in the curve: a dot on the axis at the shortfall, and the time used up to the line', () => {
+  const g = GRAPHS.curve, v = g.defaults, c = g.scale(v, 600), t = (k, x = {}) => TEXT.en[k].replace(/\{(\w+)\}/g, (_, n) => x[n]);
+  const dot = l => g.now({ state: 'short', then: 'stop', left: 45, ...l }, v, c, t).mark.match(/class="nu" d="M([\d.]+),[\d.]+V([\d.]+)".*class="nd" cx="([\d.]+)" cy="([\d.]+)"/).slice(1).map(Number);
+  const [x, y, dx, dy] = dot({ w: 300, used: .5 });
+  assert.ok(dx === x && Math.abs(dy - c.B) < .1);
+  assert.ok(Math.abs(c.w(x) - 300) < 3 && Math.abs(c.s(y) - 30) < 1);
+  assert.ok(Math.abs(c.s(dot({ w: 300, used: 1 })[1]) - 60) < 1);
+  assert.ok(dot({ w: 9000, used: 0 })[0] <= c.R && dot({ w: 1, used: 0 })[1] <= c.B); // never outside the drawing
+  assert.match(g.now({ state: 'short', then: 'stop', w: 300, used: .5, left: 45 }, v, c, t).say, /300 W.*stops in.*45 s/);
+  assert.strictEqual(g.now({ state: 'ok' }, v, c, t).mark, '');
+  assert.strictEqual(g.now(null, v, c, t), null);
+});
+
 test('every drawing takes its fields out of the real forms, and none gets lost', () => {
   const seen = new Set();
   for (const [name, form] of Object.entries(FORMS)) {

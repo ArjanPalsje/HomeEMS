@@ -80,6 +80,7 @@ class ChargerPart:
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
             ch.car_stop.reset()
             ch.sun_run = False
+            ch.sun_hold.reset()
             if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
                 ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
             ch.unplugged_t = None if ch.connected else now
@@ -172,6 +173,7 @@ class ChargerPart:
         self._stop_response_test(now, ch)
         if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
             ch.slot_hold, ch.sun_run = None, False
+            ch.sun_hold.reset()
             ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
             new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
             await self._apply_charger(ch, new)
@@ -228,6 +230,12 @@ class ChargerPart:
                                 ch.sun_delays()[0], SUN_QUICK_WINDOW_S / 2):
             ch.sun_bridge.reset()
             solar_a, running = 0.0, False  # too little sun for longer than it may last
+            ch.sun_hold.has = False  # the battery's now, also when it charges on for another reason
+        # the battery leaves the sun to a car before it in the order, whatever it charges for
+        start_s, stop_s = ch.sun_delays()
+        ch.sun_hold.step(now, ch.current_a >= lim.min_current_a and self._sun_before_battery(ch.subentry_id), running,
+                         lim.min_current_a * per_amp_w - surplus, slack_a * per_amp_w,
+                         ch.sun_curve() if sun_mode == SUN_HYBRID else None, start_s, stop_s, SUN_QUICK_WINDOW_S / 2)
         if ch.car_stop.no_sun(now):
             solar_a, running = 0.0, False  # full by its own limit: the sun is for the others
         elif running:
@@ -335,7 +343,6 @@ class ChargerPart:
         # a start that is planned or asked for (not the sun): no waiting time to see the room stays (that guards
         # against a passing cloud); the connection's own checks (calm grid, the wait after a stop) still apply
         quick = reason in ("planned", EV_MODE_NORMAL, EV_MODE_FAST, "charge_on", "below_min_soc", "priority_kwh")
-        start_s, stop_s = ch.sun_delays()
         new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a, quick=quick,
                                  start_delay_s=start_s, stop_delay_s=stop_s)
         ch.sun_run = new >= lim.min_current_a and (reason == "solar" or (reason == "negative_price" and wanted <= sun_a))

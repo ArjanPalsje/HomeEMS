@@ -5,7 +5,7 @@
 const TEXT = {
   en: {
     hint: 'Drag a point, or type the values.', reset: 'Default curve', h: 'h',
-    curve: 'How long the charging goes on, for each shortfall of solar power', short: 'Shortfall', stop: 'Stops after', on: 'charges on', off: 'stops', at: '{w} short: stops after {s}',
+    curve: 'How long the charging goes on, for each shortfall of solar power', short: 'Shortfall', stop: 'Stops after', on: 'charges on', off: 'stops', at: '{w} short: stops after {s}', now: 'now', now_stop: 'Now {w} short: stops in {s}', now_battery: 'Now {w} short: the battery gets the sun in {s}', now_ok: 'Now: enough sun', now_off: 'Now: not charging on the sun',
     never: 'never used', use: 'in use', pays: 'only when it pays', full: 'never charged', empty: 'too empty', refill: 'refills', enough: 'enough', keep: 'for the house', sell: 'may be sold', over: 'above the lowest state of charge',
     goal: 'charges up to the target', extra: 'extra only', hard: 'never', pause: 'pause', range: 'HomeEMS chooses in here', high: 'never', cold: 'never', stay: 'stays in here', wish: 'set',
     night: 'low', day: 'normal', nowe: 'Weekends: low all day.', cheap: 'cheap: extra', dear: 'expensive: economical', price: 'example of a day: price', temp: 'temperature', hours: 'about {h} hours a day',
@@ -13,7 +13,7 @@ const TEXT = {
   },
   nl: {
     hint: 'Versleep een punt, of typ de waarden.', reset: 'Standaardcurve', h: 'u',
-    curve: 'Hoe lang het laden doorgaat, per tekort aan zonnestroom', short: 'Tekort', stop: 'Stopt na', on: 'laadt door', off: 'stopt', at: '{w} tekort: stopt na {s}',
+    curve: 'Hoe lang het laden doorgaat, per tekort aan zonnestroom', short: 'Tekort', stop: 'Stopt na', on: 'laadt door', off: 'stopt', at: '{w} tekort: stopt na {s}', now: 'nu', now_stop: 'Nu {w} tekort: stopt over {s}', now_battery: 'Nu {w} tekort: de accu krijgt de zon over {s}', now_ok: 'Nu: genoeg zon', now_off: 'Nu: laadt niet op de zon',
     never: 'nooit gebruikt', use: 'in gebruik', pays: 'alleen als het loont', full: 'nooit geladen', empty: 'te leeg', refill: 'laadt bij', enough: 'genoeg', keep: 'voor het huis', sell: 'mag verkocht worden', over: 'boven de laagste laadtoestand',
     goal: 'laadt tot het doel', extra: 'alleen extra', hard: 'nooit', pause: 'pauze', range: 'HomeEMS kiest hierbinnen', high: 'nooit', cold: 'nooit', stay: 'blijft hierbinnen', wish: 'ingesteld',
     night: 'dal', day: 'normaal', nowe: 'Weekend: de hele dag dal.', cheap: 'goedkoop: extra', dear: 'duur: zuinig', price: 'voorbeeld van een dag: prijs', temp: 'temperatuur', hours: 'ongeveer {h} uur per dag',
@@ -70,6 +70,14 @@ const curve = {
       hs: pts.map(([w, s], i) => ({ id: i, x: c.x(w), y: c.y(s), n: i + 1 })) };
   },
   move: (i, x, y, v, c) => { const p = curveMove(curvePoints(v), i, c.w(x), c.s(y)); return Object.fromEntries(curveKeys(i).map((k, j) => [k, p[j]])); },
+  // the situation now: a dot on the axis at the shortfall, and from there the time used of what the line allows
+  now(l, v, c, t) {
+    if (!l) return null;
+    if (l.state !== 'short') return { mark: '', say: t('now_' + l.state) };
+    const top = curveAt(l.w, curvePoints(v)), x = c.x(clamp(l.w, c.x0, c.x1)), y = c.y(clamp(l.used * top, c.y0, c.y1)), left = x > c.R - 40;
+    return { mark: `<path class="nl" d="M${f1(x)},${f1(c.B)}V${f1(c.y(top))}"/><path class="nu" d="M${f1(x)},${f1(c.B)}V${f1(y)}"/><circle class="nh" cx="${f1(x)}" cy="${f1(c.B)}" r="11"/><circle class="nd" cx="${f1(x)}" cy="${f1(c.B)}" r="6"/>` + txt(x + (left ? -15 : 15), c.B - 8, t('now'), left ? 'end' : 'start', 'nt'),
+      say: t('now_' + l.then, { w: `<b>${Math.round(l.w)} W</b>`, s: `<b>${secs(Math.max(0, l.left), t('h'))}</b>` }) };
+  },
   hover(x, y, v, c) { if (x < c.L || x > c.R) return null; const w = c.w(x), s = curveAt(w, curvePoints(v)); return { mark: `<path class="cur" d="M${f1(x)},${f1(c.y(s))}V${c.B}"/><circle class="cd" cx="${f1(x)}" cy="${f1(c.y(s))}" r="4"/>`, at: [w, s] }; },
   say: (v, t, i, at) => { const p = at || (i != null ? curvePoints(v)[i] : null); return p && t('at', { w: `<b>${Math.round(p[0])} W</b>`, s: `<b>${secs(p[1] >= 120 ? near(p[1], 5) : p[1], t('h'))}</b>` }); },
 };
@@ -248,6 +256,8 @@ const CSS = `
   .pt text{fill:var(--text-primary-color,#fff);font-weight:700;pointer-events:none} .pt .ic{stroke:var(--text-primary-color,#fff);stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none} .pt.ew{cursor:ew-resize} .pt.ns{cursor:ns-resize}
   .pt.kg .dot{fill:var(--g)} .pt.kg path.st{stroke:var(--g);stroke-dasharray:4 3} .pt.ko .dot{fill:var(--o)} .pt.ko path.st{stroke:var(--o);stroke-dasharray:4 3} .pt:hover .dot,.pt.on .dot{stroke-width:0;filter:brightness(1.12)} .pt.on{cursor:grabbing} .no .pt{pointer-events:none;opacity:.6}
   .cur{stroke:var(--secondary-text-color);stroke-dasharray:3 3;fill:none} .cd{fill:var(--primary-text-color)}
+  .nl{stroke:var(--o);stroke-width:2;stroke-dasharray:3 3;fill:none} .nu{stroke:var(--o);stroke-width:4;stroke-linecap:round;fill:none} .nd{fill:var(--o);stroke:var(--ha-card-background,var(--card-background-color,#fff));stroke-width:2} .nh{fill:var(--o);opacity:.25} .nt{fill:var(--o);font-weight:600;font-size:13px} .nw{pointer-events:none}
+  .nowl{font-size:14px;color:var(--primary-text-color);padding:6px 0 0} .nowl:empty{display:none} .nowl::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--o);margin-right:7px} .nowl.idle::before{background:var(--secondary-text-color);opacity:.5}
   .say{min-height:38px;padding:4px 0;font-size:14px;color:var(--secondary-text-color);display:flex;align-items:center;justify-content:space-between;gap:12px} .say b{font-weight:600;color:var(--primary-text-color)}
   .say button{flex:none;border:0;background:none;color:var(--p);font:inherit;padding:6px 0;cursor:pointer} .say button[hidden]{display:none} .q{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 6px 0 0} .q.g{background:var(--g)} .q.b{background:var(--p);opacity:.7;margin-left:12px}
   .ps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px 24px;align-items:start} .ps.two{grid-template-columns:1fr 1fr;gap:10px} .p{display:grid;grid-template-columns:24px 1fr 1fr;gap:8px;align-items:stretch;min-width:0} .p .f{display:flex;flex-direction:column} .p label{flex:1;display:flex;flex-direction:column;justify-content:space-between}
@@ -276,9 +286,9 @@ class HomeEMSGraphic extends Base {
   get busy() { return !!this._drag; }
   connectedCallback() {
     if (typeof ResizeObserver !== 'undefined') { this._ro = new ResizeObserver(() => { if (this.clientWidth !== this._w && !this._drag) this._draw(); }); this._ro.observe(this); }
-    this._join(); this._draw();
+    this._join(); this._draw(); clearInterval(this._tm); this._tm = setInterval(() => this._now(), 1000);
   }
-  disconnectedCallback() { if (this._ro) this._ro.disconnect(); this._leave(); this._drag = null; }
+  disconnectedCallback() { clearInterval(this._tm); if (this._ro) this._ro.disconnect(); this._leave(); this._drag = null; }
   _join() { if (this._s && this._s.subs && this.isConnected) this._s.subs.add(this._again); }
   _leave() { if (this._s && this._s.subs) this._s.subs.delete(this._again); }
   focus() { const i = this.shadowRoot && this.shadowRoot.querySelector('input'); if (i) i.focus(); }
@@ -307,7 +317,7 @@ class HomeEMSGraphic extends Base {
     const inp = (k, solo) => { const time = String(this._v[k]).includes(':'), e = (s.errors || {})[k], h = (s.helps || {})[k], u = (s.units || {})[k] || (k.includes('_short_w_') ? 'W' : k.includes('_short_s_') ? 's' : '');
       return `<div class="f${e ? ' bad' : ''}"><label${time ? ' class="tm"' : ''} title="${esc(this._label(k))}"><span>${esc(this._label(k))}</span><input type="${time ? 'time' : 'number'}" name="${k}" data-k="${k}"${time ? '' : ` inputmode="decimal" step="any"${L[k] ? ` min="${L[k][0]}" max="${L[k][1]}"` : ''}`}${dis}>${u ? `<i>${esc(u)}</i>` : ''}</label>${e ? `<small class="e">${esc(e)}</small>` : ''}${h && solo !== false ? `<small>${esc(h)}</small>` : ''}</div>`; };
     const sets = this._g.pairs ? this._pairs(keys).map(([n, c, ks]) => `<div class="p" role="group"><span class="n ${c}" aria-hidden="true">${n}</span>${ks.map(k => inp(k, false)).join('')}${ks.map(k => (s.helps || {})[k]).filter(Boolean).map(h => `<small>${esc(h)}</small>`).join('')}</div>`) : keys.map(k => inp(k));
-    root.innerHTML = `<style>${CSS}</style><h4>${esc(this._g.title && s.graph !== 'curve' ? this._g.title(t) : '')}</h4><div class="g${this._off ? ' no' : ''}"></div><div class="say"><span aria-live="polite"></span>${this._g.defaults ? `<button type="button"${dis}>${esc(t('reset'))}</button>` : ''}</div>
+    root.innerHTML = `<style>${CSS}</style><h4>${esc(this._g.title && s.graph !== 'curve' ? this._g.title(t) : '')}</h4><div class="g${this._off ? ' no' : ''}"></div><div class="nowl idle"></div><div class="say"><span aria-live="polite"></span>${this._g.defaults ? `<button type="button"${dis}>${esc(t('reset'))}</button>` : ''}</div>
       <div class="ps${!this._g.pairs && keys.length > 1 ? ' two' : ''}">${sets.join('')}</div>`;
     root.querySelectorAll('input').forEach(el => el.addEventListener('change', ev => {
       ev.stopPropagation();
@@ -337,7 +347,7 @@ class HomeEMSGraphic extends Base {
     // the handles stay the same elements: a finger loses what it holds when that is drawn anew
     if (!this._svg || (this._sig !== sig && !d)) {
       this._sig = sig;
-      g.innerHTML = `<svg viewBox="0 0 ${c.W} ${c.H}" style="height:${c.H}px" role="img" aria-label="${esc(this._g.title ? this._g.title(t) : Object.keys(this._v).map(k => this._label(k)).join(', '))}"><g class="bg"></g><g class="hv"></g>${hs.map(h => `<g class="pt ${h.c || h.i || ''} ${h.k ? 'k' + h.k : ''}" data-h="${esc(h.id)}"><path class="st"/>${h.s !== undefined ? '<rect class="hit" x="-34" y="-20" width="68" height="40"/><rect class="dot" rx="12" height="24" y="-12"/>' : '<circle class="hit" r="22"/><circle class="dot" r="11.5"/>'}${h.i ? `<path class="ic" d="${ICON[h.i]}"/>` : '<text text-anchor="middle" y="4.5"></text>'}</g>`).join('')}</svg>`;
+      g.innerHTML = `<svg viewBox="0 0 ${c.W} ${c.H}" style="height:${c.H}px" role="img" aria-label="${esc(this._g.title ? this._g.title(t) : Object.keys(this._v).map(k => this._label(k)).join(', '))}"><g class="bg"></g><g class="nw"></g><g class="hv"></g>${hs.map(h => `<g class="pt ${h.c || h.i || ''} ${h.k ? 'k' + h.k : ''}" data-h="${esc(h.id)}"><path class="st"/>${h.s !== undefined ? '<rect class="hit" x="-34" y="-20" width="68" height="40"/><rect class="dot" rx="12" height="24" y="-12"/>' : '<circle class="hit" r="22"/><circle class="dot" r="11.5"/>'}${h.i ? `<path class="ic" d="${ICON[h.i]}"/>` : '<text text-anchor="middle" y="4.5"></text>'}</g>`).join('')}</svg>`;
       this._svg = g.firstElementChild;
     }
     this._svg.querySelector('.bg').innerHTML = bg; if (d) this._svg.querySelector('.hv').innerHTML = '';
@@ -348,7 +358,14 @@ class HomeEMSGraphic extends Base {
       if (h.s !== undefined) { const w = Math.max(38, h.s.length * 7.4 + 14), r = el.querySelector('.dot'); r.setAttribute('width', f1(w)); r.setAttribute('x', f1(-w / 2)); }
     }
     this._at = Object.fromEntries(hs.map(h => [h.id, [h.x, h.y]]));
-    this._values(); this._say(d ? d.id : null);
+    this._values(); this._say(d ? d.id : null); this._now();
+  }
+  // what goes on now, in the drawing (each second)
+  _now() {
+    if (!this._svg || !this._g.now || !this._s.live) return;
+    const l = this._s.live(), n = this._g.now(l, this._v, this._c, (k, v) => this.t(k, v)), g = this._svg.querySelector('.nw'), el = this.shadowRoot.querySelector('.nowl');
+    if (g.innerHTML !== (n ? n.mark : '')) g.innerHTML = n ? n.mark : '';
+    el.innerHTML = n ? n.say : ''; el.classList.toggle('idle', !l || l.state !== 'short');
   }
   _say(id, at) { const el = this.shadowRoot.querySelector('.say span'), s = this._g.say(this._v, (k, v) => this.t(k, v), id, at, this._env(), k => this._label(k)); if (s) el.innerHTML = s; else el.textContent = this._off ? '' : this.t('hint'); }
   _wire(g) {
@@ -395,7 +412,7 @@ function withGraphics(fields, o) {
       const mine = out.filter(f => g.keys.includes(f.name)), names = mine.map(f => f.name);
       if (!(g.need || g.keys).every(k => names.includes(k))) continue;
       const get = fn => Object.fromEntries(mine.map(f => [f.name, fn(f)])), num = f => (f.selector || {}).number || {};
-      const item = { name: '', type: 'homeems_graphic', graph, fields: names, subs, env: () => ({ data: o.data(), cooling: o.step === 'cooling' }), labels: graph === 'curve' ? {} : get(o.label), helps: get(o.help), errors: Object.fromEntries(names.filter(k => (o.errors || {})[k]).map(k => [k, o.error(o.errors[k])])),
+      const item = { name: '', type: 'homeems_graphic', graph, fields: names, subs, live: o.live, env: () => ({ data: o.data(), cooling: o.step === 'cooling' }), labels: graph === 'curve' ? {} : get(o.label), helps: get(o.help), errors: Object.fromEntries(names.filter(k => (o.errors || {})[k]).map(k => [k, o.error(o.errors[k])])),
         units: get(f => num(f).unit_of_measurement || ''), limits: Object.fromEntries(mine.filter(f => num(f).max !== undefined).map(f => [f.name, [num(f).min, num(f).max]])), defaults: get(f => f.default ?? (f.description || {}).suggested_value) };
       const at = out.findIndex(f => names.includes(f.name));
       out = out.filter(f => !names.includes(f.name)); out.splice(at, 0, item);

@@ -45,6 +45,11 @@ class BatteryPart:
     def _sold_by_cars_w(self) -> float:
         return sum(min(ch.v2x.export_w, ch.v2x.power_w) for ch in self.chargers.values() if ch.v2x is not None)
 
+    def _sun_first_w(self) -> float:
+        """What the cars use that have the sun before the battery now."""
+        return sum(max(0.0, ch.adapter.power_w() or 0.0) for ch in self.chargers.values()
+                   if ch.sun_hold.has and not self.battery_may_charge_car(ch))
+
     def _protected_load_w(self) -> float:
         load = 0.0
         for ch in self.chargers.values():
@@ -113,7 +118,7 @@ class BatteryPart:
             roundtrip_efficiency=self.battery_roundtrip(
                 -slot.battery_w if slot and slot.battery_w is not None and slot.battery_w < 0 else None),
             economic_gate=bool(self.conf.get(CONF_ECONOMIC_GATE)) and not self.extras.co2_steers, protected_load_w=self._protected_load_w(),
-            wear_cost=self.battery_wear()[0],
+            sun_first_w=self._sun_first_w(), wear_cost=self.battery_wear()[0],
             trade_reserve_soc=self.trade_buffer(now)[0],
             keep_reserve_soc=self.trade_buffer(now)[0] if bat.sold else 0.0,
             trading=bat.trading,

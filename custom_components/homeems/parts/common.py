@@ -41,7 +41,7 @@ from ..core.flexload import (
 from ..core.legionella import LegionellaGuard
 from ..core.ev import (
     EV_MODE_SMART, CurrentController, ReactionLearner, ReactionLearners, SessionEnergy, SocEstimator, CarRange,
-    CarStop, SunBridge, SunSurplus, SUN_MODES, SUN_PURE, SUN_STANDARD, reaction_key,
+    CarStop, SunBridge, SunHold, SunSurplus, SUN_MODES, SUN_PURE, SUN_STANDARD, reaction_key,
 )
 from ..core import trips as trip_calc
 from ..v2x import ChargerV2X
@@ -264,6 +264,7 @@ class ChargerRuntime:
     own_stop_soc: float | None = None  # where the charger's own car did so the last time (its own limit)
     sun: SunSurplus = field(default_factory=SunSurplus)  # the surplus it follows, without the blips
     sun_bridge: SunBridge = field(default_factory=SunBridge)  # hybrid: too little sun, filled up from the grid
+    sun_hold: SunHold = field(default_factory=SunHold)  # the sun is this car's, not the home battery's
     sun_run: bool = False  # it charges on the sun: a dip is waited out (the stop delay), also when all of it is gone
     limitation: str | None = None  # why the charger cannot do what HomeEMS decided (e.g. it cannot pause)
     adopted: bool = False  # the charging going on at start (a restart, a reload) taken over

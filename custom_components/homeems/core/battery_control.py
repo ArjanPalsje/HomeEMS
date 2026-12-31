@@ -266,6 +266,7 @@ class BatteryInputs:
     wear_cost: float = 0.0  # per kWh discharged: what using the battery costs in lifetime
     economic_gate: bool = True
     protected_load_w: float = 0.0  # load the battery may not supply (EV, protected appliances)
+    sun_first_w: float = 0.0  # the part of it that gets the sun before the battery (a car, see ``SunHold``)
     trade_reserve_soc: float = 0.0  # never sell to the grid below this state of charge
     keep_reserve_soc: float = 0.0  # after a sale: the house may not use the battery below this until it is recharged
     trading: bool = True  # selling to the grid allowed now (a plan made before it was turned off may still sell)
@@ -298,11 +299,26 @@ class BatteryDecision:
 def decide(i: BatteryInputs) -> BatteryDecision:
     """What the battery should do right now."""
     d = _decide(i)
+    if d.kind == "pi" and i.sun_first_w > 0 and i.surplus_w is not None:
+        _sun_first(i, d)
     if (i.bridge_w > 0 and d.kind == "pi" and i.mode in (MODE_AUTO, MODE_ZERO_GRID) and i.soc > i.min_soc
             and d.max_discharge_w < i.bridge_w):
         d.max_discharge_w = min(i.max_discharge_w, i.bridge_w)
         d.details["bridge"] = True
     return d
+
+
+def _sun_first(i: BatteryInputs, d: BatteryDecision) -> None:
+    """A car that goes before the battery charges. What it takes may come from the grid, but that is no room for the
+    battery to charge: it would take the sun, and leave the car to the grid. Only what the car leaves is for it."""
+    others = max(0.0, i.protected_load_w - i.sun_first_w)
+    if (i.surplus_w or 0.0) + others > 0:
+        # the sun covers the house and the car: the battery takes the rest, down to nothing from the grid
+        d.target_w, d.max_discharge_w = others, 0.0
+        return
+    d.max_charge_w = 0.0
+    if d.reason == "plan_hold":
+        d.reason = "sun_to_car"
 
 
 def _decide(i: BatteryInputs) -> BatteryDecision:

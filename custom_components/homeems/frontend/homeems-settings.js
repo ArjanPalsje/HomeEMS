@@ -1125,6 +1125,15 @@ class HomeEMSSettings extends HTMLElement {
       }
     }
   }
+  // the charger this form is about (or the one its car is at): too little sun now, for the curve
+  _sunNow(id) {
+    const S = window.__homeemsStore;
+    if (!id || !S || !this._hass) return null;
+    if (Date.now() - (S.lastFetch[S.key(this._entryId)] || 0) > 1900) S.fetch(this._hass, this._entryId); // it may be over in 20 seconds
+    const d = S.data[S.key(this._entryId)], c = ((d && d.chargers) || []).find(x => x.id === id || x.car_id === id), x = c && c.sun_low;
+    if (!c || c.sun_has === undefined) return null;
+    return x ? { state: 'short', w: x.w, used: x.used, then: x.then, left: (x.until - d.now - (Date.now() - S.lastFetch[S.key(this._entryId)])) / 1000 } : { state: c.sun_has ? 'ok' : 'off' };
+  }
   _makeForm(f) {
     if (this._form && this._form._flow === f) { this._form.data = f.data; this._form.error = f.errors; this._form._fit(); return this._form; }
     const form = document.createElement('ha-form');
@@ -1137,7 +1146,7 @@ class HomeEMSSettings extends HTMLElement {
     const names = s => JSON.stringify(s.map(x => [x.name, (x.schema || []).map(y => y.name)]));
     // what is clearer to see than to read is drawn (homeems-graphics.js); not loaded: plain fields
     const subs = new Set(), G = window.__homeemsGraphics, own = this;
-    const drawn = s => G ? G.withGraphics(s, { subs, step: f.step, data: () => f.data, errors: f.errors, error: x => own.L(`${errBase}.${x}`, f.placeholders) || x, label: x => form.computeLabel(x), help: x => form.computeHelper(x) }) : s;
+    const drawn = s => G ? G.withGraphics(s, { subs, live: () => this._sunNow(f.sub), step: f.step, data: () => f.data, errors: f.errors, error: x => own.L(`${errBase}.${x}`, f.placeholders) || x, label: x => form.computeLabel(x), help: x => form.computeHelper(x) }) : s;
     const fit = () => { // only when the fields change: a new schema draws the form again
       const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s) + JSON.stringify(f.errors || {});
       if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = drawn(open ? s.map(x => x.name === open ? { ...x, expanded: true } : x) : s); }

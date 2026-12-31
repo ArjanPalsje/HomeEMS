@@ -662,6 +662,7 @@ class SunBridge:
 
     used: float = 0.0  # the part used up (1: over)
     until: float | None = None  # when it stops, if the shortfall stays as it is (None: enough sun)
+    short_w: float = 0.0  # the shortfall now
     _t: float | None = None
 
     def step(self, now: float, short_w: float, enough_w: float, curve: list[tuple[float, float]], back_s: float,
@@ -674,6 +675,7 @@ class SunBridge:
             self.until = None
             self.used = max(0.0, self.used - dt / max(1.0, back_s))
             return False
+        self.short_w = short_w
         may = bridge_s(short_w, curve)
         self.used += (seen_late_s if self.until is None else dt) / may
         self.until = now + max(0.0, 1.0 - self.used) * may
@@ -681,6 +683,51 @@ class SunBridge:
 
     def reset(self) -> None:
         self.used, self.until, self._t = 0.0, None, None
+
+
+@dataclass
+class SunHold:
+    """A car before the home battery in the order of the sun has it while it charges, also when it charges for another
+    reason (planned, normal, fast): the battery then does not take it. With less than the car's least current the sun
+    is for the battery, but only once that lasted as long as the way chosen for the sun allows."""
+
+    has: bool = False
+    bridge: SunBridge = field(default_factory=SunBridge)
+    since: float | None = None  # too little sun since (has it), or enough again since (has it not)
+    fresh: bool = True  # it has just started charging: enough sun counts at once
+
+    def step(self, now: float, charging: bool, on_sun: bool, short_w: float, enough_w: float,
+             curve: list[tuple[float, float]] | None, back_s: float, stop_s: float, seen_late_s: float = 0.0) -> bool:
+        """``on_sun``: it charges on the sun alone (that has a clock of its own, and stops the car); ``short_w``: what
+        the sun lacks for the least current, up to ``enough_w`` does not count; ``curve``: how long a shortfall may
+        last (None: ``stop_s``)."""
+        if not charging:
+            self.reset()
+        elif on_sun:
+            self.has, self.fresh, self.since = True, False, None
+            self.bridge.reset()
+        elif self.has:
+            if curve is not None:
+                over = self.bridge.step(now, short_w, enough_w, curve, back_s, seen_late_s)
+            elif short_w <= enough_w:
+                self.since, over = None, False
+            else:
+                self.since = now if self.since is None else self.since
+                over = now - self.since >= stop_s
+            if over:
+                self.has, self.since = False, None
+                self.bridge.reset()
+        elif short_w > enough_w:
+            self.since, self.fresh = None, False
+        else:
+            self.since = now if self.since is None else self.since
+            if self.fresh or now - self.since >= back_s:
+                self.has, self.fresh, self.since = True, False, None
+        return self.has
+
+    def reset(self) -> None:
+        self.has, self.since, self.fresh = False, None, True
+        self.bridge.reset()
 
 
 def sun_with_car(surplus_w: float, asked_w: float, drawn_w: float) -> float:

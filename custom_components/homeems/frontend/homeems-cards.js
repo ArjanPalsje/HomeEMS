@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -80,6 +80,8 @@ const I18N = {
     // battery reasons
     r_plan_grid_charge: 'Charging from the grid: one of the cheapest moments in the plan.',
     r_plan_discharge: 'Supplying the house: the price is high now, so the stored energy is worth most now.',
+    sun_low_stop: '{w} too little sun · charging stops in {t}', sun_low_battery: '{w} too little sun · the battery gets it in {t}', c_sun_low: 'Too little sun: charging as low as possible with some power from the grid.',
+    r_sun_to_car: 'The car gets the solar power first.',
     r_plan_hold: 'Saving the stored energy for a more expensive moment later.',
     r_care_floor: 'Battery Care Mode: at its lower limit; it keeps the rest unless using it pays.',
     r_care_full: 'Battery Care Mode: at its upper limit; it stores more only when that pays or the sun will fill it anyway.',
@@ -220,6 +222,8 @@ const I18N = {
     highest: 'hoogst {p} · {t}', import_hint: 'van het net', export_hint: 'naar het net',
     r_plan_grid_charge: 'Laden van het net: een van de goedkoopste momenten in de planning.',
     r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu het meest waard.',
+    sun_low_stop: '{w} tekort aan zon · laden stopt over {t}', sun_low_battery: '{w} tekort aan zon · de accu krijgt de zon over {t}', c_sun_low: 'Te weinig zon: laadt zo laag mogelijk met wat stroom van het net.',
+    r_sun_to_car: 'De auto krijgt eerst de zonnestroom.',
     r_plan_hold: 'Bewaart de opgeslagen energie voor een duurder moment straks.',
     r_care_floor: 'Battery Care Mode: op de ondergrens; de rest blijft staan tenzij gebruiken loont.',
     r_care_full: 'Battery Care Mode: op de bovengrens; meer opslaan alleen als dat loont of de zon hem toch vol laadt.',
@@ -446,7 +450,7 @@ const EV_MODES = ['off', 'solar', 'smart', 'normal', 'fast'];
 /* ------------------------------------------------------------------ shared data store */
 // Values that move all the time: a change in only these is no new plan or setting (``_v`` stays the same).
 const LIVE_KEYS = new Set(['now', 'live', 'tuning', 'rev', 'slots', 'ahead', 'history', 'power_w', 'grid_w', 'free_current_a', 'current_a', 'setpoint_w', 'wanted_a',
-  'want_w', 'want_a', 'guard_w', 'guard_back_s', 'limit_w', 'temperature', 'session_kwh', 'session_cost', 'session_solar_kwh', 'needed_kwh', 'soc', 'stored_kwh', 'today_kwh', 'up_at', 'run_today_h', 'busy']);
+  'want_w', 'want_a', 'guard_w', 'guard_back_s', 'limit_w', 'temperature', 'session_kwh', 'session_cost', 'session_solar_kwh', 'needed_kwh', 'soc', 'stored_kwh', 'today_kwh', 'up_at', 'sun_bridge_until', 'sun_low', 'run_today_h', 'busy']);
 const steady = (k, v) => (LIVE_KEYS.has(k) ? undefined : v);
 const REV_KEYS = ['slots', 'ahead', 'history'];
 // a slow screen as a whole: with ?homeems_low=1 in the address every card runs in its light mode
@@ -1288,6 +1292,16 @@ class HomeEMSBase extends HTMLElement {
   get dark() { return !!this._navy || !!(this._hass && this._hass.themes && this._hass.themes.darkMode); }
   get pal() { return this._navy ? PALETTE.navy : PALETTE[this.dark ? 'dark' : 'light']; }
   get entryId() { return this._config && this._config.entry_id; }
+  // time left, counting down (see _countdowns)
+  _cd(until, d, f) {
+    return `<span class="cd" data-until="${until - d.now + Date.now()}">${esc(fmtLeft(until - d.now, f))}</span>`;
+  }
+  // too little sun for the car: how much, and how long until it stops (as the curve in the settings says)
+  _sunLow(c, d, f) {
+    const x = c.sun_low;
+    if (!x || !c.connected) return '';
+    return `<span class="sunlow">${SUN_I}${esc(f.s('sun_low_' + x.then, { w: f.watt(x.w), t: '\u0000' })).replace('\u0000', this._cd(x.until, d, f))}</span>`;
+  }
   _render() {
     if (!this._hass || !this._config || !this.isConnected) return;
     const d = this.data, f = new Fmt(this._hass, d);
@@ -1540,6 +1554,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
     .dev .n{font-weight:500;color:var(--primary-text-color)}
     .dev .m{color:var(--secondary-text-color);font-size:.8em;text-align:right;white-space:nowrap}
     .dev .d{grid-column:2/4;color:var(--secondary-text-color);font-size:.85em;line-height:1.4}
+    .dev .sunlow{display:block;color:var(--warning-color,#ff9f0a);font-weight:500;margin-top:2px}
     .dev .prot{display:block;color:var(--warning-color,#ff9f0a);font-weight:500;margin-top:2px}
     .dev .cd{font-variant-numeric:tabular-nums}
     .next{margin:0;padding:0;list-style:none;font-size:.88em}
@@ -1590,7 +1605,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
       if (c.shortfall_kwh > 0.1) extra.push(f.s('ev_short', { v: f.n1(c.shortfall_kwh) }));
       devs.push(`<div class="dev"><span class="sw" style="background:${p.devices}"></span><span class="n">${esc(c.name)}</span>
         <span class="m">${esc(f.s('e_' + c.mode))}${c.current_a ? ' · ' + f.n1(c.current_a) + ' A' : ''}</span>
-        <span class="d">${esc(evWhy(c, f))}${extra.length ? ' ' + esc(extra.join(' · ')) : ''}${this._protEv(c, d, f)}${c.limitation ? `<span class="prot">${SHIELD}${esc(f.s('lim_' + c.limitation))}</span>` : ''}
+        <span class="d">${esc(evWhyShort(c, f))}${extra.length ? ' ' + esc(extra.join(' · ')) : ''}${this._sunLow(c, d, f)}${this._protEv(c, d, f)}${c.limitation ? `<span class="prot">${SHIELD}${esc(f.s('lim_' + c.limitation))}</span>` : ''}
         ${c.soc != null && c.connected ? this._socBar(c.soc, null, c.target_soc, p.devices) : ''}</span></div>`);
     }
     for (const l of d.loads || []) {
@@ -1641,9 +1656,6 @@ class HomeEMSStatusCard extends HomeEMSBase {
     return f.s(d.status === 'active' ? 'active_long' : 'shadow_long');
   }
   // the grid connection holds a device back: how, and when it goes up again (a countdown, see _countdowns)
-  _cd(until, d, f) {
-    return `<span class="cd" data-until="${until - d.now + Date.now()}">${esc(fmtLeft(until - d.now, f))}</span>`;
-  }
   _protEv(c, d, f) {
     if (!c.grid_limited || !c.connected) return '';
     const head = esc(f.s('prot_ev', { a: f.n1(c.current_a || 0), w: f.n1(c.want_a ?? Math.min(c.wanted_a || 0, c.max_current_a || Infinity)) }));
@@ -2228,7 +2240,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     .dic{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
     .top .n{font-weight:500;font-size:1.02em;color:var(--primary-text-color);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .top .k{font-size:.74em;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.05em}
-    .why{font-size:.88em;line-height:1.45;color:var(--secondary-text-color)}
+    .why{font-size:.88em;line-height:1.45;color:var(--secondary-text-color)} .sunlow{display:block;color:var(--warning-color,#ff9f0a);font-weight:500;margin-top:2px}
     .big{display:flex;align-items:baseline;gap:10px;color:var(--primary-text-color)}
     .big .v{font-size:1.6em;font-weight:500} .big .s{font-size:.85em;color:var(--secondary-text-color)}
     .seg{display:flex;flex-wrap:wrap;gap:4px;background:var(--secondary-background-color,rgba(127,127,127,.1));padding:3px;border-radius:10px}
@@ -2272,7 +2284,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       tiles.push(`<div class="dv"><div class="top"><span class="dic" style="--c:${p.devices}">${lineIcon('car', 19)}</span><span class="n">${esc(c.name)}</span><span class="k">${c.connected ? lineIcon('plug', 17) : ''}</span></div>
         ${c.connected ? `<div class="big"><span class="v">${esc(f.pct(c.soc))}</span><span class="s">${esc([c.range_km != null ? f._n0.format(c.range_km) + ' km' : '', c.soc_estimated ? f.s('soc_est') : '', c.power_w ? f.watt(c.power_w) : ''].filter(Boolean).join(' · '))}</span></div>
         ${this._bar(c.soc, c.target_soc, p.devices)}` : ''}
-        <div class="why">${esc(evWhy(c, f))}</div>
+        <div class="why">${esc(evWhyShort(c, f))}${this._sunLow(c, d, f)}</div>
         ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
         ${e.ev_paused && c.connected ? `<div class="row"><span class="l">${esc(f.s(c.paused ? 'ev_paused_l' : 'ev_pause_l'))}</span><button class="btn" data-act="toggle|${e.ev_paused}|${!!c.paused}">${esc(f.s(c.paused ? 'ev_resume' : 'ev_pause'))}</button></div>` : ''}
         ${this._fold('ev-' + c.id, f.s('sect_goal'), `<div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc))}</div>
@@ -2825,7 +2837,7 @@ const EV_CSS = `
   .ev .btn{border:none;border-radius:999px;background:var(--ev-fill);color:var(--ev-blue);font-weight:600;font-size:.88em;padding:9px 16px;transition:transform .12s,filter .12s}
   .ev .btn:active{transform:scale(.97)}
   .ev .btn.pri{background:var(--ev-blue);color:#fff}
-  .ev .why{color:var(--ev-label);font-size:.86em;line-height:1.45;margin:0 4px}
+  .ev .why{color:var(--ev-label);font-size:.86em;line-height:1.45;margin:0 4px} .ev .sunlow{display:block;color:var(--warning-color,#ff9f0a);font-weight:500;margin-top:2px}
   .ev .warn{margin:0 4px}
   .ev .chart{background:var(--ev-fill2);border-radius:16px;padding:12px 12px 10px;position:relative;touch-action:pan-y}
   .ev .chart[data-full]{cursor:zoom-in}
@@ -2959,6 +2971,7 @@ const TYPE2_SOCKET = (() => {
 // the state of charge of a car, entered by hand: a small sheet over the page (outside the card, which redraws
 // every second), a slider with the value large above it, a few common values, Cancel and Save
 // a small shield before a line about protecting the grid connection
+const SUN_I = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>';
 const SHIELD = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.3-3 8-7 9.5-4-1.5-7-5.2-7-9.5V6z"/></svg>';
 // time left, as "45 s" or "2 min 05 s"
 function fmtLeft(ms, f) {
@@ -3030,6 +3043,8 @@ function socDialog(card, entity, value, name) {
 const evHold = c => c.offline ? 'offline' : c.waits_tag && !c.paused ? 'tag' : null;
 const evOffNote = (c, d, f) => f.s('offline_since', { t: f.when(c.offline_since || d.now, d.now) });
 const evWhy = (c, f) => !evHold(c) && c.sun_bridge_until && c.reason === 'solar' ? f.s('c_sun_bridge', { t: f.time(c.sun_bridge_until) }) : evHold(c) ? f.s(c.offline ? 'c_unreachable' : 'c_waits_tag') : c.reason === 'car_full' && c.soc != null ? f.s('c_car_full_v', { v: f.pct(c.soc) }) : f.s('c_' + (c.reason || 'mode_off'));
+// ... where the countdown stands next to it
+const evWhyShort = (c, f) => c.sun_low && c.sun_bridge_until && !evHold(c) && c.reason === 'solar' ? f.s('c_sun_low') : evWhy(c, f);
 // switched on and the car not drawing power yet: what to expect (the learned time a start takes)
 const startingNote = (c, f) => c.start_lag_s ? f.s('starting_note', { s: f._n0.format(Math.max(5, Math.round(c.start_lag_s / 5) * 5)) }) : f.s('starting_note0');
 function chargerDevice(c, d, f, sys, dark, st) {
@@ -3323,7 +3338,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
       <div class="cols"><div class="col">
         <div class="gh">${esc(f.s('ev_mode_t'))}</div>
         ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
-        <div class="why">${starting && !hold ? esc(startingNote(c, f)) : hold ? esc(hold === 'offline' ? f.s('c_unreachable') + ' ' + evOffNote(c, d, f) : `${f.s('c_waits_tag')}. ${f.s('tag_wait_hint')}`) : `${esc(evWhy(c, f))}${EV_MODES.includes(mode) ? ' ' + esc(f.s('md_' + mode)) : ''}`}</div>
+        <div class="why">${starting && !hold ? esc(startingNote(c, f)) : hold ? esc(hold === 'offline' ? f.s('c_unreachable') + ' ' + evOffNote(c, d, f) : `${f.s('c_waits_tag')}. ${f.s('tag_wait_hint')}`) : `${esc(evWhyShort(c, f))}${EV_MODES.includes(mode) ? ' ' + esc(f.s('md_' + mode)) : ''}`}${hold ? '' : this._sunLow(c, d, f)}</div>
         ${c.phase_switch && c.phase_switch.fault ? `<div class="warn">⚠ ${esc(f.s('ph_' + c.phase_switch.fault))}</div>` : ''}
         ${this._v2xHtml(c, e, d, f, row)}
         <div class="gh">${esc(f.s('sect_goal'))}</div>${goal}

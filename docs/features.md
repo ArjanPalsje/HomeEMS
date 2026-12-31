@@ -67,6 +67,10 @@ Many cars do not report their state of charge (SOC) while charging, or not at al
 
 For *Hybrid* you set the curve yourself: a graph with four points you can drag, on the *Settings* page, with the values of each point below it. Standard: 50 W short for 600 s, 100 W for 200 s, 300 W for 60 s, 800 W or more for 20 s. When the shortfall changes along the way, the time left changes with it. For *Pure sun* and *Hybrid* a shortfall of up to 50 W does not count, and that limit and the minute can be changed too. This is about charging on surplus: grid charging that *smart* mode planned goes on as planned.
 
+An orange dot on the axis shows how much it is short now, and the line that rises from it how long already. Where that meets the curve the charging stops. The *Today* tab counts down to it.
+
+A charger before the home battery in the order of the solar surplus keeps the sun while the car charges, also when it charges for another reason (planned, normal, fast): the battery does not charge meanwhile, and only takes what the car leaves. With too little sun for the lowest current the battery gets it, after the time of the way chosen here (for *Hybrid* the curve).
+
 ## Trading and negative export prices
 
 The switch **Trading (sell to the grid)** is off by default. You find it on the battery device and on the *Devices* tab. The settings are under **Reconfigure** on the battery, section *Trading*:

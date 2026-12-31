@@ -212,6 +212,8 @@ async def test_hybrid_bridges_a_dip_at_the_least_current(hass: HomeAssistant, fr
     # 300 W short of the least current (1380 W): down to it at once, and a stop after a minute
     await car.run(12, HOUSE_W + 1080)
     assert car.amps == 6 and car.stops == 0 and 44 < until() / 1000 - dt_now() < 56
+    c = plan_payload(rt)["chargers"][0]
+    assert c["sun_has"] and abs(c["sun_low"]["w"] - 300) < 30 and c["sun_low"]["then"] == "stop" and 0 < c["sun_low"]["used"] < 0.4
     await car.run(38, HOUSE_W + 1080)
     assert car.stops == 0
     await car.run(150, enough)  # back in time: on with the sun, and the next dip has its full time again

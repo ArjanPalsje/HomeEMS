@@ -1980,7 +1980,7 @@ const ReportOut = (() => {
 /* ==========================================================================
  * CARD — <homeems-ev-report-card>
  * ========================================================================== */
-const CARD_VERSION = '2.0.0'; // build.js fills in the version of the integration
+const CARD_VERSION = '2.0.1'; // build.js fills in the version of the integration
 
 const HistoryLoader = (() => {
   'use strict';

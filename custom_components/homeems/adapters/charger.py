@@ -63,7 +63,9 @@ class ChargerAdapter:
         self._last_write_t = -1e9
         self._calls = 0  # device calls made: tells a real write from "nothing to send"
         self.deferred = False  # the last asked current was held back by the write interval (nothing refused it)
+        self.last_command: tuple[bool, float] | None = None  # the last start (True) or pause sent, and when
         self._enabled_sent_t = 0.0  # when the on/off entity was last written (monotonic)
+        self._once_more = False  # the next pause is a repeated one (``plugged_in``)
         self._pause_resends = 0  # pauses sent again while it went on charging (logged once)
         self._refused = 0  # sent again while the entity went on showing the other state
         self._resume_resends = 0  # resumes sent again while it did not start
@@ -160,8 +162,11 @@ class ChargerAdapter:
         value = state_value(state)
         return value / self._scale() if value is not None else None
 
-    async def _call(self, domain: str, service: str, data: dict) -> None:
+    async def _call(self, domain: str, service: str, data: dict, command: bool | None = None) -> None:
+        """``command``: this is a start (True) or a pause."""
         self._calls += 1
+        if command is not None:
+            self.last_command = (command, time.time())
         await call_service(self.hass, domain, service, data, blocking=True)
 
     def _enabled_now(self) -> bool | None:
@@ -184,6 +189,20 @@ class ChargerAdapter:
             return False
         options, off = state.attributes.get("options") or [], self.conf.get(CONF_ENABLE_OFF)
         return off in options and state.state in options and state.state not in (off, self.conf.get(CONF_ENABLE_ON))
+
+    def plugged_in(self) -> None:
+        """A car comes: what was sent before is sent once more. A charger with a choice of its own beside on and off
+        (go-e: "neutral") may have let go of the pause while nobody was there, without its entity telling; the car
+        then starts by itself."""
+        entity = self.conf.get(CONF_ENABLE_ENTITY)
+        state = self.hass.states.get(entity or "")
+        if state is None or domain_of(entity) not in ("select", "input_select"):
+            return
+        ours = {self.conf.get(CONF_ENABLE_ON), self.conf.get(CONF_ENABLE_OFF)}
+        if any(o not in ours for o in state.attributes.get("options") or []):
+            self._once_more = self._last_enabled is False
+            self._last_enabled = None
+            self._last_write_t = -1e9  # at once: held back by the time between two writes it comes too late
 
     def _turn(self, enabled: bool) -> str:
         """The action on the switch: the other way round for one that pauses."""
@@ -234,11 +253,13 @@ class ChargerAdapter:
         if domain in ("select", "input_select"):
             option = self.conf.get(CONF_ENABLE_ON if enabled else CONF_ENABLE_OFF)
             if option:
-                await self._call(domain, "select_option", {"entity_id": entity, "option": option})
+                await self._call(domain, "select_option", {"entity_id": entity, "option": option}, enabled)
         else:
-            await self._call("homeassistant", self._turn(enabled), {"entity_id": entity})
+            await self._call("homeassistant", self._turn(enabled), {"entity_id": entity}, enabled)
         self._last_enabled = enabled
-        self._enabled_sent_t = now
+        if enabled or not self._once_more:  # the pause repeated as a car came does not hold back the next one
+            self._enabled_sent_t = now
+        self._once_more = False
 
     @property
     def pause_ignored(self) -> bool:
@@ -265,14 +286,14 @@ class ChargerAdapter:
                     shown = self.current_setting()
                     # also when it shows another current again (a reboot, its app): the lowest again
                     if self._last_current != lowest or (shown is not None and abs(shown - lowest) >= 1.0):
-                        await self._write_current(lowest)
+                        await self._write_current(lowest, False if lowest <= 0 else None)
                     self._last_current = lowest
             else:
                 shown = self.current_setting()
                 # the charger may have gone back to another current (a reboot, its app): then send it again
                 if self._last_current != amps or (
                         shown is not None and abs(shown - (amps if self._written is None else self._written)) >= 1.0):
-                    await self._write_current(amps)
+                    await self._write_current(amps, True if self._last_current == 0 and self._pauses_by_current() else None)
                     self._last_current = amps
                 await self._v2x_option(False)
                 await self._set_enabled(True)
@@ -476,7 +497,7 @@ class ChargerAdapter:
             return float(low)
         return 0.0
 
-    async def _write_current(self, amps: float) -> None:
+    async def _write_current(self, amps: float, command: bool | None = None) -> None:
         entity = self.conf.get(CONF_CURRENT_ENTITY)
         if not entity:
             return
@@ -488,7 +509,7 @@ class ChargerAdapter:
             self._written = fits[-1][0] if fits else None
             option = fits[-1][1] if fits else next(iter(self._options(state)), (0, None))[1]
             if option is not None:
-                await self._call(domain_of(entity), "select_option", {"entity_id": entity, "option": option})
+                await self._call(domain_of(entity), "select_option", {"entity_id": entity, "option": option}, command)
             return
         scale = self._scale()
         value = amps if scale == 1.0 else round(amps * scale) if scale > 20 else round(amps * scale, 3)
@@ -504,4 +525,4 @@ class ChargerAdapter:
                     raise ValueError(f"{amps} A is below the lowest setting {lo / scale} A")  # not executable
                 value = lo
         self._written = value / scale
-        await self._call(*set_value_call(entity, value))
+        await self._call(*set_value_call(entity, value), command=command)

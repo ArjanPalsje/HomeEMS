@@ -332,6 +332,7 @@ class StoragePart:
         ch.session_cost = float(c.get("session_cost") or 0.0)
         ch.session_solar_kwh = float(c.get("session_solar_kwh") or 0.0)
         ch.session_start = c.get("session_start")
+        ch.settle_t = ch.session_start if ch.was_connected else None
         ch.target_km = float(c.get("target_km") or 0.0)
         ch.target_unit = c.get("target_unit") if c.get("target_unit") in TARGET_UNITS else TARGET_PERCENT
         ch.goal_source = c.get("goal_source") if c.get("goal_source") in GOAL_SOURCES else GOAL_CALENDAR

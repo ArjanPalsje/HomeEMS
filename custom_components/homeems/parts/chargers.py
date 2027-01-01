@@ -15,7 +15,7 @@ from ..adapters import read, reported_at
 from ..adapters.charger import CHARGING_W
 from ..const import (
     CONF_EV_NEGATIVE_CHARGE, CONF_EV_SUN_PAST_GOAL, CONF_EV_SUN_SLACK_W, CONF_EV_CALENDAR_GEOCODE, ENERGY_COUNTER, DEPARTURE_DAY_LATER,
-    DEPARTURE_NEXT, CONF_BATTERY_MAY_SUPPLY, CONF_V2X_EFFICIENCY, CONF_BATTERY_CHARGES_CAR, CONF_CHARGER_POWER,
+    DEPARTURE_NEXT, CONF_BATTERY_MAY_SUPPLY, CONF_V2X_EFFICIENCY, CONF_BATTERY_CHARGES_CAR, CONF_CHARGER_POWER, CONF_ENABLE_ENTITY,
     CONF_CHARGER_ENERGY, CONF_EV_SOLAR_PRIORITY, CONF_NEGATIVE_LOADS, CONF_MAX_A, CONF_MIN_A, CONF_EV_SOC_ENTITY,
 )
 from ..core.ev import (
@@ -26,9 +26,9 @@ from ..core.phases import FULL, KEEP, POWER, ROOM, SUN
 from ..core.wording import is_dutch, money_sign
 from ..ev_notify import TAG_WAIT_S
 from .common import (
-    ADOPT_WAIT_S, BAT_RAISE_WINDOW_S, CAR_ID_WAIT_S, CAR_PLUG_MATCH_S, CAR_RESUME_S, CHARGER_JUMP_W,
+    ADOPT_WAIT_S, BAT_RAISE_WINDOW_S, CAR_ID_WAIT_S, CAR_PLUG_MATCH_S, CAR_HAS_ENOUGH, CAR_RESUME_S, CARD_SETTLE_S, CHARGER_JUMP_W,
     CHARGER_RAISE_WINDOW_S, CHARGER_RATIO_MIN_S, CHARGER_RISE_GRACE_S, CHARGE_ON_DONE_S, CHARGE_ON_METER_S,
-    CONNECTION_LOST_S, FIRST_PLAN_WAIT_S, OFFLINE_SHOW_S, TAG_BEFORE_PLUG_S, TARGET_SLACK_PCT,
+    CONNECTION_LOST_S, FIRST_PLAN_WAIT_S, OFFLINE_SHOW_S, PLUG_FLICKER_S, TAG_BEFORE_PLUG_S, TARGET_SLACK_PCT,
     ChargerRuntime, HOLD_SETTLE_S, LOAD_PENDING_S, START_LAG_DEFAULT_S, START_LEAD_MAX_S, START_WATCH_S,
     UNPLUG_FORGET_S, VehicleRuntime, _f, _norm_tag,
 )
@@ -156,6 +156,11 @@ class ChargerPart:
             # fallback charging of the charger; the plan follows once the car is known
             await self._charge_nothing(now, ch, phase_i, "identifying_car")
             return
+        if not self.active and seen.charging:
+            ch.settle_t = now - CARD_SETTLE_S  # it started by itself while the control is off: no start to hold back
+        if self.card_settling(ch, now):
+            await self._charge_nothing(now, ch, phase_i, "card_settling")
+            return
         target_reached = self._target_reached(ch)
         if ch.charge_on and dt < 10:
             self._watch_charge_on(now, ch, seen, dt)
@@ -191,7 +196,10 @@ class ChargerPart:
             ch.session_energy.start()
             ch.slot_hold = None  # a quarter held is of the session it was given to
             ch.session_start = now
+            if not self._card_stayed(now, ch):
+                ch.settle_t = now
             ch.tag_held = None
+            ch.adapter.plugged_in()
             self._set_car(ch, None)  # which car: its tag tells (often a moment after plugging in)
         if ch.connected != ch.was_connected:
             ch.car_manual = None  # chosen for the car that was there
@@ -209,7 +217,7 @@ class ChargerPart:
                 and ch.soc.left(ch.unplugged_t)):
             self.request_replan()
             self._schedule_save()
-        ch.was_connected = ch.connected
+        ch.was_connected = ch.plug_seen = ch.connected
         if ch.connected:
             self._pick_car(ch)
 
@@ -693,6 +701,11 @@ class ChargerPart:
         tag = str(tag).strip() if tag else None
         if self.notifier.note_tag(ch.subentry_id, tag):
             self._schedule_save()
+        if tag and ch.connected and (ch.tag_wait_t is not None or ch.tag_missing) and (
+                self.asks_for_card(ch) is False or self.card_entity(ch) is None):
+            # a card again: at once, not at the next look of the minute, or a card lost again before it is not told
+            ch.tag_wait_t, ch.tag_missing = None, False
+            self.notices.clear(f"tag_{ch.subentry_id}")
         tag = self._session_tag(now, ch, tag)
         car = next((v for v in self._cars_of(ch) if tag and v.has_tag(tag)), None) or ch.car
         v = self._voltage() * ch.phases * self.charger_ratio(ch)
@@ -741,12 +754,71 @@ class ChargerPart:
         tag = _norm_tag(st.state) if st is not None else ""
         return ent, (st.state if tag and tag != "0" else None)
 
+    def card_settling(self, ch: ChargerRuntime, now: float) -> bool:
+        """Just plugged in at a go-e that asks for a card: a start this soon can cost it the card (``CARD_SETTLE_S``).
+        Not for a session without a card ("0"), nor for a car that was charging already when it was first seen."""
+        since = ch.session_start if ch.settle_t is None else ch.settle_t
+        if not ch.connected or since is None or not 0 <= now - since < CARD_SETTLE_S:
+            return False
+        st = self.hass.states.get(self.card_entity(ch) or "")
+        return st is not None and st.state.strip() != "0"
+
+    def _card_stayed(self, now: float, ch: ChargerRuntime) -> bool:
+        """The plug sensor said unplugged for a moment, while the charger kept the card it had: a go-e forgets the card
+        of a car that really leaves."""
+        st = self.hass.states.get(self.card_entity(ch) or "")
+        return (ch.settle_t is not None and ch.unplugged_t is not None and now - ch.unplugged_t <= PLUG_FLICKER_S
+                and st is not None and st.state.strip().lower() not in ("null", "none", "", "0", "unknown", "unavailable")
+                and st.last_changed.timestamp() < ch.unplugged_t)
+
+    def card_entity(self, ch: ChargerRuntime) -> str | None:
+        """The go-e's own entity of the card that started the session. A car may be recognised by another one (a template
+        with the card's name), which says nothing about whether the charger still has the card."""
+        ent, _tag = self.charger_tag(ch)
+        if ent and ent.endswith("_trx"):
+            return ent
+        from homeassistant.helpers import entity_registry as er
+        reg = er.async_get(self.hass)
+        for key in (CONF_ENABLE_ENTITY, CONF_CHARGER_POWER):  # the power may come from a meter of its own
+            own = reg.async_get(ch.conf.get(key) or "")
+            for e in er.async_entries_for_device(reg, own.device_id) if own is not None and own.device_id else ():
+                if e.entity_id.endswith("_trx"):
+                    return e.entity_id
+        return None
+
+    def asks_for_card(self, ch: ChargerRuntime) -> bool | None:
+        """Whether the charger itself says that it waits for a card (go-e: its status "access control wait"). None: it
+        does not tell."""
+        st = self.hass.states.get(self.card_entity(ch) or "")
+        if st is not None and st.state.strip().lower() not in ("null", "none", "", "unknown", "unavailable"):
+            return False  # it has one: its status may be a moment behind
+        says = self.charger_says(ch)
+        return None if says is None else "accesscontrol" in "".join(c for c in says.lower() if c.isalpha())
+
+    def charger_says(self, ch: ChargerRuntime) -> str | None:
+        """Why a go-e charges or not, in its own words."""
+        ent = self.card_entity(ch)
+        if ent is None:
+            return None
+        from homeassistant.helpers import entity_registry as er
+        reg = er.async_get(self.hass)
+        own = reg.async_get(ent)
+        if own is None or not own.device_id:
+            return None
+        for e in er.async_entries_for_device(reg, own.device_id):
+            st = self.hass.states.get(e.entity_id) if e.entity_id.endswith(("_modelstatus_value", "_modelstatus")) else None
+            if st is not None and any(c.isalpha() for c in st.state) and st.state not in ("unavailable", "unknown"):
+                return st.state
+        return None
+
     def waits_for_tag(self, ch: ChargerRuntime, now: float) -> bool:
         """Plugged in, and no tag (card) held to the charger for it yet. A go-e says so itself ("null"; "0" is a
         session without a card); elsewhere the tag may be empty between two charging runs, so there only just after
         plugging in, or once charging was asked and did not start."""
         if not ch.connected or ch.offline or (ch.adapter.power_w() or 0.0) > CHARGING_W:
             return False
+        if ch.reason not in CAR_HAS_ENOUGH and self.asks_for_card(ch):
+            return True
         ent, _tag = self.charger_tag(ch)
         st = self.hass.states.get(ent) if ent else None
         value = st.state.strip().lower() if st is not None else None
@@ -853,6 +925,7 @@ class ChargerPart:
         amps = max(lim.min_current_a, min(lim.max_current_a, float(round(amps))))
         ch.controller.current_a = ch.current_a = amps
         ch.controller.last_change_t = now
+        ch.settle_t = now - CARD_SETTLE_S  # its card has held
 
     def _sync_charger_range(self, ch: ChargerRuntime) -> None:
         """The controller decides within what the charger's setting takes now: its lowest positive current (a

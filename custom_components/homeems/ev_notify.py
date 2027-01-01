@@ -60,14 +60,14 @@ WHY = {
            "no_plan": "zonder planning, om op tijd klaar te zijn",
            "target_reached": "het doel is bereikt", "car_full": "de auto is zelf gestopt", "paused": "met de hand gepauzeerd", "fast": "snel laden",
            "normal": "normaal laden", "below_min_soc": "onder de minimale laadtoestand", "charge_on": "doorladen",
-           "negative_price": "de prijs is onder nul", "identifying_car": "wacht op de laadpas",
+           "negative_price": "de prijs is onder nul", "identifying_car": "wacht op de laadpas", "card_settling": "net aangesloten, begint zo",
            "unreachable": "de laadpaal is niet bereikbaar"},
     "en": {"planned": "as planned", "solar": "on solar surplus", "grid": "to protect the grid connection",
            "price_above_cap": "the price is above the limit", "waiting_for_cheap_slot": "waiting for a cheaper moment",
            "no_plan": "without a plan, to be ready in time",
            "target_reached": "the target is reached", "car_full": "the car stopped by itself", "paused": "paused by hand", "fast": "fast charging",
            "normal": "normal charging", "below_min_soc": "below the minimum state of charge", "charge_on": "charging on",
-           "negative_price": "the price is below zero", "identifying_car": "waiting for the charging tag",
+           "negative_price": "the price is below zero", "identifying_car": "waiting for the charging tag", "card_settling": "just plugged in, starts in a moment",
            "unreachable": "the charger cannot be reached"},
 }
 

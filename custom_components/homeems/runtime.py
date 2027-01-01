@@ -1438,11 +1438,15 @@ class HomeEMSRuntime(
             # what this charger can really do without a meter: pause (no room is known), else its minimum; also a
             # charger HomeEMS thinks idle but that charges (a restart, its own app): what it does, not what we think
             charging = (ch.adapter.power_w() or 0.0) > CHARGING_W
-            if ch.controller.current_a <= 0 and not charging and not ch.adapter.connected():
+            plugged = ch.adapter.connected()
+            came, ch.plug_seen = plugged and not ch.plug_seen, plugged
+            if came:
+                ch.adapter.plugged_in()  # the pause once more: it may start by itself
+            if ch.controller.current_a <= 0 and not charging and not plugged:
                 continue
             can_pause = ch.adapter.can_pause()
             amps = 0.0 if can_pause else ch.controller.limits.min_current_a
-            if ch.controller.current_a == amps and ch.limitation is None and not charging:
+            if ch.controller.current_a == amps and ch.limitation is None and not charging and not came:
                 continue  # done before, nothing changed
             ch.controller.current_a = ch.current_a = amps
             sent = await self._write_safe(f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=True))

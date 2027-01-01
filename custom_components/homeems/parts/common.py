@@ -280,6 +280,8 @@ class ChargerRuntime:
     start_lag_s: float | None = None  # how long the car took to draw power after a start (learned)
     draw_t: float | None = None  # when the car last drew power
     device_max_a: float | None = None  # the highest current the charger's setting takes now
+    settle_t: float | None = None  # from when CARD_SETTLE_S counts (None: from the start of the session)
+    plug_seen: bool = False  # a car was plugged in at the last look, also while the grid meter is gone
     tag_held: str | None = None  # the tag (card) of this charging session, also once the charger no longer shows it
     tag_hides: bool = False  # it has charged on without showing the card that was held to it: showing none says nothing
     tag_wait_t: float | None = None  # plugged in, and the charger has no tag (card) for it: since when
@@ -837,6 +839,13 @@ BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this l
 BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long
 TAG_MISSING_S = 120.0  # plugged in without a tag (card) this long: the charger waits for one
 TAG_AGAIN_S = 600.0  # ... with a card held to it in this session already: asked again only after this long
+CARD_LOST_S = 60.0  # the charger itself says it waits for a card again, with one held to it in this session: told after this (looked at
+# once a minute)
+# a charger that asks for a card: no start this soon after plugging in. A go-e whose car started within 40 s lost the
+# card in 6 of 7 sessions and waited for it all night; the sessions that started later never did (seen in the history of
+# one charger; why it does that is not known)
+CARD_SETTLE_S = 120.0
+PLUG_FLICKER_S = 10.0  # unplugged no longer than this, and the card never gone: the same car
 TAG_BEFORE_PLUG_S = 300.0  # a card may be held to the charger this long before plugging in
 UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled

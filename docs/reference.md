@@ -57,6 +57,7 @@ Events are fired as `homeems_event` (for example when an appliance's status chan
 - the settings, the defaults that apply and what HomeEMS learned;
 - of every entity in use: unit, limits, the names and form of its attributes, its integration, and the make, model and firmware of its device;
 - what HomeEMS measured, decided and sent, and what each plan was made from;
+- what happened at a charger, in order (plugged in, card there or gone, charging or not), with the seconds in between, the last command and what the charger says itself: search for `card gone` to find out when a charger lost its card (followed by `unplugged` within seconds, the car just left);
 - the other status entities of the same devices, warnings of their integrations, and actions by people or automations on these devices.
 
 Names, addresses, cards, calendars and people are left out. Entity ids, the time zone and the language are in it, so look through a file before you share it in public. Nothing is sent anywhere: you download the file yourself.

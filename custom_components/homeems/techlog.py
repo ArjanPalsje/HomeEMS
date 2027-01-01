@@ -37,12 +37,14 @@ from homeassistant.util import dt as dt_util
 
 from . import logfacts
 from .adapters import CALL_WATCHERS, OWN_CALL, as_float, state_value
+from .adapters.charger import CHARGING_W
 from .adapters.sources import price_entity_ids
-from .const import CONF_CONTROL_INTERVAL_S, CONF_KIND, CONF_TECH_LOG_DAYS, DEFAULTS, DOMAIN, VERSION
+from .const import CONF_CHARGER_POWER, CONF_CONTROL_INTERVAL_S, CONF_ENABLE_ENTITY, CONF_KIND, CONF_TECH_LOG_DAYS, DEFAULTS, DOMAIN, VERSION
 from .core.logfiles import LogFolder, line
 from .debug import LOGGER_NAME, DebugMonitor, LogBuffer, plain
 
 if TYPE_CHECKING:
+    from .parts.common import ChargerRuntime
     from .runtime import HomeEMSRuntime
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,6 +96,7 @@ class TechLog:
         self._check_t = 0.0
         self._facts: dict[str, dict] = {}
         self._checks: dict[str, Any] = {}
+        self._sessions: dict[str, dict[str, Any]] = {}  # per charger: how it was, and since when
         self._plan: Any = None
         self._plan_slots: Any = None
         self.codes = self._make_codes()
@@ -448,6 +451,7 @@ class TechLog:
             self.add("gap", "homeems", {"s": round(now - self._last_t, 1)}, now)
         self._last_t = now
         self._note_step(now)
+        self._note_sessions(now)
         for dev, facts, extra in self._decisions(now):
             if self._facts.get(dev) != facts:
                 before = self._facts.get(dev, {})
@@ -495,6 +499,64 @@ class TechLog:
         if now - self._step_t >= MINUTE_S or any(moved(k, v) for k, v in row.items()):
             self._step, self._step_t = row, now
             self.add("step", "homeems", {k: v for k, v in row.items() if v is not None}, now)
+
+    def _note_sessions(self, now: float) -> None:
+        """What happened at a charger, each with the times since what came before: enough to see why a charger lost its
+        card or did not start, without searching for it in all the other lines."""
+        for c in self.rt.chargers.values():
+            old = self._sessions.get(c.subentry_id)
+            new = self._session_now(c, old["is"] if old else {})
+            sent = c.adapter.last_command
+            # a command of this very step came after what is told here, or caused it: it stands apart
+            before = old["sent"] if old else sent
+            since: dict[str, float | None] = dict(old["since"]) if old else {
+                "plug": c.session_start if new["plug"] and c.was_connected else None, "card": None, "charging": None}
+            events = [] if old else ["start of the log"]
+            for key, value in new.items():
+                was = old["is"][key] if old else value
+                if value == was or value is None:
+                    continue
+                if was is None:  # not known until now (the charger's integration came later): nothing happened
+                    events = events or ["now known"]
+                    continue
+                if key == "plug" and value:
+                    since = {"plug": now, "card": since["card"] if new["card"] else None, "charging": None}
+                elif value and key in since:
+                    since[key] = now
+                events += {("plug", True): ["plugged in"], ("plug", False): ["unplugged"],
+                           ("card", True): ["card there"], ("card", False): ["card gone" if new["plug"] else "card cleared"],
+                           ("waits", True): ["waits for card"], ("charging", True): ["charging"],
+                           ("charging", False): ["not charging"]}.get((key, value), [])
+            self._sessions[c.subentry_id] = {"is": new, "since": since, "sent": sent}
+            if not events:
+                continue
+            row: dict[str, Any] = {"event": events, "plugged_in": new["plug"], "card": new["card"], "charging": new["charging"]}
+            row |= {f"since_{k}_s": round(now - t) for k, t in since.items() if t is not None}
+            row |= {"w": _r(c.adapter.power_w()), "a": round(c.current_a, 1), "reason": c.reason}
+            if before is not None:
+                row |= {"last_sent": "start" if before[0] else "pause", "last_sent_s": round(now - before[1])}
+            if sent is not None and sent != before:
+                row["sent_now"] = "start" if sent[0] else "pause"
+            switch = self.hass.states.get(c.conf.get(CONF_ENABLE_ENTITY) or "")
+            says = self.rt.charger_says(c)
+            row |= {"switch": self.text(switch.state)[:40] if switch is not None else None, "says": self.text(says)[:80] if says else None}
+            self.add("session", self.code(c.subentry_id), row, now)
+
+    def _session_now(self, c: ChargerRuntime, was: dict[str, bool | None]) -> dict[str, bool | None]:
+        """Plugged in, a card there, waiting for one, charging. What the charger does not tell for a moment (off the
+        network) is as it was; None: not known yet."""
+        own, (ent, tag) = self.rt.card_entity(c), self.rt.charger_tag(c)
+        st, power, asks = self.hass.states.get(own or ent or ""), c.adapter.power_w(), self.rt.asks_for_card(c)
+        # from the sensor: without a grid meter the control does not look, and after a start it has not looked yet
+        plug = c.adapter.connected() if c.adapter.connection_known() else was.get("plug", c.connected or c.was_connected)
+        card = was.get("card")
+        if st is not None and st.state == STATE_UNKNOWN:  # with some: no card
+            card = False if not plug or (card is not None and power is not None) else card
+        elif st is not None and st.state != STATE_UNAVAILABLE:
+            card = tag is not None if own is None else st.state.strip().lower() not in ("null", "none", "", "0")
+        charging = was.get("charging") if power is None and plug else power is not None and power > CHARGING_W
+        return {"plug": plug, "card": card, "waits": plug and (was.get("waits") if asks is None else asks),
+                "charging": charging if c.conf.get(CONF_CHARGER_POWER) else None}
 
     def _decisions(self, now: float) -> list[tuple[str, dict, dict]]:
         """(device, what is written when it changes, numbers that go along)."""

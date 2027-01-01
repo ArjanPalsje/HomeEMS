@@ -20,7 +20,7 @@ from ..core.report import month_back
 from ..core.ev import EV_MODE_OFF
 from ..core.timeline import expected_roundtrip
 from ..core.wording import is_dutch
-from .common import CAR_HAS_ENOUGH, TAG_AGAIN_S, TAG_MISSING_S, _f, _parse_time
+from .common import CAR_HAS_ENOUGH, CARD_LOST_S, TAG_AGAIN_S, TAG_MISSING_S, _f, _parse_time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -257,6 +257,9 @@ class NoticePart:
         nl = is_dutch(self.hass.config.language)
         for sid, ch in self.chargers.items():
             nid = f"tag_{sid}"
+            own = self.hass.states.get(self.card_entity(ch) or "")
+            if ch.tag_missing and ch.connected and own is not None and own.state == "unavailable":
+                continue  # off the network for a moment: told already, and not again when it is back
             ent, _tag = self.charger_tag(ch)
             st = self.hass.states.get(ent) if ent else None
             empty = st is not None and st.state.strip().lower() in ("null", "none", "")
@@ -268,15 +271,17 @@ class NoticePart:
             if empty and charges and ch.tag_held and not ch.tag_hides and now - st.last_changed.timestamp() >= TAG_MISSING_S:
                 ch.tag_hides = True
                 self._schedule_save()
-            waits = (empty and ch.connected and not ch.paused and ch.mode != EV_MODE_OFF
-                     and (on or str(ent).endswith("_trx") and not (ch.tag_held and ch.tag_hides))
+            says = ch.connected and self.asks_for_card(ch)  # its own word counts for more than all this
+            waits = ((empty or says) and ch.connected and not ch.paused and ch.mode != EV_MODE_OFF
+                     and (says or on or str(ent).endswith("_trx") and not (ch.tag_held and ch.tag_hides))
                      and not charges and ch.reason not in CAR_HAS_ENOUGH)
             if not waits:
                 ch.tag_wait_t, ch.tag_missing = None, False
                 self.notices.clear(nid)
                 continue
             ch.tag_wait_t = ch.tag_wait_t or now
-            if now - ch.tag_wait_t < (TAG_AGAIN_S if ch.tag_held else TAG_MISSING_S):
+            if now - ch.tag_wait_t < (
+                    TAG_MISSING_S if not ch.tag_held else CARD_LOST_S if says else TAG_AGAIN_S):
                 continue
             ch.tag_missing = True
             if not self.notices.post(nid, "tag", now, "warning", {"charger": ch.name, "car": ch.car.name if ch.car else None}):
@@ -287,7 +292,11 @@ class NoticePart:
             title = f"{ch.name}: " + ("laadpas nodig" if nl else "charging card needed")
             msg = ("De auto is aangesloten, maar de laadpaal wacht op een laadpas. Houd de pas ervoor, anders laadt hij niet." if nl
                    else "The car is plugged in, but the charger waits for a card. Hold the card to it, or it will not charge.")
-            if ch.tag_held:
+            if ch.tag_held and says:
+                msg = ("De laadpaal is de laadpas kwijt die ervoor is gehouden, en wacht er opnieuw op. Houd de pas er nog een "
+                       "keer voor, anders laadt hij niet." if nl else "The charger lost the card that was held to it, and waits "
+                       "for it again. Hold the card to it once more, or it will not charge.")
+            elif ch.tag_held:
                 msg = ("De laadpaal toont de laadpas niet meer die ervoor is gehouden. Mogelijk wacht hij opnieuw op de pas: "
                        "kijk even op de laadpaal." if nl else "The charger no longer shows the card that was held to it. It may "
                        "be waiting for the card again: have a look at the charger.")

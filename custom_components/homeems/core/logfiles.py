@@ -26,6 +26,12 @@ HEAD = """# HomeEMS technical log of {day}
 #             "automation": by an automation or script)
 #   step      what HomeEMS works with: power in W (grid + is import, battery + is charging, sp its setpoint), phases in A
 #   decide    a decision or a protection changed, with the reason
+#   session   what happened at a charger, in order: plugged in, card there, card gone (while plugged in), waits for card,
+#             charging, not charging, unplugged, card cleared (after the car left); with the seconds since plugging in, since
+#             the card came and since charging began, the last start or pause sent before it and how long ago (sent_now: one
+#             sent in that same step), what its switch shows and what the charger itself says. Never which card.
+#             A charger that lost its card: look for "card gone", and at what came before it (with "unplugged" within
+#             seconds after it, it was the car that left). "now known": the charger did not tell until then
 #   sent      a command to a device, how long it took and whether it failed
 #   other     an action on a device or on a setting of HomeEMS that was not HomeEMS's: of a person, an automation
 #   plan      a new plan, with what it was made from (inputs, sources); per slot: start, minutes, price, export price, use, sun, battery, cars (W)

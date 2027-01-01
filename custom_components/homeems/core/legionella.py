@@ -46,6 +46,9 @@ class LegionellaGuard:
     failed_t: float | None = None  # the last run did not get there
     heat_s: float = HEAT_S
     planned: float | None = None  # the start in the plan, to show
+    seen: float | None = None  # the last step
+    away_from: float | None = None  # loaded after a restart: the last step before it
+    cut: bool = False  # this run was interrupted: how long it took says nothing about the heating up
 
     def deadline(self, now: float) -> float:
         if self.last_t is not None:
@@ -72,21 +75,22 @@ class LegionellaGuard:
         return LegionellaSpec(self.run_s(), power_w, self.deadline(now)) if self.may_run(now) else None
 
     def start(self, now: float) -> None:
-        self.active, self.started, self.reached, self.failed_t = True, now, None, None
+        self.active, self.started, self.reached, self.failed_t, self.cut = True, now, None, None, False
 
     def stop(self) -> None:
-        self.active, self.started, self.reached = False, None, None
+        self.active, self.started, self.reached, self.cut = False, None, None, False
 
     def step(self, now: float, dt: float, temp: float | None) -> str | None:
         """Measure; "done" when the water has been hot long enough, "failed" when a run does not get there."""
         if self.since is None:
             self.since = now
+        self._after_restart(now)
         if temp is not None:
             if temp >= self.temp - 1e-6:
                 self.held_s += max(0.0, dt)
                 self.reached = self.reached or now
                 if self.held_s >= self.hold_s:
-                    if self.active and self.started is not None:
+                    if self.active and self.started is not None and not self.cut:
                         took = min(HEAT_MAX_S, max(HEAT_MIN_S, self.reached - self.started))
                         self.heat_s = 0.5 * self.heat_s + 0.5 * took
                     # kept hot: done until now, and the counting goes on without starting again each time
@@ -102,15 +106,24 @@ class LegionellaGuard:
             return "failed"
         return None
 
+    def _after_restart(self, now: float) -> None:
+        """Nothing was heated while Home Assistant was away: that time does not count for the run going on."""
+        if self.away_from is not None and self.started is not None and (gap := now - self.away_from) > 0:
+            self.started += gap
+            self.cut = self.cut or gap > HEAT_MIN_S
+        self.away_from, self.seen = None, now
+
     def to_dict(self) -> dict[str, Any]:
         return {"since": self.since, "last_t": self.last_t, "held_s": round(self.held_s), "active": self.active,
-                "started": self.started, "reached": self.reached, "failed_t": self.failed_t, "heat_s": round(self.heat_s)}
+                "started": self.started, "reached": self.reached, "failed_t": self.failed_t, "heat_s": round(self.heat_s),
+                "seen": self.seen}
 
     def load(self, data: dict[str, Any] | None) -> None:
-        for key in ("since", "last_t", "started", "reached", "failed_t"):
+        for key in ("since", "last_t", "started", "reached", "failed_t", "seen"):
             value = (data or {}).get(key)
             setattr(self, key, float(value) if isinstance(value, int | float) else None)
         self.active = bool((data or {}).get("active")) and self.started is not None
+        self.away_from = self.seen
         if data:
             self.held_s = float(data.get("held_s") or 0.0)
             self.heat_s = min(HEAT_MAX_S, max(HEAT_MIN_S, float(data.get("heat_s") or HEAT_S)))

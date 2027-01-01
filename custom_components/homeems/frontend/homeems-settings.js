@@ -10,11 +10,12 @@
 
 const TEXT = {
   en: {
-    title: 'Settings', general: 'General', devices: 'Devices', add: 'Add', add_t: 'Add a device', add_hint: 'Choose what to add. You can change everything later.',
+    devices: 'Devices', add: 'Add', add_t: 'Add a device', add_hint: 'Choose what to add. You can change everything later.',
     save: 'Save', next: 'Next', reset: 'Undo changes', del: 'Remove', del_q: 'Remove {n}? Its settings are removed too; this cannot be undone.',
     saved: 'Saved. HomeEMS goes on with the new settings.', added: 'Added.', removed: 'Removed.', loading: 'Loading…',
     err: 'Something went wrong: {e}', leave_q: 'Your changes are not saved. Go on without saving?', admin: 'Only an administrator can change the settings.',
-    nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}', close: 'Back to HomeEMS',
+    refused: 'Not saved yet: look at the marked fields.', refused_empty: 'Fill this in.', refused_range: 'Fill in a value of {r}.',
+    nohub: 'HomeEMS was not found.', again: 'Open again', aborted: 'Stopped: {r}',
     t_battery: 'Home battery', t_ev_charger: 'EV charger', t_vehicle: 'Car', t_appliance: 'Device', t_solar: 'Solar panels', t_profile: 'Profile',
     order: 'Solar surplus order', order_hint: 'Who gets the solar surplus first. Drag to change the order (or use the arrows): the top one takes what it can use, what is left goes to the next. Devices show here once "Use solar surplus" is on. Who goes first on a full grid connection is set apart, under "Full connection order".',
     gorder: 'Full connection order', gorder_hint: 'Who gets the room of the grid connection first when it is full: the home battery charging from the grid, or a car. Drag to change the order (or use the arrows). A car above the home battery charges first and the battery gets what is left; below it, the other way round. In the fast mode a car always comes first. The grid connection settings hold a switch that lets the battery wait when a car would miss its charging goal.',
@@ -65,11 +66,12 @@ home: 'Overview', smart: 'Smart functions', smart_d: 'Everything here works on i
     up: 'Up', down: 'Down', drag: 'Drag to move', k_heating: 'Heating', k_cooling: 'Air conditioning', k_hot_water: 'Hot water', k_switched: 'Switched device',
   },
   nl: {
-    title: 'Instellingen', general: 'Algemeen', devices: 'Apparaten', add: 'Toevoegen', add_t: 'Een apparaat toevoegen', add_hint: 'Kies wat je wilt toevoegen. Alles is later nog aan te passen.',
+    devices: 'Apparaten', add: 'Toevoegen', add_t: 'Een apparaat toevoegen', add_hint: 'Kies wat je wilt toevoegen. Alles is later nog aan te passen.',
     save: 'Opslaan', next: 'Volgende', reset: 'Wijzigingen ongedaan maken', del: 'Verwijderen', del_q: '{n} verwijderen? De instellingen ervan gaan ook weg; dit kan niet ongedaan worden gemaakt.',
     saved: 'Opgeslagen. HomeEMS gaat verder met de nieuwe instellingen.', added: 'Toegevoegd.', removed: 'Verwijderd.', loading: 'Laden…',
     err: 'Er ging iets mis: {e}', leave_q: 'Je wijzigingen zijn niet opgeslagen. Doorgaan zonder op te slaan?', admin: 'Alleen een beheerder kan de instellingen wijzigen.',
-    nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}', close: 'Terug naar HomeEMS',
+    refused: 'Nog niet opgeslagen: kijk naar de gemarkeerde velden.', refused_empty: 'Vul dit in.', refused_range: 'Vul een waarde in van {r}.',
+    nohub: 'HomeEMS is niet gevonden.', again: 'Opnieuw openen', aborted: 'Gestopt: {r}',
     t_battery: 'Thuisbatterij', t_ev_charger: 'Laadpaal', t_vehicle: 'Auto', t_appliance: 'Apparaat', t_solar: 'Zonnepanelen', t_profile: 'Profiel',
     order: 'Volgorde zonne-overschot', order_hint: 'Wie het zonne-overschot het eerst krijgt. Sleep om de volgorde te wijzigen (of gebruik de pijltjes): de bovenste neemt wat hij kan gebruiken, wat overblijft gaat naar de volgende. Apparaten staan hier zodra "Zonne-overschot gebruiken" aan staat. Wie voorgaat als de aansluiting vol is, stel je apart in bij "Volgorde volle aansluiting".',
     gorder: 'Volgorde volle aansluiting', gorder_hint: 'Wie de ruimte van de aansluiting het eerst krijgt als die vol is: de thuisaccu die uit het net laadt, of een auto. Sleep om de volgorde te wijzigen (of gebruik de pijltjes). Een auto boven de thuisaccu laadt eerst en de accu krijgt wat overblijft; eronder andersom. In de modus Snel gaat een auto altijd voor. Bij de instellingen van de netaansluiting kun je kiezen of de accu wacht als een auto anders zijn laaddoel niet haalt.',
@@ -124,10 +126,10 @@ const DOMAIN = 'homeems';
 // the integration's own options, in the order of its menu
 const GENERAL = ['grid', 'meters', 'tariff_type', 'forecast', 'planning', 'notify', 'control', 'tuning', 'display'];
 const TYPES = ['solar', 'battery', 'ev_charger', 'vehicle', 'appliance', 'profile'];
-// steps after which more follow (the button says Next)
 // forms with nothing of the home itself: they can go back to the defaults as a whole
 const ALL_DEFAULT = new Set(['control', 'tuning']);
-const MORE = new Set(['user', 'tariff_type', 'tariff_current', 'tariff_blocks']);
+// steps after which more follow (the button says Next)
+const MORE = new Set(['user', 'program', 'tariff_type', 'tariff_integration', 'tariff_current', 'tariff_blocks']);
 const ICON = {
   grid: 'M11 2h2v3h3l-1 4h-2v3h4l1 4h-5v6h-2v-6H6l1-4h4V9H9L8 5h3z',
   meters: 'M12 4a9 9 0 0 0-9 9c0 2.4.9 4.6 2.5 6.2l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.7-2 5l1.4 1.4A9 9 0 0 0 12 4zm4.2 4.4-5 5a1.5 1.5 0 1 0 2.1 2.1l3.6-6.4z',
@@ -217,9 +219,12 @@ function sectionsOf(schema) {
 // RULES: per form (a step of the general settings, or the type of a device) the fields that do not always apply, each
 // with when it does. ``v``: the values of the form, sections flattened; ``c``: what is set up: ``has(type)`` a device of
 // that type, and ``phases``, ``fast`` (a fast grid meter), ``v2x`` (a charger that gives back), ``thermal`` (heating,
-// cooling or hot water). A field that holds a value of its own is not hidden for another field it could replace.
+// cooling or hot water) and ``export_mode``. A field that holds a value of its own is not hidden for another field it
+// could replace.
 const domain = e => String(e || '').split('.')[0];
 const some = (...x) => x.some(y => Array.isArray(y) ? y.length : y);
+// how a device counts its energy: with one of its ``meters``, or while it still asks for one that was removed
+const counts = (v, ...meters) => some(...meters) || !!v.energy_source && v.energy_source !== 'auto';
 const isSelect = e => /select$/.test(domain(e));
 const exportRules = v => ({
   export_fixed_price: () => ['fixed', 'entity', 'integration'].includes(v.export_mode), // next to a sensor: when it has no price
@@ -242,11 +247,11 @@ const RULES = {
   tariff_current: v => ({ price_history_days: () => v.price_forecast === 'history', ...priceRules(v) }),
   tariff_blocks: priceRules,
   // what each integration gives (adapters/price_source.py): only the market price, or only the full price
-  tariff_integration: v => {
+  tariff_integration: (v, c) => {
     const from = String(v.price_source || '').split(':')[0], market = ['nordpool', 'omie'].includes(from);
     const both = ['energyzero', 'easyenergy'].includes(from), parts = () => market || (both && !v.price_all_in);
     return { price_area: () => ['nordpool', 'omie', 'tibber'].includes(from), price_interval: () => market || both, price_all_in: () => both,
-      markup_pct: parts, markup_fixed: parts, energy_tax: parts, vat_pct: () => parts() || (both && v.export_mode === 'market') };
+      markup_pct: parts, markup_fixed: parts, energy_tax: parts, vat_pct: () => parts() || (both && c.export_mode === 'market') };
   },
   tariff_export: exportRules, tariff_fixed: exportRules, tariff_day_night: exportRules, tariff_periods: exportRules,
   forecast: v => ({ house_entity: () => v.house_source === 'sensor' }),
@@ -290,7 +295,7 @@ const RULES = {
       battery_power_invert: () => !!v.battery_power_entity, battery_delay_s: () => some(v.battery_power_entity, two),
       battery_fast_invert: fast, battery_fast_delay_s: fast,
       charge_power_entity: () => !v.battery_power_entity || two, discharge_power_entity: () => !v.battery_power_entity || two,
-      energy_source: () => some(v.battery_power_entity, two, v.ac_power_entity, v.battery_fast_power_entity, v.charge_energy_entity, v.discharge_energy_entity),
+      energy_source: () => counts(v, v.battery_power_entity, two, v.ac_power_entity, v.battery_fast_power_entity, v.charge_energy_entity, v.discharge_energy_entity),
       setpoint_invert: () => !dir(), direction_entity: dir, direction_charge_option: dir, direction_discharge_option: dir, discharge_setpoint_entity: dir,
       mode_option: mode, stop_option: mode, mode_restore_s: () => mode() && !!v.mode_option, stall_kick_option: () => mode() && !!v.mode_option,
       battery_cycles: () => priced, wear_cost: () => !(priced && Number(v.battery_cycles) > 0) };
@@ -302,7 +307,7 @@ const RULES = {
     const how = v.ev_sun_mode || 'standard', std = () => how === 'standard';
     const out = { ev_sun_mode: () => c.has('solar'), ev_sun_back_s: () => c.has('solar') && !std(), ev_sun_slack_w: () => c.has('solar') && !std(),
       start_delay_s: std, stop_delay_s: std, charger_phase: () => Number(v.charger_phases) < c.phases || sw(),
-      energy_source: meter, charger_house_exclude: meter, ev_hard_limit_trip: () => cal() && Number(v.ev_hard_limit) < 100,
+      energy_source: () => counts(v, meter()), charger_house_exclude: meter, ev_hard_limit_trip: () => cal() && Number(v.ev_hard_limit) < 100,
       ev_plug_reminder_time: () => !!v.ev_plug_reminder, ev_plug_reminder_people: () => !!v.ev_plug_reminder || sun(),
       ev_surplus_notify: () => c.has('solar'), ev_surplus_notify_w: sun, ev_surplus_notify_kwh: sun,
       ev_calendar_filter: cal, ev_calendar_lead_min: cal, ev_calendar_distance: cal, ev_trip_reserve_km: cal,
@@ -325,7 +330,7 @@ const RULES = {
   appliance: (v, c, inForm) => {
     const out = {
       hvac_on_mode: () => domain(v.control_entity) === 'climate',
-      energy_source: () => some(v.power_entity, v.energy_entity),
+      energy_source: () => counts(v, v.power_entity, v.energy_entity),
       running_threshold_w: () => !!v.power_entity, protected: () => c.has('battery'),
     };
     if (inForm.has('hybrid_invert')) {
@@ -425,7 +430,7 @@ class HomeEMSSettings extends HTMLElement {
   set entryId(v) { this._entryId = v; }
   set start(sel) { this._sel = sel; }
   // opened from elsewhere in the app at one of its parts
-  show(sel) { if (this._busy && !this._flow) this._sel = sel; else this._pick(sel); }
+  show(sel) { if (this._starting) this._sel = sel; else this._pick(sel); }
   connectedCallback() { if (this._hass && !this._busy && !this._flow) this._open(this._sel); }
   disconnectedCallback() { this._abort(); }
   get lang() {
@@ -445,8 +450,10 @@ class HomeEMSSettings extends HTMLElement {
   }
   get dirty() {
     if ((this._sel === 'order' || this._sel === 'gorder') && this._order) return this._order.keys.join(',') !== this._order.start;
-    return !!(this._flow && this._flow.schema && JSON.stringify(this._flow.data) !== this._flow.start);
+    return this._changed || !!(this._flow && this._flow.id && this._flow.sent);
   }
+  // this page of the form differs from how it opened (``dirty``: that, or an earlier page that is saved with the last one)
+  get _changed() { return !!(this._flow && this._flow.schema && JSON.stringify(this._flow.data) !== this._flow.start); }
 
   async _loadText() {
     const h = this._hass;
@@ -460,16 +467,16 @@ class HomeEMSSettings extends HTMLElement {
   async _start() {
     this._lang = this.lang;
     if (!this._hass.user || !this._hass.user.is_admin) { this._fatal = this.t('admin'); this._render(); return; }
-    this._busy = true; this._render();
+    this._busy = this._starting = true; this._render();
     try {
       if (!this._entryId) {
         const entries = await this._hass.callWS({ type: 'config_entries/get', domain: DOMAIN });
         this._entryId = entries && entries[0] && entries[0].entry_id;
       }
-      if (!this._entryId) { this._fatal = this.t('nohub'); this._busy = false; this._render(); return; }
+      if (!this._entryId) { this._fatal = this.t('nohub'); this._busy = this._starting = false; this._render(); return; }
       await Promise.all([this._loadText(), this._loadSubs()]);
-    } catch (e) { this._fatal = this.t('err', { e: this._why(e) }); this._busy = false; this._render(); return; }
-    this._busy = false;
+    } catch (e) { this._fatal = this.t('err', { e: this._why(e) }); this._busy = this._starting = false; this._render(); return; }
+    this._busy = this._starting = false;
     // the first time, with nothing set up yet: the step-by-step setup
     if (this._sel === 'home' && !this._subs.length && !this._gLoad() && !this._gLoad(true)) { this._gStart(true); return; }
     await this._open(this._sel);
@@ -512,6 +519,7 @@ class HomeEMSSettings extends HTMLElement {
   }
   async _open(sel) {
     this._abort();
+    this._busy = false; // what the page before was waiting for no longer matters
     [sel, this._focus] = sel.split('#');
     if (sel.startsWith('tests:')) { // of a device by what it is (the battery, the solar panels) or its id
       const w = sel.slice(6), s = this._subs.find(x => x.subentry_id === w) || this._subs.find(x => x.subentry_type === w);
@@ -583,13 +591,15 @@ class HomeEMSSettings extends HTMLElement {
       sel = added ? `s:${added.subentry_id}:${added.subentry_type}` : 'add';
     }
     const msg = this._msg;
-    if (this._guide) { // the next step, or the question the device belongs to
+    if (this._guide) { // the next step, the question the device belongs to, or back to the list of switches
       const at = this._guide.at, step = this._gSteps.find(s => s.key === at);
       this._flow = null; this._form = null; this._busy = true; this._render();
       setTimeout(() => {
         if (!this._guide || this._guide.at !== at) return;
         this._busy = false;
-        if (step && step.type) { this._guide.done[at] = 'ok'; this._gTo(at, true); this._msg = msg; } else this._gNext('ok', true);
+        if (step && step.type) this._guide.done[at] = 'ok';
+        else if (at !== 'smart') { this._gNext('ok', true); return; }
+        this._gTo(at, true); this._msg = msg;
       }, 900);
       return;
     }
@@ -608,11 +618,14 @@ class HomeEMSSettings extends HTMLElement {
       if (this._flow !== f) return;
       const same = r.type === 'form' && r.step_id === f.step;
       f.keep = same; // errors on the same step: keep what was typed
+      if (r.type === 'form' && !same) f.sent = true;
       this._result(r);
       if (same && Object.keys(f.errors || {}).length) this._msg = null;
     } catch (e) {
       if (this._flow !== f) return;
-      this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) };
+      const refused = e && e.body && e.body.errors;
+      if (refused) { f.errors = this._refused(f, refused); this._form = null; }
+      this._msg = { bad: true, text: refused ? this.t('refused') : this.t('err', { e: this._why(e) }) };
       // Home Assistant restarted meanwhile and no longer knows this form: a new one, with what was typed in it
       if (e && (e.status_code === 404 || e.status === 404)) {
         const data = f.data, sel = this._sel, step = f.step;
@@ -631,6 +644,21 @@ class HomeEMSSettings extends HTMLElement {
       const err = this.shadowRoot.querySelector('.form');
       if (err) err.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }
+  }
+  // the values Home Assistant refused, as remarks per field. It names a field of a section only at the end of its text
+  // ("... at 'limits.peak'"), and its form shows no remark inside a section: those are said above the form as well.
+  _refused(f, errors) {
+    const secs = sectionsOf(f.schema), fields = {}, out = {}, said = [];
+    for (const x of f.schema || []) for (const y of x.type === 'expandable' ? x.schema || [] : [x]) fields[y.name] = y;
+    for (const [key, texts] of Object.entries(errors)) for (const text of [].concat(texts)) {
+      const [, short, path] = /^(.*) at '([^']*)'$/.exec(text) || [], name = fields[key] ? key : (path || '').split('.').reverse().find(p => fields[p]);
+      if (!name) { said.push(text); continue; }
+      const v = ((secs[name] ? (f.data || {})[secs[name]] : f.data) || {})[name], n = (fields[name].selector || {}).number || {}, num = x => x.toLocaleString(this.lang);
+      out[name] = v === undefined || v === null || v === '' ? this.t('refused_empty')
+        : v < n.min || v > n.max ? this.t('refused_range', { r: `${num(n.min)} – ${num(n.max)}` }) : short || text;
+      if (secs[name]) said.push(`${this._label(f, name, secs[name])}: ${out[name]}`);
+    }
+    return said.length ? { ...out, base: said.join(' ') } : out;
   }
   async _menu(step) {
     const f = this._flow;
@@ -656,6 +684,7 @@ class HomeEMSSettings extends HTMLElement {
 
   // the integration's texts for the open step
   _prefix(f) { return f.kind === 'options' ? `options.step.${f.step}` : `config_subentries.${f.type}.step.${f.step}`; }
+  _label(f, name, section) { const p = this._prefix(f); return (section && this.L(`${p}.sections.${section}.data.${name}`)) || this.L(`${p}.data.${name}`) || name; }
   _typeName(type) { return this.L(`config_subentries.${type}.entry_type`) || this.t('t_' + type); }
   _generalName(step) { return this.L(`options.step.init.menu_options.${step}`) || this.L(`options.step.${step}.title`) || step; }
 
@@ -670,16 +699,25 @@ class HomeEMSSettings extends HTMLElement {
     const sel = this._sel, ask = () => this._ws(sel === 'gorder' ? 'grid_order' : 'surplus_order');
     // straight after a saved step the integration is still loading: asked again for a moment
     for (let n = 0; this._guide && n < 8; n++) { try { await ask(); break; } catch (e) { await new Promise(r => setTimeout(r, 750)); if (this._sel !== sel) return; } }
-    try { this._setOrder(await ask()); } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
+    let info, err;
+    try { info = await ask(); } catch (e) { err = e; }
+    if (this._sel !== sel) return; // another page meanwhile, maybe the other order
+    if (err) this._msg = { bad: true, text: this.t('err', { e: this._why(err) }) }; else this._setOrder(info);
     this._busy = false; this._render();
   }
   async _saveOrder(reset) {
     if (!this._order || this._busy) return;
+    const sel = this._sel;
     this._busy = true; this._msg = null; this._render();
     try {
-      this._setOrder(await this._ws(this._sel === 'gorder' ? 'grid_order_set' : 'surplus_order_set', { order: reset ? null : this._order.keys }));
+      const info = await this._ws(sel === 'gorder' ? 'grid_order_set' : 'surplus_order_set', { order: reset ? null : this._order.keys });
+      if (this._sel !== sel) return;
+      this._setOrder(info);
       this._msg = { text: this.t('order_saved') };
-    } catch (e) { this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) }; }
+    } catch (e) {
+      if (this._sel !== sel) return;
+      this._msg = { bad: true, text: this.t('err', { e: this._why(e) }) };
+    }
     this._busy = false; this._render();
   }
   _move(key, by) {
@@ -953,7 +991,11 @@ class HomeEMSSettings extends HTMLElement {
     return out;
   }
   _gChanged() {
-    if (!this._idx || this._idxLang !== this.lang) { this._loadIndex().then(() => { if (this._guide && this._guide.at === 'changed') this._render(); }); return `<p class="desc">${esc(this.t('loading'))}</p>`; }
+    if (!this._idx || this._idxLang !== this.lang) {
+      const again = () => { if (this._guide && this._guide.at === 'changed') this._render(); };
+      this._loadIndex().then(() => (this._idxLang === this.lang ? again() : setTimeout(again, 3000))); // not all of it was read: tried again
+      return `<p class="desc">${esc(this.t('loading'))}</p>`;
+    }
     const list = this._changedList(), parts = [...new Set(list.map(x => x.at))];
     if (!list.length) return `<p class="desc">${esc(this.t('ex_same'))}</p>`;
     return parts.map(p => { const rows = list.filter(x => x.at === p);
@@ -993,10 +1035,13 @@ class HomeEMSSettings extends HTMLElement {
   }
   async _readIndex() {
     const all = {};
+    let failed = false;
     for (const category of ['options', 'config_subentries']) {
-      try { Object.assign(all, (await this._hass.callWS({ type: 'frontend/get_translations', language: this.lang, category, integration: [DOMAIN] })).resources); } catch (e) { /* less to find */ }
+      try { Object.assign(all, (await this._hass.callWS({ type: 'frontend/get_translations', language: this.lang, category, integration: [DOMAIN] })).resources); } catch (e) { failed = true; }
     }
-    this._idx = indexOf(all);
+    const idx = indexOf(all);
+    if (idx.length || !failed) this._idx = idx;
+    if (failed) this._idxLang = null; // the next search reads it again; until then there is less to find
   }
   _find(q) {
     const T = this._told || {}, out = [], words = norm(q).split(/\s+/).filter(Boolean);
@@ -1115,7 +1160,7 @@ class HomeEMSSettings extends HTMLElement {
         <div class="acts">
           ${sub && !this._guide ? `<button class="btn del" data-act="del">${esc(this.t('del'))}</button>` : ''}
           <span class="sp"></span>
-          <button class="btn ghost" data-act="reset"${this.dirty ? '' : ' disabled'}>${esc(this.t('reset'))}</button>
+          <button class="btn ghost" data-act="reset"${this._changed ? '' : ' disabled'}>${esc(this.t('reset'))}</button>
           <button class="btn pri" data-act="save"${this._busy ? ' disabled' : ''}>${esc(this.t(next ? 'next' : 'save'))}</button>
         </div>`;
     }
@@ -1237,7 +1282,8 @@ class HomeEMSSettings extends HTMLElement {
     const all = this._guide && this._guide.expert; // the detailed setup: every section open, every field with its details
     form._flow = f;
     form.hass = this._hass;
-    const open = this._focus && secs[this._focus]; // the section of the field looked for
+    // opened: the section of the field looked for, and those of the fields with a remark
+    const open = this._focus && secs[this._focus], bad = Object.keys(f.errors || {}).map(k => secs[k]);
     form._has = n => (form._fields || []).some(x => x.name === n || (x.schema || []).some(y => y.name === n));
     const names = s => JSON.stringify(s.map(x => [x.name, (x.schema || []).map(y => y.name)]));
     // what is clearer to see than to read is drawn (homeems-graphics.js); not loaded: plain fields
@@ -1245,15 +1291,14 @@ class HomeEMSSettings extends HTMLElement {
     const drawn = s => G ? G.withGraphics(s, { subs, live: () => this._sunNow(f.sub), step: f.step, data: () => f.data, errors: f.errors, error: x => own.L(`${errBase}.${x}`, f.placeholders) || x, label: x => form.computeLabel(x), help: x => form.computeHelper(x) }) : s;
     const fit = () => { // only when the fields change: a new schema draws the form again
       const s = shown(f.kind === 'options' ? f.step : f.type, f.schema, f.data, f.errors, setup(this._subs, this._told)), k = names(s) + JSON.stringify(f.errors || {});
-      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = drawn(open || all ? s.map(x => x.type === 'expandable' && (all || x.name === open) ? { ...x, expanded: true } : x) : s); }
+      if (k !== form._shown) { form._shown = k; form._fields = s; form.schema = drawn(s.map(x => x.type === 'expandable' && (all || x.name === open || bad.includes(x.name)) ? { ...x, expanded: true } : x)); }
     };
     form.data = f.data;
     form.error = f.errors;
     form.disabled = false;
     form.computeLabel = (s) => {
       if (s.type === 'expandable') return this.L(`${p}.sections.${s.name}.name`) || s.name;
-      const sec = secs[s.name];
-      return (sec && this.L(`${p}.sections.${sec}.data.${s.name}`)) || this.L(`${p}.data.${s.name}`) || s.name;
+      return this._label(f, s.name, secs[s.name]);
     };
     form.computeHelper = (s) => {
       if (s.type === 'expandable') return this.L(`${p}.sections.${s.name}.description`);
@@ -1270,7 +1315,7 @@ class HomeEMSSettings extends HTMLElement {
       fit();
       subs.forEach(draw => draw());
       const reset = this.shadowRoot.querySelector('[data-act=reset]');
-      if (reset) reset.disabled = !this.dirty;
+      if (reset) reset.disabled = !this._changed;
     });
     this._form = form;
     return form;

@@ -27,6 +27,8 @@ class FinishBy(HomeEMSEntity, DateTimeEntity):
         return self.runtime.appliances[self.subentry_id].finish_by
 
     async def async_set_value(self, value: datetime) -> None:
+        if value <= dt_util.utcnow():
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="finish_by_in_the_past")
         self.runtime.update_appliance(self.subentry_id, finish_by=value)
 
 

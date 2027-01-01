@@ -101,6 +101,26 @@ async def test_charger_sends_again_after_it_went_back(hass: HomeAssistant) -> No
                           ("homeassistant.turn_on", {"entity_id": "switch.ch"})]
 
 
+@pytest.mark.parametrize("attrs", [{"min": 6, "max": 32, "step": 4}, {"min": 1380, "max": 7380, "step": 1000, "unit_of_measurement": "W"}])
+async def test_a_current_setting_with_coarse_steps_is_written_once(hass: HomeAssistant, attrs: dict) -> None:
+    """13 A becomes the step below it: what the charger then shows is what was sent, not another current."""
+    writes: list[float] = []
+
+    async def write(call) -> None:
+        writes.append(call.data["value"])
+        hass.states.async_set("number.ch", str(call.data["value"]), attrs)
+
+    hass.states.async_set("number.ch", str(attrs["min"]), attrs)
+    hass.services.async_register("number", "set_value", write)
+    ad = ChargerAdapter(hass, {"current_entity": "number.ch"})
+    ad.watts_per_amp = 230.0
+    for _ in range(20):
+        assert await ad.async_apply(13, force=True)
+    assert len(writes) == 1
+    hass.states.async_set("number.ch", str(attrs["max"]), attrs)  # changed in its app: sent again
+    assert await ad.async_apply(13, force=True) and len(writes) == 2
+
+
 async def test_thermostat_setpoint_within_its_range_and_step(hass: HomeAssistant) -> None:
     calls = _record(hass, "climate.set_temperature")
     hass.states.async_set("climate.room", "heat", {"min_temp": 7, "max_temp": 25, "target_temp_step": 0.5,

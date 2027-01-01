@@ -220,15 +220,17 @@ const Engine = (() => {
     }
     return out;
   }
-  // integral of power (W·ms) over [s,e]
-  function powerIntegral(series, s, e) {
-    let sum = 0;
-    for (let i = 0; i < series.length; i++) {
-      const a = Math.max(series[i].t, s);
-      const b = Math.min(i + 1 < series.length ? series[i + 1].t : e, e);
-      if (b > a && series[i].v !== null && series[i].v > 0) sum += series[i].v * (b - a);
-    }
-    return sum;
+  // the integral of power (W·ms) over any [s,e], from a running sum: it is asked for every stretch of charging in a
+  // history of many thousands of values
+  function powerIntegrator(series) {
+    const watts = i => Math.max(0, series[i].v || 0), sums = [0];
+    for (let i = 1; i < series.length; i++) sums.push(sums[i - 1] + watts(i - 1) * (series[i].t - series[i - 1].t));
+    const until = t => {
+      let lo = 0, hi = series.length;   // the last value at or before t
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (series[mid].t <= t) lo = mid + 1; else hi = mid; }
+      return lo ? sums[lo - 1] + watts(lo - 1) * (t - series[lo - 1].t) : 0;
+    };
+    return (s, e) => until(e) - until(s);
   }
 
   /* ------------------------------------------------ energy pieces model
@@ -263,6 +265,7 @@ const Engine = (() => {
     const spread = o.max_spread_minutes * MIN;
     const largeGap = o.large_gap_minutes * MIN;
     const pieces = [];
+    const byPower = power && power.length ? { on: powerIntervals(power, o.power_threshold_w, Infinity), energy: powerIntegrator(power) } : null;
     let prev = null;
     let lastRateKw = null;             // implied power of the last measured step
     // implied power of the step following index i, when it is a short step
@@ -335,12 +338,11 @@ const Engine = (() => {
         lastRateKw = d / (gap / 3600000);
       } else {
         // Large gap. Preference: power history > local charging rate > status mask > assumed.
-        if (power && power.length) {
-          const ints = powerIntervals(power, o.power_threshold_w, p.t);
-          const inside = clipIntervals(ints, prev.t, p.t);
-          const total = inside.reduce((s, iv) => s + powerIntegral(power, iv.s, iv.e), 0);
+        if (byPower) {
+          const inside = clipIntervals(byPower.on, prev.t, p.t).map(iv => ({ s: iv.s, e: iv.e, share: byPower.energy(iv.s, iv.e) }));
+          const total = inside.reduce((s, iv) => s + iv.share, 0);
           if (total > 0) {
-            made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * powerIntegral(power, iv.s, iv.e) / total, kind: 'interpolated', basis: 'power' }))
+            made = inside.map(iv => ({ s: iv.s, e: iv.e, kwh: d * iv.share / total, kind: 'interpolated', basis: 'power' }))
                          .filter(x => x.kwh > 0);
           }
         }
@@ -398,6 +400,7 @@ const Engine = (() => {
   }
 
   /* ------------------------------------------------------ sessions */
+  const lastEnd = (pieces, from) => pieces.reduce((a, p) => Math.max(a, p.e), from);
   function detectSessions(pieces, activity, opts, issues, plugged) {
     const o = Object.assign({}, DEFAULTS, opts);
     const pause = o.session_pause_minutes * MIN;
@@ -439,9 +442,8 @@ const Engine = (() => {
         issues.push({ level: 'warning', code: 'meter_only_session', t: w.s,
           msg: `Energy at ${iso(w.s)} was not matched to a charging status/power period; session built from meter readings only.` });
       }
-      const s = Math.min(w.s, ...w.pieces.map(p => p.s));
-      const e = Math.max(w.e, ...w.pieces.map(p => p.e));
-      sessions.push({ start: s, end: e, pieces: w.pieces.sort((a, b) => a.s - b.s), source: w.source });
+      const s = w.pieces.reduce((a, p) => Math.min(a, p.s), w.s);
+      sessions.push({ start: s, end: lastEnd(w.pieces, w.e), pieces: w.pieces.sort((a, b) => a.s - b.s), source: w.source });
     }
     return sessions;
   }
@@ -548,7 +550,8 @@ const Engine = (() => {
   function buildReport(input, period, tariff, pc, opts, excluded) {
     const o = Object.assign({}, DEFAULTS, opts);
     const issues = [];
-    const endT = Math.max(period.to, ...(input.energy || []).map(p => p.t), 0);
+    const lastE = (input.energy || [])[(input.energy || []).length - 1];
+    const endT = Math.max(period.to, lastE ? lastE.t : 0);
     let activity = null, activitySource = 'meter';
     if (input.status && input.status.some(p => p.v === true)) {
       activity = boolIntervals(input.status, endT); activitySource = 'status';
@@ -556,21 +559,14 @@ const Engine = (() => {
       activity = powerIntervals(input.power, o.power_threshold_w, endT); activitySource = 'power';
     }
     const pieces = buildPieces(input.energy || [], input.power, activity, o, issues, input.meter);
-    let plugged = null;
-    if (input.plug && input.plug.some(p => p.v === true)) {
-      plugged = boolIntervals(input.plug, endT);
-      const last = input.plug[input.plug.length - 1];
-      if (plugged.length && last.v === true) plugged[plugged.length - 1].open = true;
-    }
-    const sessionsAll = detectSessions(pieces, activity, o, issues, plugged && plugged.map(x => ({ s: x.s, e: x.e })));
-    if (plugged && plugged.length && plugged[plugged.length - 1].open) {
-      const lastS = sessionsAll[sessionsAll.length - 1], open = plugged[plugged.length - 1];
-      // still plugged in: the session runs to its last energy so far, not to the end of the data
-      if (lastS && lastS.end >= open.s && lastS.start <= open.e) {
-        lastS.ongoing = true;
-        lastS.end = Math.max(lastS.start, ...lastS.pieces.map(p => p.e));
-      }
-    }
+    const plugged = input.plug && input.plug.some(p => p.v === true) ? boolIntervals(input.plug, endT) : null;
+    const sessionsAll = detectSessions(pieces, activity, o, issues, plugged);
+    // still plugged in, or still charging: the session runs to its last energy so far, not to the end of the data
+    const byPlug = !!(plugged && plugged.length), runs = byPlug ? plugged : activity || [], open = runs[runs.length - 1];
+    const series = byPlug ? input.plug : activitySource === 'status' ? input.status : input.power, last = series && series[series.length - 1];
+    const on = last && (last.v === true || last.v > o.power_threshold_w);
+    const lastS = sessionsAll[sessionsAll.length - 1];
+    if (open && on && open.e === endT && lastS && lastS.end >= open.s && lastS.start <= open.e) lastS.end = lastEnd(lastS.pieces, lastS.start);
     const prices = input.price || [];
     const sessions = [];
     for (const s of sessionsAll) {

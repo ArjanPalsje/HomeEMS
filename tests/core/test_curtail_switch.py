@@ -1,6 +1,6 @@
 """Review point 39: an inverter on a switch at a negative export price, with and without a solar forecast."""
 
-from core.curtail import FREE, HOLD_S, MIN_SWITCH_S, OFF, START_S, CurtailInputs, SolarLimiter
+from core.curtail import FREE, HOLD_S, LIMIT, MIN_SWITCH_S, OFF, PROBE_AGAIN_S, START_S, CurtailInputs, SolarLimiter, SunProbe
 
 EXPORT = -0.20  # per kWh
 IMPORT = 0.25
@@ -60,6 +60,34 @@ def test_switch_temporarily_lost_forecast_uses_the_measurement():
     lim.switch(_ci(0, -1800.0, surplus=1800.0))
     lim.switch(_ci(START_S + 1, -1800.0, surplus=None))  # the forecast went away: the measurement decides
     assert not lim.on
+
+
+def test_what_waits_for_sun_gets_to_see_it_for_its_time_and_again_later():
+    probe = SunProbe()
+    assert all(probe.step(t, {"car": 60.0}, False) for t in range(0, 300))  # nothing delivered yet: no time used
+    seen = [probe.step(t, {"car": 60.0}, True) for t in range(300, 400)]
+    assert 58 <= sum(seen) <= 62 and not seen[-1]  # it did not start
+    assert probe.step(400, {"car": 60.0, "boiler": 120.0}, True)  # another one that waits
+    assert not probe.step(401, {"car": 60.0}, False)
+    assert probe.step(360 + PROBE_AGAIN_S + 5, {"car": 60.0}, False)
+    assert not probe.step(5000, {}, True)  # nobody waits
+
+
+def test_number_limiter_lets_go_for_what_waits_and_leaves_a_step_for_a_car():
+    lim = SolarLimiter()
+    lim.number(_ci(0, -1800.0))
+    assert lim.number(_ci(START_S + 1, -1800.0)) is not None and lim.state == LIMIT
+    i = _ci(START_S + 2, 0.0)
+    i.awaited = True
+    assert lim.number(i) is None and lim.state == FREE
+    lim.number(_ci(100, -1800.0))
+    was = lim.number(_ci(101 + START_S, -1800.0))
+    i = _ci(200, 0.0)
+    i.target_w = -300.0
+    assert lim.number(i) == was + 150  # nothing delivered, while the car has to see 300 W
+    i = _ci(210, -300.0)
+    i.target_w = -300.0
+    assert lim.number(i) == was + 150
 
 
 def test_number_limiter_without_forecast_follows_the_grid():

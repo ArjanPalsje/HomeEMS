@@ -103,7 +103,9 @@ The newer presets were mapped from each integration's source code and not tested
 
 ## Shadow mode (start here)
 
-After setup the switch **Control devices** is **off**. HomeEMS then calculates everything and shows its decisions in the sensors, but writes nothing to any device. Compare its plan with your current setup, and turn the switch on when you are happy with it. When the grid measurement goes stale, the battery goes to 0 W and chargers go to their minimum current.
+After setup the switch **Control devices** is **off**. HomeEMS then calculates everything and shows its decisions in the sensors, but writes nothing to any device. Compare its plan with your current setup, and turn the switch on when you are happy with it. When the grid measurement goes stale, the battery goes to 0 W and chargers go to their minimum current. A device that runs on solar surplus goes back to how it was, after its own delay for the surplus.
+
+Turn the switch **off** again and HomeEMS lets go of everything: the battery goes to 0 W, thermostats, a hybrid heat pump and the inverter get back what they had, and what HomeEMS switched on (heating, hot water, a pump) goes off, because nobody would switch it off later. A cooler it held off goes on. A car that was waiting for a cheaper hour or for the sun charges on at the lowest current, so it is not empty in the morning; one that is paused, switched off, or at its target or charge limit stays off. The same goes for a single device when you turn off *Controlled by HomeEMS* or a profile pauses it, and when you remove the device or HomeEMS itself. A device that refuses or is unavailable at that moment is tried again later. Saving a setting restarts HomeEMS: chargers, hybrid heat pumps, and heating and pumps on a switch stay as they are meanwhile; a device taken on solar surplus is given back first.
 
 <details>
 <summary><b>Battery that stands still</b></summary>
@@ -114,7 +116,7 @@ Some batteries accept a new setpoint but stay at 0 W until their control mode is
 
 ## When Home Assistant is down
 
-HomeEMS guards the main fuse only while Home Assistant runs. On a normal stop or restart the battery is set to 0 W. A charger keeps the current it has, unless you set *Highest current while Home Assistant is down* (charger, *Current control*): then it goes down to that first. After a crash or a power cut nothing can be sent. If your charger or inverter has its own fallback (a failsafe current, a timeout of its external control or load balancing of its own), set that as well: it is the only protection that does not depend on Home Assistant.
+HomeEMS guards the main fuse only while Home Assistant runs. On a normal stop or restart the battery is set to 0 W, and heating, hot water and cooling on a switch are left as when you turn **Control devices** off; a pump or another switched load that runs keeps running. After the start the minimum off time still counts. A charger keeps the current it has, unless you set *Highest current while Home Assistant is down* (charger, *Current control*): then it goes down to that first. After a crash or a power cut nothing can be sent. If your charger or inverter has its own fallback (a failsafe current, a timeout of its external control or load balancing of its own), set that as well: it is the only protection that does not depend on Home Assistant.
 
 While it runs, a device that does not answer never holds up the control of the others. When the battery's own control keeps failing the battery is stopped, and when the control as a whole keeps failing everything goes to its safe state.
 

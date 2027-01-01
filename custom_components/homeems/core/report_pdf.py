@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .pdf import PDF
+from .wording import money_sign
 
 INK, INK2, LINE, TILE = "#191919", "#666666", "#c8ccd2", "#f2f4f7"
 C_IMP, C_EXP = "#257de0", "#d28e05"
@@ -91,7 +92,8 @@ class ReportContext:
 class _Fmt:
     def __init__(self, ctx: ReportContext) -> None:
         self.nl = ctx.lang == "nl"
-        self.cur = {"EUR": "€", "USD": "$", "GBP": "£", "CHF": "CHF "}.get(ctx.currency, ctx.currency + " ")
+        sign = money_sign(ctx.currency)
+        self.cur = sign if sign != ctx.currency else f"{sign} "  # a code apart from the amount
         self.lang = ctx.lang
 
     def num(self, v: float, d: int = 1) -> str:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import json
+from pathlib import Path
 import time
 from types import MappingProxyType
 from unittest.mock import MagicMock
@@ -13,12 +15,17 @@ from homeassistant.data_entry_flow import FlowResultType, InvalidData, section
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
+import yaml
 
+from custom_components import homeems
+from custom_components.homeems import EV_SOC_SCHEMA, EV_TARGET_SCHEMA, SCHEDULE_SCHEMA
 from custom_components.homeems.adapters.battery import BatteryAdapter
 from custom_components.homeems.adapters.sources import build_tariff
-from custom_components.homeems.const import DOMAIN
+from custom_components.homeems.const import DEFAULTS, DOMAIN
 from custom_components.homeems.presets import suggestions
 from custom_components.homeems.websocket import _hide_calendar, _plan_answer, plan_payload
 
@@ -89,13 +96,142 @@ async def test_saving_keeps_what_the_form_does_not_show(hass) -> None:
     assert e.subentries["c1"].data["ev_calendar_geocode_consent"] == "2026-01-01"
 
 
+V2X = {"v2x_mode": "home", "v2x_setpoint_entity": "number.give", "v2x_power_entity": "sensor.given"}
+
+
+@pytest.mark.parametrize(("sid", "saved", "opts"), [
+    ("v1", {"vehicle_v2x": False, "vehicle_v2x_min_soc": 70}, {}),  # no charger can discharge a car now
+    ("b1", {"battery_phase": "2"}, {"phases": 1}),
+    ("c1", {"charger_phase": "3"}, {"phases": 1}),
+])
+async def test_a_setting_not_shown_now_is_kept(hass, sid, saved, opts) -> None:
+    """A field that is only in the form with something else set up: saving the form without it keeps its value."""
+    data = {"b1": BAT, "c1": CH, "v1": {"ev_capacity_kwh": 60, "vehicle_charger": "c1"}}
+    data[sid] = {**data[sid], **saved}
+    e = await _make(hass, [_sub("battery", "B", data["b1"], "b1"), _sub("ev_charger", "C", data["c1"], "c1"),
+                           _sub("vehicle", "V", data["v1"], "v1")], **opts)
+    assert (await _reconfigure(hass, e, sid, lambda d: d.update(name="Other name")))["reason"] == "reconfigure_successful"
+    now = e.subentries[sid].data
+    assert now["name"] == "Other name" and {k: now.get(k) for k in saved} == saved
+
+
+async def test_batteries_with_a_phase_kept_still_relieve_a_connection_of_one_phase(hass) -> None:
+    """The phase kept from a connection with three of them: on one phase every battery is on that one."""
+    hass.states.async_set("sensor.soc", "60", {"unit_of_measurement": "%"})
+    two = [_sub("battery", n, {**BAT, "setpoint_entity": f"number.sp{n}", "battery_phase": 2, "max_discharge_w": 1000}, n) for n in ("b1", "b2")]
+    for n in ("b1", "b2"):
+        hass.states.async_set(f"number.sp{n}", "0", {"unit_of_measurement": "W"})
+    e = await _make(hass, two, phases=1)
+    assert e.runtime_data.fleet.guard_room_w(0) == 2000
+    assert e.subentries["b1"].data["battery_phase"] == 2  # only for as long as there is one phase
+
+
+async def test_help_for_the_car_is_kept_without_a_charger(hass) -> None:
+    e = await _make(hass, [_sub("battery", "B", {**BAT, "battery_charges_car": False}, "b1")])
+    await _reconfigure(hass, e, "b1", lambda d: None)
+    assert e.subentries["b1"].data.get("battery_charges_car") is False
+
+
+async def test_a_shown_field_that_was_emptied_stays_empty(hass) -> None:
+    e = await _make(hass, [_sub("ev_charger", "C", {**CH, **V2X}, "c1"),
+                           _sub("vehicle", "V", {"ev_capacity_kwh": 60, "vehicle_charger": "c1", "vehicle_v2x_min_soc": 70}, "v1")])
+    await _reconfigure(hass, e, "v1", lambda d: d.pop("vehicle_v2x_min_soc"))
+    assert "vehicle_v2x_min_soc" not in e.subentries["v1"].data and e.subentries["v1"].data["vehicle_v2x"] is True
+
+
+async def test_a_profile_can_be_saved_after_a_device_it_pauses_was_removed(hass) -> None:
+    heat = {"kind": "heating", "flex_control": "thermostat", "comfort_temperature": 20}
+    e = await _make(hass, [_sub("appliance", "H1", {**heat, "control_entity": "climate.a"}, "h1"),
+                           _sub("appliance", "H2", {**heat, "control_entity": "climate.b"}, "h2"),
+                           _sub("profile", "P", {"profile_kind": "away", "profile_pause": ["h1", "h2"]}, "p1")])
+    hass.config_entries.async_remove_subentry(e, "h1")
+    await hass.async_block_till_done()
+    assert (await _reconfigure(hass, e, "p1", lambda d: None))["reason"] == "reconfigure_successful"
+    assert e.subentries["p1"].data["profile_pause"] == ["h2"] and e.subentries["p1"].data["profile_kind"] == "away"
+
+
+async def test_a_car_of_a_removed_charger_asks_for_its_charger(hass) -> None:
+    e = await _make(hass, [_sub("ev_charger", f"C{n}", {**CH, "current_entity": f"number.amp{n}"}, f"c{n}") for n in (1, 2, 3)] + [
+        _sub("vehicle", "V", {"ev_capacity_kwh": 60, "vehicle_charger": "c3"}, "v1")])
+    hass.config_entries.async_remove_subentry(e, "c3")
+    await hass.async_block_till_done()
+
+    def choose(form: dict) -> None:
+        assert "vehicle_charger" not in form  # not filled in with another charger unasked
+        form["vehicle_charger"] = "c2"
+
+    assert (await _reconfigure(hass, e, "v1", choose))["reason"] == "reconfigure_successful"
+    assert e.subentries["v1"].data["vehicle_charger"] == "c2"
+
+
+@pytest.mark.parametrize(("state", "filled"), [
+    ("null", {}), ("ABC123", {"vehicle_tag_entity": "sensor.goe_trx", "vehicle_tag": ["ABC123"]})])
+async def test_a_new_car_is_filled_in_with_a_tag_only_while_a_card_is_active(hass, state, filled) -> None:
+    e = await _make(hass, [_sub("ev_charger", "C", CH, "c1")])
+    hass.states.async_set("sensor.goe_trx", state)
+    subs = hass.config_entries.subentries
+    form = await subs.async_init((e.entry_id, "vehicle"), context={"source": "user"})
+    form = await subs.async_configure(form["flow_id"], {})
+    shown = _values(form["data_schema"])
+    assert {k: v for k, v in shown.items() if k.startswith("vehicle_tag")} == filled
+    assert (await subs.async_configure(form["flow_id"], shown))["type"] == FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize(("kind", "hysteresis"), [("heating", 0.5), ("cooling", 0.9), ("hot_water", 5.4)])
+async def test_in_fahrenheit_the_hysteresis_starts_at_the_same_difference(hass, kind, hysteresis) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    e = await _make(hass)
+    subs = hass.config_entries.subentries
+    form = await subs.async_init((e.entry_id, "appliance"), context={"source": "user"})
+    form = await subs.async_configure(form["flow_id"], {"kind": kind})
+    assert _values(form["data_schema"])["advanced"]["hysteresis"] == hysteresis
+
+
+@pytest.mark.parametrize(("units", "away", "vacation"), [(METRIC_SYSTEM, 3.0, 5.0), (US_CUSTOMARY_SYSTEM, 5.5, 9.0)])
+async def test_the_setback_of_a_new_profile_is_in_the_units_of_home_assistant(hass, units, away, vacation) -> None:
+    hass.config.units = units
+    e = await _make(hass)
+    subs = hass.config_entries.subentries
+    for kind, setback in (("away", away), ("vacation", vacation)):
+        form = await subs.async_init((e.entry_id, "profile"), context={"source": "user"})
+        form = await subs.async_configure(form["flow_id"], {"profile_kind": kind})
+        assert _values(form["data_schema"])["profile_setback"] == setback
+
+
+async def test_entities_of_a_part_switched_off_are_gone(hass) -> None:
+    """A car that got a state of charge sensor, a boiler without its hot run any more: nothing left as unavailable."""
+    hass.states.async_set("sensor.car_soc", "50", {"unit_of_measurement": "%"})
+    boiler = {"kind": "hot_water", "flex_control": "thermostat", "control_entity": "climate.dhw", "comfort_temperature": 50,
+              "min_temperature": 40, "max_temperature": 65, "legionella": True}
+    e = await _make(hass, [_sub("ev_charger", "C", CH, "c1"), _sub("appliance", "H", boiler, "h1"),
+                           _sub("vehicle", "V", {"ev_capacity_kwh": 60, "vehicle_charger": "c1"}, "v1")])
+
+    def there() -> set:
+        entities = er.async_entries_for_config_entry(er.async_get(hass), e.entry_id)
+        return {x.translation_key for x in entities} & {"vehicle_manual_soc", "legionella_last", "legionella_now"}
+
+    assert len(there()) == 3
+    for sid, change in (("v1", {"ev_soc_entity": "sensor.car_soc"}), ("h1", {"legionella": False})):
+        hass.config_entries.async_update_subentry(e, e.subentries[sid], data={**e.subentries[sid].data, **change})
+        await hass.async_block_till_done()
+    assert not there()
+
+
+async def test_the_strictest_of_the_own_limit_and_that_of_the_battery_counts(hass) -> None:
+    hass.states.async_set("sensor.low", "10", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.high", "100", {"unit_of_measurement": "%"})
+    r = BatteryAdapter(hass, {**DEFAULTS, **BAT, "min_soc": 20, "max_soc": 90, "min_soc_entity": "sensor.low",
+                              "max_soc_entity": "sensor.high"}).reading()
+    assert (r.min_soc, r.max_soc) == (20, 90)
+
+
 async def test_a_new_value_in_the_settings_counts(hass) -> None:
     """A value once changed on the dashboard does not hide the one set later in the settings."""
     e = await _make(hass, [
         _sub("appliance", "H", {"kind": "heating", "flex_control": "thermostat", "control_entity": "climate.x", "comfort_temperature": 20.0,
                                 "min_temperature": 15, "max_temperature": 24}, "l1"),
         _sub("appliance", "S", {"kind": "switched", "control_entity": "switch.x", "daily_hours": 4}, "s1"),
-        _sub("appliance", "A", {"kind": "program", "actuator": "none", "auto_schedule_when_ready": False}, "a1"), _sub("ev_charger", "C", CH, "c1")])
+        _sub("appliance", "A", {"kind": "program", "actuator": "none", "auto_schedule_when_ready": False, "ready_entity": "binary_sensor.rdy"}, "a1"), _sub("ev_charger", "C", CH, "c1")])
     await _reconfigure(hass, e, "l1", lambda d: d.update(comfort_temperature=22))
     await _reconfigure(hass, e, "s1", lambda d: d.update(daily_hours=8))
     await _reconfigure(hass, e, "a1", lambda d: d.update(auto_schedule_when_ready=True))
@@ -130,6 +266,40 @@ async def test_a_run_cannot_be_planned_in_the_past(hass) -> None:
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "schedule_appliance", {"device_id": dev.id, "finish_by": "2020-01-01T08:00:00"},
                                        blocking=True, return_response=True)
+
+
+async def test_the_finish_by_entity_takes_no_moment_in_the_past(hass) -> None:
+    e = await _make(hass, [_sub("appliance", "A", {"kind": "program", "actuator": "none"}, "a1")])
+    app = e.runtime_data.appliances["a1"]
+    await e.runtime_data.async_schedule("a1", finish_by=dt_util.now() + timedelta(hours=8))
+    before = app.job.finish_by
+    entity = next(x.entity_id for x in er.async_entries_for_config_entry(er.async_get(hass), e.entry_id)
+                  if x.translation_key == "appliance_finish_by")
+
+    async def finish_by(ahead: timedelta) -> None:
+        await hass.services.async_call("datetime", "set_value", {"entity_id": entity, "datetime": dt_util.now() + ahead}, blocking=True)
+
+    with pytest.raises(ServiceValidationError):
+        await finish_by(-timedelta(hours=1))
+    assert (app.job.status, app.job.finish_by, app.finish_by) == ("waiting", before, None)
+    await finish_by(timedelta(days=30))  # as for a new run: no further ahead than the appliance may be planned
+    assert app.job.finish_by == pytest.approx(time.time() + app.conf["max_ahead_h"] * 3600, abs=60)
+
+
+def test_what_the_actions_editor_offers_is_accepted() -> None:
+    """The lowest and highest value and every option of a field in services.yaml pass the check of that action."""
+    schemas = {"schedule_appliance": SCHEDULE_SCHEMA, "set_ev_target": EV_TARGET_SCHEMA, "set_ev_soc": EV_SOC_SCHEMA}
+    actions = yaml.safe_load((Path(homeems.__file__).parent / "services.yaml").read_text(encoding="utf-8"))
+    refused = []
+    for action, schema in schemas.items():
+        for field, about in actions[action]["fields"].items():
+            number, choice = about["selector"].get("number") or {}, about["selector"].get("select") or {}
+            for value in [number[k] for k in ("min", "max") if k in number] + list(choice.get("options", [])):
+                try:
+                    vol.Schema({k: v for k, v in schema.schema.items() if k == field})({field: value})
+                except vol.Invalid:
+                    refused.append((action, field, value))
+    assert not refused
 
 
 async def test_the_power_sensor_of_an_sma_inverter(hass) -> None:

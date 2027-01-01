@@ -26,9 +26,10 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, GOAL_FIXED, TARGET_PERCENT
 from .core.ev import EV_MODE_FAST, EV_MODE_OFF, EV_MODE_SMART, EV_MODE_SOLAR
 from .core.spoken import percent, sayable
+from .core.wording import is_dutch
 
 if TYPE_CHECKING:
-    from .parts.common import ApplianceRuntime, ChargerRuntime
+    from .parts.common import ApplianceRuntime, ChargerRuntime, VehicleRuntime
     from .runtime import HomeEMSRuntime
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +37,10 @@ _LOGGER = logging.getLogger(__name__)
 SUBJECTS = ("car", "battery", "solar", "price", "usage", "savings", "appliances")
 ACTIONS = ("charge_now", "charge_smart", "charge_solar", "pause", "resume", "set_target")
 INTENT_STATUS, INTENT_CHARGE = "HomeEMSGetStatus", "HomeEMSChargeCar"
+ANY_CAR = ("auto", "car")  # just the car, also when one of them is called that
+# words around a name, or instead of one ("mijn auto", "the charger"): they do not tell which one is meant
+GENERIC = {*ANY_CAR, "de", "het", "een", "mijn", "onze", "the", "my", "our", "ev", "elektrische", "electric", "wagen", "vehicle",
+           "laadpaal", "laadpunt", "lader", "charger", "charging", "station", "wallbox"}
 
 # what is listened for; {car}, {bat} and {device} are filled in with the names set up, {homeems_percent} is what was said
 QUESTIONS: dict[str, tuple[str, ...]] = {
@@ -80,13 +85,13 @@ class Say:
 
     def __init__(self, rt: HomeEMSRuntime, language: str | None) -> None:
         self.rt = rt
-        self.nl = (language or rt.hass.config.language or "").lower().startswith("nl")
+        self.nl = is_dutch(language or rt.hass.config.language)
 
     def t(self, nl: str, en: str) -> str:
         return nl if self.nl else en
 
     def num(self, value: float, digits: int = 1) -> str:
-        text = f"{value:.{digits}f}"
+        text = f"{round(value, digits) + 0.0:.{digits}f}"  # + 0.0: no "-0"
         if digits and text.endswith("0" * digits):
             text = text[:-digits - 1]
         return text.replace(".", ",") if self.nl else text
@@ -109,10 +114,17 @@ class Say:
         return f"{self.num(value, digits) if value % 1 else self.num(value, 0)} {self.rt.hass.config.currency}"
 
     # ------------------------------------------------------------- questions
-    def car(self, ch: ChargerRuntime | None) -> str:
+    def car(self, ch: ChargerRuntime | None, named: VehicleRuntime | None = None) -> str:
         if ch is None:
             return self.t("Er is geen laadpaal ingesteld.", "No charger is set up.")
-        name = ch.car.name if ch.car else self.t("De auto", "The car")
+        if named is not None and elsewhere(ch, named):
+            soc = named.soc.soc
+            if soc is None:
+                return self.t(f"{named.name} staat niet aan de laadpaal.", f"{named.name} is not at the charger.")
+            return self.t(f"{named.name} staat niet aan de laadpaal en is {self.num(soc, 0)} procent vol.",
+                          f"{named.name} is not at the charger and is {self.num(soc, 0)} percent full.")
+        car = ch.car if ch.connected else named or ch.car
+        name = car.name if car else self.t("De auto", "The car")
         if not ch.connected:
             return self.t(f"{name} is niet aangesloten.", f"{name} is not plugged in.")
         soc = ch.soc.soc
@@ -212,8 +224,21 @@ class Say:
             return self.t("Er zijn geen apparaten met een programma ingesteld.", "No appliances with a program are set up.")
         return " ".join(self.appliance(a) for a in self.rt.appliances.values())
 
-    def status(self, subject: str, ch: ChargerRuntime | None) -> str:
-        return self.car(ch) if subject == "car" else getattr(self, subject)()
+    def status(self, subject: str, ch: ChargerRuntime | None, named: VehicleRuntime | None = None) -> str:
+        return self.car(ch, named) if subject == "car" else getattr(self, subject)()
+
+
+def elsewhere(ch: ChargerRuntime, named: VehicleRuntime) -> bool:
+    """Another car than the one named is plugged in. Not known which one it is: then it may well be this one."""
+    return ch.connected and ch.car is not None and ch.car.subentry_id != named.subentry_id
+
+
+def reaches(ch: ChargerRuntime, named: VehicleRuntime) -> bool:
+    """Nothing is plugged in: a change at the charger is one for this car. Not when the values there are still those of
+    another car with settings of its own, or when this car brings its own along."""
+    if named.own_settings and (ch.values_of is not None or named.values is not None):
+        return ch.values_of == named.subentry_id
+    return ch.values_of is None
 
 
 def ready_at(ch: ChargerRuntime, now: float, need_kwh: float) -> float | None:
@@ -278,7 +303,7 @@ class Voice:
         cars = [v.name for v in self.rt.vehicles.values()] + [c.name for c in self.rt.chargers.values()]
         said = list(dict.fromkeys(n for n in map(sayable, cars) if n))
         bat = sayable(self.rt.battery.name) if self.rt.battery is not None else None
-        return {"car": "([de|mijn|the|my] (" + "|".join(["auto", "car", *(n for n in said if n not in ("auto", "car"))]) + "))",
+        return {"car": "([de|mijn|the|my] (" + "|".join([*ANY_CAR, *(n for n in said if n not in ANY_CAR)]) + "))",
                 "bat": "([de|the] (" + "|".join(dict.fromkeys(["thuisbatterij", "batterij", "accu", "thuisaccu", "home battery", "battery",
                                                               *([bat] if bat else [])])) + "))"}
 
@@ -307,22 +332,47 @@ class Voice:
         return found
 
     # ------------------------------------------------------------- answering
-    def charger(self, text: str) -> ChargerRuntime | None:
-        """The charger meant: the one (or whose car) is named, else the one with a car plugged in, else the first."""
-        said = f" {sayable(text) or ''} "
-        for ch in self.rt.chargers.values():
-            names = [ch.name, *([ch.car.name] if ch.car else [])]
-            if any((n := sayable(x)) and n not in ("auto", "car") and f" {n} " in said for x in names):
-                return ch
-        for v in self.rt.vehicles.values():
-            if (n := sayable(v.name)) and f" {n} " in said and v.charger_id in self.rt.chargers:
-                return self.rt.chargers[v.charger_id]
+    def _named(self, text: str) -> tuple[ChargerRuntime | None, VehicleRuntime | None]:
+        """What is named in it: a charger, or a car (with its charger, when it has one). Of names that are part of each
+        other ("Laadpaal", "Laadpaal 2") the longest."""
+        said, rt = f" {sayable(text) or ''} ", self.rt
+        at = {ch.car.subentry_id: ch for ch in rt.chargers.values() if ch.car is not None}
+        known: list[tuple[str, ChargerRuntime | None, VehicleRuntime | None]] = [
+            *((c.name, c, None) for c in rt.chargers.values()),
+            *((v.name, at.get(v.subentry_id) or rt.chargers.get(v.charger_id or ""), v) for v in rt.vehicles.values())]
+        found = [(len(n), c, v) for name, c, v in known if (n := sayable(name)) and n not in ANY_CAR and f" {n} " in said]
+        _, ch, car = max(found, key=lambda x: x[0], default=(0, None, None))
+        return ch, car
+
+    def meant(self, text: str, action: str | None = None) -> tuple[ChargerRuntime | None, VehicleRuntime | None]:
+        """The charger meant, and the car when one is named. Without a name: to stop the one that charges (else the one
+        that will), to go on the one that is paused, else the one with a car plugged in, else the first."""
+        ch, car = self._named(text)
+        if ch is not None:
+            return ch, car
         found = list(self.rt.chargers.values())
-        return next((c for c in found if c.connected), found[0] if found else None)
+        there = [c for c in found if c.connected]
+        first: list[ChargerRuntime] = []
+        if action == "pause":
+            busy = [c for c in there if not c.paused]
+            first = [*(c for c in busy if (c.adapter.power_w() or 0.0) > 200), *(c for c in busy if c.wanted_a > 0),
+                     *(c for c in busy if c.mode != EV_MODE_OFF)]
+        elif action == "resume":
+            first = [c for c in (*there, *found) if c.paused]
+        return next(iter([*first, *there, *found]), None), car
+
+    def unknown(self, name: str, say: Say) -> str | None:
+        """The answer to a name nothing here has. With one charger there is nothing to mix up: then it is that one."""
+        words = (sayable(name) or name.lower()).split()
+        if len(self.rt.chargers) < 2 or self._named(name) != (None, None) or not set(words) - GENERIC:
+            return None
+        names = ", ".join(dict.fromkeys(x.name for x in (*self.rt.chargers.values(), *self.rt.vehicles.values())))
+        return say.t(f"Ik ken geen auto of laadpaal met de naam {name}. Wel: {names}.",
+                     f"I know no car or charger called {name}. There are: {names}.")
 
     def _question(self, subject: str) -> Callable[..., Awaitable[str]]:
         async def answer(text: str, language: str | None, _context: Context, _said: dict[str, str]) -> str:
-            return Say(self.rt, language).status(subject, self.charger(text))
+            return Say(self.rt, language).status(subject, *self.meant(text))
 
         return answer
 
@@ -337,7 +387,7 @@ class Voice:
             target = percent(said.get("homeems_percent")) if "target" in action else None
             if "target" in action and target is None:
                 return Say(self.rt, language).t("Ik heb niet verstaan tot hoeveel procent.", "I did not hear up to how many percent.")
-            return await self.charge("charge_now" if action == "now_target" else action, target, self.charger(text), language, context)
+            return await self.charge("charge_now" if action == "now_target" else action, target, text, language, context)
 
         return answer
 
@@ -352,13 +402,18 @@ class Voice:
                if e.platform == DOMAIN and e.config_subentry_id == ch.subentry_id]
         return user.is_admin or any(user.permissions.check_entity(eid, POLICY_CONTROL) for eid in ids)
 
-    async def charge(self, action: str, target: int | None, ch: ChargerRuntime | None, language: str | None,
-                     context: Context) -> str:
+    async def charge(self, action: str, target: int | None, text: str, language: str | None, context: Context) -> str:
         say = Say(self.rt, language)
+        ch, car = self.meant(text, action)
         if ch is None:
             return say.car(None)
         if not await self._allowed(ch, context):
             return say.t("Je mag de laadpaal niet bedienen.", "You are not allowed to use the charger.")
+        if car is not None and elsewhere(ch, car):
+            return say.t(f"{car.name} staat niet aan de laadpaal: bij {ch.name} is {ch.car.name} aangesloten. Er is niets veranderd.",
+                         f"{car.name} is not at the charger: {ch.car.name} is plugged in at {ch.name}. Nothing was changed.")
+        if car is not None and not ch.connected and action not in ("pause", "resume") and not reaches(ch, car):
+            return say.t(f"{car.name} is niet aangesloten. Er is niets veranderd.", f"{car.name} is not plugged in. Nothing was changed.")
         values: dict[str, Any] = {}
         if target is not None:
             if target < 10:
@@ -382,6 +437,11 @@ class Voice:
             "set_target": (f"Het laaddoel van {ch.name} is {target} procent.", f"The charging goal of {ch.name} is {target} percent."),
         }[action]
         out = say.t(*done)
+        if action == "resume" and ch.mode == EV_MODE_OFF:
+            return say.t(f"Het laden bij {ch.name} staat uit.", f"Charging at {ch.name} is off.")
+        if target is not None and action not in ("pause", "resume") and ch.hard_limit < target:
+            limit = say.num(ch.hard_limit, 0)
+            out += say.t(f" Maar niet verder dan de laadgrens van {limit} procent.", f" But not above the charge limit of {limit} percent.")
         if action != "pause" and not ch.connected:
             out += say.t(" Er is nu geen auto aangesloten.", " No car is plugged in now.")
         elif not self.rt.active:
@@ -413,8 +473,9 @@ class StatusIntent(_HomeEMSIntent):
     async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
         slots = self.async_validate_slots(intent_obj.slots)
         name = str((slots.get("name") or {}).get("value") or "")
-        text = Say(self.voice.rt, intent_obj.language).status(slots["subject"]["value"], self.voice.charger(name))
-        return self._respond(intent_obj, text)
+        subject, say = slots["subject"]["value"], Say(self.voice.rt, intent_obj.language)
+        text = self.voice.unknown(name, say) if subject == "car" else None
+        return self._respond(intent_obj, text or say.status(subject, *self.voice.meant(name)))
 
 
 class ChargeIntent(_HomeEMSIntent):
@@ -432,6 +493,8 @@ class ChargeIntent(_HomeEMSIntent):
     async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
         slots = self.async_validate_slots(intent_obj.slots)
         name = str((slots.get("name") or {}).get("value") or "")
-        text = await self.voice.charge(slots["action"]["value"], (slots.get("target_percent") or {}).get("value"),
-                                       self.voice.charger(name), intent_obj.language, intent_obj.context)
+        text = self.voice.unknown(name, Say(self.voice.rt, intent_obj.language))
+        if text is None:
+            text = await self.voice.charge(slots["action"]["value"], (slots.get("target_percent") or {}).get("value"), name,
+                                           intent_obj.language, intent_obj.context)
         return self._respond(intent_obj, text)

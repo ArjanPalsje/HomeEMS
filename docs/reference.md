@@ -26,6 +26,8 @@ Turn on **Voice assistant** under *Settings → Display*. Home Assistant's Assis
 | "Charge the car to 80 percent" | sets a fixed goal |
 | "Stop charging" · "Resume charging" | pauses the charger and lets it go on |
 
+Name a car or a charger when there is more than one ("Charge the Kona now"). A command for a car that is not the one plugged in changes nothing: the answer tells which car is there. The same goes for a car with settings of its own that is not plugged in yet, unless it was the last one there. Without a name, *stop charging* is for the charger that charges and *resume charging* for the one that is paused.
+
 An AI model behind Assist gets the same as two tools, so it also understands other wordings. Commands follow the rights of the Home Assistant user, and only car charging can be commanded.
 
 ## Services
@@ -35,7 +37,7 @@ An AI model behind Assist gets the same as two tools, so it also understands oth
 | `homeems.schedule_appliance` | Plan a run (optionally: ready by, earliest start, duration, energy). Returns the job. |
 | `homeems.cancel_appliance` | Cancel the planned run. |
 | `homeems.set_ev_target` | Set the target SOC, departure and/or mode of a charger. |
-| `homeems.set_ev_soc` | Enter the car's current SOC. |
+| `homeems.set_ev_soc` | Enter the car's current SOC, also just before plugging it in. It holds until the car reports another value or has been unplugged for a minute. |
 | `homeems.replan` | Recalculate now. |
 | `homeems.save_report` | Write the energy report of a month (`2026-11`) or year as PDF into `homeems/reports` in your configuration folder; without a period: last month. Returns the path, e.g. to mail it from an automation. |
 
@@ -45,8 +47,9 @@ Events are fired as `homeems_event` (for example when an appliance's status chan
 
 *Download diagnostics* on the integration gives the configuration and the live state without personal data. An allowlist decides what goes out:
 
-- A setting keeps its value only when it is a number, a yes/no, an entity id, a short code or a time of day.
+- A setting keeps its value only when it is a number, a yes/no, an entity id (not of a person, tracker, calendar, notifier or zone), a short code or a time of day.
 - Keys that hold personal data are always replaced by `REDACTED`: calendar addresses and filters, tags, people, addresses, notification targets and names.
+- Of a solar forecast source that failed: its integration and only the technical part of the reason, such as `HTTP 500`.
 - Histories, notifications, the address cache and the plans are reduced to how many entries they hold.
 
 *Keep a technical log* (HomeEMS settings, off by default) writes one file per day on your own system, meant to find a fault without knowing the installation. It holds:

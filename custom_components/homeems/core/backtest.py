@@ -17,7 +17,7 @@ from datetime import datetime, time
 import math
 from zoneinfo import ZoneInfo
 
-from .battery_plan import BatterySpec, optimise
+from .battery_plan import BatterySpec, DispatchSlot, optimise
 from .timeline import Slot
 
 HOUR = 3600.0
@@ -90,6 +90,18 @@ def _by_day(rows: Sequence[HourRow], tz: ZoneInfo) -> list[tuple[str, list[HourR
     return [(d, v) for d, v in out.items() if len(v) >= MIN_HOURS]
 
 
+def _stretches(slots: Sequence[Slot]) -> list[list[Slot]]:
+    """The slots cut where an hour is missing (not measured, no price, the double hour of the clock change): the battery
+    is planned over each part, with what is left in it."""
+    out: list[list[Slot]] = []
+    for s in slots:
+        if out and abs(s.start - out[-1][-1].end) <= 1:
+            out[-1].append(s)
+        else:
+            out.append([s])
+    return out
+
+
 def simulate(days: Sequence[tuple[str, list[HourRow]]], price: Callable[[HourRow], tuple[float, float] | None],
              battery: BatterySpec | None, max_import_w: float, max_export_w: float,
              stop: Callable[[], bool] = lambda: False) -> dict[str, dict]:
@@ -106,15 +118,20 @@ def simulate(days: Sequence[tuple[str, list[HourRow]]], price: Callable[[HourRow
         if len(now) < MIN_HOURS:
             continue
         tot = {"cost": 0.0, "imp": 0.0, "exp": 0.0, "bin": 0.0, "bout": 0.0, "hours": len(now)}
-        bat = {}
+        bat: dict[float, DispatchSlot] = {}
         if battery is not None:
             more = [(r, p) for r in (days[k + 1][1][:AHEAD_H] if k + 1 < len(days) else []) if (p := price(r)) is not None]
             slots = [Slot(r.start, r.start + HOUR, p[0], p[1], load_w=(r.use - r.kept) * 1000,
                           fixed_load_w=r.kept * 1000, solar_w=r.sun * 1000)
                      for r, p in now + more]
-            plan = optimise(slots, replace(battery, soc=soc), max_import_w, max_export_w)
-            if plan.valid:
-                bat = {d.start: d for d in plan.dispatch}
+            left, end = soc, now[-1][0].start
+            for part in _stretches(slots):
+                if part[0].start > end:
+                    break  # after a gap the next day says nothing about this one
+                plan = optimise(part, replace(battery, soc=left), max_import_w, max_export_w)
+                if plan.valid:
+                    bat |= {d.start: d for d in plan.dispatch}
+                    left = plan.dispatch[-1].soc
         for r, (imp, exp) in now:
             d = bat.get(r.start)
             w = d.battery_w / 1000 if d is not None else 0.0

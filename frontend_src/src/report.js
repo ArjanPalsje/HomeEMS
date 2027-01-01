@@ -1,7 +1,7 @@
 /* ==========================================================================
  * REPORT — turns an Engine report into a PDF (PdfDoc) or XLSX (XlsxDoc).
  * ctx = { tz, locale, currency, info:{...}, options:{...}, logo:{jpeg,w,h}|null,
- *         estimate:bool, entities:{...}, hash, tariffText }
+ *         estimate:bool, entities:{...}, hash }
  * ========================================================================== */
 const ReportOut = (() => {
   'use strict';
@@ -21,7 +21,8 @@ const ReportOut = (() => {
   // the sign of a currency in the texts and formats
   const sign = c => (!c || c === 'EUR' ? '€' : { USD: '$', GBP: '£', JPY: '¥', INR: '₹' }[c] || c);
   // texts are written with €: another currency takes its place
-  const inCurrency = (L, c) => (sign(c) === '€' ? L : (k, v) => String(L(k, v)).replace(/€ ?/g, sign(c).length > 1 ? sign(c) + ' ' : sign(c)).replace(/ (?=[/)])/g, ''));
+  const inCurrency = (L, c) => (sign(c) === '€' ? L : Object.assign((k, v) => String(L(k, v)).replace(/€ ?/g, sign(c).length > 1 ? sign(c) + ' ' : sign(c)).replace(/ (?=[/)])/g, ''),
+    { msg: L.msg, lang: L.lang }));
   const unit = c => inCurrency(() => '€/kWh', c)();
   function fmt(ctx) {
     const loc = ctx.locale || 'en', tz = ctx.tz;
@@ -30,6 +31,8 @@ const ReportOut = (() => {
     const cur = sign(ctx.currency).length > 1 ? sign(ctx.currency) + ' ' : sign(ctx.currency);
     const dDate = new Intl.DateTimeFormat(loc, { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric' });
     const dTime = new Intl.DateTimeFormat(loc, { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const dDm = new Intl.DateTimeFormat(loc, { timeZone: tz, day: '2-digit', month: '2-digit' });
+    const dt = t => dDate.format(new Date(t)) + ' ' + dTime.format(new Date(t));
     return {
       kwh: v => v === null || v === undefined ? '—' : n2.format(v) + ' kWh',
       kwh3: v => v === null || v === undefined ? '—' : n3.format(v),
@@ -40,17 +43,11 @@ const ReportOut = (() => {
       pct: v => n1.format(v) + '%',
       date: t => dDate.format(new Date(t)),
       time: t => dTime.format(new Date(t)),
-      dt: t => dDate.format(new Date(t)) + ' ' + dTime.format(new Date(t)),
+      dt, dm: t => dDm.format(new Date(t)),
+      // a note of the engine, translated by ``L``: the engine writes its times in UTC
+      note: (L, m) => String(L.msg(m)).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, x => dt(Date.parse(x))),
       n2: v => n2.format(v),
     };
-  }
-
-  function tariffText(report, F, L) {
-    L = L || I18n.make('en');
-    const t = report.tariff;
-    if (t.model === 'fixed') return L('Tariff model: FIXED. Every kWh is reimbursed at {p}/kWh. Cost = energy × fixed tariff.', { p: F.price(Number(t.fixed_price)) });
-    if (t.model === 'fixed_plus') return L('Tariff model: FIXED+. Per session the tariff is the fixed tariff of {p}/kWh, but at least the highest consumer electricity price in any quarter-hour in which energy was charged during that session plus {m}/kWh. Each session is evaluated independently.', { p: F.price(Number(t.fixed_price)), m: F.price(Number(t.fixed_plus_margin ?? 0.05)) });
-    return L('Tariff model: VARIABLE.') + ' ' + variableText(report, F, L);
   }
 
   // Calculation text for VARIABLE exports (no model name).
@@ -76,16 +73,16 @@ const ReportOut = (() => {
   const reportPrice = report => report.tariff.model === 'fixed' ? Number(report.tariff.fixed_price) : report.totals.avg_price;
   const priceLabel = (report, L) => L(isVariable(report) ? 'Average price' : 'Price');
   // Data-quality messages, worded without revealing the dynamic price for FIXED / FIXED+.
-  function noteMsg(report, f, L) {
-    if (isVariable(report)) return L.msg(f.msg);
+  function noteMsg(report, f, L, F) {
+    if (isVariable(report)) return F.note(L, f.msg);
     if (f.code === 'negative_price') return null;
     if (/price/.test(f.code)) return report.tariff.model === 'fixed' ? null : L('Price data incomplete for this session; the price shown is an estimate.');
-    return L.msg(f.msg);
+    return F.note(L, f.msg);
   }
   // Meter-level issues are listed only when they fall inside a reported session,
   // so the report says nothing about energy charged outside those sessions.
   const reportIssues = (report, sessions) => report.issues.filter(i => i.t !== undefined && sessions.some(s => i.t >= s.start - 60000 && i.t <= s.end + 60000));
-  const sessionNotes = (report, s, levels, L) => s.flags.filter(f => levels.includes(f.level)).map(f => noteMsg(report, f, L)).filter(Boolean);
+  const sessionNotes = (report, s, levels, L, F) => s.flags.filter(f => levels.includes(f.level)).map(f => noteMsg(report, f, L, F)).filter(Boolean);
   // Entities listed as sources: the price entity only for VARIABLE.
   const sourceEntities = (report, ctx) => Object.entries(ctx.entities || {}).filter(([k, v]) => v && (k !== 'price' || isVariable(report)));
 
@@ -222,7 +219,7 @@ const ReportOut = (() => {
         if (y + 16 > BOTTOM - 24) { newPage(); drawHead(); }
         if (i % 2) doc.rect(M, y, W, 16, { fill: C.zebra });
         let x = M;
-        const flagged = sessionNotes(report, s, ['warning', 'error'], L).length > 0;
+        const flagged = sessionNotes(report, s, ['warning', 'error'], L, F).length > 0;
         for (const c of cols) {
           const v = c.v(s, i);
           doc.text(doc.fit(v, 8.5, false, c.w - 8), c.a === 'right' ? x + c.w - 6 : x + 6, y + 11, { size: 8.5, color: C.ink, align: c.a });
@@ -252,7 +249,7 @@ const ReportOut = (() => {
     // Charts
     if (opt.graphs && !opt.summary_only && sessions.length) {
       sectionTitle(L('Charts'), 176);
-      const labels = sessions.map(s => F.date(s.start).slice(0, 5));
+      const labels = sessions.map(s => F.dm(s.start));
       ensure(170); barChart(doc, M, y, W, 150, labels, sessions.map(s => s.kwh), { title: L('Energy charged per session (kWh)'), color: C.bar, fmt: v => F.n2(v) }); y += 176;
       ensure(170); barChart(doc, M, y, W, 150, labels, sessions.map(s => s.cost ?? 0), { title: L('Charging cost per session (€)'), color: C.bar2, fmt: v => F.n2(v) }); y += 176;
     }
@@ -314,8 +311,8 @@ const ReportOut = (() => {
 
     // Data quality
     const notes = [];
-    for (const i of reportIssues(report, sessions)) if (i.level !== 'info') notes.push(L.msg(i.msg));
-    sessions.forEach((s, i) => [...new Set(sessionNotes(report, s, ['warning', 'error'], L))].forEach(m => notes.push(`${L('Session')} ${i + 1} (${F.date(s.start)}): ${m}`)));
+    for (const i of reportIssues(report, sessions)) if (i.level !== 'info') notes.push(F.note(L, i.msg));
+    sessions.forEach((s, i) => [...new Set(sessionNotes(report, s, ['warning', 'error'], L, F))].forEach(m => notes.push(`${L('Session')} ${i + 1} (${F.date(s.start)}): ${m}`)));
     if (ctx.historyNote) notes.unshift(L.msg(ctx.historyNote));
     const cov = coverageText(report, L);
     if (cov) notes.unshift(cov);
@@ -439,7 +436,7 @@ const ReportOut = (() => {
       rows: sessions.map(s => [s.id, { t: s.start }, ...(withTags ? [(s.tags || []).join(', ')] : []), ...(opt.times ? [{ t: s.start }, { t: s.end }] : []), Engine.round(s.kwh, 3),
         ...(variable ? [r5(s.max_price), r5(s.avg_price)] : [r5(sessionPrice(report, s))]), s.cost,
         Engine.round(s.quarters.reduce((a, q) => a + q.interpolated_kwh, 0), 3), L(s.partial ? 'yes' : 'no'), s.source,
-        [...new Set(sessionNotes(report, s, ['info', 'warning', 'error'], L))].join(' ')]),
+        [...new Set(sessionNotes(report, s, ['info', 'warning', 'error'], L, F))].join(' ')]),
     };
     const tot = [L('Total'), null, ...(withTags ? [null] : []), ...(opt.times ? [null, null] : []), Engine.round(report.totals.kwh, 3), ...(variable ? [null] : []),
       r5(reportPrice(report)), report.totals.cost ?? report.totals.cost_partial];
@@ -470,8 +467,8 @@ const ReportOut = (() => {
     const lvl = v => L({ error: 'error', warning: 'warning', info: 'info' }[v] || v);
     if (ctx.historyNote) notes.push([L('History'), L.msg(ctx.historyNote)]);
     { const cov = coverageText(report, L); if (cov) notes.push([L('Coverage'), cov]); }
-    reportIssues(report, sessions).forEach(i => notes.push([lvl(i.level), L.msg(i.msg)]));
-    sessions.forEach(s => s.flags.forEach(f => { const m = noteMsg(report, f, L); if (m) notes.push([lvl(f.level), s.id + ': ' + m]); }));
+    reportIssues(report, sessions).forEach(i => notes.push([lvl(i.level), F.note(L, i.msg)]));
+    sessions.forEach(s => s.flags.forEach(f => { const m = noteMsg(report, f, L, F); if (m) notes.push([lvl(f.level), s.id + ': ' + m]); }));
     const infoRows = [
       kv('Generated', info.generated), kv('Card version', ctx.version),
       ...Object.entries(ctx.entities || {}).filter(([k]) => k !== 'price' || variable).map(([k, v]) => { const r = kv('', v || '—'); r[0] = L('Entity') + ': ' + k; return r; }),
@@ -491,5 +488,5 @@ const ReportOut = (() => {
     return XlsxDoc.build(sheets, ctx.tz, { title: L('EV Charging Report') + ' ' + (info.period_label || ''), author: info.employee || '', currency: sign(ctx.currency) });
   }
 
-  return { inCurrency, unit, pdf, xlsx, fmt, tariffText, coverageText };
+  return { inCurrency, unit, pdf, xlsx, fmt, coverageText };
 })();

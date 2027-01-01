@@ -91,11 +91,21 @@ async def test_what_is_set_up(hass: HomeAssistant, hass_ws_client) -> None:
     await ws.send_json({"id": 1, "type": "homeems/settings_context", "entry_id": entry.entry_id})
     r = (await ws.receive_json())["result"]
     assert {k: r[k] for k in ("phases", "fast", "v2x", "thermal")} == {"phases": 3, "fast": True, "v2x": False, "thermal": True}
+    assert r["export_mode"] == OPTIONS["export_mode"]
     # the start page: every smart function off but the reserve, which always learned
     assert {k: v for k, v in r["smart"].items() if v not in (False, "off")} == {"reserve_mode": "learned"} and len(r["smart"]) == 10
     sid = next(iter(entry.subentries))
     assert r["thermals"] == [{"id": sid, "name": "Heater", "on": False}] and r["kinds"] == {sid: "heating"}
     assert r["limits"] == [] and r["tests"] == []
+
+
+async def test_planning_by_itself_needs_the_ready_entity(hass: HomeAssistant) -> None:
+    from custom_components.homeems.config_flow import ApplianceSubentryFlow
+
+    data = {"kind": "program", "actuator": "none", "auto_schedule_when_ready": True}
+    assert ApplianceSubentryFlow._validate_kind(None, data) == {"auto_schedule_when_ready": "ready_entity_required"}
+    assert ApplianceSubentryFlow._validate_kind(None, {**data, "ready_entity": "binary_sensor.x"}) == {}
+    assert ApplianceSubentryFlow._validate_kind(None, {**data, "auto_schedule_when_ready": False}) == {}
 
 
 @pytest.mark.parametrize(("change", "errors"), [

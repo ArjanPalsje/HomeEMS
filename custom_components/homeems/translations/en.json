@@ -13,7 +13,6 @@
           "grid_power_invert": "Invert grid power sign",
           "export_limit_w": "Export limit",
           "negative_price_loads": "Extra use at negative prices",
-          "battery_first": "Home battery first on a full connection",
           "import_limit_w": "Stay below this grid power",
           "car_goal_first": "The battery waits when a car would miss its goal"
         },
@@ -23,7 +22,6 @@
           "grid_power_invert": "Enable when the meter reports export as positive.",
           "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money.",
-          "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first.",
           "import_limit_w": "Optional, for a tariff on your highest peak (capacity tariff). The plan, the cars, the battery's grid charging and devices HomeEMS switches stay below it; other use in the house can still go above it. Empty: only the main fuse counts.",
           "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases.",
           "car_goal_first": "Only matters when the home battery comes before the car in the full connection order. When a car with a departure time would otherwise not reach its charging goal, it gets the room of the connection first and the home battery charges with what is left. Off: the order always applies."
@@ -259,7 +257,6 @@
           "grid_power_invert": "Invert grid power sign",
           "export_limit_w": "Export limit",
           "negative_price_loads": "Extra use at negative prices",
-          "battery_first": "Home battery first on a full connection",
           "import_limit_w": "Stay below this grid power",
           "car_goal_first": "The battery waits when a car would miss its goal"
         },
@@ -269,7 +266,6 @@
           "grid_power_invert": "Enable when the meter reports export as positive.",
           "export_limit_w": "Leave empty when there is no limit; 0 W = nothing may go to the grid.",
           "negative_price_loads": "Heating, hot water and switched loads run extra (within their limits) while a price is below zero: using energy then earns money.",
-          "battery_first": "When the connection is full, the home battery charges at the power its plan wants and the chargers get what is left, up to the connection's limit. Off: the cars come first. In the fast mode the car always comes first.",
           "import_limit_w": "Optional, for a tariff on your highest peak (capacity tariff). The plan, the cars, the battery's grid charging and devices HomeEMS switches stay below it; other use in the house can still go above it. Empty: only the main fuse counts.",
           "phases": "2 phases: also for a 120/240 V connection (split phase), with 120 V as nominal voltage. A 240 V charger or battery then uses 2 phases.",
           "car_goal_first": "Only matters when the home battery comes before the car in the full connection order. When a car with a departure time would otherwise not reach its charging goal, it gets the room of the connection first and the home battery charges with what is left. Off: the order always applies."
@@ -643,7 +639,7 @@
           "display_grid": "Combined: the calibrated meter plus what the fast meter moved since (what the control uses). Calibrated: only the calibrated meter. Fast: only the fast meter (the calibrated one when there is none).",
           "display_solar": "Which meter of the solar panels the overview shows; as for the grid.",
           "display_battery": "Which meter of the battery the overview shows; as for the grid.",
-          "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values. Default: as many fast meters as possible, because the house is a difference of three meters and slow meters next to a fast one make it jump with changing sun or battery, sometimes to 0 W. Automatic: HomeEMS computes the house with all three choices side by side and picks the one that least often drops impossibly below 0 W and is calmest.",
+          "house_meters": "Which meters the calculated house use (grid + solar − battery) uses: in the overview, the measured past and what HomeEMS learns from it. Fast meters as far as possible: every value from its fast meter when there is a fresh one (quick, but a plug or clamp meter can be less exact). Hybrid: the calibrated meter, followed between its readings by the fast meter (what the control uses). Only the slow meters: the calibrated meters alone (exact, but changes show later). The control always uses the hybrid values. Fast meters usually fit best, because the house is a difference of three meters and slow meters next to a fast one make it jump with changing sun or battery, sometimes to 0 W. Automatic (default): HomeEMS computes the house with all three choices side by side and picks the one that least often drops impossibly below 0 W and is calmest.",
           "voice": "Ask Home Assistant's voice assistant (Assist) things like \"when is the car full?\", \"how full is the battery?\" and \"when is electricity cheapest?\", and say \"charge the car to 80 percent\" or \"stop charging\". In English and Dutch. Off: Assist does not know these sentences.",
           "debug_tab": "Adds a Debug tab to the HomeEMS panel: every sensor with its value and what looks wrong, the flow of energy, the control's settings and state, and a log."
         }
@@ -746,9 +742,9 @@
               },
               "data_description": {
                 "min_soc": "HomeEMS never discharges below this.",
-                "min_soc_entity": "Optional: follow the discharge limit set in the battery itself. Overrides the value above.",
+                "min_soc_entity": "Optional: also follow the discharge limit set in the battery itself. The higher of the two counts.",
                 "max_soc": "HomeEMS never charges above this.",
-                "max_soc_entity": "Optional: follow the charge limit set in the battery itself. Overrides the value above.",
+                "max_soc_entity": "Optional: also follow the charge limit set in the battery itself. The lower of the two counts.",
                 "keep_sun_room": "When charging from the grid, HomeEMS then does not reckon with one solar forecast, but with several ways the day can go: what each forecast source says and how far off the forecast was on past days. It keeps as much of the battery free as pays off with the prices of that day: more when power by day is nearly as cheap as at night, less when it is much dearer. When the sun stays away, it charges the rest later at the cheapest moment. Works best with several solar forecasts and a sensor for the solar power.",
                 "sun_room_level": "How much of the battery stays free for sun. Normal weighs all the ways the day can go as likely as they are; with more and much more room the sunny ones count for more, so less is charged from the grid beforehand. When the sun then stays away, more is bought later, sometimes dearer. How much stays free still depends on the prices and the sun expected.",
                 "care_mode": "Keep the battery between the two limits below whenever that costs nothing: kind to its lifetime. Going further is still allowed when it saves money. On a day whose sun can clearly fill the battery, it may go down to the lowest state of charge in the night before and be filled to the top by that sun.",
@@ -773,7 +769,7 @@
                 "guard_refill": "Once the battery is nearly empty from helping the connection, it charges from the grid in the quiet moments in between, with the room the connection has left, so that it can help with the next peak too. Also when that costs a little more. It then supplies nothing else to the house.",
                 "guard_refill_low": "Counted from the lowest state of charge above, e.g. 5 %.",
                 "guard_refill_to": "Also counted from the lowest state of charge, e.g. 15 %. Higher: more in hand for long peaks, but more charged at the price of that moment.",
-                "battery_phase": "With three phases coming in: the phase the battery is connected to, or all three for a three-phase (hybrid) inverter. A battery on one phase can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection is set to three phases."
+                "battery_phase": "With three phases coming in: the phase the battery is connected to, or all three for a three-phase (hybrid) inverter. A battery on one phase can only relieve that phase, so put the charger on the same phase (or use a three-phase charger). Only shown when the grid connection has more than one phase."
               }
             },
             "trading": {
@@ -809,7 +805,7 @@
                 "energy_source": "Count energy with"
               },
               "data_description": {
-                "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging.",
+                "battery_power_entity": "One sensor with a sign: positive = charging, negative = discharging. Without one HomeEMS goes by the power it asked for: at the limits of your connection, and in who gets the solar surplus, that is less exact.",
                 "charge_power_entity": "Only when there is no battery power sensor with a sign.",
                 "discharge_power_entity": "Only when there is no battery power sensor with a sign.",
                 "ac_power_entity": "Optional: a smart plug in front of the battery (its power, W). A second measurement, at the socket: the efficiency is then learned from what really goes in and comes out. The plug must also show negative power when the battery discharges (power going back through it); many plugs only measure one way. HomeEMS checks this: a plug that does not show the way out is not used, and the battery is measured on its own.",
@@ -940,8 +936,6 @@
                 "default_target_soc": "Default target",
                 "default_departure": "Default departure",
                 "ev_charge_efficiency": "Charging efficiency",
-                "ev_solar_priority": "Solar surplus to the car first",
-                "battery_may_supply": "Home battery may charge the car",
                 "ev_sun_mode": "Charging on solar surplus",
                 "ev_sun_back_s": "Enough sun before starting",
                 "ev_sun_slack_w": "Shortfall that does not count",
@@ -954,7 +948,6 @@
                 "ev_soc_entity": "Optional. When it does not update while charging, the SOC is estimated from the energy added since the last real value.",
                 "ev_capacity_entity": "Optional. The usable capacity the car reports (kWh or Wh), e.g. from the car's own integration; while it has no value the capacity above counts.",
                 "ev_range_entity": "Optional. The range the car reports (km or miles). Shown with the state of charge; between the car's reports it follows the estimated state of charge.",
-                "ev_solar_priority": "Off (default): the home battery takes the solar surplus first, the car gets what is left. On: the car first, the battery gets what the car does not take.",
                 "ev_sun_mode": "Standard: with the start and stop delay under Current control. Pure sun: only solar surplus; with less than the charger needs, the charging stops at once. Hybrid: too little sun is filled up from the grid for a while, at the lowest charging power; the more it is short, the sooner the charging stops (set below). This is about charging on surplus: charging that the smart mode planned from the grid goes on. For sun only, choose the charging mode Solar as well.",
                 "ev_sun_back_s": "Pure sun and Hybrid: there must be enough surplus this long without a break before the charging starts, also after a stop. Short times make the charger switch more often; not every car can take that.",
                 "ev_sun_slack_w": "Pure sun and Hybrid: a surplus this little below what is needed still counts as enough, both for starting and for going on. That little then comes from the grid.",
@@ -989,11 +982,11 @@
                 "ev_surplus_notify_w": "Averaged over ten minutes; never less than the charger needs to charge.",
                 "ev_surplus_notify_kwh": "What the car could still charge from the sun today, by the solar forecast.",
                 "ev_plug_reminder_people": "Optional. Without anyone the reminder only shows in HomeEMS.",
-                "ev_calendar": "Optional. An event in this calendar is a departure: the car is charged by then (the earliest of this and the departure set on the charger). All-day events are left out.",
+                "ev_calendar": "Optional. When the charger follows the calendar, the next event is the departure the car is charged by; the departure set on the charger counts only when there is no event. All-day events are left out.",
                 "ev_calendar_url": "Optional, next to or instead of the calendar above. The address of an .ics feed (https:// or webcal://), for example the secret address of a Google, Outlook or iCloud calendar. HomeEMS reads it itself every 15 minutes; recurring events count too. Keep the address private: it gives access to the calendar.",
                 "ev_calendar_filter": "Optional. Only events whose title or description contains this word (for example \"car\"). Empty: every event with a time.",
                 "ev_calendar_lead_min": "The departure is this long before the start of the event.",
-                "ev_calendar_distance": "Off (default): charged to the target. On: when the event has a location HomeEMS works out the distance there and back (as the crow flies × 1.3) and charges at least what that needs plus the reserve. A location is the name of a zone, coordinates (52.1, 5.1), or an address (only with the lookup below).",
+                "ev_calendar_distance": "Off (default): charged to the target. On: when the event has a location HomeEMS works out the distance there and back (as the crow flies × 1.3) and charges to what that needs plus the reserve, also when that is less than the target. A location is the name of a zone, coordinates (52.1, 5.1), or an address (only with the lookup below).",
                 "ev_calendar_route": "Off (default): only the next event counts, there and back. On: when there are more events with a time that day, HomeEMS counts the trip home → first event → next event → … → home, and charges for that whole distance. The distance between the events shows on the charger tab. An event without a known location is skipped: the car stays where it was.",
                 "ev_calendar_geocode": "Off (default). Ticking this is your consent: to turn the location of an event that is no zone and no coordinates into a place, HomeEMS sends that location text (for example 'Main Street 1, Springfield') to OpenStreetMap (nominatim.openstreetmap.org), once per address. Nothing else is sent: not your home, not the title or time of the event. The places found are kept in Home Assistant; untick it to withdraw the consent and they are removed. Without it only zones of Home Assistant and coordinates are recognised, and the distance is always computed in Home Assistant itself.",
                 "ev_trip_reserve_km": "What should be left in the battery after the trip.",
@@ -1480,7 +1473,7 @@
         },
         "hybrid": {
           "title": "Hybrid heat pump: gas or electricity",
-          "description": "Every hour HomeEMS compares what the heat costs from gas and from electricity, with the prices, your solar surplus and the outdoor temperature, and sets the heat pump to the cheapest. The outdoor temperature comes from the sensor or weather chosen under Forecast.",
+          "description": "Every hour HomeEMS compares what the heat costs from gas and from electricity, with the prices, your solar surplus and the outdoor temperature, and sets the heat pump to the cheapest. The outdoor temperature comes from the sensor or weather chosen under Configure → Smart planning.",
           "data": {
             "name": "Name",
             "control_entity": "Source of the heat pump",
@@ -1634,7 +1627,8 @@
         "hybrid_options_required": "Enter the option for electricity and the one for gas, two different ones.",
         "hybrid_unknown_option": "The list has no option with this name. Write it exactly as in the list.",
         "gas_price_required": "Enter the gas price, or choose an entity with it.",
-        "start_option_required": "Fill in an option of this list."
+        "start_option_required": "Fill in an option of this list.",
+        "ready_entity_required": "Fill in \"Ready for remote start\" (section Detection): without that entity HomeEMS cannot see that the appliance was filled."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1688,6 +1682,7 @@
                 "solar_tilt": "For the weather models: 0 is flat, 90 is upright.",
                 "solar_azimuth": "For the weather models, as a compass: 90 east, 180 south, 270 west.",
                 "solar_combine": "Best source: HomeEMS keeps what every source forecast on the evening before against what the panels gave, and plans with the source that came closest (the average for the first days). Add up: when each integration above forecasts another part of your panels.",
+                "solar_scale": "For a forecast that is always too high or too low: 0.9 plans with 10 % less. It counts until HomeEMS has learned the difference from the measured production itself (about a week); with that learning off it always counts.",
                 "solar_learn": "Compares the forecast with what the panels produce: per day (a lasting difference) and over the last hours (today's weather), and corrects the plan accordingly. Needs the solar power sensor.",
                 "solar_planes": "For the weather models: panels in another direction (east and west, a garage), each with its own peak power. Added to the panels above."
               }
@@ -2699,6 +2694,9 @@
     "not_a_charger": {
       "message": "This device is not an EV charger."
     },
+    "auto_schedule_no_ready": {
+      "message": "Fill in \"Ready for remote start\" in the settings of this appliance first: without that entity HomeEMS cannot see that it was filled."
+    },
     "efficiency_test_shadow": {
       "message": "The efficiency test needs HomeEMS to control the devices: turn off shadow mode first."
     },
@@ -2794,15 +2792,19 @@
     },
     "net_metering_ending": {
       "title": "Net metering ends in {days} days",
-      "description": "From {date} exported energy is no longer offset against the energy you use. It then earns {price} per kWh ({cost} export costs included). Check the export compensation and export costs of your contract under HomeEMS → Configure → Tariff, so the plan counts with the right prices. HomeEMS then stores more solar power in the battery for the evening instead of delivering it."
+      "description": "From {date} exported energy is no longer offset against the energy you use. It then earns {price} per kWh ({cost} export costs included). Check the export compensation and export costs of your contract under HomeEMS → Configure → Electricity price, so the plan counts with the right prices. HomeEMS then stores more solar power in the battery for the evening instead of delivering it."
     },
     "solar_forecast_unused": {
       "title": "Solar forecast not used: no solar power sensor",
-      "description": "HomeEMS has a solar forecast but no sensor for what the panels produce. It learns the house use from the grid meter and the battery, so any solar power behind the meter is already in it; adding the forecast would count the sun twice, or count sun that never reaches this meter. The plan therefore leaves the forecast out; a real surplus is still stored in the battery, it is measured at the meter. Do you have solar panels on this connection? Choose their power sensor under HomeEMS → Configure → Consumption and solar forecast. No panels here? Remove the solar forecast there."
+      "description": "HomeEMS has a solar forecast but no sensor for what the panels produce. It learns the house use from the grid meter and the battery, so any solar power behind the meter is already in it; adding the forecast would count the sun twice, or count sun that never reaches this meter. The plan therefore leaves the forecast out; a real surplus is still stored in the battery, it is measured at the meter. Do you have solar panels on this connection? Choose their power sensor under HomeEMS → Solar panels → Edit solar panels. No panels here? Remove the solar forecast there."
     },
     "solar_source_empty": {
       "title": "Solar forecast source left out: {names}",
       "description": "{names} forecasts (almost) no sun while your other solar forecast does. A forecast service that stopped working would pull the forecast down, so HomeEMS leaves it out for now. Check that integration (its settings, an API key or a rate limit) or remove it under HomeEMS → Solar panels."
+    },
+    "no_prices": {
+      "title": "No electricity prices",
+      "description": "HomeEMS has no prices to plan with (source: {source}). It follows the plan made before for as long as that covers the present and chooses no new cheap hours. Without such a plan a car in smart mode starts charging at full power at the last moment that still gets it to its goal before the departure; with a price limit set it does not charge from the grid while the price is not known. Check the sensor or the integration that gives the prices, or choose another one under HomeEMS → Configure → Electricity price."
     },
     "actuator_conflict": {
       "title": "Devices write the same entity",

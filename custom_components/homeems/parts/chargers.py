@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from functools import partial
 import logging
 import math
@@ -21,16 +22,62 @@ from ..core.ev import (
     EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SOLAR, METER_LATE_S, STOP_SOC_LEAST, STOP_SOC_PAST,
     SUN_HYBRID, SUN_STANDARD, immediate_cost, sun_with_car,
 )
-from ..core.phases import FULL, KEEP, POWER, SUN
+from ..core.phases import FULL, KEEP, POWER, ROOM, SUN
+from ..core.wording import is_dutch, money_sign
+from ..ev_notify import TAG_WAIT_S
 from .common import (
     ADOPT_WAIT_S, BAT_RAISE_WINDOW_S, CAR_ID_WAIT_S, CAR_PLUG_MATCH_S, CAR_RESUME_S, CHARGER_JUMP_W,
-    CHARGER_RAISE_WINDOW_S, CHARGER_RATIO_MIN_S, CHARGER_RISE_GRACE_S, CHARGE_ON_DONE_S, CONNECTION_LOST_S,
-    FIRST_PLAN_WAIT_S, OFFLINE_SHOW_S,
+    CHARGER_RAISE_WINDOW_S, CHARGER_RATIO_MIN_S, CHARGER_RISE_GRACE_S, CHARGE_ON_DONE_S, CHARGE_ON_METER_S,
+    CONNECTION_LOST_S, FIRST_PLAN_WAIT_S, OFFLINE_SHOW_S, TAG_BEFORE_PLUG_S, TARGET_SLACK_PCT,
     ChargerRuntime, HOLD_SETTLE_S, LOAD_PENDING_S, START_LAG_DEFAULT_S, START_LEAD_MAX_S, START_WATCH_S,
     UNPLUG_FORGET_S, VehicleRuntime, _f, _norm_tag,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# charging from the grid for the price or the mode: what a price limit holds back
+PRICE_REASONS = (EV_MODE_NORMAL, EV_MODE_FAST, "planned", "no_plan")
+# a start that is planned or asked for, not one on the sun
+ASKED_REASONS = (*PRICE_REASONS, "charge_on", "below_min_soc", "priority_kwh")
+
+
+@dataclass(frozen=True)
+class ChargerReading:
+    """What the charger's meters say in this step."""
+
+    power: float | None  # W (below zero: the car gives power back); None: not known
+    kwh: float | None  # its kWh meter
+    by_counter: bool  # the session's energy comes from that meter
+    session_kwh: float  # what went into the car since the last step
+
+    @property
+    def watts(self) -> float:
+        return self.power or 0.0
+
+    @property
+    def charging(self) -> bool:
+        return self.watts > CHARGING_W
+
+
+@dataclass(frozen=True)
+class CarSun:
+    """What the sun gives a car in this step."""
+
+    surplus_w: float  # the surplus it may have, without the blips
+    current_a: float  # the current that comes to, also when it is too little to charge on
+    alone_a: float  # what charging on the sun alone would be (0: not enough for it)
+    start_s: float  # how long there must be enough before it starts
+    stop_s: float  # how long it goes on with too little
+
+
+@dataclass(frozen=True)
+class ChargerWant:
+    """What a car should have now, before the room on the connection."""
+
+    current_a: float
+    reason: str
+    phases: str  # what that asks of a charger that can switch phases (``core.phases``: FULL, POWER, SUN or KEEP)
 
 
 class ChargerPart:
@@ -51,8 +98,74 @@ class ChargerPart:
             _LOGGER.warning("%s does not answer: its session is kept until it does", ch.name)
 
     async def _control_charger(
-        self, now: float, ch: ChargerRuntime, grid_w: float, phase_i: list[float], battery_w: float
+        self, now: float, ch: ChargerRuntime, grid_w: float, phase_i: list[float], battery_w: float,
+        battery_sun_w: float | None = None,
     ) -> None:
+        """One control step: what is plugged in and measured, what the car may have now, and the command for that.
+
+        ``battery_w``: the battery's measured power, for what is booked; ``battery_sun_w``: what it takes from the sun
+        or gives now, also when only its setpoint tells (None: the same)."""
+        if battery_sun_w is None:
+            battery_sun_w = battery_w
+        self._watch_connection(now, ch)
+        self._turn_session(now, ch)
+        self._sync_charger_range(ch)
+        self._apply_charger_max(ch)
+        ps = ch.phase_switch
+        if ps is not None and ps.target is None and (shown := ch.adapter.phases_shown()) is not None and shown != ps.active:
+            ch.use_phases(shown)  # switched elsewhere (its app, a restart): before anything counts with them
+        ch.km_ready = self.km_ready(ch)
+        ch.car_known = self.car_known(ch)
+        seen = self._read_charger(now, ch, grid_w, battery_w)
+        if ch.v2x is not None:
+            ch.v2x.meter(now, grid_w)
+            ch.v2x.want_w = ch.v2x.export_w = 0.0  # decided again below, when it may
+        self._learn_reaction(now, ch, seen.power)
+        if ch.offline_since is not None and not ch.adapter.writable() and not (ch.v2x is not None and ch.adapter.discharging):
+            self._let_go_unreachable(now, ch)
+            return
+        if not ch.adopted:
+            ch.first_t = ch.first_t or now
+            if seen.power is None and ch.conf.get(CONF_CHARGER_POWER) and now - ch.first_t < ADOPT_WAIT_S:
+                return  # just started, the charger is not there yet: a car that charges must not be paused for it
+            ch.adopted = True
+            self._adopt_charging(now, ch, seen.power)
+        # a reaction test only under the normal stop conditions: off, paused or unplugged stop it (below)
+        if ch.connected and ch.mode != EV_MODE_OFF and not ch.paused and await self._response_test_charger(now, ch, phase_i):
+            return
+        self._stop_response_test(now, ch)
+        if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
+            if ch.phase_switch is not None:
+                ch.phase_switch.cancel()
+            await self._charge_nothing(
+                now, ch, phase_i, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off")
+            return
+        v = self._voltage()
+        dt = now - ch.last_t if ch.last_t else 0.0
+        ch.last_t = now
+        if self.active and ch.current_a > 0 and dt < 10:
+            ch.power_ratio.observe(seen.power, ch.current_a * v * ch.phases, dt, settle_s=60)
+            ch.check.observe(seen.power, ch.current_a * v * ch.phases, dt)
+        per_amp_w = v * ch.phases * self.charger_ratio(ch)
+        ch.adapter.watts_per_amp = v * ch.phases
+        surplus = self._steady_surplus(now, ch, self._surplus_for_car(now, ch, grid_w, battery_sun_w, seen.watts), seen, per_amp_w)
+        self._watch_car_stop(now, ch, seen.power, dt if dt < 10 else 0.0)
+        sun = self._sun_for_car(now, ch, surplus, per_amp_w)
+        if self.identifying_car(ch, now):
+            # which car is plugged in is not known yet (its tag comes a moment later): nothing yet, also no
+            # fallback charging of the charger; the plan follows once the car is known
+            await self._charge_nothing(now, ch, phase_i, "identifying_car")
+            return
+        target_reached = self._target_reached(ch)
+        if ch.charge_on and dt < 10:
+            self._watch_charge_on(now, ch, seen, dt)
+        want = self._charger_wants(now, ch, seen, sun, target_reached, per_amp_w)
+        if ch.phase_switch is not None and await self._phase_step(now, ch, want, sun.surplus_w, seen.power):
+            return
+        await self._steer_charger(now, ch, want, sun, seen, grid_w, battery_w, phase_i)
+
+    def _watch_connection(self, now: float, ch: ChargerRuntime) -> None:
+        """Whether a car is plugged in (``ch.connected``); as it was while the charger or its sensor does not tell."""
         ch.connected = ch.adapter.connected()
         self._watch_reachable(now, ch)
         if ch.offline_since is not None:
@@ -65,6 +178,10 @@ class ChargerPart:
             # only the connection sensor says nothing: the car is still there, its session goes on (for a while)
             ch.unknown_since = ch.unknown_since or now
             ch.connected = now - ch.unknown_since < CONNECTION_LOST_S
+
+    def _turn_session(self, now: float, ch: ChargerRuntime) -> None:
+        """A car plugged in or unplugged since the last step: the session that ended is booked, a new one begins, and
+        what was asked for the car that was there is forgotten. Then which car it is."""
         if not ch.connected and ch.was_connected:
             self._book_ev_session(now, ch)
             ch.session_prices = []
@@ -74,29 +191,31 @@ class ChargerPart:
             ch.session_energy.start()
             ch.slot_hold = None  # a quarter held is of the session it was given to
             ch.session_start = now
+            ch.tag_held = None
             self._set_car(ch, None)  # which car: its tag tells (often a moment after plugging in)
         if ch.connected != ch.was_connected:
             ch.car_manual = None  # chosen for the car that was there
             ch.charge_on, ch.charge_on_idle_s = False, 0.0  # charging on is for the car plugged in when asked
             ch.car_stop.reset()
+            ch.draw_limit.reset()
             ch.no_sun()
             if not ch.connected and ch.departure_day == DEPARTURE_DAY_LATER:  # 'a day later' was for that charge
                 ch.departure_day, ch.departure_at = DEPARTURE_NEXT, None
             ch.unplugged_t = None if ch.connected else now
-            ch.overdue, ch.last_deadline = False, None
+            ch.forget_departure()
         # a state of charge entered by hand was for this charge: once the car has been away a minute (not a
-        # flicker of the plug sensor) back to the energy target, until a new one is entered
+        # flicker of the plug sensor) back to the energy target, until a new one is entered (also before it is back)
         if (not ch.connected and ch.unplugged_t is not None and now - ch.unplugged_t >= UNPLUG_FORGET_S
-                and ch.soc.forget_manual()):
+                and ch.soc.left(ch.unplugged_t)):
             self.request_replan()
             self._schedule_save()
         ch.was_connected = ch.connected
         if ch.connected:
             self._pick_car(ch)
-        self._sync_charger_range(ch)
-        self._apply_charger_max(ch)
-        ch.km_ready = self.km_ready(ch)
-        ch.car_known = self.car_known(ch)
+
+    def _read_charger(self, now: float, ch: ChargerRuntime, grid_w: float, battery_w: float) -> ChargerReading:
+        """The charger's meters and the cars' own sensors, into everything that follows them: each car's state of
+        charge, the start under way, what the car takes at most, and the session with its cost."""
         soc, reported = ch.adapter.soc()
         ch.own_soc.reading(now, soc, reported)
         self._car_sensors(ch.conf, ch.own_soc, ch.own_range, soc)
@@ -114,6 +233,8 @@ class ChargerPart:
                 ch.power_jump_t = now
             ch.last_power_w = power
         self._watch_start(now, ch, power)
+        ch.draw_limit.step(now, ch.current_a, self._car_draws_a(ch),
+                           ch.controller.config.response_s + _f(self.conf, "tune_car_wake_s"))
         if power is not None and power > CHARGING_W:
             ch.draw_t = now
         for est in [ch.own_soc] + [car.soc for car in cars]:
@@ -125,69 +246,65 @@ class ChargerPart:
                 est.idle_meter(kwh)  # the energy goes to the car charging now, not to this one
         # this session's energy: from the charger's kWh meter when it has one (a reset or a gap counts once), else
         # from its power; counted also while paused (a car that charges anyway)
-        by_counter = self._energy_choice(ch.conf, bool(ch.conf.get(CONF_CHARGER_ENERGY))) == ENERGY_COUNTER
-        kwh_now = ch.session_energy.update(now, kwh if by_counter else None,
-                                           power if not by_counter or kwh is None else None) if ch.connected else 0.0
+        by_counter = self._session_by_counter(ch)
+        kwh_now = 0.0
+        if ch.connected:
+            kwh_now = ch.session_energy.update(now, kwh if by_counter else None,
+                                               power if not by_counter or kwh is None else None)
+        else:
+            ch.session_energy.idle(kwh if by_counter else None)
         if ch.connected and self.import_price is not None and (
                 not ch.session_prices or ch.session_prices[-1][1] != self.import_price):
             ch.session_prices.append((now, self.import_price))
             del ch.session_prices[:-3000]
         if kwh_now > 0:
-            ch.session_kwh += kwh_now
-            # what all chargers use together: two cars do not each pay for the same power from the grid. Without a
-            # power meter: what the current given comes to
-            v3 = self._voltage()
-            used = sum(max(0.0, w) if (w := c.adapter.power_w()) is not None
-                       else max(c.current_a, c.controller.limits.min_current_a) * v3 * c.phases
-                       for c in self.chargers.values() if c.connected)
-            from_grid = min(1.0, max(0.0, grid_w) / max(1.0, used))
-            from_bat = min(1.0 - from_grid, max(0.0, -battery_w) / max(1.0, used))  # the rest came from the sun
-            sun = 1.0 - from_grid - from_bat
-            sun_price = max(0.0, self.export_price or 0.0)
-            bat_price = self.battery.ledger.average if self.battery is not None else None
-            ch.session_solar_kwh += kwh_now * sun
-            ch.session_cost += kwh_now * (from_grid * (self.import_price or 0.0) + sun * sun_price
-                                          + from_bat * (bat_price if bat_price is not None else sun_price))
-        if ch.v2x is not None:
-            ch.v2x.meter(now, grid_w)
-            ch.v2x.want_w = ch.v2x.export_w = 0.0  # decided again below, when it may
-        self._learn_reaction(now, ch, power)
-        if ch.offline_since is not None and not ch.adapter.writable() and not (ch.v2x is not None and ch.adapter.discharging):
-            # nothing arrives there, and what it does is not known: no commands and no decisions until it answers;
-            # what it does then is taken over (as after a start)
-            self._stop_response_test(now, ch)
-            ch.adopted, ch.first_t, ch.start_sent_t, ch.wanted_a = False, None, None, 0.0
-            ch.no_sun()
-            if ch.offline:
-                ch.reason = "unreachable"
-            return
-        if not ch.adopted:
-            ch.first_t = ch.first_t or now
-            if power is None and ch.conf.get(CONF_CHARGER_POWER) and now - ch.first_t < ADOPT_WAIT_S:
-                return  # just started, the charger is not there yet: a car that charges must not be paused for it
-            ch.adopted = True
-            self._adopt_charging(now, ch, power)
-        # a reaction test only under the normal stop conditions: off, paused or unplugged stop it (below)
-        if ch.connected and ch.mode != EV_MODE_OFF and not ch.paused and await self._response_test_charger(now, ch, phase_i):
-            return
-        self._stop_response_test(now, ch)
-        if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
-            ch.slot_hold = None
-            ch.no_sun()
-            ch.wanted_a, ch.reason = 0.0, "not_connected" if not ch.connected else "paused" if ch.paused else "mode_off"
-            new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
-            await self._apply_charger(ch, new)
-            return
+            self._add_to_session(ch, kwh_now, grid_w, battery_w)
+        return ChargerReading(power, kwh, by_counter, kwh_now)
+
+    def _add_to_session(self, ch: ChargerRuntime, kwh: float, grid_w: float, battery_w: float) -> None:
+        """Energy that went into the car: onto its session, with what it cost by where it came from (the grid, the home
+        battery, the sun)."""
+        ch.session_kwh += kwh
+        # what all chargers use together: two cars do not each pay for the same power from the grid. Without a
+        # power meter: what the current given comes to
         v = self._voltage()
-        dt = now - ch.last_t if ch.last_t else 0.0
-        ch.last_t = now
-        if self.active and ch.current_a > 0 and dt < 10:
-            ch.power_ratio.observe(power, ch.current_a * v * ch.phases, dt, settle_s=60)
-            ch.check.observe(power, ch.current_a * v * ch.phases, dt)
-        per_amp_w = v * ch.phases * self.charger_ratio(ch)
-        ch.adapter.watts_per_amp = v * ch.phases
-        charger_w = power or 0.0
-        # solar surplus available to the car (+ what the battery is absorbing, if the car has priority)
+        used = sum(max(0.0, w) if (w := c.adapter.power_w()) is not None
+                   else max(c.current_a, c.controller.limits.min_current_a) * v * c.phases
+                   for c in self.chargers.values() if c.connected)
+        from_grid = min(1.0, max(0.0, grid_w) / max(1.0, used))
+        from_bat = min(1.0 - from_grid, max(0.0, -battery_w) / max(1.0, used))  # the rest came from the sun
+        price = self.import_price
+        if ch.session_energy.caught_up:
+            # charged while Home Assistant was away: from what is not known, so from the grid, at the last price
+            from_grid, from_bat = 1.0, 0.0
+            price = price if price is not None or not ch.session_prices else ch.session_prices[-1][1]
+        sun = 1.0 - from_grid - from_bat
+        sun_price = max(0.0, self.export_price or 0.0)
+        bat_price = self.battery.ledger.average if self.battery is not None else None
+        ch.session_solar_kwh += kwh * sun
+        ch.session_cost += kwh * (from_grid * (price or 0.0) + sun * sun_price
+                                  + from_bat * (bat_price if bat_price is not None else sun_price))
+
+    def _let_go_unreachable(self, now: float, ch: ChargerRuntime) -> None:
+        """Nothing arrives at the charger, and what it does is not known: no commands and no decisions until it
+        answers; what it does then is taken over (as after a start)."""
+        self._stop_response_test(now, ch)
+        ch.adopted, ch.first_t, ch.start_sent_t, ch.wanted_a = False, None, None, 0.0
+        ch.no_sun()
+        if ch.offline:
+            ch.reason = "unreachable"
+
+    async def _charge_nothing(self, now: float, ch: ChargerRuntime, phase_i: list[float], reason: str) -> None:
+        """No charging now, for this reason: the planned quarter and the sun are let go, and the charger is paused."""
+        ch.slot_hold = None
+        ch.no_sun()
+        ch.wanted_a, ch.reason = 0.0, reason
+        new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
+        await self._apply_charger(ch, new)
+
+    def _surplus_for_car(self, now: float, ch: ChargerRuntime, grid_w: float, battery_sun_w: float, charger_w: float) -> float:
+        """The solar surplus this car may have at this moment (W), its own power counted in: what those before it in
+        the order set left, else the meter, with or without what the home battery takes or could take."""
         # (what another car gives back is no sun)
         grid_without_car = grid_w - charger_w + sum(c.v2x.power_w for c in self.chargers.values()
                                                     if c is not ch and c.v2x is not None)
@@ -197,33 +314,43 @@ class ChargerPart:
             # the order set: what those before it left (the car's own power counted in when it runs on the sun)
             surplus = shared + (0.0 if ch.subentry_id in self._sun_counted else charger_w)
         elif ch.conf.get(CONF_EV_SOLAR_PRIORITY):
-            surplus += max(0.0, battery_w)
+            surplus += max(0.0, battery_sun_w)
         else:
-            surplus -= self._battery_sun_room(now, battery_w)  # the home battery takes the sun first
-        if battery_w < 0 and shared is not None:
+            surplus -= self._battery_sun_room(now, battery_sun_w)  # the home battery takes the sun first
+        if battery_sun_w < 0 and shared is not None:
             if self.battery_may_charge_car(ch):
-                surplus += -battery_w  # the shared pool left the discharge out; this car may have the battery's help
-        elif battery_w < 0 and not self.battery_may_charge_car(ch):
-            surplus -= -battery_w  # export from a discharging battery is not sun for the car
+                surplus += -battery_sun_w  # the shared pool left the discharge out; this car may have the battery's help
+        elif battery_sun_w < 0 and not self.battery_may_charge_car(ch):
+            surplus -= -battery_sun_w  # export from a discharging battery is not sun for the car
+        return surplus
+
+    def _steady_surplus(self, now: float, ch: ChargerRuntime, surplus: float, seen: ChargerReading, per_amp_w: float) -> float:
+        """That surplus without the blips: over the window of the way the car follows the sun (``ch.sun``), and with a
+        car that was just given another current counted at what it will take."""
+        lim = ch.controller.limits
+        sun_mode = ch.sun_mode
+        ch.sun.window_s = _f(self.conf, "tune_sun_window_s" if sun_mode == SUN_STANDARD else "tune_sun_quick_s")
+        if sun_mode != SUN_STANDARD and seen.power is not None and ch.current_a >= lim.min_current_a:
+            started = ch.controller.started_t
+            if (now - ch.power_jump_t < METER_LATE_S or now - ch.controller.last_change_t < max(METER_LATE_S, ch.controller.config.response_s)
+                    or (not seen.charging and started is not None and now - started < _f(self.conf, "tune_car_wake_s"))):
+                surplus = sun_with_car(surplus, ch.current_a * per_amp_w, seen.watts)
+        steady = ch.sun.add(now, surplus)
+        if sun_mode != SUN_STANDARD and ch.current_a < lim.min_current_a:
+            steady = min(steady, surplus)  # waiting for the sun: any moment without enough of it starts the wait again
+        return steady
+
+    def _sun_for_car(self, now: float, ch: ChargerRuntime, surplus: float, per_amp_w: float) -> CarSun:
+        """The current the sun gives the car, as the way chosen to follow it says. Keeps the clocks of a dip
+        (``ch.sun_bridge``) and of whose the sun is, the car's or the home battery's (``ch.sun_hold``)."""
         lim = ch.controller.limits
         sun_mode = ch.sun_mode
         quick_s = _f(self.conf, "tune_sun_quick_s")
-        ch.sun.window_s = _f(self.conf, "tune_sun_window_s") if sun_mode == SUN_STANDARD else quick_s
-        if sun_mode != SUN_STANDARD and power is not None and ch.current_a >= lim.min_current_a:
-            started = ch.controller.started_t
-            if (now - ch.power_jump_t < METER_LATE_S or now - ch.controller.last_change_t < max(METER_LATE_S, ch.controller.config.response_s)
-                    or (charger_w <= CHARGING_W and started is not None and now - started < _f(self.conf, "tune_car_wake_s"))):
-                surplus = sun_with_car(surplus, ch.current_a * per_amp_w, charger_w)
-        seen = surplus
-        surplus = ch.sun.add(now, surplus)
-        if sun_mode != SUN_STANDARD and ch.current_a < lim.min_current_a:
-            surplus = min(surplus, seen)  # waiting for the sun: any moment without enough of it starts the wait again
         solar_a = max(0.0, surplus) / per_amp_w
         # how little the sun may be short of the current it charges at (or needs to start) and still be enough
         slack_a = 0.5 if sun_mode == SUN_STANDARD else _f(ch.conf, CONF_EV_SUN_SLACK_W) / per_amp_w
         if sun_mode != SUN_STANDARD and 0 < lim.min_current_a - solar_a <= slack_a:
             solar_a = lim.min_current_a
-        self._watch_car_stop(now, ch, power, dt if dt < 10 else 0.0)
         running = ch.sun_run and ch.current_a >= lim.min_current_a
         if not running or sun_mode != SUN_HYBRID:
             ch.sun_bridge.reset()
@@ -244,147 +371,175 @@ class ChargerPart:
                 solar_a = ch.current_a  # around a whole amp: not up and down all the time
             # too little sun now: down to the minimum, and a stop only after the stop delay (or as the way chosen says)
             solar_a = max(solar_a, 0.1)
-        sun_a = solar_a if running or solar_a >= lim.min_current_a else 0.0  # what charging on the sun alone would be
-        if self.identifying_car(ch, now):
-            # which car is plugged in is not known yet (its tag comes a moment later): nothing yet, also no
-            # fallback charging of the charger; the plan follows once the car is known
-            ch.slot_hold = None
-            ch.no_sun()
-            ch.wanted_a, ch.reason = 0.0, "identifying_car"
-            new = ch.controller.step(now, free_a=self._free_for_charger(now, ch, phase_i), wanted_a=0.0)
-            await self._apply_charger(ch, new)
-            return
-        cur_soc = ch.soc.soc
-        target_reached = (cur_soc >= ch.goal_soc - 0.2 if cur_soc is not None
-                          else ch.energy_target_kwh > 0 and ch.session_kwh >= ch.energy_target_kwh)
-        below_min = cur_soc is not None and ch.min_soc > 0 and cur_soc < ch.min_soc
-        # without a state of charge: the first kWh of a session right away
-        priority_kwh = cur_soc is None and ch.priority_kwh > 0 and ch.session_kwh < ch.priority_kwh
-        if ch.charge_on and dt < 10:
-            # the car stops taking power while offered current: it is full (its own limit), charging on is done
-            offered = ch.current_a >= lim.min_current_a and now - ch.controller.last_change_t > ch.controller.config.response_s
-            ch.charge_on_idle_s = ch.charge_on_idle_s + dt if offered and (power or 0.0) < CHARGING_W else 0.0
-            if ch.charge_on_idle_s >= CHARGE_ON_DONE_S:
-                ch.charge_on, ch.charge_on_idle_s = False, 0.0
-                self._schedule_save()
+        return CarSun(surplus, solar_a, solar_a if running or solar_a >= lim.min_current_a else 0.0, start_s, stop_s)
+
+    @staticmethod
+    def _target_reached(ch: ChargerRuntime) -> bool:
+        """At its goal: the state of charge, or without one the energy asked for in this session."""
+        soc = ch.soc.soc
+        return (soc >= ch.goal_soc - TARGET_SLACK_PCT if soc is not None
+                else ch.energy_target_kwh > 0 and ch.session_kwh >= ch.energy_target_kwh)
+
+    def _watch_charge_on(self, now: float, ch: ChargerRuntime, seen: ChargerReading, dt: float) -> None:
+        """Charging on by hand ends (``ch.charge_on``) once the car stops taking power while offered current: it is
+        full (its own limit)."""
+        offered = (ch.current_a >= ch.controller.limits.min_current_a
+                   and now - ch.controller.last_change_t > ch.controller.config.response_s)
+        if not offered or (seen.power >= CHARGING_W if seen.power is not None else seen.session_kwh > 0):
+            ch.charge_on_idle_s = 0.0
+        elif seen.power is not None:
+            ch.charge_on_idle_s += dt
+        elif seen.by_counter and seen.kwh is not None:
+            # only the kWh meter tells, in steps that can take minutes: the time counts for less
+            ch.charge_on_idle_s += dt * CHARGE_ON_DONE_S / CHARGE_ON_METER_S
+        if ch.charge_on_idle_s >= CHARGE_ON_DONE_S:
+            ch.charge_on, ch.charge_on_idle_s = False, 0.0
+            self._schedule_save()
+
+    def _charger_wants(self, now: float, ch: ChargerRuntime, seen: ChargerReading, sun: CarSun, target_reached: bool,
+                       per_amp_w: float) -> ChargerWant:
+        """What the car should have now and why, before the room on the connection. Commands nothing; it does keep
+        ``ch.limit_hold`` (at the hard limit) and ``ch.slot_hold`` (the planned quarter it charges in)."""
+        lim = ch.controller.limits
+        soc = ch.soc.soc
         # just (re)started and it charges: it goes on until what decides about it (a plan, the price) is there
-        resumed = (charger_w > CHARGING_W and ch.current_a >= lim.min_current_a
-                   and now - getattr(self, "_start_t", 0.0) < FIRST_PLAN_WAIT_S)
+        resumed = seen.charging and ch.current_a >= lim.min_current_a and now - self._start_t < FIRST_PLAN_WAIT_S
         if ch.hard_limit_reached():
-            wanted, reason = 0.0, "hard_limit"
-        elif below_min:
-            wanted, reason = lim.max_current_a, "below_min_soc"
+            want = ChargerWant(0.0, "hard_limit", KEEP)
+        elif soc is not None and ch.min_soc > 0 and soc < ch.min_soc:
+            want = ChargerWant(lim.max_current_a, "below_min_soc", FULL)
         elif ch.charge_on:
             # asked by hand: the estimate may be off, so charge at full power until the car itself stops
-            wanted, reason = lim.max_current_a, "charge_on"
-        elif priority_kwh:
-            wanted, reason = lim.max_current_a, "priority_kwh"
-        elif (neg_a := self._ev_negative_a(ch, cur_soc, sun_a)) > 0:
-            wanted, reason = neg_a, "negative_price"
+            want = ChargerWant(lim.max_current_a, "charge_on", FULL)
+        elif soc is None and ch.priority_kwh > 0 and ch.session_kwh < ch.priority_kwh:
+            # without a state of charge: the first kWh of a session right away
+            want = ChargerWant(lim.max_current_a, "priority_kwh", FULL)
+        elif (neg_a := self._ev_negative_a(ch, soc, sun.alone_a)) > 0:
+            want = ChargerWant(neg_a, "negative_price", FULL if (self.import_price or 0.0) < 0 else SUN)
         elif ch.mode == EV_MODE_SOLAR:
-            wanted, reason = (0.0, "full") if cur_soc is not None and cur_soc >= 99.5 else (solar_a, "solar")
-        elif target_reached and sun_a > 0 and self._sun_past_goal(ch):
-            wanted, reason = sun_a, "solar"
+            want = (ChargerWant(0.0, "full", KEEP) if soc is not None and soc >= 99.5
+                    else ChargerWant(sun.current_a, "solar", SUN))
         elif target_reached:
-            wanted, reason = 0.0, "target_reached"
+            past = self._sun_past_goal(ch)
+            want = (ChargerWant(sun.alone_a, "solar", SUN) if past and sun.alone_a > 0
+                    else ChargerWant(0.0, "target_reached", SUN if past else KEEP))
         elif ch.mode in (EV_MODE_NORMAL, EV_MODE_FAST):
-            wanted, reason = lim.max_current_a, ch.mode
-        else:  # smart
-            planned_w = next((w for s, e, w in ch.plan_power if s <= now < e), 0.0)
-            if resumed and not ch.plan_power and not (
-                    self.plan is not None and self.plan.valid and ch.subentry_id in self.plan.ev):
-                # no plan for this car yet (the first one often finds no prices: their sensor starts later)
-                planned_w = ch.current_a * per_amp_w
-            # charging in a planned quarter: a new plan halfway (a price, a forecast, a reading changed) does not stop
-            # it until the quarter ends; stopping and starting again costs more than the rest of the quarter saves
-            hold = ch.slot_hold
-            if hold is not None and (not hold[0] <= now < hold[1] or hold[3] != ch.session_start):
-                hold = ch.slot_hold = None  # its quarter is over, or it was given to another session
-            settled = (ch.session_start is not None and now - ch.session_start >= HOLD_SETTLE_S
-                       and now - getattr(self, "_start_t", 0.0) >= HOLD_SETTLE_S)
-            if planned_w > 0 and (power or 0.0) > CHARGING_W and settled:
-                slot = next(((s, e, w) for s, e, w in ch.plan_power if s <= now < e), None)
-                if slot is not None:
-                    ch.slot_hold = (*slot, ch.session_start)
-            elif planned_w <= 0 and hold is not None:
-                planned_w = hold[2]
-            if planned_w <= 0 and (power or 0.0) <= CHARGING_W:
-                # the next planned quarter is about to begin: switched on a little earlier (what a start took the last
-                # times), so the car draws power from the quarter's start and not half a minute later
-                lead = self._start_lead_s(ch)
-                planned_w = next((w for s, e, w in ch.plan_power if now < s <= now + lead and w > 0), 0.0)
-            # up to whole amps, but not for a rounding difference: the plan's maximum (16 A in W) back to amps can come
-            # out a hair above 16 (the learned charger ratio moves a little between plan and now), which is not 17 A
-            planned_a = min(lim.max_current_a, math.ceil(planned_w / per_amp_w - 0.05)) if planned_w > 0 else 0.0
-            if planned_a and planned_a < lim.min_current_a:
-                planned_a = lim.min_current_a
-            wanted = max(planned_a, sun_a)
-            reason = "planned" if planned_a else ("solar" if wanted else "waiting_for_cheap_slot")
+            want = ChargerWant(lim.max_current_a, ch.mode, FULL)
+        else:
+            want = self._wants_by_plan(now, ch, seen, sun, resumed, per_amp_w)
         if (ch.price_cap > 0 and (not resumed if self.import_price is None else self.import_price > ch.price_cap)
-                and reason in (EV_MODE_NORMAL, EV_MODE_FAST, "planned")):
+                and want.reason in PRICE_REASONS):
             # above the price limit, or the price unknown (missing, expired): only what the sun gives; the limit
             # lets grid charging through only on a price known to be under it
-            wanted = sun_a
-            reason = "solar" if wanted else "price_above_cap"
-        wanted = min(wanted, lim.max_current_a)  # never more than set for the charger (the sun can give more)
-        if ch.phase_switch is not None:
-            waiting, wanted = await self._phase_step(now, ch, reason, wanted, surplus, power)
-            if waiting:
-                return
-        ch.wanted_a, ch.reason = wanted, reason
-        if ch.car_stop.done and (power or 0.0) <= CHARGING_W and reason not in (
-                "target_reached", "hard_limit", "full", "charge_on"):
+            want = ChargerWant(sun.alone_a, "solar" if sun.alone_a else "price_above_cap", SUN)
+        return replace(want, current_a=min(want.current_a, lim.max_current_a))  # the sun can give more than is set for it
+
+    def _wants_by_plan(self, now: float, ch: ChargerRuntime, seen: ChargerReading, sun: CarSun, resumed: bool,
+                       per_amp_w: float) -> ChargerWant:
+        """Smart charging: the planned quarter, with the sun when that gives more, and without a plan at full power from
+        the last moment to be ready in time. Keeps ``ch.slot_hold``."""
+        lim = ch.controller.limits
+        planned_w = self._planned_w(now, ch, seen, resumed, per_amp_w)
+        # up to whole amps, but not for a rounding difference: the plan's maximum (16 A in W) back to amps can come
+        # out a hair above 16 (the learned charger ratio moves a little between plan and now), which is not 17 A
+        planned_a = min(lim.max_current_a, math.ceil(planned_w / per_amp_w - 0.05)) if planned_w > 0 else 0.0
+        if planned_a and planned_a < lim.min_current_a:
+            planned_a = lim.min_current_a
+        if self.plan_error is not None and ch.latest_start is not None and now >= ch.latest_start:
+            return ChargerWant(lim.max_current_a, "no_plan", FULL)  # waiting for prices any longer: not ready in time
+        if planned_a:
+            return ChargerWant(max(planned_a, sun.alone_a), "planned", POWER)
+        return ChargerWant(sun.alone_a, "solar" if sun.alone_a else "waiting_for_cheap_slot", SUN)
+
+    def _planned_w(self, now: float, ch: ChargerRuntime, seen: ChargerReading, resumed: bool, per_amp_w: float) -> float:
+        """The power planned for now (W), also in a quarter that a new plan dropped halfway (``ch.slot_hold``, kept
+        here) and in the lead before the next one."""
+        planned_w = next((w for s, e, w in ch.plan_power if s <= now < e), 0.0)
+        if resumed and not ch.plan_power and not (
+                self.plan is not None and self.plan.valid and ch.subentry_id in self.plan.ev):
+            # no plan for this car yet (the first one often finds no prices: their sensor starts later)
+            planned_w = ch.current_a * per_amp_w
+        # charging in a planned quarter: a new plan halfway (a price, a forecast, a reading changed) does not stop
+        # it until the quarter ends; stopping and starting again costs more than the rest of the quarter saves
+        hold = ch.slot_hold
+        if hold is not None and (not hold[0] <= now < hold[1] or hold[3] != ch.session_start):
+            hold = ch.slot_hold = None  # its quarter is over, or it was given to another session
+        settled = (ch.session_start is not None and now - ch.session_start >= HOLD_SETTLE_S
+                   and now - self._start_t >= HOLD_SETTLE_S)
+        if planned_w > 0 and seen.charging and settled:
+            slot = next(((s, e, w) for s, e, w in ch.plan_power if s <= now < e), None)
+            if slot is not None:
+                ch.slot_hold = (*slot, ch.session_start)
+        elif planned_w <= 0 and hold is not None:
+            planned_w = hold[2]
+        if planned_w <= 0 and not seen.charging:
+            # the next planned quarter is about to begin: switched on a little earlier (what a start took the last
+            # times), so the car draws power from the quarter's start and not half a minute later
+            lead = self._start_lead_s(ch)
+            planned_w = next((w for s, e, w in ch.plan_power if now < s <= now + lead and w > 0), 0.0)
+        return planned_w
+
+    async def _steer_charger(self, now: float, ch: ChargerRuntime, want: ChargerWant, sun: CarSun, seen: ChargerReading,
+                             grid_w: float, battery_w: float, phase_i: list[float]) -> None:
+        """What is wanted, within the room on the connection, to the charger; a car that is not to charge may give power
+        instead (``ch.v2x``). Sets ``ch.wanted_a``, ``ch.reason`` and ``ch.sun_run``."""
+        lim = ch.controller.limits
+        ch.wanted_a, ch.reason = want.current_a, want.reason
+        if ch.car_stop.done and not seen.charging and want.reason not in ("target_reached", "hard_limit", "full", "charge_on"):
             ch.reason = "car_full"  # still offered what was planned, for when it goes on
-        if ch.v2x is not None and wanted <= 0 and reason in ("waiting_for_cheap_slot", "target_reached", "hard_limit"):
+        if (ch.v2x is not None and want.current_a <= 0
+                and want.reason in ("waiting_for_cheap_slot", "target_reached", "hard_limit")):
             if ch.v2x.decide(now, grid_w, battery_w, phase_i) > 0:
-                ch.reason = "discharging"
+                ch.reason, ch.v2x.instead_of = "discharging", want.reason
         free = self._free_for_charger(now, ch, phase_i)
+        fuse_free = self._free_for_charger(now, ch, phase_i, limited=False) if ch.current_a < lim.min_current_a else None
         own = ch.power_buffer.last()
         own_a = (max(0.0, own.value) / (self._voltage() * ch.phases * self.charger_ratio(ch))
                  if own is not None and ch.power_buffer.fresh(now) else None)
         # a start that is planned or asked for (not the sun): no waiting time to see the room stays (that guards
         # against a passing cloud); the connection's own checks (calm grid, the wait after a stop) still apply
-        quick = reason in ("planned", EV_MODE_NORMAL, EV_MODE_FAST, "charge_on", "below_min_soc", "priority_kwh")
-        new = ch.controller.step(now, free_a=free, wanted_a=wanted, charger_a_measured=own_a, quick=quick,
-                                 start_delay_s=start_s, stop_delay_s=stop_s)
-        ch.sun_run = new >= lim.min_current_a and (reason == "solar" or (reason == "negative_price" and wanted <= sun_a))
+        new = ch.controller.step(now, free_a=free, wanted_a=want.current_a, charger_a_measured=own_a,
+                                 quick=want.reason in ASKED_REASONS, start_delay_s=sun.start_s, stop_delay_s=sun.stop_s,
+                                 fuse_free_a=fuse_free)
+        ch.sun_run = new >= lim.min_current_a and (
+            want.reason == "solar" or (want.reason == "negative_price" and want.current_a <= sun.alone_a))
         await self._apply_charger(ch, new)
 
-    async def _phase_step(self, now: float, ch: ChargerRuntime, reason: str, wanted: float, surplus: float,
-                          power: float | None) -> tuple[bool, float]:
-        """One phase or all of them, for what is wanted now. (a switch is going on: nothing else for now, the current)"""
+    async def _phase_step(self, now: float, ch: ChargerRuntime, want: ChargerWant, surplus: float, power: float | None) -> bool:
+        """One phase or all of them, for what is wanted now. True: a switch is going on, which pauses the charger and is
+        all that happens in this step."""
         ps = ch.phase_switch
         assert ps is not None
+        if not (self.active and ch.phase_auto):
+            ps.cancel()
         shown = ch.adapter.phases_shown()
-        if ps.target is None and shown is not None and shown != ps.active:
-            ch.use_phases(shown)  # switched elsewhere (its app, a restart)
-            return False, 0.0  # the currents of this step were for the other phases
         if ps.target is None:
             if not (self.active and ch.phase_auto) or shown is None or not ch.adapter.can_pause() or (
                     ch.v2x is not None and ch.v2x.giving):
-                return False, wanted
+                return False
             lim = ch.controller.limits
             v = self._voltage()
-            kind, watts = KEEP, 0.0
-            if reason == "planned":
-                kind = POWER
+            kind, watts = want.phases, 0.0
+            if kind == POWER:
                 watts = max(next((w for s, e, w in ch.plan_power if s <= now < e), 0.0),
                             ch.slot_hold[2] if ch.slot_hold else 0.0) or next((w for s, _e, w in ch.plan_power if s > now), 0.0)
-            elif reason in (EV_MODE_NORMAL, EV_MODE_FAST, "charge_on", "below_min_soc", "priority_kwh") or (
-                    reason == "negative_price" and (self.import_price or 0.0) < 0):
-                kind = FULL
-            elif reason in ("solar", "negative_price", "waiting_for_cheap_slot", "price_above_cap"):
-                kind, watts = SUN, max(0.0, surplus)
-            want = ps.wanted(now, kind, watts, lim.min_current_a, lim.max_current_a, v)
+                kind = POWER if watts > 0 else KEEP  # no plan yet (a restart): what charges goes on as it is
+            elif kind == SUN:
+                watts = max(0.0, surplus)
+            asked, low = math.inf if kind == FULL else watts, lim.min_current_a * v * ps.many
+            if kind in (POWER, FULL) and asked >= low * 0.97 and (ps.active != 1 or asked > lim.max_current_a * v + 1):
+                # meant for all phases: when the import limit leaves too little for them, one phase still charges
+                room = self.extras.charger_room_w(now, ch, max(0.0, power) if power is not None else ch.current_a * v * ch.phases)
+                if room is not None and (room < low * 1.05 or (ps.room_short and ps.active == 1)):
+                    kind, watts = ROOM, room
+            phases = ps.wanted(now, kind, watts, lim.min_current_a, lim.max_current_a, v)
+            ps.room_short = kind == ROOM and 1 in (ps.active, phases)
             charging = (power or 0.0) > CHARGING_W
-            if want == ps.active or not ps.may_start(now, charging):
-                if reason == "planned" and ps.active == 1:
-                    wanted = min(wanted, lim.max_current_a)
-                return False, wanted
-            ps.begin(now, want)
+            if phases == ps.active or not ps.may_start(now, charging):
+                return False
+            ps.begin(now, phases)
         ch.wanted_a, ch.reason = 0.0, "switching_phases"
         ch.controller.current_a = 0.0
-        # switched by hand to off, or HomeEMS no longer active: this step is not reached, the switch waits with it
         await self._apply_charger(ch, 0.0)
         step = ps.step(now, power > CHARGING_W if power is not None else None, shown)
         if step == "write":
@@ -396,7 +551,7 @@ class ChargerPart:
             ch.controller.last_change_t = now
         if ps.fault:
             _LOGGER.warning("%s: switching between one and all phases failed (%s)", ch.name, ps.fault)
-        return True, 0.0
+        return True
 
     @staticmethod
     async def _write_phases(ch: ChargerRuntime, target: int) -> bool:
@@ -516,6 +671,10 @@ class ChargerPart:
             self.request_replan()
             self._schedule_save()
 
+    def _session_by_counter(self, ch: ChargerRuntime) -> bool:
+        """The session's energy comes from the charger's kWh meter."""
+        return self._energy_choice(ch.conf, bool(ch.conf.get(CONF_CHARGER_ENERGY))) == ENERGY_COUNTER
+
     def _book_ev_session(self, now: float, ch: ChargerRuntime) -> None:
         """A session that ended: what charging at the right moments saved against charging at once at full power."""
         if ch.session_start is None or ch.session_kwh < 0.5 or not ch.session_prices:
@@ -534,16 +693,33 @@ class ChargerPart:
         tag = str(tag).strip() if tag else None
         if self.notifier.note_tag(ch.subentry_id, tag):
             self._schedule_save()
+        tag = self._session_tag(now, ch, tag)
         car = next((v for v in self._cars_of(ch) if tag and v.has_tag(tag)), None) or ch.car
         v = self._voltage() * ch.phases * self.charger_ratio(ch)
-        cur = self.hass.config.currency or "EUR"
-        sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(cur, cur)
-        cost = f"{sym} {ch.session_cost:.2f}".replace(".", "," if (self.hass.config.language or "").startswith("nl") else ".")
+        cost = f"{money_sign(self.hass.config.currency)} {ch.session_cost:.2f}".replace(
+            ".", "," if is_dutch(self.hass.config.language) else ".")
         for event, sess_tag, title, message in self.notifier.step(
                 now, ch.subentry_id, ch.name, ch.connected, tag, car.name if car else None, ch.current_a,
                 ch.current_a * v / 1000, ch.reason, ch.controller.grid_limited, ch.session_kwh,
                 cost if ch.session_kwh > 0.01 else None):
             self.notifier.send(ch.subentry_id, sess_tag, event, title, message)
+
+    def _session_tag(self, now: float, ch: ChargerRuntime, tag: str | None) -> str | None:
+        """The tag shown, when it is of this session: just after plugging in a charger may still show the last one's.
+        Remembered in ``ch.tag_held`` until the car is unplugged, as some show a tag only for a moment."""
+        if not ch.connected:
+            ch.tag_held = None
+            return tag
+        if tag is None or tag == ch.tag_held:
+            return tag
+        st = self.hass.states.get(self.charger_tag(ch)[0] or "")
+        start = ch.session_start
+        if st is not None and start is not None and now - start < TAG_WAIT_S \
+                and st.last_changed.timestamp() < start - TAG_BEFORE_PLUG_S:
+            return None
+        ch.tag_held = tag
+        self._schedule_save()
+        return tag
 
     def _cars_of(self, ch: ChargerRuntime) -> list[VehicleRuntime]:
         return [v for v in self.vehicles.values() if v.charger_id == ch.subentry_id]
@@ -575,6 +751,8 @@ class ChargerPart:
         st = self.hass.states.get(ent) if ent else None
         value = st.state.strip().lower() if st is not None else None
         if value in ("null", "none", ""):
+            if ch.tag_held:
+                return ch.tag_missing  # a card was held to it: it only waits for one again when nothing happens
             return str(ent).endswith("_trx") or ch.tag_wait_t is not None or self.identifying_car(ch, now)
         return value == "unknown" and self.identifying_car(ch, now)
 
@@ -661,7 +839,7 @@ class ChargerPart:
         """One value as it is, without what goes with a change by hand (see ``update_charger``)."""
         ch = self.chargers[subentry_id]
         setattr(ch, key, value)
-        ch.last_deadline, ch.overdue = None, False
+        ch.forget_departure()
         self.request_replan()
 
     def _adopt_charging(self, now: float, ch: ChargerRuntime, power: float | None) -> None:
@@ -709,8 +887,9 @@ class ChargerPart:
             return 1.0
         return lr.value
 
-    def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
-        """Free current for the charger, less the room the battery still wants when it charges first."""
+    def _free_for_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float], limited: bool = True) -> float:
+        """Free current for the charger, less the room the battery still wants when it charges first. ``limited``:
+        also under the chosen import limit, not only what the fuse allows."""
         # the battery: the room it wants (charging first), or at least the charging it was sent and does not show
         # yet; one of the two, not both (they are the same current)
         n = len(phase_i)
@@ -720,7 +899,7 @@ class ChargerPart:
             others = self._pending_a(now, n, exclude=ch, battery=False)
             bat_pending = max((a - b for a, b, p in zip(per, others, range(n)) if self._charger_on_phase(ch, p, n)),
                               default=0.0)
-        return self._free_room(now, ch, phase_i) - max(self._battery_reserve_a(ch, phase_i), bat_pending)
+        return self._free_room(now, ch, phase_i, limited) - max(self._battery_reserve_a(ch, phase_i), bat_pending)
 
     def _battery_reserve_a(self, ch: ChargerRuntime, phase_i: list[float]) -> float:
         """The battery charges first (the default): the grid charging it wants and does not do yet, as a current on
@@ -730,7 +909,8 @@ class ChargerPart:
         if bat is None or not bat.want_w or self._grid_before_battery(ch.subentry_id) or ch.mode == EV_MODE_FAST \
                 or self._goal_before_battery(ch):
             return 0.0
-        doing = max(0.0, bat.adapter.reading().power_w or 0.0)
+        shown = bat.adapter.reading().power_w
+        doing = max(0.0, bat.setpoint_w if shown is None else shown)  # without a power sensor: what it was asked
         missing = max(0.0, bat.want_w - doing)
         if not missing or not phase_i:
             return 0.0
@@ -745,7 +925,7 @@ class ChargerPart:
             return 0.0  # the battery is on another phase
         return missing / self._voltage()
 
-    def _free_room(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> float:
+    def _free_room(self, now: float, ch: ChargerRuntime, phase_i: list[float], limited: bool = True) -> float:
         """Free current on the charger's phases, excluding what the charger draws itself.
 
         The charger's own current is read at the moment the grid meter
@@ -776,7 +956,7 @@ class ChargerPart:
         measured_a = own_a
         own_a += self._charger_rise_a(now, moment, ch, max(0.0, own_a), load * (len(phase_i) / ch.phases if estimated else 1.0))
         # what the other chargers were sent and do not show yet (the battery's part: in _free_for_charger)
-        pending = self._pending_a(now, len(phase_i), exclude=ch, battery=False)
+        pending, pending_w = self._pending(now, len(phase_i), exclude=ch, battery=False)
         if estimated:
             # no phase meters: the rest of the house spread evenly over the phases, the charger on its own
             # (subtracting a one-phase charger's whole current from an even share would free far too much)
@@ -785,10 +965,10 @@ class ChargerPart:
         else:
             free = min(self.grid.limit_a - (phase_i[p] - own_a) - pending[p] for p in phases)
         per_a = self._voltage() * (1 if one is not None else ch.phases)
-        room = self.extras.charger_room_w(now, ch, measured_a * per_a)
+        room = self.extras.charger_room_w(now, ch, measured_a * per_a) if limited else None
         if room is not None:
             # the chosen limit counts all phases together: what is left of it, with what the car takes itself
-            free = min(free, room / per_a - max(pending) / ch.phases)
+            free = min(free, (room - pending_w) / per_a)
         return free
 
     def _car_phase(self, ch: ChargerRuntime, phase_i: list[float], own_w: float) -> int | None:
@@ -806,20 +986,48 @@ class ChargerPart:
         return carrying[0] if len(carrying) == 1 else None
 
     def _pending_a(self, now: float, phases: int, exclude: object = None, battery: bool = True) -> list[float]:
-        """Per phase: current HomeEMS sent devices (more charging current, battery charging) that the meters do
-        not show yet. Room taken by one device is not offered again to another before it shows; what has shown is
-        in the measurement and counts once. A reduction frees nothing here: only when the meter shows it."""
+        """Per phase: what :meth:`_pending` gives."""
+        return self._pending(now, phases, exclude, battery)[0]
+
+    def _fast_car_a(self, ch: ChargerRuntime) -> float:
+        """In fast mode the car goes before the battery: the current it may still come to take (A, per phase)."""
+        if ch.mode != EV_MODE_FAST or not ch.connected:
+            return 0.0
+        missing = ch.draw_limit.missing_a(ch.wanted_a, self._car_draws_a(ch))
+        if missing <= 0 and ch.wanted_a > 0 and ch.draw_limit.takes_a is not None and not ch.car_stop.done \
+                and (ch.adapter.power_w() or 0.0) <= CHARGING_W:
+            missing = ch.controller.limits.min_current_a  # a pause of its own: it can still go on
+        elif missing <= 0 or ch.current_a >= ch.wanted_a - 0.5:
+            return missing
+        return missing + ch.controller.config.safety_band_a  # without it free as well the charger does not go up
+
+    def _car_draws_a(self, ch: ChargerRuntime) -> float:
+        """The current per phase the car takes (without a power meter: what it was given)."""
+        power = ch.adapter.power_w()
+        if power is None:
+            return ch.current_a
+        one = self._car_phase(ch, self._phase_i, power) is not None
+        return max(0.0, power) / (self._voltage() * (1 if one else ch.phases))
+
+    def _pending(self, now: float, phases: int, exclude: object = None, battery: bool = True,
+                 fast_first: bool = False) -> tuple[list[float], float]:
+        """Per phase (A), and in all (W): current HomeEMS sent devices (more charging current, battery charging) that
+        the meters do not show yet. Room taken by one device is not offered again to another before it shows; what has
+        shown is in the measurement and counts once. A reduction frees nothing here: only when the meter shows it.
+        ``fast_first``: with what a car in fast mode may still come to take."""
         out = [0.0] * max(1, phases)
+        total = 0.0
         v = self._voltage()
         for c in self.chargers.values():
-            if c is exclude or c.raise_t is None:
+            if c is exclude:
                 continue
+            missing = self._fast_car_a(c) if fast_first else 0.0
             window = max(CHARGER_RAISE_WINDOW_S, 4 * c.controller.config.response_s)
-            if now - c.raise_t > window:
-                continue
-            own = c.power_buffer.last()
-            seen_a = max(0.0, own.value) / (v * c.phases) if own is not None and c.power_buffer.fresh(now) else 0.0
-            missing = max(0.0, c.current_a * self.charger_ratio(c) - seen_a)
+            if c.raise_t is not None and now - c.raise_t <= window:
+                own = c.power_buffer.last()
+                seen_a = max(0.0, own.value) / (v * c.phases) if own is not None and c.power_buffer.fresh(now) else 0.0
+                missing = max(missing, c.current_a * self.charger_ratio(c) - seen_a)
+            total += missing * v * c.phases
             for p in range(len(out)):
                 if self._charger_on_phase(c, p, len(out)):
                     out[p] += missing
@@ -827,19 +1035,21 @@ class ChargerPart:
             if fl is exclude or fl.on_t is None or now - fl.on_t > LOAD_PENDING_S or not fl.adapter.is_switch:
                 continue
             seen = fl.adapter.power_w() or 0.0
-            missing = max(0.0, self.load_power(fl) - seen) / v
-            out = [x + missing for x in out]  # its phase is not known: on each one
+            missing_w = max(0.0, self.load_power(fl) - seen)
+            total += missing_w
+            out = [x + missing_w / v for x in out]  # its phase is not known: on each one
         bat = self.battery
         if battery and bat is not None and bat is not exclude and bat.setpoint_w > 0 and self._bat_raise_t is not None \
                 and now - self._bat_raise_t <= BAT_RAISE_WINDOW_S:
             missing_w = max(0.0, bat.setpoint_w - max(0.0, bat.adapter.reading().power_w or 0.0))
+            total += missing_w
             if self.fleet is not None:
                 out = [x + missing_w * s / v for x, s in zip(out, self.fleet.phase_shares(len(out)))]
             elif self._battery_three_phase(len(out)):
                 out = [x + missing_w / (v * len(out)) for x in out]
             else:
                 out[self._battery_phase(len(out))] += missing_w / v
-        return out
+        return out, total
 
     def _charger_rise_a(self, now: float, moment: float, ch: ChargerRuntime, own_a: float, load_a: float) -> float:
         """The part of a rise on the charger's phase that is the car starting (or going up) before the charger's own

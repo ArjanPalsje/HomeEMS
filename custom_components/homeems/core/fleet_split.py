@@ -87,7 +87,7 @@ def charge_room_w(units: Sequence[Unit], room_w: Sequence[float]) -> float:
 def split(total: float, units: Sequence[Unit], room_w: Sequence[float] | None = None, guard_phase: int | None = None,
           guard_w: float = 0.0) -> list[float]:
     """The power of each battery (W, + charging) for ``total``. ``room_w``: what each phase still takes for charging.
-    ``guard_w`` is the part of ``total`` meant to relieve ``guard_phase``: it comes from the batteries there only."""
+    ``guard_w`` is the part of ``total`` meant to relieve ``guard_phase``: it comes from the batteries that feed it only."""
     guard_w = guard_w if guard_phase is not None else 0.0
     base = total + guard_w
     out = [0.0] * len(units)
@@ -108,15 +108,21 @@ def split(total: float, units: Sequence[Unit], room_w: Sequence[float] | None = 
                 break
             limits[drop] = 0.0
         out = parts if charge else [-w for w in parts]
-    if guard_w > 0:
-        here = [i for i, u in enumerate(units) if u.phase == guard_phase] or [i for i, u in enumerate(units) if u.phase is None]
+    for here in _relieving(units, guard_phase) if guard_w > 0 else ():
         room = [out[i] + units[i].limit(False) for i in here]  # from what it does now to its full discharge
         for i, w in zip(here, _fill(guard_w, [max(1.0, r) for r in room], [max(0.0, r) for r in room])):
             out[i] -= w
+            guard_w -= w
     return out
 
 
+def _relieving(units: Sequence[Unit], phase: int | None) -> tuple[list[int], list[int]]:
+    """The batteries that relieve a phase: the ones on it first, then, for the rest, the ones on all phases (only a
+    third of what those give helps; the guard measures the phase again every step)."""
+    return ([i for i, u in enumerate(units) if u.phase is not None and u.phase == phase],
+            [i for i, u in enumerate(units) if u.phase is None])
+
+
 def guard_room_w(units: Sequence[Unit], phase: int) -> float:
-    """How much the batteries on ``phase`` can discharge together."""
-    here = [u for u in units if u.phase == phase] or [u for u in units if u.phase is None]
-    return sum(u.limit(False) for u in here)
+    """How much the batteries that relieve ``phase`` can discharge together."""
+    return sum(units[i].limit(False) for here in _relieving(units, phase) for i in here)

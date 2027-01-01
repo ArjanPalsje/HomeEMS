@@ -2,9 +2,10 @@
 
 What goes out is decided by an allowlist, not by hoping a list of secrets is complete:
 
-* settings keep a value only when it is a number, a yes/no, an entity id (not of a person or a tracker), a short code (a mode, a preset) or a
-  time of day, and its key is not one that holds personal data (calendar addresses and filters, tags, people,
+* settings keep a value only when it is a number, a yes/no, an entity id (not of a person, a tracker, a calendar,
+  a notifier or a zone), a short code (a mode, a preset) or a time of day, and its key is not one that holds personal data (calendar addresses and filters, tags, people,
   addresses, notification targets, names); everything else is replaced by ``REDACTED``, also in nested sections;
+* of an error text only the parts known to be technical are kept (a status, a time limit);
 * of the stored state only the technical parts are kept (what was learned, the checks, the battery's tests), and
   even those go through the same filter; histories, the ledger, notifications, notices, the address cache and the
   plans are reduced to how many entries they hold.
@@ -37,7 +38,7 @@ def _private(key: str) -> bool:
 
 
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
-_PEOPLE = ("person.", "device_tracker.")  # an entity id that names somebody
+PEOPLE_DOMAINS = ("person", "device_tracker", "calendar", "notify", "zone")  # their entity ids often name somebody
 _CODE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _CLOCK = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
 
@@ -51,7 +52,7 @@ def _safe_value(value: Any) -> Any:
         return value
     if isinstance(value, str):
         v = value.strip()
-        if v.startswith(_PEOPLE):
+        if "." in v and v.split(".", 1)[0] in PEOPLE_DOMAINS:
             return REDACTED
         if _ENTITY_ID.match(v) or _CODE.match(v) or _CLOCK.match(v):
             return value
@@ -70,6 +71,22 @@ def redact(data: Any, key: str = "") -> Any:
     if isinstance(data, (list, tuple)):
         return [redact(v, key) for v in data]
     return _safe_value(data)
+
+
+# what may be told of an error text: a provider puts its address in it, with the coordinates of the house or a key
+_REASON = re.compile(r"HTTP \d{3}\b|^\d{3}(?=, message=)|no answer(?: within [\d.]+ s)?|time(?:d )?out"
+                     r"|forecast is a \w+, not a dict|the peak power of the panels is not set|^\w+(?:Error|Exception)$")
+
+
+def _solar_failed(hass: HomeAssistant, failed: list[str], reasons: dict[str, str]) -> list[dict[str, str]]:
+    """The solar forecast sources left out and why; an integration by its domain, as its title is often an address."""
+    out = []
+    for label in failed:
+        domain = label.rpartition("(")[2].rstrip(")")
+        known = label == "Open-Meteo" or bool(hass.config_entries.async_entries(domain))
+        why = _REASON.search(reasons.get(label, ""))
+        out.append({"source": domain if known else "sensor", "reason": why[0] if why else REDACTED})
+    return out
 
 
 def _size(value: Any) -> Any:
@@ -103,6 +120,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HomeEMS
             "price_quality": rt.price_quality,
             "plan_error": rt.plan_error,
             "plan_valid": bool(plan and plan.valid),
+            "solar_failed": _solar_failed(hass, rt.solar_failed, rt.solar_failed_reasons),
             "tariff_horizon_end": rt.tariff.horizon_end(time.time()) if rt.tariff else None,
             "writes": redact({k: dict(v) for k, v in rt.write_state.items()}),
             "held": sorted(rt._write_hold),  # noqa: SLF001 - actuators held at their safe state

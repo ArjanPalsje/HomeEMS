@@ -71,3 +71,18 @@ test('PDF header: the company logo and the charger integration logo side by side
   assert.ok(one.includes('/Im1 ') && !one.includes('/Im2 '));
   assert.ok(one.includes('QUARTER-HOUR DETAILS'));
 });
+
+test('PDF properties: a name with letters outside ASCII is written in full', () => {
+  const rep = E.buildReport(sample(), period, { model: 'fixed', fixed_price: 0.30 }, PC, {});
+  const author = employee => Buffer.from(R.pdf(rep, { tz: TZ, locale: 'nl-NL', currency: 'EUR', info: { ...info, employee }, options: {}, entities: {}, hash: 'abc', version: 'test' }))
+    .toString('latin1').match(/\/Author (\((?:\\.|[^)])*\)|<[^>]*>)/)[1];
+  assert.equal(author('Zoë Łuk'), '<FEFF005A006F00EB002001410075006B>');
+  assert.equal(author('Jan (A)'), '(Jan \\(A\\))');
+});
+
+test('Excel: a wide sheet is printed on the width of one page', () => {
+  const rep = E.buildReport(sample(), period, { model: 'fixed', fixed_price: 0.30 }, PC, {});
+  const xl = Buffer.from(R.xlsx(rep, { tz: TZ, locale: 'nl-NL', currency: 'EUR', info, options: {}, entities: {}, hash: 'abc', version: 'test' })).toString('latin1');
+  assert.match(xl, /<worksheet [^>]*><sheetPr><pageSetUpPr fitToPage="1"\/><\/sheetPr><sheetViews>/);
+  assert.ok(xl.includes('fitToWidth="1"') && !xl.includes('<definedNames>'));
+});

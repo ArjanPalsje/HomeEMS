@@ -109,6 +109,8 @@ def test_ledger_month_year_and_storage():
     y = led.year(2026)
     assert y["days"] == 4 and [r["days"] for r in y["rows"]][10:] == [3, 1]
     assert led.periods() == ["2026-12", "2026-11", "2026"]
+    led.add("2025-10-31", 0.0, 0.0, 0.0, None, None, None, None, hour=3, gap_s=3600.0)  # only a gap: nothing to report
+    assert led.periods() == ["2026-12", "2026-11", "2026"]
     r = EnergyLedger()
     r.restore(led.to_dict())
     assert abs(r.month(2026, 11)["cost"] - m["cost"]) < 1e-3 and r.has_solar

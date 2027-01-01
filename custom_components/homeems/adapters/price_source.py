@@ -45,7 +45,6 @@ SOURCES = {
 MARKET_ONLY = (NORDPOOL, OMIE)  # the bare market price: tax, VAT and markup are to be added
 ALL_IN_ONLY = (TIBBER, GREEN_PLANET, AMBER)  # what the customer pays
 OWN_EXPORT = (EASYENERGY, AMBER)  # these know the price for delivery too
-AREAS = (NORDPOOL, TIBBER, OMIE)  # one entry can hold several areas (homes, countries)
 
 
 @dataclass(slots=True)

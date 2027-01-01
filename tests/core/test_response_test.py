@@ -87,3 +87,17 @@ def test_the_clock_starts_when_the_setpoint_is_sent():
     assert row["dead_s"] == 0.4 and row["t90_s"] == 0.4 and row["send_s"] == 1.0
     old = run(False)
     assert old["dead_s"] == 1.4 and old["send_s"] is None
+
+
+def test_a_jump_of_the_meter_from_before_the_setpoint_is_no_reaction():
+    """The meter tells 1 s late: what comes in within a second of the sending happened before it."""
+    buf = SignalBuffer(0.0)
+    test = ResponseTest.begin(0.0, "battery", 0.0, [("charge", 1000.0)], meter_delay=1.0)
+    device = _first_order(4.0, 0.5)
+
+    def plant(t, cmds):
+        kettle = 1000.0 if len(cmds) > 1 and cmds[1][0] < t <= cmds[1][0] + 0.5 else 0.0
+        return device(t, cmds) + kettle
+
+    _run(test, buf, plant)
+    assert test.results[0]["dead_s"] >= 2.0 and test.results[0]["t90_s"] >= 3.0

@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from types import MappingProxyType
 
 import pytest
-from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.config_entries import ConfigSubentry, ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import intent, llm
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.homeems.const import DOMAIN
+from custom_components.homeems.const import CONF_VEHICLE_OWN_SETTINGS, CONF_VEHICLE_PLUG_ENTITY, DOMAIN
+from custom_components.homeems.voice import Say
 from test_init import OPTIONS, _entity, _prices
 
 PUMP = {"kind": "hybrid", "name": "Heat pump", "control_entity": "select.source", "hybrid_electric_option": "Pump",
@@ -86,6 +88,18 @@ async def test_the_cheapest_source_and_its_own_back(hass: HomeAssistant, freezer
     assert h.state == "Auto" and h.pump.found is None
 
 
+async def test_no_switching_to_and_fro_within_the_interval(hass: HomeAssistant, freezer) -> None:
+    h = Pump(hass, freezer, {"hybrid_interval_min": 60})
+    await h.start()
+    await h.tick(20, 30)
+    h.outdoor = -10.0
+    h.pump.conf["hybrid_min_outdoor"] = 0.0  # ten minutes later the boiler is the one to use
+    await h.tick(40, 30)
+    assert h.pump.wanted == "gas" and h.calls == ["Pump"] and h.pump.reason == "waiting_interval"
+    await h.tick(70, 30)
+    assert h.calls == ["Pump", "Boiler"]
+
+
 async def test_too_cold_is_gas_and_a_switch(hass: HomeAssistant, freezer) -> None:
     h = Pump(hass, freezer, {"control_entity": "switch.source", "hybrid_min_outdoor": 2.0}, state="on")
     h.outdoor = -1.0
@@ -107,6 +121,22 @@ async def test_chosen_by_hand_is_left_alone(hass: HomeAssistant, freezer) -> Non
     h.pump.conf["hybrid_min_outdoor"] = 0.0  # now HomeEMS would choose another one
     await h.tick(20, 10)
     assert h.state == "Boiler"
+
+
+async def test_chosen_by_hand_stays_while_the_choice_of_homeems_is_the_same(hass: HomeAssistant, freezer) -> None:
+    """Electricity is a little cheaper than gas and stays that: a dearer gas is no reason to undo the choice."""
+    h = Pump(hass, freezer)
+    await h.start()
+    assert h.state == "Pump"
+    cost = h.pump.hours[0].cost_electric / h.pump.hours[0].cost_gas
+    h.pump.conf["gas_price"] *= cost * 1.02
+    await h.tick(20, 10)
+    h.state = "Boiler"
+    await h.tick(40, 10)
+    assert h.pump.reason == "by_hand"
+    h.pump.conf["gas_price"] *= 1.2
+    await h.tick(60, 10)
+    assert h.state == "Boiler" and h.calls == ["Pump"]
 
 
 async def test_the_source_stays_over_a_reload(hass: HomeAssistant, freezer) -> None:
@@ -244,3 +274,198 @@ async def test_an_ai_model_gets_it_as_tools(hass: HomeAssistant) -> None:
         assert out.speech["plain"]["speech"]
     with pytest.raises(intent.IntentError):
         await intent.async_handle(hass, "test", "HomeEMSChargeCar", {"action": {"value": "explode"}}, language="en")
+
+
+# ------------------------------------------------------------- which charger, which car
+def _charger(i: int, name: str, **more) -> ConfigSubentryData:
+    return ConfigSubentryData(subentry_type="ev_charger", title=name, unique_id=None, data={
+        **CHARGER, "name": name, "current_entity": f"number.amps_{i}", "charger_power_entity": f"sensor.power_{i}",
+        "ev_soc_entity": f"sensor.soc_{i}", "connected_entity": f"binary_sensor.plug_{i}", **more})
+
+
+async def _chargers(hass: HomeAssistant, *subs: ConfigSubentryData):
+    """These chargers, each with a car plugged in."""
+    hass.config.language = "nl"
+    for name in ("homeassistant", "conversation"):
+        assert await async_setup_component(hass, name, {})
+    st = hass.states
+    st.async_set("sensor.grid_power", "500", {"unit_of_measurement": "W"})
+    st.async_set("sensor.prices", "0.35", {"prices": _prices(dt_util.now())})
+    for i in range(1, len(subs) + 1):
+        st.async_set(f"sensor.power_{i}", "0", {"unit_of_measurement": "W"})
+        st.async_set(f"sensor.soc_{i}", "40", {"unit_of_measurement": "%"})
+        st.async_set(f"number.amps_{i}", "6", {"min": 0, "max": 32, "step": 1})
+        st.async_set(f"binary_sensor.plug_{i}", "on")
+    entry = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options={**OPTIONS, "voice": True}, subentries_data=list(subs))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await _later(hass, 2)
+    return entry.runtime_data
+
+
+async def _later(hass: HomeAssistant, seconds: float) -> None:
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await hass.async_block_till_done()
+
+
+async def _add_cars(hass: HomeAssistant, *names: str):
+    """Cars of the first charger that say themselves whether they are plugged in: the last one is."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    sid = next(iter(entry.runtime_data.chargers))
+    for i, name in enumerate(names):
+        hass.states.async_set(f"binary_sensor.car_{i}", "on" if i == len(names) - 1 else "off")
+        hass.states.async_set(f"sensor.car_{i}_soc", str(30 + 20 * i), {"unit_of_measurement": "%"})
+        hass.config_entries.async_add_subentry(entry, ConfigSubentry(subentry_type="vehicle", title=name, unique_id=None, data=MappingProxyType({
+            "name": name, "vehicle_charger": sid, "ev_soc_entity": f"sensor.car_{i}_soc", "ev_capacity_kwh": 60, CONF_VEHICLE_OWN_SETTINGS: True,
+            CONF_VEHICLE_PLUG_ENTITY: f"binary_sensor.car_{i}"})))
+    await _later(hass, 4)
+    return entry.runtime_data
+
+
+async def _tool(hass: HomeAssistant, kind: str, language: str = "nl", **slots) -> str:
+    out = await intent.async_handle(hass, "test", kind, {k: {"value": v} for k, v in slots.items()}, language=language)
+    return out.speech["plain"]["speech"]
+
+
+async def test_a_command_for_a_car_that_is_not_there_changes_nothing(hass: HomeAssistant) -> None:
+    await _chargers(hass, _charger(1, "Garage"))
+    rt = await _add_cars(hass, "Tesla", "Kona")
+    ch = next(iter(rt.chargers.values()))
+    assert ch.car.name == "Kona" and ch.connected
+    before = (ch.mode, ch.target_soc, ch.paused)
+    for text in ("Laad de Tesla nu tot 100 procent", "Laad de Tesla slim", "Stop met laden van Tesla", "Laad de Tesla tot 95 procent"):
+        said, _ = await _ask(hass, text)
+        assert "Tesla" in said and "niet aan de laadpaal" in said and "Kona" in said, said
+        assert (ch.mode, ch.target_soc, ch.paused) == before
+    assert "Tesla is not at the charger" in await _tool(hass, "HomeEMSChargeCar", "en", action="charge_now", name="Tesla")
+    assert (ch.mode, ch.target_soc, ch.paused) == before
+    # the one that is there, by its name, the charger's or none
+    await _ask(hass, "Laad de Kona nu tot 90 procent")
+    assert ch.mode == "fast" and ch.target_soc == 90
+    await _ask(hass, "Laad de Garage slim")
+    assert ch.mode == "smart"
+    await _ask(hass, "Laad de auto nu")
+    assert ch.mode == "fast"
+
+
+async def test_a_question_about_a_car_that_is_not_there_is_answered_from_that_car(hass: HomeAssistant) -> None:
+    await _chargers(hass, _charger(1, "Garage"))
+    rt = await _add_cars(hass, "Tesla", "Kona")
+    said, _ = await _ask(hass, "Hoe vol is de Tesla?")
+    assert said == "Tesla staat niet aan de laadpaal en is 30 procent vol."
+    assert "Kona is 50 procent vol" in (await _ask(hass, "Hoe vol is de Kona?"))[0]
+    assert await _tool(hass, "HomeEMSGetStatus", "en", subject="car", name="Tesla") == "Tesla is not at the charger and is 30 percent full."
+    next(iter(rt.chargers.values())).connected = False
+    assert (await _ask(hass, "Hoe vol is de Tesla?"))[0] == "Tesla is niet aangesloten."
+
+
+async def test_a_command_for_a_car_that_is_away_is_not_for_the_car_that_left(hass: HomeAssistant) -> None:
+    """Cars with settings of their own: after unplugging the values at the charger are still those of the last one."""
+    await _chargers(hass, _charger(1, "Garage"))
+    rt = await _add_cars(hass, "Tesla", "Kona")
+    ch = next(iter(rt.chargers.values()))
+    hass.states.async_set("binary_sensor.plug_1", "off")
+    await _later(hass, 4)
+    assert not ch.connected and ch.car.name == "Kona" and ch.values_of == ch.car.subentry_id
+    before = ch.values()
+    for text in ("Laad de Tesla nu tot 100 procent", "Laad de Tesla op zon", "Laad de Tesla tot 95 procent"):
+        assert (await _ask(hass, text))[0] == "Tesla is niet aangesloten. Er is niets veranderd."
+        assert ch.values() == before
+    said, _ = await _ask(hass, "Laad de Kona tot 90 procent")  # its own values are the ones there
+    assert "90 procent" in said and ch.target_soc == 90
+    # the charger's own values: for a car without settings of its own, or one that starts with them
+    tesla = next(v for v in rt.vehicles.values() if v.name == "Tesla")
+    ch.values_of = None
+    await _ask(hass, "Laad de Tesla tot 85 procent")
+    assert tesla.values is None and ch.target_soc == 85
+    tesla.values = ch.values()
+    assert "niets veranderd" in (await _ask(hass, "Laad de Tesla tot 70 procent"))[0] and ch.target_soc == 85
+
+
+async def test_a_command_for_a_named_car_while_it_is_not_known_which_one_is_there(hass: HomeAssistant) -> None:
+    await _chargers(hass, _charger(1, "Garage"))
+    rt = await _add_cars(hass, "Tesla", "Kona")
+    ch = next(iter(rt.chargers.values()))
+    ch.car = None
+    await _ask(hass, "Laad de Tesla nu")
+    assert ch.mode == "fast"
+
+
+async def test_a_car_that_is_called_car_is_just_the_car(hass: HomeAssistant) -> None:
+    await _chargers(hass, _charger(1, "Garage"))
+    rt = await _add_cars(hass, "Auto", "Kona")
+    ch = next(iter(rt.chargers.values()))
+    await _ask(hass, "Laad de auto nu")
+    assert ch.car.name == "Kona" and ch.mode == "fast"
+
+
+@pytest.mark.parametrize("names", [("Laadpaal", "Laadpaal 2"), ("Laadpaal 2", "Laadpaal")])
+async def test_a_name_that_starts_with_another_name(hass: HomeAssistant, names) -> None:
+    rt = await _chargers(hass, *(_charger(i, n) for i, n in enumerate(names, 1)))
+    by_name = {c.name: c for c in rt.chargers.values()}
+    said, _ = await _ask(hass, "Laad laadpaal 2 nu tot 95 procent")
+    assert said.startswith("Laadpaal 2 laadt nu") and by_name["Laadpaal 2"].mode == "fast" and by_name["Laadpaal"].mode != "fast"
+    await _ask(hass, "Laad laadpaal op zon")
+    assert by_name["Laadpaal"].mode == "solar" and by_name["Laadpaal 2"].mode == "fast"
+
+
+async def test_stop_and_go_on_without_a_name(hass: HomeAssistant) -> None:
+    rt = await _chargers(hass, _charger(1, "Oprit"), _charger(2, "Garage"))
+    drive, garage = rt.chargers.values()
+    hass.states.async_set("sensor.power_2", "7000", {"unit_of_measurement": "W"})
+    drive.wanted_a = garage.wanted_a = 0.0
+    assert "Garage" in (await _ask(hass, "Stop met laden"))[0]
+    assert garage.paused and not drive.paused  # the one that charges
+    assert "Garage" in (await _ask(hass, "Hervat het laden"))[0]
+    assert not garage.paused  # the one that is paused
+    hass.states.async_set("sensor.power_2", "0", {"unit_of_measurement": "W"})
+    drive.wanted_a, garage.wanted_a = 0.0, 10.0
+    await _ask(hass, "Stop met laden")
+    assert garage.paused and not drive.paused  # the one that is about to
+    drive.paused, garage.paused, garage.wanted_a = True, False, 0.0
+    assert "Garage" in (await _ask(hass, "Stop met laden"))[0]
+    assert garage.paused  # nothing charges yet: the one that is not paused already
+    drive.paused, garage.paused, drive.mode = False, False, "off"
+    await _ask(hass, "Stop met laden")
+    assert garage.paused and not drive.paused  # nor the one that is off
+
+
+async def test_a_name_nobody_has_with_more_than_one_charger(hass: HomeAssistant) -> None:
+    rt = await _chargers(hass, _charger(1, "Oprit"), _charger(2, "Garage"))
+    drive, garage = rt.chargers.values()
+    before = [(c.mode, c.paused) for c in (drive, garage)]
+    said = await _tool(hass, "HomeEMSChargeCar", action="charge_now", name="carport")
+    assert "carport" in said and "Oprit" in said and "Garage" in said
+    assert "carport" in await _tool(hass, "HomeEMSGetStatus", "en", subject="car", name="carport")
+    assert [(c.mode, c.paused) for c in (drive, garage)] == before
+    # words that name nothing in particular are no name; another subject has names of its own
+    assert "Oprit" in await _tool(hass, "HomeEMSChargeCar", action="charge_now", name="mijn auto")
+    assert drive.mode == "fast"
+    assert "carport" not in await _tool(hass, "HomeEMSGetStatus", subject="price", name="carport")
+
+
+async def test_a_name_nobody_has_with_one_charger_is_that_charger(hass: HomeAssistant) -> None:
+    entry = await _home(hass)
+    ch = next(iter(entry.runtime_data.chargers.values()))
+    assert "Garage" in await _tool(hass, "HomeEMSChargeCar", action="charge_now", name="BMW")
+    assert ch.mode == "fast"
+
+
+async def test_the_answer_tells_what_will_not_happen(hass: HomeAssistant) -> None:
+    rt = await _chargers(hass, _charger(1, "Garage", ev_hard_limit=80))
+    ch = next(iter(rt.chargers.values()))
+    said, _ = await _ask(hass, "Laad de auto nu tot 100 procent")
+    assert ch.hard_limit == 80 and "Maar niet verder dan de laadgrens van 80 procent" in said
+    assert "not above the charge limit of 80 percent" in await _tool(hass, "HomeEMSChargeCar", "en", action="set_target", target_percent=90)
+    assert "laadgrens" not in (await _ask(hass, "Laad de auto nu tot 80 procent"))[0]
+    assert "limit" not in await _tool(hass, "HomeEMSChargeCar", "en", action="pause", target_percent=90)  # no goal in that answer
+    rt.update_charger(ch.subentry_id, mode="off")
+    assert (await _ask(hass, "Hervat het laden"))[0] == "Het laden bij Garage staat uit."
+    assert ch.mode == "off"
+
+
+async def test_an_amount_that_rounds_to_nothing_has_no_minus(hass: HomeAssistant) -> None:
+    say = Say((await _home(hass)).runtime_data, "nl")
+    assert [say.money(x) for x in (-0.004, -0.0, 0.0, -0.4)] == ["0 EUR", "0 EUR", "0 EUR", "-0,40 EUR"]
+    assert say.money(-0.0001, 3) == "0 EUR"

@@ -10,6 +10,7 @@ One profile is active at a time, or none (normal). What a profile changes comes 
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 import logging
 from typing import TYPE_CHECKING, Any
@@ -50,9 +51,11 @@ class ProfileManager:
         self.active: str | None = None
         self.by_trigger = False  # its entity switched it on
         self.saved: dict[str, list] = {}  # what it changed: key -> [before, applied]
-        self._sig: str | None = None  # the settings it was applied with
+        self._sig: str | None = None  # the settings it was applied with (None while that is not done)
         self._trig: dict[str, bool] = {}  # per profile: its entity at the last look
+        self._failed: dict[str, bool] = {}  # per profile: what its entity asked that failed, to be tried again
         self._pending: str | None = None  # to apply at the start (restored)
+        self._lock = asyncio.Lock()  # one change at a time: a thermostat given back can take long to answer
 
     # ------------------------------------------------------------- what counts now
     @property
@@ -94,34 +97,47 @@ class ProfileManager:
     async def async_activate(self, sid: str | None, by_trigger: bool = False) -> None:
         if sid is not None and sid not in self.profiles:
             raise ValueError("unknown_profile")
-        if sid == self.active:
-            self.by_trigger = self.by_trigger and by_trigger  # chosen by hand: it stays when its entity goes off
-            self.rt._schedule_save()
-            return
+        if not by_trigger:  # the last word is the user's: what an entity asked before and failed is not tried again
+            self._trig.update(self._failed)
+            self._failed.clear()
+        async with self._lock:
+            if sid == self.active and self._sig == self._signature(sid):  # else it failed halfway: once more
+                self.by_trigger = self.by_trigger and by_trigger  # chosen by hand: it stays when its entity goes off
+                self.rt._schedule_save()
+                return
+            await self._change(sid, by_trigger and sid is not None)
+            _LOGGER.info("Profile: %s", self.current)
+
+    async def _change(self, sid: str | None, by_trigger: bool) -> None:
+        self._sig = None
         await self._put_back()
-        self.active, self.by_trigger = sid, by_trigger and sid is not None
-        self._sig = self._signature(sid)
+        self.active, self.by_trigger = sid, by_trigger
         await self._apply()
-        _LOGGER.info("Profile: %s", self.current)
+        self._sig = self._signature(sid)
+        self._pending = None
         self._done()
 
     async def async_step(self) -> None:
-        """Each control step: the entities that switch a profile on and off (only their changes count)."""
+        """Each control step, beside the control: the entities that switch a profile on and off (only their changes
+        count)."""
         if self._pending is not None:  # restored with other settings than it was applied with
-            self._pending = None
-            await self._put_back()
-            await self._apply()
-            self._done()
+            async with self._lock:
+                if self._pending is not None:  # not chosen by hand meanwhile
+                    await self._change(self.active, self.by_trigger)
         for sid, c in self.profiles.items():
             now = state_in(self.rt.hass, c.get(CONF_PROFILE_TRIGGER), c.get(CONF_PROFILE_TRIGGER_STATES))
             if now is None:
                 continue  # none, or unavailable: nothing changes
-            was = self._trig.get(sid)
-            self._trig[sid] = now
-            if now and not was:
-                await self.async_activate(sid, by_trigger=True)
-            elif was and not now and self.active == sid and self.by_trigger:
-                await self.async_activate(None)
+            try:
+                if now and not self._trig.get(sid):
+                    await self.async_activate(sid, by_trigger=True)
+                elif not now and self.active == sid and self.by_trigger:  # also when switching it on failed halfway
+                    await self.async_activate(None, by_trigger=True)
+            except Exception:
+                self._failed[sid] = now
+                raise
+            self._failed.pop(sid, None)
+            self._trig[sid] = now  # only now: one that failed is tried again
 
     # ------------------------------------------------------------- applying
     def _signature(self, sid: str | None) -> str | None:
@@ -182,11 +198,9 @@ class ProfileManager:
         else:
             rt.update_appliance(parts[1], **{parts[2]: value})
 
-    async def _apply(self, only: str = "") -> None:
+    async def _apply(self) -> None:
         self._overlay()
         for key, value in self._wanted().items():
-            if not key.startswith(only):
-                continue
             before = self._get(key)
             if before is _NONE:
                 continue
@@ -194,11 +208,16 @@ class ProfileManager:
             if before != value:
                 await self._set(key, value)
 
-    async def _put_back(self, only: str = "") -> None:
-        for key in [k for k in self.saved if k.startswith(only)]:
-            before, applied = self.saved.pop(key)
-            if self._get(key) == applied and before != applied:  # else changed by the user meanwhile: that stays
-                await self._set(key, before)
+    async def _put_back(self) -> None:
+        while self.saved:  # also what is added while a device answers: another car at a charger
+            key = next(iter(self.saved))
+            before, applied = self.saved[key]
+            try:
+                if self._get(key) == applied and before != applied:  # else changed by the user meanwhile: that stays
+                    await self._set(key, before)
+            except Exception:  # noqa: BLE001 - one that cannot be put back must not hold the others, nor the next profile
+                _LOGGER.exception("Putting back %s after a profile failed", key)
+            self.saved.pop(key, None)  # only now: ended here, the next start still knows it
 
     def _overlay(self) -> None:
         c, rt = self.conf, self.rt
@@ -244,4 +263,5 @@ class ProfileManager:
         self._sig = self._signature(self.active)
         self._overlay()
         if (sid and self.active is None) or (self.active and self._sig != data.get("sig")):
-            self._pending = "changed"  # removed, or its settings changed: put back, and applied anew
+            self._pending = "changed"  # removed, changed, or ended halfway: put back, and applied anew
+            self._sig = None

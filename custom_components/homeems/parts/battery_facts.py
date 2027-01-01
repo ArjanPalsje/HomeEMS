@@ -19,14 +19,17 @@ from .common import BatteryRuntime, _f, _r0, _r3
 
 _LOGGER = logging.getLogger(__name__)
 
+HOLE_S = 15.0  # a run measured for its energy per percent is dropped when more than this was not measured
+
 
 class BatteryFactsPart:
     """What is known about the battery: buffer after a sale, learned efficiency, wear and budget. A part of :class:`..runtime.HomeEMSRuntime`."""
 
-    def _track_sale(self, bat: BatteryRuntime, r, decision: BatteryDecision) -> None:
-        """Remember a sale until the battery is clearly recharged above the buffer."""
+    def _track_sale(self, bat: BatteryRuntime, r, decision: BatteryDecision, setpoint: float, grid_w: float) -> None:
+        """Remember a sale until the battery is clearly recharged above the buffer. A sale is what really goes to the
+        grid from it: the sun may use up the limit already, or the house all it gives."""
         reserve = self.trade_buffer(time.time())[0]
-        if decision.reason == "plan_export" and decision.setpoint_w < -100:
+        if decision.reason == "plan_export" and setpoint < -100 and grid_w < -100:
             bat.sold = True
         elif bat.sold and r.soc is not None and r.soc >= reserve + 0.5 * (r.max_soc - reserve):
             bat.sold = False
@@ -108,7 +111,17 @@ class BatteryFactsPart:
         dt = now - bat.last_t if bat.last_t else 0.0
         bat.last_t = now
         bat.sign_check.observe(r.soc, r.power_w, dt)
-        if r.power_w is not None and dt < 10:
+        bat.hole_s = bat.hole_s + dt if r.power_w is None or r.soc is None or dt >= 10 else 0.0
+        if bat.hole_s > HOLE_S:
+            bat.energy.restart()  # the charge went on meanwhile: the run would come out with too little energy
+        if r.power_w is None or dt >= 10:
+            if self._has_plug(bat):
+                # the plug's energy is added up by the battery's direction: nothing is now, whatever goes through it
+                ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
+                bat.roundtrip.missed((bat.seen_w if ac_w is None else abs(ac_w)) * dt / 3_600_000,
+                                     r.capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH))
+        else:
+            bat.seen_w = abs(r.power_w)
             bat.power_io[0 if r.power_w > 0 else 1] += abs(r.power_w) * dt / 3_600_000
             ac_w = read(self.hass, bat.conf.get(CONF_AC_POWER), "power") if bat.conf.get(CONF_AC_POWER) else None
             ac_kwh = read(self.hass, bat.conf.get(CONF_AC_ENERGY), "energy") if bat.conf.get(CONF_AC_ENERGY) else None
@@ -121,6 +134,7 @@ class BatteryFactsPart:
                 if ac_w is None and ac_kwh is None:
                     bat.energy.restart()
                     bat.roundtrip.observe(r.soc, cap, None, None, "plug")
+                    bat.roundtrip.missed(abs(r.power_w) * dt / 3_600_000, cap)
                 else:
                     bat.energy.observe(r.soc, r.power_w, dt, ac_w, ac_kwh)
                     self._add_plug_energy(bat, r.power_w, dt, ac_w, ac_kwh)

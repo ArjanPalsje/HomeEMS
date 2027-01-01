@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from .battery_plan import BatterySpec, _grid_cost, optimise
+from .battery_plan import BatterySpec, grid_cost, optimise
 from .ev import EVPlan, EVPlanRequest
 from .timeline import Slot
 
@@ -153,7 +153,7 @@ def plan_v2x(
             bp = optimise(known, rough, max_import_w, max_export_w)
             cost = bp.objective if bp.valid else None
         if cost is None:
-            cost = sum(_grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import_w, max_export_w)
+            cost = sum(grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import_w, max_export_w)
                        for s in known)
         cost += sum(ev.mean_power(len(slots) + k, s) * s.hours / 1000 * s.import_price for k, s in enumerate(later))
         kwh = sum(w * s.hours / 1000 for w, s in zip(power, slots))
@@ -205,12 +205,13 @@ def plan_v2x(
 
 def give_now_w(planned_w: float, max_w: float, house_w: float, export: bool, max_export_w: float, now_w: float) -> float:
     """What the car should give now. For the house only: what the house really takes, whatever the plan expected; with
-    selling: what was planned (at least the house), within what may go to the grid. ``now_w``: what it gives now;
+    selling: what was planned (at least the house), within what may go to the grid. ``house_w``: below zero when the sun
+    goes to the grid already, which counts for that limit too. ``now_w``: what it gives now;
     halfway to the new value each step, so a slow meter does not make it swing."""
     if planned_w <= 0:
         return 0.0
     need = max(0.0, house_w)
-    want = min(max_w, need if not export else min(max(planned_w, need), need + max(0.0, max_export_w)))
+    want = min(max_w, need if not export else min(max(planned_w, need), max(0.0, house_w + max(0.0, max_export_w))))
     if now_w > MIN_W and want > now_w:
         want = now_w + 0.6 * (want - now_w)  # down at once, up in steps
     return max(0.0, want)

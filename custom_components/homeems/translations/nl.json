@@ -13,7 +13,6 @@
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen",
-          "battery_first": "Thuisbatterij eerst bij een volle aansluiting",
           "import_limit_w": "Onder dit netvermogen blijven",
           "car_goal_first": "Accu wacht als een auto zijn laaddoel niet haalt"
         },
@@ -23,7 +22,6 @@
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
-          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor.",
           "import_limit_w": "Optioneel, voor een tarief op je hoogste piek (capaciteitstarief). De planning, de auto's, het laden van de accu van het net en apparaten die HomeEMS schakelt blijven eronder; ander verbruik in huis kan er nog boven komen. Leeg: alleen de hoofdzekering telt.",
           "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen.",
           "car_goal_first": "Alleen van belang als de thuisaccu in de volgorde van de volle aansluiting vóór de auto staat. Haalt een auto met een vertrektijd zijn laaddoel anders niet, dan krijgt die eerst de ruimte van de aansluiting en laadt de thuisaccu met wat overblijft. Uit: de volgorde geldt altijd."
@@ -259,7 +257,6 @@
           "grid_power_invert": "Teken netvermogen omdraaien",
           "export_limit_w": "Terugleverlimiet",
           "negative_price_loads": "Extra verbruik bij negatieve prijzen",
-          "battery_first": "Thuisbatterij eerst bij een volle aansluiting",
           "import_limit_w": "Onder dit netvermogen blijven",
           "car_goal_first": "Accu wacht als een auto zijn laaddoel niet haalt"
         },
@@ -269,7 +266,6 @@
           "grid_power_invert": "Aanzetten als de meter teruglevering positief meldt.",
           "export_limit_w": "Leeg laten als er geen limiet is; 0 W = er mag niets naar het net.",
           "negative_price_loads": "Verwarming, warm water en geschakelde apparaten draaien extra (binnen hun grenzen) zolang een prijs onder nul is: verbruiken levert dan geld op.",
-          "battery_first": "Als de aansluiting vol is, laadt de thuisbatterij met het vermogen dat zijn plan wil en krijgen de laadpalen wat overblijft, tot de grens van de aansluiting. Uit: de auto's gaan voor. In de modus Snel gaat de auto altijd voor.",
           "import_limit_w": "Optioneel, voor een tarief op je hoogste piek (capaciteitstarief). De planning, de auto's, het laden van de accu van het net en apparaten die HomeEMS schakelt blijven eronder; ander verbruik in huis kan er nog boven komen. Leeg: alleen de hoofdzekering telt.",
           "phases": "2 fasen: ook voor een aansluiting van 120/240 V (split phase), met 120 V als nominale spanning. Een lader of accu op 240 V gebruikt dan 2 fasen.",
           "car_goal_first": "Alleen van belang als de thuisaccu in de volgorde van de volle aansluiting vóór de auto staat. Haalt een auto met een vertrektijd zijn laaddoel anders niet, dan krijgt die eerst de ruimte van de aansluiting en laadt de thuisaccu met wat overblijft. Uit: de volgorde geldt altijd."
@@ -643,7 +639,7 @@
           "display_grid": "Gecombineerd: de geijkte meter plus wat de snelle meter sindsdien veranderde (waar de regeling mee werkt). Geijkt: alleen de geijkte meter. Snel: alleen de snelle meter (de geijkte als die er niet is).",
           "display_solar": "Welke meter van de zonnepanelen het overzicht toont; zoals bij het net.",
           "display_battery": "Welke meter van de accu het overzicht toont; zoals bij het net.",
-          "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden. Standaard: zoveel mogelijk snelle meters, want het huis is een verschil van drie meters en trage meters naast een snelle laten het bij wisselende zon of accu verspringen, soms naar 0 W. Automatisch: HomeEMS rekent het huis met alle drie de keuzes tegelijk en kiest de keuze die het minst vaak onmogelijk onder 0 W zakt en het rustigst is.",
+          "house_meters": "Welke meters het berekende huisverbruik (net + zon − accu) gebruikt: in het overzicht, het gemeten verleden en wat HomeEMS ervan leert. Zoveel mogelijk snelle meters: elke waarde van zijn snelle meter als die een verse meting heeft (snel, maar een stekker- of klemmeter kan minder precies zijn). Hybride: de geijkte meter, tussen zijn metingen gevolgd door de snelle meter (wat de regeling gebruikt). Alleen de langzame meters: alleen de geijkte meters (precies, maar veranderingen zie je later). De regeling gebruikt altijd de hybride waarden. Snelle meters passen meestal het best, want het huis is een verschil van drie meters en trage meters naast een snelle laten het bij wisselende zon of accu verspringen, soms naar 0 W. Automatisch (standaard): HomeEMS rekent het huis met alle drie de keuzes tegelijk en kiest de keuze die het minst vaak onmogelijk onder 0 W zakt en het rustigst is.",
           "voice": "Vraag de spraakassistent van Home Assistant (Assist) dingen als \"wanneer is de auto vol?\", \"hoe vol is de accu?\" en \"wanneer is stroom het goedkoopst?\", en zeg \"laad de auto tot 80 procent\" of \"stop met laden\". In het Nederlands en Engels. Uit: Assist kent deze zinnen niet.",
           "debug_tab": "Voegt een tab Debug toe aan het HomeEMS-paneel: alle sensoren met hun waarde en wat er niet klopt, de energiestroom, de eigenschappen en toestand van de regeling, en een logboek."
         }
@@ -746,9 +742,9 @@
               },
               "data_description": {
                 "min_soc": "HomeEMS ontlaadt de accu nooit verder dan dit.",
-                "min_soc_entity": "Optioneel: volg de ontlaadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
+                "min_soc_entity": "Optioneel: volg ook de ontlaadgrens die in de accu zelf staat. De hoogste van de twee telt.",
                 "max_soc": "HomeEMS laadt de accu nooit verder dan dit.",
-                "max_soc_entity": "Optioneel: volg de laadgrens die in de accu zelf staat. Gaat boven de waarde hierboven.",
+                "max_soc_entity": "Optioneel: volg ook de laadgrens die in de accu zelf staat. De laagste van de twee telt.",
                 "keep_sun_room": "Bij het laden van het net rekent HomeEMS dan niet met één zonvoorspelling, maar met meerdere manieren waarop de dag kan lopen: wat elke voorspelling zegt en hoe ver de voorspelling er op eerdere dagen naast zat. Hij houdt zoveel van de accu vrij als met de prijzen van die dag loont: meer als stroom overdag bijna net zo goedkoop is als 's nachts, minder als die veel duurder is. Blijft de zon weg, dan laadt hij de rest later bij op het goedkoopste moment. Werkt het best met meerdere zonvoorspellingen en een sensor voor het zonvermogen.",
                 "sun_room_level": "Hoeveel van de accu vrij blijft voor zon. Normaal weegt elke manier waarop de dag kan lopen even zwaar als die waarschijnlijk is; bij meer en veel meer ruimte tellen de zonnige zwaarder, waardoor er vooraf minder van het net wordt geladen. Blijft de zon dan weg, dan wordt er later meer bijgekocht, soms duurder. Hoeveel er vrij blijft, hangt ook dan af van de prijzen en de verwachte zon.",
                 "care_mode": "Houd de accu tussen de twee grenzen hieronder zolang dat niets kost: goed voor zijn levensduur. Verder laden of ontladen mag nog steeds als dat geld oplevert. Op een dag waarop de zon de accu duidelijk helemaal vol kan laden, mag hij de nacht ervoor tot de laagste laadtoestand ontladen en op die zon tot 100 % laden.",
@@ -773,7 +769,7 @@
                 "guard_refill": "Is de accu bijna leeg door het helpen van de aansluiting, dan laadt hij in de rustige momenten tussendoor bij van het net, met de ruimte die de aansluiting overheeft. Zo kan hij ook bij de volgende piek helpen. Ook als dat iets meer kost. Verder levert hij dan niets aan het huis.",
                 "guard_refill_low": "Geteld vanaf de laagste laadtoestand hierboven, bijv. 5 %.",
                 "guard_refill_to": "Ook geteld vanaf de laagste laadtoestand, bijv. 15 %. Hoger: meer achter de hand voor lange pieken, maar ook meer geladen tegen de prijs van dat moment.",
-                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten, of alle drie bij een driefase (hybride) omvormer. Een accu op één fase kan alleen die fase ontlasten, dus zet de laadpaal op dezelfde fase (of gebruik een driefase-laadpaal). Alleen zichtbaar als de netaansluiting op drie fasen staat."
+                "battery_phase": "Bij drie fasen: de fase waarop de accu is aangesloten, of alle drie bij een driefase (hybride) omvormer. Een accu op één fase kan alleen die fase ontlasten, dus zet de laadpaal op dezelfde fase (of gebruik een driefase-laadpaal). Alleen zichtbaar als de netaansluiting meer dan één fase heeft."
               }
             },
             "trading": {
@@ -809,7 +805,7 @@
                 "energy_source": "Energie meten met"
               },
               "data_description": {
-                "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen.",
+                "battery_power_entity": "Eén sensor met plus en min: positief = laden, negatief = ontladen. Zonder sensor gaat HomeEMS uit van het gevraagde vermogen: bij de grenzen van je aansluiting, en bij wie het zonne-overschot krijgt, is dat minder precies.",
                 "charge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
                 "discharge_power_entity": "Alleen als er geen accuvermogen met plus en min is.",
                 "ac_power_entity": "Optioneel: een slimme stekker voor de accu (zijn vermogen, W). Een tweede meting, aan het stopcontact: het rendement wordt dan geleerd uit wat er echt in en uit gaat. De stekker moet ook negatief vermogen laten zien als de accu ontlaadt (stroom die terug door de stekker gaat); veel stekkers meten maar één kant op. HomeEMS controleert dit: een stekker die de weg terug niet ziet wordt niet gebruikt, en dan wordt met de accu zelf gemeten.",
@@ -940,8 +936,6 @@
                 "default_target_soc": "Standaarddoel",
                 "default_departure": "Standaard vertrektijd",
                 "ev_charge_efficiency": "Laadrendement",
-                "ev_solar_priority": "Zonne-overschot eerst naar de auto",
-                "battery_may_supply": "Thuisaccu mag de auto laden",
                 "ev_sun_mode": "Laden op zonoverschot",
                 "ev_sun_back_s": "Genoeg zon voor het starten",
                 "ev_sun_slack_w": "Tekort dat niet meetelt",
@@ -954,7 +948,6 @@
                 "ev_soc_entity": "Optioneel. Als deze tijdens het laden niet bijwerkt, wordt de SOC geschat uit de energie die sinds de laatste echte waarde is toegevoegd.",
                 "ev_capacity_entity": "Optioneel. De bruikbare capaciteit die de auto doorgeeft (kWh of Wh), bijv. uit de integratie van de auto; zolang die geen waarde heeft telt de capaciteit hierboven.",
                 "ev_range_entity": "Optioneel. De actieradius die de auto doorgeeft (km of mijl). Wordt bij de laadtoestand getoond; tussen de meldingen van de auto in volgt hij de geschatte laadtoestand.",
-                "ev_solar_priority": "Uit (standaard): de thuisaccu krijgt het zonoverschot eerst, de auto wat overblijft. Aan: eerst de auto, de accu krijgt wat de auto niet neemt.",
                 "ev_sun_mode": "Standaard: met de start- en stopvertraging onder Stroomregeling. Puur zon: alleen zonoverschot; is er minder dan de laadpaal nodig heeft, dan stopt het laden direct. Hybride: te weinig zon wordt een tijdje aangevuld uit het net, op het laagste laadvermogen; hoe groter het tekort, hoe eerder het laden stopt (hieronder in te stellen). Dit gaat over laden op overschot: laden dat de slimme modus van het net heeft gepland, gaat door. Wil je alleen zon, kies dan ook de laadmodus Zon.",
                 "ev_sun_back_s": "Puur zon en Hybride: zo lang moet er onafgebroken genoeg overschot zijn voordat het laden begint, ook na een stop. Bij een korte tijd schakelt de laadpaal vaker; niet elke auto kan daar goed tegen.",
                 "ev_sun_slack_w": "Puur zon en Hybride: is het overschot zo weinig lager dan nodig, dan geldt het nog als genoeg, voor het starten en voor het doorgaan. Dat beetje komt dan van het net.",
@@ -989,11 +982,11 @@
                 "ev_surplus_notify_w": "Gemiddeld over tien minuten; nooit minder dan de laadpaal nodig heeft om te laden.",
                 "ev_surplus_notify_kwh": "Wat de auto vandaag nog van de zon kan laden, volgens de zonvoorspelling.",
                 "ev_plug_reminder_people": "Optioneel. Zonder personen staat de herinnering alleen in HomeEMS.",
-                "ev_calendar": "Optioneel. Een afspraak in deze agenda is een vertrek: de auto is dan geladen (het vroegste van dit en de vertrektijd van de laadpaal). Afspraken die de hele dag duren tellen niet mee.",
+                "ev_calendar": "Optioneel. Volgt de laadpaal de agenda, dan is de eerstvolgende afspraak het vertrek waarvoor de auto geladen is; de vertrektijd van de laadpaal telt alleen als er geen afspraak is. Afspraken die de hele dag duren tellen niet mee.",
                 "ev_calendar_url": "Optioneel, naast of in plaats van de agenda hierboven. Het adres van een .ics-agenda (https:// of webcal://), bijvoorbeeld het geheime adres van een Google-, Outlook- of iCloud-agenda. HomeEMS leest hem zelf elke 15 minuten; herhalende afspraken tellen ook mee. Houd het adres privé: het geeft toegang tot de agenda.",
                 "ev_calendar_filter": "Optioneel. Alleen afspraken met dit woord in de titel of omschrijving (bijvoorbeeld \"auto\"). Leeg: elke afspraak met een tijd.",
                 "ev_calendar_lead_min": "Het vertrek is zoveel eerder dan het begin van de afspraak.",
-                "ev_calendar_distance": "Uit (standaard): geladen tot het doel. Aan: heeft de afspraak een locatie, dan berekent HomeEMS de afstand heen en terug (hemelsbreed × 1,3) en laadt minstens wat daarvoor nodig is plus de reserve. Een locatie is de naam van een zone, coördinaten (52.1, 5.1) of een adres (alleen met het opzoeken hieronder).",
+                "ev_calendar_distance": "Uit (standaard): geladen tot het doel. Aan: heeft de afspraak een locatie, dan berekent HomeEMS de afstand heen en terug (hemelsbreed × 1,3) en laadt tot wat daarvoor nodig is plus de reserve, ook als dat minder is dan het doel. Een locatie is de naam van een zone, coördinaten (52.1, 5.1) of een adres (alleen met het opzoeken hieronder).",
                 "ev_calendar_route": "Uit (standaard): alleen de eerstvolgende afspraak telt, heen en terug. Aan: staan er die dag meer afspraken met een tijd, dan rekent HomeEMS de rit thuis → eerste afspraak → volgende afspraak → … → thuis, en laadt voor die hele afstand. De afstand tussen de afspraken staat op het tabblad Laadpaal. Een afspraak zonder bekende locatie wordt overgeslagen: de auto blijft waar hij was.",
                 "ev_calendar_geocode": "Uit (standaard). Aanvinken is je toestemming: om de locatie van een afspraak die geen zone en geen coördinaten is om te zetten naar een plaats, stuurt HomeEMS die locatietekst (bijv. 'Stationsplein 1, Utrecht') naar OpenStreetMap (nominatim.openstreetmap.org), één keer per adres. Verder gaat er niets heen: niet je thuisadres, niet de titel of tijd van de afspraak. De gevonden plaatsen blijven in Home Assistant; vink uit om de toestemming in te trekken, dan worden ze gewist. Zonder toestemming worden alleen zones uit Home Assistant en coördinaten herkend; de afstand wordt altijd in Home Assistant zelf berekend.",
                 "ev_trip_reserve_km": "Wat er na de rit nog in de accu moet zitten.",
@@ -1480,7 +1473,7 @@
         },
         "hybrid": {
           "title": "Hybride warmtepomp: gas of stroom",
-          "description": "HomeEMS vergelijkt elk uur wat de warmte kost uit gas en uit stroom, met de prijzen, je zonne-overschot en de buitentemperatuur, en zet de warmtepomp op de goedkoopste. De buitentemperatuur komt van de sensor of het weer dat je bij Voorspelling kiest.",
+          "description": "HomeEMS vergelijkt elk uur wat de warmte kost uit gas en uit stroom, met de prijzen, je zonne-overschot en de buitentemperatuur, en zet de warmtepomp op de goedkoopste. De buitentemperatuur komt van de sensor of het weer dat je bij Configureren → Slim plannen kiest.",
           "data": {
             "name": "Naam",
             "control_entity": "Bron van de warmtepomp",
@@ -1634,7 +1627,8 @@
         "hybrid_options_required": "Vul de optie voor stroom en die voor gas in, twee verschillende.",
         "hybrid_unknown_option": "De lijst heeft geen optie met deze naam. Schrijf hem precies zoals in de lijst.",
         "gas_price_required": "Vul de gasprijs in, of kies een entiteit met de gasprijs.",
-        "start_option_required": "Vul een keuze uit deze lijst in."
+        "start_option_required": "Vul een keuze uit deze lijst in.",
+        "ready_entity_required": "Vul \"Klaar voor starten op afstand\" in (onderdeel Herkenning): zonder die entiteit ziet HomeEMS niet dat het apparaat gevuld is."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."
@@ -1688,6 +1682,7 @@
                 "solar_tilt": "Voor de weermodellen: 0 is plat, 90 is rechtop.",
                 "solar_azimuth": "Voor de weermodellen, als kompas: 90 oost, 180 zuid, 270 west.",
                 "solar_combine": "Beste bron: HomeEMS houdt per bron bij wat die de avond ervoor voorspelde en wat de panelen leverden, en plant met de bron die er het dichtst bij zat (de eerste dagen het gemiddelde). Optellen: als elke integratie hierboven een ander deel van je panelen voorspelt.",
+                "solar_scale": "Voor een voorspelling die altijd te hoog of te laag is: 0,9 plant met 10 % minder. Telt tot HomeEMS het verschil zelf heeft geleerd van de gemeten opbrengst (ongeveer een week); staat dat leren uit, dan telt hij altijd.",
                 "solar_learn": "Vergelijkt de voorspelling met wat de panelen leveren: per dag (een blijvend verschil) en over de afgelopen uren (het weer van vandaag), en stelt de planning daarop bij. Vraagt de zonnevermogensensor.",
                 "solar_planes": "Voor de weermodellen: panelen in een andere richting (oost en west, een garage), elk met een eigen piekvermogen. Komt bij de panelen hierboven."
               }
@@ -2699,6 +2694,9 @@
     "not_a_charger": {
       "message": "Dit apparaat is geen laadpaal."
     },
+    "auto_schedule_no_ready": {
+      "message": "Vul eerst \"Klaar voor starten op afstand\" in bij de instellingen van dit apparaat: zonder die entiteit ziet HomeEMS niet dat het gevuld is."
+    },
     "efficiency_test_shadow": {
       "message": "De rendementstest moet de apparaten kunnen aansturen: zet eerst de schaduwmodus uit."
     },
@@ -2794,15 +2792,19 @@
     },
     "net_metering_ending": {
       "title": "Salderen stopt over {days} dagen",
-      "description": "Vanaf {date} wordt teruggeleverde energie niet meer verrekend met wat je afneemt. Dan levert het {price} per kWh op ({cost} terugleverkosten meegerekend). Controleer de terugleververgoeding en terugleverkosten van je contract onder HomeEMS → Configureren → Tarief, zodat de planning met de juiste prijzen rekent. HomeEMS slaat dan meer zonnestroom op in de accu voor de avond in plaats van die terug te leveren."
+      "description": "Vanaf {date} wordt teruggeleverde energie niet meer verrekend met wat je afneemt. Dan levert het {price} per kWh op ({cost} terugleverkosten meegerekend). Controleer de terugleververgoeding en terugleverkosten van je contract onder HomeEMS → Configureren → Stroomprijs, zodat de planning met de juiste prijzen rekent. HomeEMS slaat dan meer zonnestroom op in de accu voor de avond in plaats van die terug te leveren."
     },
     "solar_forecast_unused": {
       "title": "Zonneverwachting niet gebruikt: geen sensor voor de opwek",
-      "description": "HomeEMS heeft een zonneverwachting maar geen sensor voor wat de panelen opwekken. Het leert het verbruik van het huis uit de meter en de accu, dus zonnestroom achter de meter zit daar al in; de verwachting erbij tellen zou de zon dubbel tellen, of zon meetellen die deze meter nooit bereikt. De planning laat de verwachting daarom weg; een echt overschot wordt nog steeds in de accu opgeslagen, dat wordt aan de meter gemeten. Heb je zonnepanelen op deze aansluiting? Kies hun vermogenssensor bij HomeEMS → Configureren → Verbruik en zonnevoorspelling. Geen panelen hier? Haal daar de zonneverwachting weg."
+      "description": "HomeEMS heeft een zonneverwachting maar geen sensor voor wat de panelen opwekken. Het leert het verbruik van het huis uit de meter en de accu, dus zonnestroom achter de meter zit daar al in; de verwachting erbij tellen zou de zon dubbel tellen, of zon meetellen die deze meter nooit bereikt. De planning laat de verwachting daarom weg; een echt overschot wordt nog steeds in de accu opgeslagen, dat wordt aan de meter gemeten. Heb je zonnepanelen op deze aansluiting? Kies hun vermogenssensor bij HomeEMS → Zonnepanelen → Zonnepanelen wijzigen. Geen panelen hier? Haal daar de zonneverwachting weg."
     },
     "solar_source_empty": {
       "title": "Zonvoorspellingsbron weggelaten: {names}",
       "description": "{names} voorspelt (bijna) geen zon terwijl je andere zonvoorspelling dat wel doet. Een voorspellingsdienst die niet meer werkt zou de voorspelling omlaag trekken, dus laat HomeEMS hem voorlopig weg. Controleer die integratie (de instellingen, een API-sleutel of een limiet op het aantal aanvragen) of haal hem weg onder HomeEMS → Zonnepanelen."
+    },
+    "no_prices": {
+      "title": "Geen stroomprijzen",
+      "description": "HomeEMS heeft geen prijzen om mee te plannen (bron: {source}). Het volgt de planning van daarvoor zolang die over het huidige moment gaat en kiest geen nieuwe goedkope uren. Zonder zo'n planning begint een auto in de slimme modus op vol vermogen te laden op het laatste moment waarop hij zijn doel voor het vertrek nog haalt; met een prijsgrens laadt hij niet van het net zolang de prijs onbekend is. Controleer de sensor of de integratie die de prijzen geeft, of kies een andere onder HomeEMS → Configureren → Stroomprijs."
     },
     "actuator_conflict": {
       "title": "Apparaten sturen dezelfde entiteit",

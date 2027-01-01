@@ -247,11 +247,6 @@ class EnergyLedger:
             out["hours"]["bin"], out["hours"]["bout"] = out["hours"]["cbin"], out["hours"]["cbout"]
         return out
 
-    def coverage(self, day: str) -> dict | None:
-        """How complete one day is: see :func:`coverage`."""
-        d = self.days.get(day)
-        return coverage(d) if d is not None else None
-
     def seed_hours(self, history: list[dict], tz_day, tz_hour) -> None:
         """The hours of the days still in the quarter hours that have no profile yet (after an update)."""
         missing = {tz_day(q["s"]) for q in history if q.get("grid") is not None} - set(self.hours)
@@ -324,8 +319,9 @@ class EnergyLedger:
 
     def periods(self) -> list[str]:
         """The months and years with measured days, newest first: ``2026-11``, ``2026``."""
-        months = sorted({k[:7] for k in self.days}, reverse=True)
-        years = sorted({k[:4] for k in self.days}, reverse=True)
+        measured = {k for k, d in self.days.items() if d.get("t", 0.0) > 0 or d.get("evn", 0.0) > 0}  # not only a gap
+        months = sorted({k[:7] for k in measured}, reverse=True)
+        years = sorted({k[:4] for k in measured}, reverse=True)
         return months + years
 
     # ------------------------------------------------------------- storage

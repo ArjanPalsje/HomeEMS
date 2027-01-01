@@ -282,3 +282,60 @@ async def test_the_runtime_keeps_track_of_every_solar_source(hass: HomeAssistant
     out = rt._prepare_solar(fc(), dt_util.utcnow().timestamp())
     assert out.ranking[0][0] == "A" and out.mean_power(noon, noon + 3600) == pytest.approx(2000, rel=0.02)
     assert rt.solar_info()["ranking"][0]["name"] == "A"
+
+
+async def test_the_price_history_per_hour_and_per_quarter_of_the_day(hass: HomeAssistant, freezer) -> None:
+    from unittest.mock import patch
+
+    from homeassistant.core import State
+
+    from custom_components.homeems.adapters.sources import price_hours, price_profile
+
+    freezer.move_to("2026-12-07 12:00:00+00:00")
+    day = dt_util.utcnow().replace(hour=0)
+
+    def at(value: str, *hm: int) -> State:
+        t = day.replace(hour=hm[0], minute=hm[1])
+        return State("sensor.price", value, last_changed=t, last_updated=t)
+
+    history = "homeassistant.components.recorder.history.state_changes_during_period"
+    # out of order, and one that is no price: the one before it goes on
+    states = {"sensor.price": [at("0.30", 9, 30), at("0.10", 9, 0), at("unavailable", 9, 45)]}
+    with patch(history, return_value=states):
+        hours = await price_hours(hass, "sensor.price", 1)
+        quarters = await price_profile(hass, "sensor.price", 1)
+    nine = int(day.replace(hour=9).timestamp())
+    assert hours == {nine: pytest.approx(0.2), nine + 3600: pytest.approx(0.3), nine + 7200: pytest.approx(0.3)}
+    assert sorted(quarters.values()) == [pytest.approx(0.1)] * 2 + [pytest.approx(0.3)] * 10
+    with patch(history, side_effect=RuntimeError("no database")):
+        assert await price_hours(hass, "sensor.price", 1) == {} == await price_profile(hass, "sensor.price", 1)
+    assert await price_hours(hass, None, 1) == {} == await price_profile(hass, None, 1)
+
+
+async def test_diagnostics_tell_why_a_solar_source_failed_without_private_data(hass: HomeAssistant, freezer, monkeypatch) -> None:
+    import json
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.homeems.core.solar import SolarForecast
+    from custom_components.homeems.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.homeems.parts import planning
+    from test_init import _setup
+    from test_notices_trips import _entry
+
+    e = _entry(hass)
+    await _setup(hass, e, freezer)
+    MockConfigEntry(domain="forecast_dom", title="Dorpsstraat 12").add_to_hass(hass)
+    url = "https://api.example.com/v1?latitude=52.1234&longitude=5.9876&key=s3cretkey"
+    reasons = {"Dorpsstraat 12 (forecast_dom)": f"429, message='Too Many Requests', url='{url}'",
+               "Open-Meteo": "HTTP 500", "Zon Jansen": "no answer within 10 s", "Zon (jansen)": f"cannot read {url} of Jansen"}
+
+    async def failing(*_args, **_kw):
+        fc = SolarForecast([], "mean", 1.0, [])
+        fc.failed, fc.failed_reasons = list(reasons), dict(reasons)
+        return fc
+
+    monkeypatch.setattr(planning, "build_solar", failing)
+    await e.runtime_data.async_plan()
+    out = (await async_get_config_entry_diagnostics(hass, e))["state"]["solar_failed"]
+    assert out == [{"source": "forecast_dom", "reason": "429"}, {"source": "Open-Meteo", "reason": "HTTP 500"},
+                   {"source": "sensor", "reason": "no answer within 10 s"}, {"source": "sensor", "reason": "**REDACTED**"}]
+    assert not any(x in json.dumps(out) for x in ("52.1", "5.98", "s3cret", "Dorps", "ansen"))

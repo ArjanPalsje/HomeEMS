@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from core.ev import (
     ChargerLimits, CurrentControlConfig, CurrentController, EVPlanRequest, SocEstimator, plan_ev,
 )
@@ -503,7 +505,7 @@ def test_charger_does_not_flap_between_pause_and_start_at_the_limit():
     Now a start leaves the safety band free, and each stop by the connection makes the next start wait longer."""
     from core.ev import RESTART_FIRST_S, RESTART_MAX_S
 
-    c = make_ctrl(solar_start_margin_w=0)
+    c = make_ctrl()
     c.config.upscale_delay_s = 30
     t = 0.0
     # room 10 A: a start leaves the 2 A band: 8 A, not 9 or 10
@@ -617,3 +619,141 @@ def test_the_range_learned_is_kept_over_a_restart():
         other = CarRange()
         other.restore(bad)
         assert other.per_pct is None
+
+
+def test_a_car_back_with_the_same_state_of_charge_is_read_again():
+    """Charged from 60 % to an estimated 80 %, driven, and back with 60 %: that is a new reading. What the car
+    repeated before it left, or repeats once it charges again, is not."""
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.meter(100.0)
+    est.reading(100, 60, reported_t=100)
+    est.meter(110.0)
+    est.reading(900, 60, reported_t=900)
+    assert est.soc == 80
+    est.left(1000)
+    est.reading(1060, 60, reported_t=900)
+    assert est.soc == 80
+    est.reading(9000, 60, reported_t=9000)
+    assert est.soc == 60
+    est.left(1000)  # still away: read since
+    est.meter(120.0)
+    est.reading(9900, 60, reported_t=9900)
+    assert est.soc == 80
+
+
+def test_leaving_forgets_only_what_was_entered_before():
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.reading(0, 25, reported_t=0)
+    est.manual(500, 60)
+    assert not est.left(400) and est.soc == 60  # entered after it was unplugged: for the next charge
+    est.reading(700, 25, reported_t=700)
+    assert est.soc == 60
+    assert est.left(800) and est.soc is None
+
+
+def test_a_car_that_repeats_its_old_value_does_not_undo_one_entered_by_hand():
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.reading(100, 25, reported_t=100)
+    est.manual(500, 60)
+    est.reading(700, 25, reported_t=700)  # polled again: a new report time, the same old value
+    assert est.soc == 60 and est.manual_anchor
+    est.reading(800, 27, reported_t=800)
+    assert est.soc == 27
+    first = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    first.manual(500, 60)
+    first.reading(700, 25, reported_t=700)  # the first value seen from the car
+    assert first.soc == 25
+
+
+def test_a_value_entered_by_hand_holds_over_a_restart_and_small_steps_add_up():
+    est = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    est.reading(100, 25, reported_t=100)
+    est.manual(500, 60)
+    after = SocEstimator(capacity_kwh=50, efficiency=1.0)
+    after.restore(est.to_dict())
+    after.reading(700, 25, reported_t=700)  # Home Assistant gives every state a new time at its start
+    assert after.soc == 60 and after.manual_anchor
+    for i, soc in enumerate((25.2, 25.4, 25.6)):  # a car that reports in tenths does change
+        after.reading(800 + 60 * i, soc, reported_t=800 + 60 * i)
+    assert after.soc == 25.6
+
+
+def test_session_energy_goes_on_from_the_meter_of_before_a_restart():
+    from core.ev import SessionEnergy
+    e = SessionEnergy()
+    e.update(0, 100.0, 3600.0)
+    e.update(10, 102.0, 3600.0)
+    after = SessionEnergy(kwh=e.kwh)
+    after.restore(e.to_dict(), 11000)
+    assert after.update(1210, 105.5, 3600.0) == pytest.approx(3.5) and after.caught_up
+    assert after.kwh == pytest.approx(5.5)
+    assert after.update(1220, 105.6, 3600.0) == pytest.approx(0.1) and not after.caught_up
+    # never more than the charger can have given meanwhile
+    odd = SessionEnergy()
+    odd.restore(e.to_dict(), 11000)
+    assert odd.update(1210, 900.0, None) == pytest.approx(11.0 / 3)
+    # reset meanwhile: what it counted since
+    reset = SessionEnergy()
+    reset.restore(e.to_dict(), 11000)
+    assert reset.update(1210, 1.2, None) == pytest.approx(1.2)
+    nothing = SessionEnergy()
+    nothing.restore({}, 11000)
+    assert nothing.update(1210, 105.5, None) == 0.0
+
+
+def test_session_energy_leaves_a_late_report_of_the_last_session_out():
+    from core.ev import SessionEnergy
+    e = SessionEnergy()
+    e.update(0, 100.0, None)
+    e.update(10, 102.0, None)
+    e.idle(102.4)  # unplugged; the meter reports the last bit only now
+    e.start()
+    e.update(30, 102.4, None)
+    assert e.kwh == 0.0
+    e.update(40, 102.5, None)
+    assert e.kwh == pytest.approx(0.1)
+    # the car of before a restart is gone, and the meter was away all that time
+    gone = SessionEnergy()
+    gone.restore(SessionEnergy(_last_meter=100.0, _last_t=0.0).to_dict(), 11000)
+    gone.idle(None)
+    gone.start()
+    assert gone.update(9000, 106.0, None) == 0.0
+
+
+@pytest.mark.parametrize("step", [1, 2, 500 / 230, 4, 5])
+def test_the_charger_reaches_the_highest_step_asked_for(step):
+    c = make_ctrl()
+    c.limits.current_step_a = step
+    for t in range(3600):
+        c.step(float(t), free_a=25, wanted_a=16, charger_a_measured=c.current_a)
+    assert c.current_a == pytest.approx(math.floor(16 / step + 1e-9) * step)
+
+
+def test_the_band_of_a_start_is_for_the_fuse_not_for_a_chosen_limit():
+    """Room for the least current under the import limit, and plenty under the fuse: the car starts, at the least."""
+    c = make_ctrl()
+    for t in range(200):
+        c.step(float(t), free_a=6.9, wanted_a=6, fuse_free_a=20)
+    assert c.current_a == 6
+    for free, fuse in ((5.9, 20), (6.9, 6.9), (6.9, 7.5)):
+        c = make_ctrl()
+        for t in range(200):
+            c.step(float(t), free_a=free, wanted_a=6, fuse_free_a=fuse)
+        assert c.current_a == 0
+
+
+def test_a_second_restart_before_the_meter_answers_keeps_when_its_value_is_from():
+    from core.ev import SessionEnergy
+
+    s = SessionEnergy()
+    s.update(1000.0, 50.0, 0.0)
+    for t in (None, 4600.0):  # saved again at once, and after an hour without the meter
+        again = SessionEnergy()
+        again.restore(s.to_dict(), 3600.0)
+        if t is not None:
+            again.update(t, None, None)
+        assert again.to_dict() == {"meter": 50.0, "t": 1000.0}
+        s = again
+    last = SessionEnergy()
+    last.restore(s.to_dict(), 3600.0)
+    assert abs(last.update(8200.0, 90.0, None) - 7.2) < 1e-6  # two hours at no more than what the charger gives

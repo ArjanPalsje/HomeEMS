@@ -33,11 +33,7 @@ KIND_HEATING = "heating"
 KIND_COOLING = "cooling"
 KIND_HOT_WATER = "hot_water"
 KIND_SWITCHED = "switched"
-KINDS = [KIND_PROGRAM, KIND_HEATING, KIND_COOLING, KIND_HOT_WATER, KIND_SWITCHED]
 THERMAL_KINDS = (KIND_HEATING, KIND_COOLING, KIND_HOT_WATER)
-
-CONTROL_THERMOSTAT = "thermostat"
-CONTROL_SWITCH = "switch"
 
 LEVEL_BOOST = "boost"
 LEVEL_NORMAL = "normal"
@@ -79,15 +75,11 @@ class FlexPlan:
     temps: list[float] = field(default_factory=list)  # with a learned model: the temperature expected per slot
 
 
-def _surplus(s: Slot) -> float:
-    return s.solar_w - s.load_w - s.fixed_load_w
-
-
 def effective_price(s: Slot, power_w: float) -> float:
     """Price per kWh for running ``power_w`` in this slot (solar surplus valued at export price)."""
     if power_w <= 0:
         return s.import_price
-    from_sun = max(0.0, min(power_w, _surplus(s))) / power_w
+    from_sun = max(0.0, min(power_w, s.surplus_w)) / power_w
     return from_sun * s.solar_price + (1 - from_sun) * s.import_price
 
 
@@ -110,7 +102,7 @@ def thermal_levels(slots: Sequence[Slot], spec: FlexSpec, now: float) -> list[st
     out = []
     for s in slots:
         p = effective_price(s, spec.power_w)
-        if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or spec.run_negative and p < 0:
+        if spec.surplus_w is not None and s.surplus_w >= spec.surplus_w or spec.run_negative and p < 0:
             out.append(LEVEL_BOOST)
         elif spread < 1e-6:
             out.append(LEVEL_NORMAL)  # flat price: nothing to gain
@@ -173,7 +165,7 @@ def _plan_model(slots: Sequence[Slot], spec: FlexSpec) -> FlexPlan:
     usual = sum(share * s.hours for share, s in zip(shares, slots)) / sum(s.hours for s in slots)
     out = FlexPlan(power_w=[spec.power_w * max(0.0, share - usual) for share in shares], temps=[round(t, 2) for t in temps])
     for s, share, t, p in zip(slots, shares, temps, prices):
-        if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or spec.run_negative and p < 0:
+        if spec.surplus_w is not None and s.surplus_w >= spec.surplus_w or spec.run_negative and p < 0:
             out.levels.append(LEVEL_BOOST)
         elif share <= 0:
             out.levels.append(LEVEL_ECO)  # not started now, unless it gets below the eco temperature
@@ -201,7 +193,7 @@ def _plan_levels(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w
     if not slots:
         return plan
     if spec.sun_only:
-        plan.levels = [LEVEL_SURPLUS if spec.surplus_w is not None and _surplus(s) >= spec.surplus_w > 0 else LEVEL_FREE
+        plan.levels = [LEVEL_SURPLUS if spec.surplus_w is not None and s.surplus_w >= spec.surplus_w > 0 else LEVEL_FREE
                        for s in slots]
         w = spec.power_w * (spec.boost_duty if spec.kind in THERMAL_KINDS else 1.0)
         plan.power_w = [w if lv == LEVEL_SURPLUS else 0.0 for lv in plan.levels]
@@ -238,7 +230,7 @@ def _plan_levels(slots: Sequence[Slot], spec: FlexSpec, now: float, max_import_w
         if i in chosen:
             plan.levels.append(LEVEL_ON)
             plan.power_w.append(spec.power_w)
-        elif spec.surplus_w is not None and _surplus(s) >= spec.surplus_w or \
+        elif spec.surplus_w is not None and s.surplus_w >= spec.surplus_w or \
                 spec.run_negative and effective_price(s, spec.power_w) < 0:
             plan.levels.append(LEVEL_SURPLUS)
             plan.power_w.append(spec.power_w)
@@ -262,10 +254,6 @@ class ThermalSettings:
     min_temp: float | None = None  # hard limits (never below / above)
     max_temp: float | None = None
     hysteresis: float = 0.5  # switch control: on/off band around the target
-    # switch control: may it switch on without a temperature reading? None (auto): not when it is switched on a
-    # temperature (a target is given), since its limits are then unknown. False: the device has its own protection
-    # (a thermostat or cut-out of its own), so the plan's level may switch it. True: never without a reading
-    needs_temperature: bool | None = None
     surplus_temp: float | None = None  # the setpoint on solar surplus (None: the comfort setpoint plus the boost)
     legionella_temp: float | None = None  # the setpoint of a hot run against legionella
 
@@ -308,14 +296,10 @@ class SwitchInputs:
     target: float | None = None  # thermal switch: target temperature for this level
 
 
-def temperature_required(kind: str, settings: ThermalSettings | None, target: float | None) -> bool:
-    """Whether a thermal load on a switch needs a temperature reading to be switched on (see ``needs_temperature``)."""
-    if kind not in THERMAL_KINDS:
-        return False
-    explicit = settings.needs_temperature if settings is not None else None
-    if explicit is not None:
-        return explicit
-    return target is not None
+def temperature_required(kind: str, target: float | None) -> bool:
+    """Whether a load on a switch needs a temperature reading to be switched on: a thermal one that is switched on a
+    temperature (``target``), since its limits are unknown without one."""
+    return kind in THERMAL_KINDS and target is not None
 
 
 def switch_decision(kind: str, st: SwitchState, i: SwitchInputs, min_on_s: float, min_off_s: float,
@@ -324,7 +308,7 @@ def switch_decision(kind: str, st: SwitchState, i: SwitchInputs, min_on_s: float
     hyst = settings.hysteresis if settings else 0.5
     temp = i.temperature
     cooling = kind == KIND_COOLING
-    if temp is None and temperature_required(kind, settings, i.target):
+    if temp is None and temperature_required(kind, i.target):
         # the reading it needs is unknown: never switched on (the plan's level does not stand in for it); one that
         # is on goes off once its minimum on time has passed
         if st.on and st.changed_t and i.now - st.changed_t < min_on_s:

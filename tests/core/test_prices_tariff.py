@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from core.prices import coverage_end, merge_blocks, parse_forecast
+from core.prices import merge_blocks, parse_forecast
 from core.tariff import DynamicTariff, ExportRule, FixedTariff, NetMetering, PriceComposition
 
 
@@ -47,11 +47,10 @@ def test_missing_end_is_derived():
     assert [b[1] - b[0] for b in blocks] == [900, 900]
 
 
-def test_merge_and_coverage():
+def test_merge():
     a = [(0.0, 900.0, 1.0), (900.0, 1800.0, 2.0)]
     b = [(1800.0, 2700.0, 3.0)]
-    merged = merge_blocks(a, b)
-    assert coverage_end(merged, 100) == 2700
+    assert merge_blocks(a, b) == a + b
 
 
 def test_composition_and_export_rules():

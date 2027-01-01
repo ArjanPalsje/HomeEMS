@@ -9,7 +9,7 @@ curtailed:
   uses from the grid and is paid for it. With an export price above zero at the same time only when
   that pays more than selling the surplus does;
 * export price below zero: the panels limited to what the house and the battery
-  use, so nothing is delivered;
+  use, so nothing is delivered (a car or device that waits for solar surplus gets to see it first);
 * otherwise: no limit.
 
 Two kinds of control: a number (a power limit in W, kW or % of the peak
@@ -39,6 +39,7 @@ DEADBAND_W = 30.0
 MIN_WRITE_S = 10.0  # between two changes of a number limit
 MIN_SWITCH_S = 300.0  # between two switchings of an inverter switch
 HYST_W = 100.0  # switch: the surplus must be this far past break-even to switch off, or below it to switch on
+PROBE_AGAIN_S = 1800.0  # a car or device that did not start on the surplus it was shown: tried again after this long
 HOLD_S = 1800.0  # switch: how long the surplus measured before switching off still counts without a forecast
 
 
@@ -55,6 +56,39 @@ class CurtailInputs:
     # forecast), which is not the same as none
     use_w: float = 0.0
     surplus_w: float | None = 0.0
+    # for a number at a negative export price: something that would start on the surplus gets the time to see it
+    # (``SunProbe``), and the grid power aimed at: below zero while a car needs to see a surplus to take more
+    awaited: bool = False
+    target_w: float = 0.0
+
+
+class SunProbe:
+    """Cars and devices on solar surplus only start after seeing it for a while, and a limit that keeps the export at
+    zero leaves nothing to see. So what waits is given that time, counted while power is really delivered. If it has
+    not started by then (too little sun for it), the limit holds and it gets another try ``again_s`` later."""
+
+    def __init__(self, again_s: float = PROBE_AGAIN_S) -> None:
+        self.again_s = again_s
+        self._tries: dict[str, tuple[float, float]] = {}  # (seconds left to see it, when they were used up)
+        self._t: float | None = None
+
+    def step(self, now: float, waiting: dict[str, float], exporting: bool) -> bool:
+        """``waiting``: who waits, with how long it needs to see the surplus (s). True: let the sun through now."""
+        dt = 0.0 if self._t is None or not exporting else min(5.0, max(0.0, now - self._t))
+        self._t = now
+        tries = {}
+        for key, need_s in waiting.items():
+            left, end = self._tries.get(key, (need_s, now))
+            if left <= 0 and not 0 <= now - end < self.again_s:
+                left = need_s
+            elif left > 0:
+                left, end = left - dt, now
+            tries[key] = (left, end)
+        self._tries = tries  # one that started (or left) begins afresh the next time
+        return any(left > 0 for left, _end in tries.values())
+
+    def reset(self) -> None:
+        self._tries, self._t = {}, None
 
 
 class SolarLimiter:
@@ -109,9 +143,13 @@ class SolarLimiter:
         if why == "import_negative":
             self.state, self.reason, self.limit_w = OFF, why, 0.0
             return 0.0
+        if i.awaited:
+            self._free()
+            return None
         # export price below zero: only once delivering for a while, and only what the battery cannot take
+        off_w = i.grid_w - i.target_w
         if self.state == FREE:
-            if i.grid_w < -self.export_w and not i.battery_room:
+            if off_w < -self.export_w and not i.battery_room:
                 self._export_since = self._export_since if self._export_since is not None else i.now
             else:
                 self._export_since = None
@@ -121,18 +159,18 @@ class SolarLimiter:
             self.limit_w = i.solar_w if i.solar_w is not None else i.peak_w
             self._written_t = 0.0
         self.reason = why
-        if i.battery_room and i.grid_w > -DEADBAND_W:
+        if i.battery_room and off_w > -DEADBAND_W:
             # the battery can take more: let the panels give more, step by step, until the limit is gone
             proposed = (self.limit_w or 0.0) + max(200.0, 0.1 * i.peak_w)
-        elif abs(i.grid_w) <= DEADBAND_W:
+        elif abs(off_w) <= DEADBAND_W:
             return self.limit_w
         else:
             # half the correction at a time: the inverter takes a few seconds to follow. Delivering: from what the
             # panels give now (the limit may not bind yet); importing: the limit binds, raise it
             base = self.limit_w if self.limit_w is not None else i.peak_w
-            if i.grid_w < 0 and i.solar_w is not None:
+            if off_w < 0 and i.solar_w is not None:
                 base = min(base, i.solar_w)
-            proposed = base + 0.5 * i.grid_w
+            proposed = base + 0.5 * off_w
         proposed = max(0.0, min(i.peak_w, proposed))
         if proposed >= i.peak_w - 1:
             self._free()

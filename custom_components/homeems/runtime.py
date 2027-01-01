@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 from functools import partial
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta
 import logging
 import time
@@ -40,20 +40,20 @@ from .adapters.flexload import FlexLoadAdapter
 from .adapters import price_source
 from .adapters.sources import price_entity_ids, price_signature, tariff_type
 from .const import (
-    CONF_EV_HARD_LIMIT, CONF_RESERVE_MODE, KIND_COOLING, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
+    CONF_EV_HARD_LIMIT, CONF_RESERVE_MODE, CONF_SURPLUS_DELAY_S, CONF_PHASE_ESTIMATE, PHASE_EVEN, PHASE_WORST,
     CONF_EV_CALENDAR, CONF_EV_CALENDAR_URL, TARGET_KM, TARGET_UNITS, GOAL_SOURCES, DEPARTURE_DATE, DEPARTURE_MAX_DAYS,
     DEPARTURE_DAYS, DEPARTURE_NEXT, CONF_GRID_FAST_INVERT, CONF_SETPOINT_INVERT, CONF_CONTROL_TYPE,
     CONF_WRITE_MIN_INTERVAL_S, CONF_WRITE_MIN_DELTA_W, CONF_MAX_CHARGE_W, CONF_MAX_DISCHARGE_W, with_old_choices,
     CONF_DEBUG_TAB, CONF_TECH_LOG, CONF_PI_FAST_STEP, SOLAR_KEYS, SUBENTRY_SOLAR, CONF_IMPORT_LIMIT_W, CONF_NAME,
     CONF_ALLOW_EXPORT, CONF_TRADE_MIN_MARGIN, CONF_TRADE_RESERVE_SOC, CONF_ALLOW_GRID_CHARGE, CONF_AUTO_SCHEDULE,
     CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CHARGE_POWER, CONF_CHARGER_PHASES, CONF_PHASE_ENTITY,
-    CONF_PHASE_INTERVAL_MIN, CONF_GRID_GUARD, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_DELAY_S,
+    CONF_PHASE_INTERVAL_MIN, CONF_GRID_GUARD, CONF_BATTERY_PHASE, CONF_BATTERY_DELAY_S, CONF_BATTERY_FAST_DELAY_S,
     CONF_BATTERY_FAST_POWER, CONF_SOLAR_DELAY_S, CONF_SOLAR_FAST_DELAY_S, CONF_SOLAR_FAST_POWER, CONF_GRID_GUARD_A,
     CONF_GUARD_REFILL, CONF_GUARD_REFILL_LOW, CONF_GUARD_REFILL_TO, GRID_GUARD_OVER_A, CONF_CHARGER_POWER,
     CONF_CONFIRM_TIMEOUT_S, CONF_CONTROL_INTERVAL_S, CONF_DEFAULT_DEPARTURE, CONF_DEFAULT_TARGET_SOC,
     CONF_DISCHARGE_POWER, CONF_END_DEBOUNCE_S, CONF_EV_CAPACITY_KWH, CONF_EV_EFFICIENCY, CONF_EXPORT_LIMIT_W,
     CONF_EXTRA_PCT, CONF_FALLBACK_W, CONF_FUSE_A, CONF_GRID_DELAY_S, CONF_GRID_FAST_DELAY_S, CONF_GRID_FAST_POWER,
-    CONF_GRID_MAX_AGE_S, CONF_GRID_POWER, CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_MAX_A, CONF_MAX_UP_STEP_A,
+    CONF_GRID_MAX_AGE_S, CONF_GRID_POWER, CONF_GRID_POWER_INVERT, CONF_HISTORY_DAYS, CONF_MAX_A, CONF_MAX_AHEAD_H, CONF_MAX_UP_STEP_A,
     CONF_MEASURE_DELAY_S, CONF_MIN_A, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST, CONF_PHASES, CONF_PI_DEADBAND,
     CONF_PI_KI, CONF_PI_KP, CONF_PI_MAX_STEP, CONF_PI_TARGET, CONF_PLAN_INTERVAL_S, CONF_RECENT_WEIGHT,
     CONF_RESPONSE_S, CONF_SAFETY_BAND_A, CONF_SAFETY_MARGIN_A, CONF_SETTLE_S, CONF_SOLAR_POWER, CONF_START_DELAY_S,
@@ -75,7 +75,9 @@ from .core.guard_refill import GuardRefill
 from .core.report import EnergyLedger
 from .core.sensor_check import GridResponseCheck
 from .core.consumption import ConsumptionForecast, ConsumptionSettings
-from .core.flexload import LEVEL_FREE, LEVEL_NORMAL, LEVEL_OFF, SwitchInputs, switch_decision, target_temperature
+from .core.flexload import (
+    LEVEL_FREE, LEVEL_LEGIONELLA, LEVEL_NORMAL, LEVEL_OFF, LEVEL_SURPLUS, RUN_LEVELS, SwitchInputs, switch_decision,
+)
 from .ev_notify import EvNotifier
 from .extras import Extras
 from .techlog import TechLog, log_folder
@@ -88,12 +90,13 @@ from .core.autoconf import HouseMeterJudge, LagLearner, config_signature
 from . import ownership
 from .profiles import ProfileManager
 from .sun_only import SunOnly
-from .hybrid import HybridHeat
+from .hybrid import STEER_KEYS, HybridHeat
 from .voice import Voice
 from .v2x import ChargerV2X, v2x_on
 from .core.phases import PhaseSwitcher
 from .core.price_forecast import PriceForecaster
-from .core.measurement import FusedChannel, SignalBuffer
+from .core.curtail import SunProbe
+from .core.measurement import CLOCK_BACK_S, FusedChannel, SignalBuffer
 from .core.planner import PlanResult
 from .core.response_test import ResponseTest
 from .core.tariff import Tariff
@@ -104,22 +107,24 @@ from .parts.device_tests import DeviceTestPart
 from .parts.history import HistoryPart
 from .parts.loads import LoadPart
 from .parts.notices import NoticePart
+from .parts.overload import OverloadPart
 from .parts.planning import PlanningPart
 from .parts.reports import ReportPart
+from .parts.solar_limit import SolarLimitPart
 from .parts.storage import StoragePart
 from .parts.trips import TripPart
 from .parts.common import (
-    ApplianceRuntime, BatteryRuntime, CONTROL_FAILS, ChargerRuntime, FlexRuntime, GRID_GRACE_S, GRID_START_S, HA_STOP_WAIT_S,
-    HISTORY_RETRY_S, MonitorRuntime, OVERLOAD_CONFIRM_S, OVERLOAD_HARD_A, RESPONSE_TEST_MAX_S, SAFE_BAT_RESIDUAL_W,
-    SAFE_BAT_RETRIES, STEP_RETRY_MAX_S, STEP_RETRY_S, STEP_WAIT_S, STOP_WAIT_S, TRIP_INITIAL_WAIT_S, VehicleRuntime, legionella_guard,
-    WRITE_WAIT_S, _export_limit, _f, _parse_time,
+    ApplianceRuntime, BatteryRuntime, CAR_HAS_ENOUGH, CONTROL_FAILS, ChargerRuntime, FlexRuntime, GRID_GRACE_S, GRID_START_S,
+    HA_STOP_WAIT_S, HISTORY_RETRY_S, LEAVE_RETRY_MAX_S, LEAVE_RETRY_S, MonitorRuntime, OVERLOAD_CONFIRM_S, OVERLOAD_HARD_A,
+    RESPONSE_TEST_MAX_S, SAFE_BAT_RESIDUAL_W, SAFE_BAT_RETRIES, STEP_RETRY_MAX_S, STEP_RETRY_S, STEP_WAIT_S,
+    STOP_WAIT_S, TRIP_INITIAL_WAIT_S, VehicleRuntime, legionella_guard, WRITE_WAIT_S, _export_limit, _f, _parse_time,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class HomeEMSRuntime(
-    BatteryPart, DeviceTestPart, BatteryFactsPart, HistoryPart, ChargerPart, LoadPart,
+    BatteryPart, DeviceTestPart, BatteryFactsPart, HistoryPart, ChargerPart, LoadPart, SolarLimitPart, OverloadPart,
     PlanningPart, NoticePart, TripPart, ReportPart, StoragePart,
 ):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -217,6 +222,8 @@ class HomeEMSRuntime(
         self.plan: PlanResult | None = None
         self.plan_error: str | None = None
         self.tariff: Tariff | None = None
+        self._prices_kept: dict[tuple, list] = {}  # the price lists last read, for while their sensor is away
+        self._no_prices_t: float | None = None  # since when planning finds no prices
         self.savings_total = 0.0  # battery + solar panels
         self.savings_battery = 0.0  # what the battery saved
         self.savings_solar = 0.0  # what the solar panels saved and earned
@@ -231,6 +238,7 @@ class HomeEMSRuntime(
         self.price_quality = "unknown"  # the price now: known / predicted (not acted on) / unknown (stale or missing)
         self.export_price_nonet: float | None = None  # what export would earn without net metering
         self.limiter = self.new_limiter()  # the solar inverter at prices below zero
+        self.sun_probe = SunProbe()  # lets the sun through for what waits for it (outlives a limiter)
         self.pv_limited = False  # HomeEMS limited or switched off the inverter (and must give it back)
         self.pv_restore: float | None = None  # the limit's value before HomeEMS limited it
         # which actuator that value belongs to (entity and unit): it is never written to another one
@@ -245,20 +253,24 @@ class HomeEMSRuntime(
         self._pv_release_t = 0.0  # when the give-back was last sent (resent until the inverter confirms it)
         self.response_tests: dict[str, ResponseTest] = {}  # reaction tests per device ("battery", "solar", charger id)
         self.response_results: dict[str, dict] = {}  # what the last reaction test of each device measured
-        self._battery_w = 0.0  # the battery's power in this control step (+ charging)
+        self._bat_shown_w = 0.0  # the battery's power in this control step (+ charging); without a sensor what it was asked
         self._surplus_est: tuple[float, float] | None = None  # (time, smoothed solar surplus W)
         self._surplus_last: deque[float] = deque(maxlen=5)  # the last ones as measured
         # with an order set: the surplus each one may use this control step (what those before it left)
         self._sun_avail: dict[str, float] | None = None
+        self._sun_short = False  # without an order set: too little sun for all the cars that take it, handed out in order
         self._sun_counted: set[str] = set()
         self.quiet_options: dict | None = None  # options saved by HomeEMS itself that need no reload
         self.pv_peak_w = 0.0  # the most the panels gave (learned): the limit when not curtailing
         self.ledger = EnergyLedger()  # energy and money per day, for the month and year reports
+        self._start_t = 0.0  # when HomeEMS started
         self.last_tick = 0.0
         self._sun_idle_t: float | None = None
         self.sun_room_released = False  # the battery did not take the sun reserved for it: the car may have it
         self._restored = False  # the saved state was read: only then may it be written over
         self._restore_failed: list[str] = []  # parts of the saved state that could not be used
+        self._left_out: dict[tuple[str, ...], dict] = {}  # what was saved of devices left out for a clash: where -> it
+        self._batteries_off: list[str] = []  # batteries the user does not use, that are no part of ``fleet`` meanwhile
         self._writes: dict[str, asyncio.Task] = {}  # per actuator: the call on its way
         self._write_next: dict[str, Any] = {}  # per actuator: the newest command asked meanwhile
         self._steps: dict[str, asyncio.Task] = {}  # per appliance or heating load: its control step, maybe still busy
@@ -269,14 +281,18 @@ class HomeEMSRuntime(
         # per actuator held at its safe state (a stop for a lost meter, mode off, unload, shadow): normal commands are
         # refused until the control releases it, so no raise can follow (or overtake) a stop
         self._write_hold: set[str] = set()
+        # control went off: per actuator its last command, until it is confirmed (tries, how)
+        self._left: dict[str, tuple[int, Callable[[], Any]]] = {}
         self.write_state: dict[str, dict[str, Any]] = {}  # per actuator: asked / sent / confirmed (the UI and diagnostics)
         self._safe_bat_retries = 0  # stops sent again because the battery still had power after the first
         self.plan_runs = 0  # plans made: a dashboard sees a short run that fell between two of its polls
         self.solar_failed: list[str] = []
+        self.solar_failed_reasons: dict[str, str] = {}
         self._ledger_gap = 0.0  # seconds not measured since the last booked step
         self._stored_change = 0.0  # what the energy in the battery became worth more (what it cost) since the last booked step
         self._bat_counters_prev: tuple[float, float] | None = None  # the battery's own kWh counters at the last step
-        self._dev_counters: dict[str, float] = {}  # per device counted with its own kWh counter: its last reading
+        # per device counted with its own kWh counter: its last reading and when that changed
+        self._dev_counters: dict[str, tuple[float, float]] = {}
         self.phases_measured = False  # the phase currents come from phase meters (else estimated from the grid power)
         self.phase_quality: list[str] = []  # per phase: measured / unknown (meter out) / estimated (no meters)
         self._failure_log: dict[str, float] = {}  # when a failing device was last logged
@@ -284,11 +300,16 @@ class HomeEMSRuntime(
         self._plan_done.set()
         self._grid_lost_t: float | None = None  # since when the grid meter gives nothing usable
         self._bat_raise_t: float | None = None  # when the battery was last sent a higher charging power
-        self._bat_soc_t = 0.0
+        self._bat_soc_t = 0.0  # receive time of the last state of charge reported
         self._phase_i: list[float] = []  # this control step's phase currents
+        self._over_since: float | None = None  # since when the connection is above the main fuse (parts/overload.py)
+        self._over_read = 0.0  # the moment of the meter's reading that showed it first
+        self._shed_t = 0.0  # when the last device made room: the meter gets a while to show it
+        self._shed_last: tuple[FlexRuntime, int, float, float] | None = None  # that device, the phase, A before, A it took
         self._phase_sign = PhaseSign()  # whether the phase meters show the direction
         self._safe_bat_done = False  # the battery's stop for a lost grid meter went out
-        self._fast_seen_t: float | None = None  # the fast grid reading the PI last saw  # receive time of the last state of charge reported
+        self._safe_bat_again = False  # ... but not every battery confirmed it: only those are asked again
+        self._fast_seen_t: float | None = None  # the fast grid reading the PI last saw
         self._bat_good: tuple[float, object] | None = None  # (time, reading) of the last battery reading with a SoC
         self.fast_ticks = 0  # control steps started by a jump on the fast grid meter
         self.last_plan_t = 0.0
@@ -310,7 +331,6 @@ class HomeEMSRuntime(
         self._unsubs: list[CALLBACK_TYPE] = []
         self._listeners: list[Callable[[], None]] = []
         self._history_day: str | None = None
-        self._fits_seeded = False
         self._bat_model: tuple | None = None  # (published entry or None, the device's manufacturer and model)
         self._price_ids = set(price_entity_ids(self.conf))
         self.price_profile: dict[int, float] = {}  # learned prices per quarter (type "current price")
@@ -340,7 +360,7 @@ class HomeEMSRuntime(
 
         # one writer per actuator: devices that write the same entity are not controlled at all (either could be
         # the right one), the others go on; a repair issue names them
-        clash = ownership.conflicts((s.subentry_id, s.subentry_type, s.data) for s in self.entry.subentries.values())
+        clash = self._clash()
         self.conflicts = {sid: sorted(ents) for sid, ents in clash.items()}
         iid = f"{self.entry.entry_id}_actuator_conflict"
         if clash:
@@ -353,6 +373,9 @@ class HomeEMSRuntime(
                                   translation_placeholders={"names": ", ".join(names), "entities": ", ".join(ents)})
         else:
             ir.async_delete_issue(self.hass, DOMAIN, iid)
+        if any(self.entry.subentries[sid].subentry_type == SUBENTRY_SOLAR for sid in clash):
+            for key in ownership.WRITE_KEYS["solar"]:
+                self.conf.pop(key, None)
         batteries = [s for s in self.entry.subentries.values()
                      if s.subentry_type == SUBENTRY_BATTERY and s.subentry_id not in clash]
         if batteries:
@@ -384,6 +407,10 @@ class HomeEMSRuntime(
             if not v.charger_id and len(self.chargers) == 1:
                 v.charger_id = next(iter(self.chargers))
 
+    def _clash(self) -> dict[str, set[str]]:
+        """Per device that writes the same entity as another one: those entities."""
+        return ownership.conflicts((s.subentry_id, s.subentry_type, s.data) for s in self.entry.subentries.values())
+
     def _car_sensors(self, conf: dict, soc: SocEstimator, rng: CarRange, reported_soc: float | None) -> None:
         """The car's own battery capacity and range, from its sensors (e.g. the car's integration): a capacity
         reported replaces the one set (kept while the sensor has no value)."""
@@ -401,6 +428,8 @@ class HomeEMSRuntime(
             data = dict(sub.data)
             if isinstance(data.get("trading"), dict):  # saved by version 0.x, whose form kept this section nested
                 data = {**data.pop("trading"), **data}
+            if self.grid.phases <= 1:  # a phase kept from a connection with more of them: there is only one now
+                data[CONF_BATTERY_PHASE] = 1
             confs.append({**DEFAULTS, **data})
         sub, conf = subs[0], confs[0]
         adapter = BatteryAdapter(self.hass, conf)
@@ -468,10 +497,11 @@ class HomeEMSRuntime(
         return "+".join(sorted(self.battery.conf.get(FLEET_KEY) or [])) or self.battery.subentry_id
 
     def _battery_confs(self) -> list[dict]:
-        """The settings of each battery (its own meters)."""
+        """The settings of each battery (its own meters), also of one switched off for HomeEMS: for the past, in which
+        the grid meter saw them all."""
         if self.battery is None:
             return []
-        return [m.conf for m in self.fleet.used] if self.fleet is not None else [self.battery.conf]
+        return [m.conf for m in self.fleet.members] if self.fleet is not None else [self.battery.conf]
 
     def _battery_nominal(self):
         """The reading with what the battery can do over time: of several, also one that is full or empty now."""
@@ -484,10 +514,13 @@ class HomeEMSRuntime(
         member = next((m for m in fleet.members if m.subentry_id == subentry_id), None) if fleet else None
         if member is None:
             raise ValueError("unknown_battery")
-        if self.active:
-            await fleet.async_enable(member, on)
-        else:
-            member.enabled = on
+        left = self.active and member.enabled and not on
+        fleet.enable(member, on, stop=left)
+        if left:
+            # in the queue of all of them: after a power already on its way to it
+            await self._enqueue("battery", fleet.async_stop_left, None, command=False)
+            if member.stop_t is not None and self.battery is not None:
+                self.battery.last_message = f"{member.name}: stop not confirmed: {member.adapter.last_error or 'on its way'}"
         self.request_replan()
         self._schedule_save()
         self._notify()
@@ -524,7 +557,6 @@ class HomeEMSRuntime(
         conf = {**DEFAULTS, **sub.data}
         tracker = JobTracker(TrackerConfig(
             confirm_timeout_s=_f(conf, CONF_CONFIRM_TIMEOUT_S), end_debounce_s=_f(conf, CONF_END_DEBOUNCE_S),
-            await_send=True,  # starting / running only after the start command really went out
         ))
         rt = ApplianceRuntime(sub.subentry_id, sub.title, conf, ApplianceAdapter(self.hass, conf), tracker)
         rt.auto_schedule = bool(conf.get(CONF_AUTO_SCHEDULE))
@@ -664,25 +696,37 @@ class HomeEMSRuntime(
         await self.store.async_remove()
         await self.day_store.async_remove()
         await self.extras.store.async_remove()
+        for key in (self.store.key, self.extras.store.key):  # the copies of what could not be read
+            await self._unreadable_store(key).async_remove()
         await self.hass.async_add_executor_job(self.log_folder.remove)
 
-    def _still_ours(self, ch: ChargerRuntime) -> bool:
-        """After a reload HomeEMS steers this charger again: still set up, with the same entities to steer it."""
-        sub = self.entry.subentries.get(ch.subentry_id)
-        return sub is not None and all(sub.data.get(k) == ch.conf.get(k) for k in (CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY)
-                                       if sub.data.get(k) or ch.conf.get(k))
+    def _steered_again(self, dev: ChargerRuntime | FlexRuntime | HybridHeat, keys: tuple[str, ...]) -> bool:
+        """After a reload HomeEMS steers this device again: still set up, with the same settings to steer it (`keys`)."""
+        sub = self.entry.subentries.get(dev.subentry_id)
+        if sub is None or sub.subentry_id in self._clash():
+            return False
+        conf = {**DEFAULTS, **KIND_DEFAULTS.get(sub.data.get(CONF_KIND), {}), **sub.data}
+        return all((conf.get(k) or None) == (dev.conf.get(k) or None) for k in keys)
 
-    async def async_let_go_chargers(self) -> None:
-        """The chargers a reload would have steered again, when no new start came (HomeEMS removed, a failed start)."""
-        for ch in self.chargers.values():
-            if self._charger_left_on(ch):
-                await self._let_go_charger(ch)
+    async def async_let_go_left(self) -> None:
+        """What a reload would have steered again, when no new start came (HomeEMS removed, a failed start)."""
+        await self._let_go_each([ch for ch in self.chargers.values() if self._charger_left_on(ch)], self._let_go_charger)
+        await self._leave_switches()
         await self._release_hybrids()
 
-    async def _release_hybrids(self) -> None:
-        """The hybrid heat pumps back to the source they were found with."""
-        for hp in self.hybrids.values():
-            await hp.release()
+    @staticmethod
+    async def _let_go_each(devices: Iterable[Any], let_go: Callable[[Any], Awaitable[None]]) -> None:
+        """Let go of these devices; one that fails does not keep the others from it."""
+        for dev in list(devices):
+            try:
+                await let_go(dev)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Letting go of %s failed: %s", dev.name, err or type(err).__name__)
+
+    async def _release_hybrids(self, reload: bool = False) -> None:
+        """The hybrid heat pumps back to the source they were found with; at a reload only those not steered again."""
+        await self._let_go_each([hp for hp in self.hybrids.values() if not (reload and self._steered_again(hp, STEER_KEYS))],
+                                HybridHeat.release)
 
     def update_hybrid(self, subentry_id: str, enabled: bool) -> None:
         self.hybrids[subentry_id].enabled = enabled
@@ -708,9 +752,10 @@ class HomeEMSRuntime(
         paused for a cheaper hour charges on at the minimum, so it is not left empty."""
         lim = ch.controller.limits
         amps = max(lim.min_current_a, min(lim.max_current_a, ch.current_a or 0.0))
+        key, step = f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=True)
+        self._left[key] = (0, step)
         try:
-            await self._write_safe(f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=True),
-                                   wait=STOP_WAIT_S)
+            await self._write_safe(key, step, wait=STOP_WAIT_S)
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Leaving charger %s at %s A failed: %s", ch.name, amps, err)
 
@@ -722,21 +767,22 @@ class HomeEMSRuntime(
             await asyncio.wait({task}, timeout=STOP_WAIT_S)
 
     async def _leave_devices(self, chargers: bool = True, reload: bool = False) -> None:
-        """Nothing drives the devices any more (unloaded: removed, disabled or reloaded; Home Assistant stops): the
+        """Nothing drives the devices any more (control off; removed, disabled or reloaded; Home Assistant stops): the
         battery at 0 W rather than at the last setpoint (a grid charge, a sale, an efficiency test), and the
-        thermostats, the heating switches and the inverter as found; after a control step that is still busy (it may
-        write once more), so 0 W is the last word. At a reload the chargers stay as they are: switching one on for
-        the seconds until the new start pauses it again can make it, or the car, stop charging altogether."""
+        thermostats, the switches and the inverter as found; after a control step that is still busy (it may
+        write once more), so 0 W is the last word. At a reload the chargers, switches and hybrid heat pumps steered
+        again stay as they are: switching a charger on for the seconds until the new start pauses it again can make
+        it, or the car, stop charging altogether."""
         async with self._tick_lock:
             for step in (self._stop_battery, partial(self._stop_giving, STOP_WAIT_S), self._settle_steps,
-                         self._restore_thermostats, self._leave_switches,
-                         *(() if reload else (self._release_hybrids,)), partial(self._release_solar, force=True)):
+                         self._restore_thermostats, partial(self._leave_switches, reload, stopping=not chargers),
+                         partial(self._release_hybrids, reload), partial(self._release_solar, force=True)):
                 try:
                     await step()
                 except Exception as err:  # noqa: BLE001 - the next device must still be left well
                     _LOGGER.warning("Leaving the devices in a neutral state failed: %s", err)
             for ch in self.chargers.values() if chargers else ():
-                if reload and self._still_ours(ch):
+                if reload and self._steered_again(ch, (CONF_CURRENT_ENTITY, CONF_ENABLE_ENTITY)):
                     await self._finish_write(f"charger:{ch.subentry_id}")
                 elif self._charger_left_on(ch):
                     await self._let_go_charger(ch)
@@ -752,13 +798,43 @@ class HomeEMSRuntime(
                     f"charger:{ch.subentry_id}", partial(ch.adapter.async_apply, amps, force=True), wait=WRITE_WAIT_S):
                 ch.controller.current_a = ch.current_a = amps
 
-    async def _stop_battery(self) -> None:
+    def _battery_stop(self, again: bool = False) -> Callable[[], Any]:
+        """The battery to 0 W. ``again``: of several only those that did not confirm it."""
+        assert self.battery is not None
+        return partial(self.fleet.async_stop, again=True) if again and self.fleet is not None else self.battery.adapter.async_stop
+
+    async def _stop_battery(self, again: bool = False) -> None:
         if self.battery is None:
             return
-        res = await self._write_safe("battery", self.battery.adapter.async_stop, wait=STOP_WAIT_S)
+        self._left["battery"] = (0, self._battery_stop(again=True))
+        res = await self._write_safe("battery", self._battery_stop(again), wait=STOP_WAIT_S)
         if not res:
             self.battery.last_message = ("stop on its way" if res is None else
                                          f"stop not confirmed: {getattr(res, 'reason', None) or 'failed'}")
+
+    async def _leave_again(self, now: float) -> None:
+        """Control is off, and the battery did not confirm its stop or a charger refused its last command: asked again,
+        less and less often, until it does (once: after that it is no longer a matter of HomeEMS)."""
+        for key, (n, step) in list(self._left.items()):
+            st = self.write_state.get(key, {})
+            ch = self.chargers.get(key.removeprefix("charger:"))
+            if st.get("confirmed") or ch is not None and (ch.paused or ch.mode == EV_MODE_OFF):
+                del self._left[key]
+            elif not self._write_busy(key) and now - st.get("asked_t", 0.0) >= min(LEAVE_RETRY_MAX_S, LEAVE_RETRY_S * (n + 1)):
+                self._left[key] = (n + 1, step)
+                done = await self._write_safe(key, step)
+                if done and key == "battery" and self.battery is not None:
+                    self.battery.last_message = "stopped"
+        for ch in self.chargers.values():
+            # a car that still gives the power HomeEMS asked of it
+            key = f"charger:{ch.subentry_id}"
+            if ch.adapter.discharging and not self._write_busy(key) \
+                    and now - self.write_state.get(key, {}).get("asked_t", 0.0) >= LEAVE_RETRY_S:
+                if await self._write_safe(key, ch.adapter.async_stop_discharge) and self._charger_left_on(ch):
+                    # the stop switched the charger off: it charges on, as it would have
+                    step = partial(ch.adapter.async_apply, ch.controller.limits.min_current_a, force=True)
+                    self._left[key] = (0, step)
+                    await self._write_safe(key, step)
 
     @staticmethod
     def _charger_left_on(ch: ChargerRuntime) -> bool:
@@ -766,18 +842,8 @@ class HomeEMSRuntime(
         what it needs."""
         if ch.mode == EV_MODE_OFF or ch.paused:
             return False
-        return not (ch.connected and ch.current_a <= 0 and ch.reason in ("target_reached", "full", "car_full"))
-
-    async def _leave_switches(self) -> None:
-        """Heating and hot water on a switch: HomeEMS is their thermostat, so one it switched on goes off when it
-        lets go (nobody would switch it off at its maximum temperature any more). A cooler it held off goes on."""
-        for load in self.loads.values():
-            if not load.adapter.is_switch or not load.thermal or load.ours is None:
-                continue
-            want = load.kind == KIND_COOLING
-            if load.adapter.is_on() is (not want) and load.ours is (not want):
-                await load.adapter.async_switch(want)
-            load.ours = None
+        reason = ch.v2x.instead_of if ch.v2x is not None and ch.reason == "discharging" else ch.reason
+        return not (ch.connected and ch.current_a <= 0 and reason in CAR_HAS_ENOUGH)
 
     def _watched_entities(self) -> list[str]:
         ids = [self.conf.get(CONF_GRID_POWER), self.conf.get(CONF_GRID_FAST_POWER)]
@@ -847,6 +913,12 @@ class HomeEMSRuntime(
 
     # ------------------------------------------------------------- sampling
     def _sample(self, now: float) -> None:
+        def newer(buf: SignalBuffer, t: float) -> bool:
+            """Not the same report again, nor one out of order; far back in time: the clock was set back, the buffer
+            starts again."""
+            last = buf.last()
+            return last is None or t > last.t or last.t - t >= CLOCK_BACK_S
+
         def add(buf: SignalBuffer, entity_id: str | None, kind: str, invert: bool = False) -> None:
             if not entity_id:
                 return
@@ -856,10 +928,8 @@ class HomeEMSRuntime(
             if value is None or t is None:
                 buf.down = True  # unavailable/unknown (or gone): its last value must not be used on
                 return
-            last = buf.last()
-            if last is not None and t <= last.t:
-                return
-            buf.add(min(t, now), -value if invert else value)
+            if newer(buf, t):
+                buf.add(min(t, now), -value if invert else value)
 
         invert = bool(self.conf.get(CONF_GRID_POWER_INVERT))
         add(self.grid_accurate, self.conf.get(CONF_GRID_POWER), "power", invert)
@@ -881,8 +951,7 @@ class HomeEMSRuntime(
             for buf, value, t in ((ch_.accurate, bat.adapter.raw_power(), bat.adapter.power_reported_at()),
                                   (ch_.fast, bat.adapter.fast_power(),
                                    reported_at(self.hass.states.get(bat.adapter.conf.get(CONF_BATTERY_FAST_POWER) or "")))):
-                last = buf.last()
-                if value is not None and t is not None and (last is None or t > last.t):
+                if value is not None and t is not None and newer(buf, t):
                     buf.add(min(t, now), value)
 
     def solar_w(self) -> float | None:
@@ -1075,7 +1144,7 @@ class HomeEMSRuntime(
             prices = self.tariff.prices(now)
             # the price now must be a known one: a predicted price (the forecast beyond the known prices) is fine
             # for planning, never for acting now (selling, charging on a negative price); unknown: nothing done
-            fc = getattr(self.tariff, "forecast_from", None)
+            fc = self.tariff.forecast_from
             known = prices is not None and (fc is None or now < fc)
             self.price_quality = "known" if known else "predicted" if prices else "unknown"
             self.import_price, self.export_price = prices if known else (None, None)
@@ -1084,11 +1153,17 @@ class HomeEMSRuntime(
             if known and sure is not None and not sure(now):
                 self.export_price, nonet = None, None  # its own sensor has none now: an estimate is for planning
             self.export_price_nonet = nonet[1] if nonet else None
+        if not self.active:
+            try:
+                await self._leave_again(now)
+            except Exception:  # noqa: BLE001 - tried again
+                self._log_failure("leave", "Letting go of the devices failed")
         fresh = self.grid_channel.fresh(now)
         grid_w = self.grid_channel.value(now) if fresh else None
         self.grid_w = grid_w
         if grid_w is None:
             self.status = "no_grid_measurement"
+            self._over_since = self._shed_last = None  # an overload is counted from the meter's first value again
             # a short drop-out (a wifi hiccup): everything holds its last setting, nothing is steered on a stale
             # value; only a longer one goes to the safe state
             if self._grid_lost_t is None:
@@ -1098,9 +1173,13 @@ class HomeEMSRuntime(
                 self.free_current_a = None  # not known any more: nobody should go on with the last one
                 await self._safe_state()
             await self._guard_switches(now, dt)
+            # a run goes on without the grid meter: its energy and its end are followed, but no new one is started
+            for app in self.appliances.values():
+                await self._device_step(app.subentry_id, partial(self._control_appliance, now, app, may_start=False),
+                                        f"Control of {app.name} failed")
             return
         self._grid_lost_t, self._grid_seen = None, True
-        self._safe_bat_done = False
+        self._safe_bat_done = self._safe_bat_again = False
         self._safe_bat_retries = 0
         self._safe_solar_sent = False
         phase_i = self._phase_currents(now, grid_w)
@@ -1109,10 +1188,9 @@ class HomeEMSRuntime(
         self.status = "active" if self.active else "shadow"
         self.extras.before_control(now, dt, grid_w)
 
-        try:
-            await self.profiles.async_step()
-        except Exception:  # noqa: BLE001 - the control goes on with the settings as they are
-            self._log_failure("profiles", "Switching the profile failed")
+        # beside the control as well: a profile gives thermostats back, and their cloud may hang
+        self._steps_until = self.hass.loop.time() + STEP_WAIT_S
+        await self._device_step("profiles", self.profiles.async_step, "Switching the profile failed")
         # every device on its own: one that fails (or hangs, see call_service) must not stop the others, least of
         # all the chargers, which guard the grid connection
         try:
@@ -1120,21 +1198,20 @@ class HomeEMSRuntime(
             self._bat_fails = 0
         except Exception:  # noqa: BLE001
             self._log_failure("battery", "Battery control failed")
-            battery_w = await self._battery_failed()
-        self._battery_w = battery_w
+            battery_w = self._bat_shown_w = await self._battery_failed()
         try:
             sun_grid_w = grid_w + self.cars_give_w()  # what a car gives is no solar surplus
-            self._sun_avail = self._share_sun(now, sun_grid_w, battery_w)
+            self._sun_avail = self._share_sun(now, sun_grid_w, self._bat_shown_w)
         except Exception:  # noqa: BLE001 - each goes by the meter as without an order
             _LOGGER.exception("Sharing the solar surplus failed")
             self._sun_avail = None
         try:
-            await self._control_solar(now, grid_w, battery_w)
+            await self._control_solar(now, grid_w, self._bat_shown_w)
         except Exception:  # noqa: BLE001 - the inverter must not stop the rest
             self._log_failure("solar", "Limiting the solar inverter failed")
         for ch in self.chargers.values():
             try:
-                await self._control_charger(now, ch, grid_w, phase_i, battery_w)
+                await self._control_charger(now, ch, grid_w, phase_i, battery_w, self._bat_shown_w)
             except Exception:  # noqa: BLE001
                 self._log_failure(ch.subentry_id, f"Control of charger {ch.name} failed")
             try:
@@ -1142,6 +1219,10 @@ class HomeEMSRuntime(
             except Exception:  # noqa: BLE001 - a notification must never stop the control
                 _LOGGER.exception("Charger notification failed")
         self._steps_until = self.hass.loop.time() + STEP_WAIT_S
+        try:
+            await self._guard_loads(now, grid_w, phase_i)  # after the chargers and the battery, before anything new starts
+        except Exception:  # noqa: BLE001 - the devices must still be controlled
+            self._log_failure("overload", "Making room on the connection failed")
         for app in self.appliances.values():
             await self._device_step(app.subentry_id, partial(self._control_appliance, now, app), f"Control of {app.name} failed")
         for load in self.loads.values():
@@ -1158,6 +1239,7 @@ class HomeEMSRuntime(
             self._track_health(now)
             self._update_issues()
             self._net_metering_issue()
+            self._prices_issue(now)
             for step in (self._price_notices, self._plug_reminders, self._tag_notices, self._surplus_notices, self._month_notice,
                          self._efficiency_notice, self._legionella_notices):
                 try:
@@ -1174,9 +1256,9 @@ class HomeEMSRuntime(
         await self._control_load(now, dt, load, grid_w)
 
     async def _device_step(self, key: str, step: Callable[[], Any], failed: str) -> None:
-        """One control step of an appliance or heating load. A device that is slow to answer (a cloud that hangs)
-        must not hold the control loop, which guards the grid connection: its step goes on by itself and the device
-        gets no new one until it is done. After a failure it waits a little longer each time."""
+        """One control step of an appliance or heating load, or the switching of a profile. A device that is slow to
+        answer (a cloud that hangs) must not hold the control loop, which guards the grid connection: its step goes on
+        by itself and the device gets no new one until it is done. After a failure it waits a little longer each time."""
         task = self._steps.get(key)
         if task is not None and not task.done():
             return
@@ -1260,10 +1342,10 @@ class HomeEMSRuntime(
                 # confirmed, yet it still has power (a late command a slow device carried out after the stop, or a
                 # device that ignored it): stop it again, a bounded number of times
                 self._safe_bat_retries += 1
-                self._safe_bat_done = False
+                self._safe_bat_done = self._safe_bat_again = False
             if not self._safe_bat_done:  # until confirmed (a failed stop is tried again on the next step)
-                res = await self._write_safe("battery", bat.adapter.async_stop)
-                self._safe_bat_done = bool(res)
+                res = await self._write_safe("battery", self._battery_stop(self._safe_bat_again))
+                self._safe_bat_done, self._safe_bat_again = bool(res), True
                 if not res:
                     bat.last_message = ("stop on its way" if res is None
                                         else f"stop not confirmed: {getattr(res, 'reason', None) or 'failed'}")
@@ -1276,21 +1358,52 @@ class HomeEMSRuntime(
 
     async def _guard_switches(self, now: float, dt: float) -> None:
         """No grid meter: nothing new is switched on, but a device HomeEMS is the thermostat of still goes off at its
-        limit (its maximum temperature, a lost temperature reading, its hours of the day done)."""
+        limit (its maximum temperature, a lost temperature reading, its hours of the day done), and what HomeEMS runs
+        on the solar surplus stops when the meter stays out: nobody sees the sun go."""
         self._steps_until = self.hass.loop.time() + STEP_WAIT_S
+        out_s = now - (self._grid_lost_t or now)
         for load in self.loads.values():
-            if not load.adapter.is_switch or not load.adapter.is_on():
+            on = load.adapter.is_switch and load.adapter.is_on()
+            if on:
+                self._load_period(now, load)
+                load.run_today_s += dt
+            no_sun = out_s >= max(GRID_GRACE_S if self._grid_seen else GRID_START_S, _f(load.conf, CONF_SURPLUS_DELAY_S))
+            if no_sun:
+                load.surplus_active, load.surplus_since = False, None
+            mine = self.active and load.enabled
+            if load.held is not None and (no_sun and not load.hot_run or not mine):
+                await self._device_step(load.subentry_id, partial(self.sun_only.meter_out, now, load),
+                                        f"Giving {load.name} back failed")
+                if load.held is None or load.held.get("back"):
+                    continue  # else it waits for its minimum on time: its limits count meanwhile
+            if not mine and load.ours is not None:
+                await self._device_step(load.subentry_id, partial(self._leave_late, now, load),
+                                        f"Letting go of {load.name} failed")
+            if not mine:
                 continue
-            self._load_period(now, load)
-            load.run_today_s += dt
-            if not (self.active and load.enabled):
+            planned = load.planned_level(now)
+            if planned in (LEVEL_LEGIONELLA, LEVEL_SURPLUS):  # the plan only expected that sun: nobody sees it now
+                planned = LEVEL_OFF if load.daily or not load.thermal else LEVEL_NORMAL
+            # on for the sun (or an hour of the plan that is over), not for the plan now
+            over = no_sun and load.level in RUN_LEVELS and load.level != planned and not load.hot_run \
+                and load.held is None and (self.import_price or 0.0) >= 0
+            if not load.adapter.is_switch:
+                if no_sun and load.held is None and not load.sun_only and not load.hot_run and not load.restored:
+                    load.level = planned if over else load.level
+                    await self._device_step(load.subentry_id, partial(self._control_thermostat, now, load, load.settings()),
+                                            f"Setting the temperature of {load.name} failed")
                 continue
-            if not load.sw.on:
-                load.sw.on, load.sw.changed_t = True, now
+            if not on:
+                continue
+            load.see_switch(now, True)
+            if load.sun_only and (load.held is None or load.held["on"]):
+                continue  # not taken, or on already when it was: not HomeEMS's to switch off
             settings = load.settings()
-            done = load.daily and load.run_today_s >= load.daily_hours * 3600
+            done = load.daily and not load.hot_run and load.run_today_s >= load.daily_hours * 3600
+            if over and load.ours:
+                load.level = planned
             level = LEVEL_OFF if done else load.level
-            target = target_temperature(level, settings) if settings and not load.daily else None
+            target = self._switch_target(load, level, settings)
             want, reason = switch_decision(
                 load.kind, load.sw, SwitchInputs(now, level, load.adapter.temperature(), target),
                 _f(load.conf, CONF_MIN_ON_MIN) * 60, _f(load.conf, CONF_MIN_OFF_MIN) * 60, settings)
@@ -1302,7 +1415,11 @@ class HomeEMSRuntime(
     @staticmethod
     async def _guard_off(now: float, load: FlexRuntime) -> None:
         await load.adapter.async_switch(False)
-        load.sw.on, load.sw.changed_t, load.ours = False, now, False
+        load.sw.on, load.sw.changed_t = False, now
+        if load.held is not None:
+            load.held["want"], load.held["sent"] = False, now  # else it seems switched off by hand
+        else:
+            load.ours, load.ours_t = False, now
 
     async def _stop_giving(self, wait: float | None = None) -> None:
         """No car gives power any more (no grid meter, HomeEMS off, Home Assistant stops)."""
@@ -1421,21 +1538,20 @@ class HomeEMSRuntime(
 
     # ------------------------------------------------------------- setters used by entities/services
     async def async_set_active(self, active: bool) -> None:
-        self.active = active
-        if not active:
-            # leave devices in a neutral state, after a control step that is still busy (it may write once more)
-            async with self._tick_lock:
-                self._pv_release_n = 0
-                await self._stop_battery()
-                await self._stop_giving(STOP_WAIT_S)
-                await self._settle_steps()
-                await self._restore_thermostats()
-                await self._release_hybrids()
-                try:
-                    await self._leave_switches()
-                except Exception as err:  # noqa: BLE001 - the inverter must still get its power back
-                    _LOGGER.warning("Switching a device off failed: %s", err)
-                await self._release_solar(force=True)
+        was, self.active = self.active, active
+        if active:
+            self._left.clear()
+        else:
+            self._pv_release_n = 0
+            if was:
+                await self._leave_devices()
+            else:
+                # off already: another controller may have the devices. Only what HomeEMS itself still has to undo
+                async with self._tick_lock:
+                    stop = self.write_state.get("battery", {})
+                    if stop.get("safe") and not stop.get("confirmed"):
+                        await self._stop_battery(again=True)
+                    await self._release_solar(force=True)
         self._schedule_save()
         self._notify()
 
@@ -1492,13 +1608,13 @@ class HomeEMSRuntime(
             if ts <= now:
                 raise ValueError("departure_in_the_past")
             ch.departure_day, ch.departure_at = DEPARTURE_DATE, min(ts, now + DEPARTURE_MAX_DAYS * 86400)
-            ch.last_deadline, ch.overdue = None, False
+            ch.forget_departure()
         elif "departure_day" in values or "departure" in values:
             ch.departure_at = None  # 'a day later' counts from the next departure time, as now set
-            ch.last_deadline, ch.overdue = None, False
+            ch.forget_departure()
             self.charger_deadline(ch, time.time())
         elif {"mode", "goal_source"} & values.keys():
-            ch.last_deadline, ch.overdue = None, False  # the departure that passed was of the choice before
+            ch.forget_departure()  # the departure that passed was of the choice before
         self._apply_charger_max(ch)
         self.request_replan()
         self._schedule_save()
@@ -1516,8 +1632,10 @@ class HomeEMSRuntime(
         load = self.loads[subentry_id]
         for key, value in values.items():
             setattr(load, key, value)
-        if values.get("enabled") is False and not load.adapter.is_switch and self.active and not load.restored:
-            await self._give_back(load)
+        if values.get("enabled") is False and self.active:
+            # beside the control, as its own steps (a profile does this for several, some of them slow); a step
+            # still busy goes first: the next one lets go then
+            await self._device_step(subentry_id, partial(self._let_go_load, load), f"Letting go of {load.name} failed")
         load.last_write_t = 0.0  # apply a new comfort value right away
         self.request_replan()
         self._schedule_save()
@@ -1536,7 +1654,8 @@ class HomeEMSRuntime(
         job = app.job
         fb = values.get("finish_by")
         if fb is not None and job is not None and job.status == JOB_WAITING and replaceable(job, app.tracker):
-            job.finish_by = fb.timestamp()
+            # as for a new run: no further ahead than this appliance may be planned
+            job.finish_by = min(fb, dt_util.now() + timedelta(hours=_f(app.conf, CONF_MAX_AHEAD_H))).timestamp()
         self.request_replan()
         self._schedule_save()
         self._notify()

@@ -14,15 +14,15 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from ..adapters import price_source
-from ..adapters.sources import build_solar, build_tariff, hourly_means, price_hours, price_signature, tariff_type
+from ..adapters.sources import all_in, build_solar, build_tariff, hourly_means, price_hours, price_signature, tariff_type
 from ..const import (
     KIND_COOLING, CONF_SURPLUS_ORDER, CONF_GRID_ORDER, SURPLUS_BATTERY, CONF_CONTROL_ENTITY, DEPARTURE_DATE,
     DEPARTURE_DAY_LATER, DEPARTURE_NEXT, DEPARTURE_NONE, CONF_SOLAR_LEARN, CONF_SOLAR_VALUE, SOLAR_SELF,
     CONF_TRADE_MAX_EXPORT_W, CONF_ALLOW_GRID_CHARGE, CONF_KEEP_SUN_ROOM, CONF_SUN_ROOM_LEVEL, CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE,
-    CONF_ECONOMIC_GATE, CONF_EV_EFFICIENCY, CONF_EV_SOLAR_PRIORITY, CONF_PV_LIMIT_ENTITY, CONF_NEGATIVE_LOADS,
-    CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_HORIZON_H, CONF_PRICE_ENTITY, CONF_PRICE_PREDICT_H, TARIFF_CURRENT, TARIFF_SERVICE,
+    CONF_ECONOMIC_GATE, CONF_EV_EFFICIENCY, CONF_EV_SOLAR_PRIORITY, CONF_NEGATIVE_LOADS,
+    CONF_CAR_GOAL_FIRST, CONF_BATTERY_FIRST, CONF_HORIZON_H, CONF_PRICE_ENTITIES, CONF_PRICE_ENTITY, CONF_PRICE_PREDICT_H, TARIFF_BLOCKS, TARIFF_CURRENT, TARIFF_SERVICE,
     CONF_PROTECTED, CONF_SLOT_MINUTES, CONF_SOLAR_POWER, CONF_TERMINAL_FACTOR, DOMAIN, CONF_CHEAP_PCT,
-    CONF_EXPENSIVE_PCT, CONF_MIN_ON_MIN, CONF_RATED_POWER_W, CONF_SURPLUS_W,
+    CONF_EXPENSIVE_PCT, CONF_MIN_ON_MIN, CONF_RATED_POWER_W,
 )
 from ..core.appliance import ACTIVE_STATES, JOB_RUNNING, JOB_STARTING, JOB_WAITING, RunProfile
 from ..core.solar import SolarForecast
@@ -35,8 +35,8 @@ from ..core.price_forecast import PriceForecaster
 from ..core.planner import ApplianceInput, EVInput, FlexInput, PlannerConfig, PlanResult
 from ..core.tariff import DynamicTariff
 from .common import (
-    BAT_PLAN_SOC_KEEP_S, CHARGER_RATIO_MIN_S, CONNECTION_LOST_S, ChargerRuntime, FlexRuntime, PLAN_MAX_AGE_S,
-    START_LAG_DEFAULT_S, _f, next_occurrence,
+    BAT_PLAN_SOC_KEEP_S, CHARGER_RATIO_MIN_S, CONNECTION_LOST_S, ChargerRuntime, FlexRuntime, NO_PRICES_NOTICE_S,
+    PLAN_MAX_AGE_S, START_LAG_DEFAULT_S, TARGET_SLACK_PCT, _f, next_occurrence,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -103,15 +103,18 @@ class PlanningPart:
         t.forecast_from = known
         t.forecast_margin = imp.margin()
 
+    def learns_bare_prices(self) -> bool:
+        """The prices learned are a list's own, to which tax, VAT and markup are still to be added."""
+        return tariff_type(self.conf) in (TARIFF_BLOCKS, TARIFF_SERVICE) and not all_in(self.conf)
+
     async def _seed_price_history(self) -> None:
         """The weeks before HomeEMS kept the prices itself: the price sensor's own history in the recorder, put on
         the scale of the price list by the hours both know (a sensor may show the price in cents, or with taxes)."""
         fc = self.price_fc["imp"]
         if fc.days() >= 28:
             return
-        if tariff_type(self.conf) == TARIFF_SERVICE and not price_source.all_in(self.conf):
-            return  # the bare market price: HomeEMS's own sensor has tax and VAT in it
-        await self._seed_own_price_stats(fc)
+        if not self.learns_bare_prices():  # else HomeEMS's own sensor has tax and VAT in it that the list has not
+            await self._seed_own_price_stats(fc)
         if fc.days() >= 28:
             return
         if tariff_type(self.conf) == TARIFF_SERVICE:
@@ -225,6 +228,7 @@ class PlanningPart:
     def _ev_inputs(self, now: float) -> list[EVInput]:
         out = []
         local_now = dt_util.now()
+        sun_order = self.surplus_order()
         for ch in self.chargers.values():
             if not ch.connected or ch.mode == EV_MODE_OFF or ch.paused:
                 continue  # paused by hand: nothing to plan until it is resumed
@@ -242,21 +246,35 @@ class PlanningPart:
                 full = ch.full_ratio.value if self.self_tuning and ch.full_ratio.seconds >= CHARGER_RATIO_MIN_S else None
                 min_w = lim.min_current_a * v
                 max_w = max(lim.max_current_a * v, lim.max_current_a * v * ch.phase_switch.many * (full or 1.0))
+            # first the departure: whether a trip applies now decides which goal counts
+            departs = self.charger_deadline(ch, now, local_now) if ch.mode == EV_MODE_SMART else None
             needed = ch.energy_needed_kwh()
+            in_time_s = needed / max(0.1, max_w / 1000) * 3600 * 1.05 + 900  # at full power, with some to spare
             solar_only = ch.mode in (EV_MODE_SOLAR,)
             if ch.mode in (EV_MODE_NORMAL, EV_MODE_FAST):
-                deadline = now + needed / max(0.1, max_w / 1000) * 3600 * 1.05 + 900
+                deadline = now + in_time_s
             elif ch.mode == EV_MODE_SMART:
-                deadline = self.charger_deadline(ch, now, local_now)
-                # the departure passed and the car is still here, not yet at its target: no waiting for tomorrow's
-                # cheap hours, it charges on now
-                if ch.last_deadline is not None and now >= ch.last_deadline and needed > 0.1:
+                deadline = departs
+                # as the control sees it, which stops a hair below the goal: of a large battery that is over 0.1 kWh
+                soc = ch.soc.soc
+                enough = needed <= 0.1 or soc is not None and soc >= ch.goal_soc - TARGET_SLACK_PCT
+                # the departure passed and the car is still here, not yet at the target it had then: no waiting for
+                # tomorrow's cheap hours, it charges on now
+                if ch.last_deadline is not None and now >= ch.last_deadline and not ch.had_enough and not enough:
                     ch.overdue = True
-                if ch.overdue and needed <= 0.1:
+                if ch.overdue and enough:
                     ch.overdue = False
-                ch.last_deadline = deadline
+                begun = (self.plan_error is not None and ch.latest_start is not None and now >= ch.latest_start
+                         and ch.last_deadline == deadline)
                 if ch.overdue:
-                    deadline = now + needed / max(0.1, max_w / 1000) * 3600 * 1.05 + 900
+                    ch.latest_start = now
+                elif enough or deadline is None:
+                    ch.latest_start = None
+                elif not begun:  # charging makes what is needed less: once begun it goes on, not off and on
+                    ch.latest_start = deadline - in_time_s
+                ch.last_deadline, ch.had_enough = deadline, enough and soc is not None
+                if ch.overdue:
+                    deadline = now + in_time_s
                     ch.last_deadline = None
             else:
                 deadline = None
@@ -282,6 +300,7 @@ class PlanningPart:
                 protected=not self.battery_may_charge_car(ch),
                 solar_priority=self._sun_before_battery(ch.subentry_id),
                 grid_priority=self._grid_before_battery(ch.subentry_id),
+                sun_rank=sun_order.index(ch.subentry_id),
                 goal=goal,
                 takes_kwh=ch.car_takes_kwh(needed),
                 v2x=ch.v2x.spec() if ch.v2x is not None else None,
@@ -295,7 +314,9 @@ class PlanningPart:
             if job is None or job.status not in ACTIVE_STATES:
                 continue
             prof = app.profile()
-            prof = RunProfile(job.duration_s, job.energy_kwh, prof.shape, prof.curve_w)
+            # the learned curve is that of the learned run: a run asked with another time or energy goes by its shape
+            learned = abs(job.duration_s - prof.duration_s) < 1 and abs(job.energy_kwh - prof.energy_kwh) < 0.001
+            prof = RunProfile(job.duration_s, job.energy_kwh, prof.shape, prof.curve_w if learned else None)
             locked = job.status in (JOB_RUNNING, JOB_STARTING) or (
                 job.planned_start is not None
                 and -app.tracker.config.start_window_s <= job.planned_start - now < 300  # missed: planned again
@@ -307,14 +328,15 @@ class PlanningPart:
 
     def _load_fits(self, now: float, load: FlexRuntime) -> bool:
         """Switching this load on stays within the connection: its power on the fullest phase (its phase is not
-        known), with what others were sent and do not show yet. Unknown phases leave no room to prove."""
+        known), with what others were sent and do not show yet; one that runs already (a thermostat to be set further)
+        only needs what it does not take yet. Unknown phases leave no room to prove."""
         phase_i = self._phase_i
         if not phase_i or self.grid_w is None:
             return False
-        need_a = max(0.0, self.load_power(load)) / self._voltage()
-        pending = self._pending_a(now, len(phase_i), exclude=load)
+        need_w = max(0.0, self.load_power(load) - (self._own_w(now, load) if load.adapter.is_on() else 0.0))
+        pending, pending_w = self._pending(now, len(phase_i), exclude=load)
         room = min(h - p for h, p in zip(self.grid.headroom_a(phase_i), pending))
-        return need_a <= room and need_a <= self.grid.import_room_w(self.grid_w) / self._voltage() - max(pending)
+        return need_w / self._voltage() <= room and need_w <= self.grid.import_room_w(self.grid_w) - pending_w
 
     def load_power(self, load: FlexRuntime) -> float:
         """Power while running: learned from the measurement, else the rated power."""
@@ -366,7 +388,8 @@ class PlanningPart:
         self._solar_dropped = dropped
         learn = bool(self.conf.get(CONF_SOLAR_LEARN, True) and self.conf.get(CONF_SOLAR_POWER))
         if solar.method == "best":
-            solar.ranking = [(r["name"], r["factor"] if learn else 1.0) for r in self.source_ranking(solar.names)
+            # what was learned of a source takes the place of the user's own factor, as it does for the forecast as a whole
+            solar.ranking = [(r["name"], r["factor"] / solar.scale if learn else 1.0) for r in self.source_ranking(solar.names, solar.scale)
                              if r["error_kwh"] is not None]
         self._solar_raw = solar.raw()
         self._solar_now = solar
@@ -379,25 +402,26 @@ class PlanningPart:
             solar.correction = lambda t: learner.scale_at(t, now, factor, nowcast)
         return solar
 
-    def _own_factors(self, names: list[str]) -> dict[str, float]:
-        """Per source its own lasting correction; until enough days are compared, that of the forecast as a whole."""
+    def _own_factors(self, names: list[str], scale: float) -> dict[str, float]:
+        """Per source its own lasting correction, on top of the user's factor (``scale``); until enough days are
+        compared, that of the forecast as a whole."""
         if not (self.conf.get(CONF_SOLAR_LEARN, True) and self.conf.get(CONF_SOLAR_POWER)):
             return dict.fromkeys(names, 1.0)
         whole = self.solar_learner.factor(dt_util.now().date().isoformat())
-        return {r["name"]: r["factor"] if r["error_kwh"] is not None else whole for r in self.source_ranking(names)}
+        return {r["name"]: r["factor"] / scale if r["error_kwh"] is not None else whole for r in self.source_ranking(names, scale)}
 
     def _sun_ways(self, solar: SolarForecast, now: float) -> Callable[[Sequence[Slot]], list[Curve]] | None:
         """The ways the sun can go, for a battery that charges from the grid and keeps room for it; None: not wanted."""
         bat = self.battery
         if bat is None or not solar.available or not bat.conf.get(CONF_KEEP_SUN_ROOM) or not bat.conf.get(CONF_ALLOW_GRID_CHARGE, True):
             return None
-        own = self._own_factors(solar.names)
+        own = self._own_factors(solar.names, solar.scale)
         today, ratios, settled = dt_util.now().date().isoformat(), [], None
         if self.conf.get(CONF_SOLAR_POWER):
             learn = bool(self.conf.get(CONF_SOLAR_LEARN, True))
             whole = self.solar_learner.factor(today) if learn else 1.0
             days = {k: (v[0] * whole, v[1]) for k, v in self.solar_learner.days.items()}
-            days |= self.solar_sources.outcomes(own, solar.ranking[0][0] if solar.ranking else None, solar.method)
+            days |= self.solar_sources.outcomes({k: v * solar.scale for k, v in own.items()}, solar.ranking[0][0] if solar.ranking else None, solar.method)
             ratios = past_ratios(days, today)
             if learn and self.solar_learner.nowcast(now) is not None:
                 settled = lambda t: 0.5 ** (max(0.0, t - now) / self.solar_learner.HALF_S)  # noqa: E731
@@ -420,8 +444,8 @@ class PlanningPart:
                     self.solar_sources.forecast(days[k].date().isoformat(), name,
                                                 sum((e - s) * w for s, e, w in inside) / 3_600_000, replace=k == 1)
 
-    def source_ranking(self, names: list[str]) -> list[dict]:
-        return self.solar_sources.rank(names, dt_util.now().date().isoformat())
+    def source_ranking(self, names: list[str], scale: float) -> list[dict]:
+        return self.solar_sources.rank(names, dt_util.now().date().isoformat(), scale)
 
     def solar_info(self) -> dict | None:
         """How the solar forecast compares with what the panels produced, and how it is corrected."""
@@ -430,7 +454,7 @@ class PlanningPart:
         return {**self.solar_learner.info(time.time(), dt_util.now().date().isoformat()),
                 "learning": bool(self.conf.get(CONF_SOLAR_LEARN, True)), "dropped": self._solar_dropped,
                 "sources": self._solar_raw.names, "method": self._solar_raw.method,
-                "ranking": self.source_ranking([*self._solar_raw.names, *self._solar_dropped])}
+                "ranking": self.source_ranking([*self._solar_raw.names, *self._solar_dropped], self._solar_raw.scale)}
 
     async def solar_day(self, offset: int = 0) -> dict:
         """Per quarter of today (or tomorrow): what every solar forecast says, what the plan uses and what was measured."""
@@ -455,6 +479,8 @@ class PlanningPart:
             for q in self.history:  # HomeEMS's own quarters come first: with the fast meter, and there at once
                 if q.get("solar") is not None and start <= q["s"] < end:
                     found[int((q["s"] - start) // 900)] = [max(0.0, q["solar"])]
+                elif q.get("solar") is None and q.get("grid") is not None and start <= q["s"] < end:
+                    found.pop(int((q["s"] - start) // 900), None)  # the meter was out by day: not known, not 0 W
             for k, v in found.items():
                 if 0 <= k < len(times) and times[k] < now:
                     measured[k] = sum(v) / len(v)
@@ -465,7 +491,7 @@ class PlanningPart:
         used = [raw.mean_power(t, t + 900) * lasting if t + 900 <= now else solar.mean_power(t, t + 900) for t in times]
         kwh = lambda values: round(sum(v or 0.0 for v in values) / 4000, 2)  # noqa: E731
         so_far = lambda values: round(sum(w or 0.0 for w, m in zip(values, measured) if m is not None) / 4000, 2)  # noqa: E731
-        ranks = {r["name"]: r for r in self.source_ranking(solar.names)}
+        ranks = {r["name"]: r for r in self.source_ranking(solar.names, solar.scale)}
         before = (self.solar_sources.days.get(day) or {}).get("f") or {}
         for name, blocks in zip(solar.names, solar.sources):
             w = [average_over(blocks, t, t + 900) for t in times]
@@ -517,7 +543,7 @@ class PlanningPart:
                 continue
             self._load_period(now, load)
             c = load.conf
-            surplus = float(c.get(CONF_SURPLUS_W) or c.get(CONF_RATED_POWER_W) or 0) if load.uses_sun else None
+            surplus = load.surplus_threshold_w if load.uses_sun else None
             out.append(FlexInput(load.subentry_id, FlexSpec(
                 kind=load.kind, power_w=0.0 if self._load_satisfied(load) else self.load_power(load), sun_only=load.sun_only, cheap_pct=_f(c, CONF_CHEAP_PCT),
                 expensive_pct=_f(c, CONF_EXPENSIVE_PCT), surplus_w=surplus,
@@ -525,7 +551,8 @@ class PlanningPart:
                 done_today_s=load.run_today_s, min_block_s=_f(c, CONF_MIN_ON_MIN) * 60,
                 run_negative=bool(self.conf.get(CONF_NEGATIVE_LOADS, True)), model=self.extras.thermal_input(load),
                 legionella=load.legionella.spec(now, self.load_power(load)) if load.legionella is not None else None,
-            ), protected=bool(c.get(CONF_PROTECTED)), before_ev=self._sun_before_cars(load.subentry_id)))
+            ), protected=bool(c.get(CONF_PROTECTED)), before_ev=self._sun_before_cars(load.subentry_id),
+                after_battery=self.battery is not None and not self._sun_before_battery(load.subentry_id)))
         return out
 
     def surplus_order_info(self) -> dict:
@@ -657,12 +684,13 @@ class PlanningPart:
                 self.entry.async_create_background_task(self.hass, self._async_daily_history(), f"{DOMAIN}_history")
             if tariff_type(self.conf) == TARIFF_SERVICE:
                 await price_source.refresh(self.hass, self.conf, now)
-            self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile)
+            self.tariff = build_tariff(self.hass, self.conf, now, self.price_profile, self._prices_kept)
             jobs = {sid: app.job.job_id for sid, app in self.appliances.items() if app.job is not None}
             self._price_sig = price_signature(self.hass, self.conf)
             fetched = await build_solar(self.hass, self.conf)
             # a forecast source that hung, failed or answered nonsense: the plan goes on without it, and says so
             self.solar_failed = list(getattr(fetched, "failed", None) or [])
+            self.solar_failed_reasons = dict(getattr(fetched, "failed_reasons", None) or {})
             solar = self._prepare_solar(self._usable_solar(fetched), now)
             try:
                 self._predict_prices(now, solar)
@@ -709,12 +737,45 @@ class PlanningPart:
             self._end("plan")
         if self._stopping:
             return  # unloaded meanwhile: this result belongs to nothing any more
+        self.plan_error = None if result.valid else result.reason
+        self._no_prices_t = (self._no_prices_t or time.time()) if self.plan_error == "no_prices" else None
+        if self.plan_error == "no_prices" and self._keep_plan(time.time()):
+            self._notify()
+            return
         self.extras.after_plan(time.time(), need)
         self.plan = result
-        self.plan_error = None if result.valid else result.reason
         self._remember_plan(result, time.time())
         self._apply_plan(result, jobs)
         self._notify()
+
+    def _keep_plan(self, now: float) -> bool:
+        """No prices for a new plan: the one there is goes on while it says something about now. The prices it was made
+        with do not change, so the quarters of the cars and the devices stay right; the battery's part was made for a
+        state of charge that is not true for long."""
+        plan = self.plan
+        if plan is None or not plan.valid or plan.slot_at(now) is None:
+            return False
+        if plan.battery is not None and now - plan.created > PLAN_MAX_AGE_S:
+            self.plan = replace(plan, battery=None)
+        for ch in self.chargers.values():
+            if ch.plan_for != (ch.mode, ch.session_start):
+                ch.plan_power, ch.next_start = [], None  # for another car, or for charging at once
+                if ch.v2x is not None:
+                    ch.v2x.apply_plan([], None)
+        return True
+
+    def _prices_issue(self, now: float) -> None:
+        """A notice while there have been no prices to plan with for a while."""
+        from homeassistant.helpers import issue_registry as ir
+
+        iid = f"{self.entry.entry_id}_no_prices"
+        if self._no_prices_t is None or now - self._no_prices_t < NO_PRICES_NOTICE_S:
+            ir.async_delete_issue(self.hass, DOMAIN, iid)
+            return
+        source = (price_source.SOURCES.get(price_source.domain(self.conf)) if tariff_type(self.conf) == TARIFF_SERVICE
+                  else ", ".join(filter(None, [self.conf.get(CONF_PRICE_ENTITY), *(self.conf.get(CONF_PRICE_ENTITIES) or [])])))
+        ir.async_create_issue(self.hass, DOMAIN, iid, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                              translation_key="no_prices", translation_placeholders={"source": source or "-"})
 
     def _begin(self, step: str) -> None:
         self.busy = {"step": step, "since": time.time(), "expected_s": self._step_s.get(step)}
@@ -771,6 +832,7 @@ class PlanningPart:
             load.temps = [(s.start, t) for s, t in zip(plan.slots, fp.temps)]
         for ch in self.chargers.values():
             evp = plan.ev.get(ch.subentry_id)
+            ch.plan_for = (ch.mode, ch.session_start)
             if ch.v2x is not None:
                 ch.v2x.apply_plan(plan.slots, plan.v2x.get(ch.subentry_id))
             if evp is None:
@@ -793,22 +855,3 @@ class PlanningPart:
                 job.planned_start, job.planned_cost = best.start, best.cost
                 job.cost_if_now = first.cost if first else None
                 job.message = None
-
-    # ------------------------------------------------------------- state & storage
-    def _restore_pv(self, data: dict) -> None:
-        """The solar limit kept from before a restart, for the actuator it was taken from only."""
-        self.pv_limited = bool(data.get("pv_limited", False))
-        self.pv_restore = data.get("pv_restore") if self.pv_limited else None
-        self.pv_restore_for = data.get("pv_restore_for") if self.pv_limited else None
-        if self.pv_limited:
-            # a give-back belongs to the actuator it was taken from: another entity or unit (a replaced inverter)
-            # or a record without that identity gets no write; the user sees the inverter as it is
-            ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
-            st = self.hass.states.get(ent or "")
-            unit = str(st.attributes.get("unit_of_measurement") or "W") if st is not None else None
-            mine = self.pv_restore_for or {}
-            if (not ent or mine.get("entity") != ent
-                    or (mine.get("unit") is not None and unit is not None and mine.get("unit") != unit)):
-                _LOGGER.warning("A solar limit kept for %s is not given back to %s: another actuator",
-                                mine.get("entity") or "an unknown inverter", ent or "none")
-                self.pv_limited, self.pv_restore, self.pv_restore_for = False, None, None

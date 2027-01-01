@@ -22,13 +22,14 @@ class DecisionLog:
 
     def note(self, now: float, dev: str, kind: str, act: str, reason: str | None, values: dict | None = None) -> None:
         cur = self._now.get(dev)
-        key = (act, reason)
-        if cur is not None and (cur["act"], cur["reason"]) == key:
+        # with or without control is another line: only worked out, or carried out
+        key = (act, reason, (values or {}).get("shadow"))
+        if cur is not None and (cur["act"], cur["reason"], cur["v"].get("shadow")) == key:
             self._new.pop(dev, None)
             cur["end"] = now
             return
         new = self._new.get(dev)
-        if new is None or (new["act"], new["reason"]) != key:
+        if new is None or (new["act"], new["reason"], new["v"].get("shadow")) != key:
             self._new[dev] = new = {"t": now, "end": now, "dev": dev, "kind": kind, "act": act, "reason": reason,
                                     "v": dict(values or {})}
         new["end"] = now

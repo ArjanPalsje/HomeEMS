@@ -57,6 +57,7 @@ class ChargerV2X:
         self.blocked_until = 0.0
         self.fault: str | None = None
         self._stop_t = -1e9
+        self.instead_of: str | None = None  # while it gives power: why the car is not charged
         self._meter_t: float | None = None
         self._meter_w = 0.0
         self._house_w: float | None = None
@@ -154,16 +155,24 @@ class ChargerV2X:
             return 0.0
         gives = self.power_w
         # what the house takes: not the other cars (one car does not charge another), nor what the battery stores
-        others = sum(max(0.0, c.adapter.power_w() or 0.0) for c in rt.chargers.values() if c is not ch)
-        house = grid_w - battery_w + gives - others
+        # (nor this car's own charging: a charger that goes the wrong way would be asked for ever more)
+        cars = sum(max(0.0, c.adapter.power_w() or 0.0) for c in rt.chargers.values())
+        house = grid_w - battery_w + gives - cars
         self._house_w = house if self._house_w is None else self._house_w + 0.5 * (house - self._house_w)
         want = give_now_w(slot[2], float(self.conf.get(CONF_V2X_MAX_W) or 0), min(house, self._house_w), self.sells
                           and (rt.export_price or 0) > 0, rt.grid.max_export_w, gives)
         # never more to the grid on a phase than its fuse carries
         volts, n = rt._voltage(), len(phase_i)  # noqa: SLF001
         if n:
-            own_a = gives / (volts * ch.phases)
-            room = min(rt.grid.limit_a + phase_i[p] + own_a for p in range(n) if rt._charger_on_phase(ch, p, n))  # noqa: SLF001
+            room = rt.grid.limit_a
+            if n == 1 or (rt.phases_measured and rt._phase_sign.signed):  # noqa: SLF001
+                own_a = gives / (volts * ch.phases)  # with what the house takes on them (what the car gives is in there)
+                room += min(phase_i[p] + own_a for p in range(n) if rt._charger_on_phase(ch, p, n))  # noqa: SLF001
+            else:
+                # the phases are a guess, or their meters do not show the direction: perhaps the house takes nothing there,
+                # and what goes to the grid besides the car (the sun, a battery) all goes out there
+                # (spread over the phases only when that was chosen)
+                room += min(0.0, grid_w + gives) / (volts * (n if rt._phase_even() else 1))  # noqa: SLF001
             want = min(want, max(0.0, room) * volts * ch.phases)
         self.want_w = want = ch.adapter.discharge_step(want, volts * ch.phases)
         self.export_w = max(0.0, want - max(0.0, house))

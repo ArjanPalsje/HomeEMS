@@ -54,6 +54,13 @@ def test_diagnostics_never_name_a_person() -> None:
     assert out == {"profile_trigger": diagnostics.REDACTED, "list": [diagnostics.REDACTED, "sensor.grid_power"]}
 
 
+def test_diagnostics_hide_the_calendar_a_profile_starts_with() -> None:
+    """A calendar, a zone or a notifier often has somebody's name in its id; the plain code "calendar" tells nothing."""
+    ids = ["calendar.jan_de_vries", "zone.home_of_jan", "notify.jans_phone"]
+    assert [diagnostics.redact({"profile_trigger": x})["profile_trigger"] for x in ids] == [diagnostics.REDACTED] * 3
+    assert diagnostics.redact({"goal_source": "calendar"}) == {"goal_source": "calendar"}
+
+
 async def test_an_inverter_that_does_not_switch_off_is_not_limited(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """V-03: asked now and then (not every second), and not shown as limited while it goes on."""
     e = MockConfigEntry(domain="homeems", title="HomeEMS", options={
@@ -124,4 +131,18 @@ async def test_what_the_cards_need(hass: HomeAssistant, entry: MockConfigEntry, 
     out = websocket.plan_payload(rt)
     car = out["chargers"][0]
     assert ch.planned_kwh > 1 and car["planned_cost"] == pytest.approx(rt.plan.ev[ch.subentry_id].cost, abs=0.001)
+    # and per quarter, where it charges
+    costs = {s["s"]: s["cost"][ch.subentry_id] for s in out["slots"] + out["ahead"] if "cost" in s}
+    assert set(costs) == {s["s"] for s in out["slots"] + out["ahead"] if ch.subentry_id in s["loads"]}
+    assert sum(costs.values()) == pytest.approx(car["planned_cost"], abs=0.005)
     assert out["battery"]["max_charge_w"] == 2000
+    # a car that stops by itself before the target takes less than it is offered: only what it takes counts per quarter
+    ch.keep_stop_soc(ch.soc.soc + 6)
+    await rt.async_plan()
+    out = websocket.plan_payload(rt)
+    rows = [s for s in out["slots"] + out["ahead"] if "cost" in s]
+    assert rows and rows == [s for s in out["slots"] + out["ahead"] if ch.subentry_id in s["loads"]]
+    taken = {s["s"]: s["loads"][ch.subentry_id] / 1000 * (s["e"] - s["s"]) / 3_600_000 for s in rows}
+    assert sum(taken.values()) < ch.planned_kwh - 1
+    for s in rows:
+        assert s["cost"][ch.subentry_id] <= taken[s["s"]] * s["ip"] + 0.001

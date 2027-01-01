@@ -46,19 +46,22 @@ function priceRows(from, to, value, unitAttr) {
   for (let t = from; t < to; t += 900000) rows.push({ s: String(value), lu: t / 1000, ...(unitAttr ? { a: { unit_of_measurement: unitAttr } } : {}) });
   return rows;
 }
-function fakeHass({ states, entities = {}, series = {}, gate = null, lang = 'en', vehicles = null }) {
+function fakeHass({ states, entities = {}, series = {}, gate = null, lang = 'en', vehicles = null, stats = {}, user = {}, currency = 'EUR' }) {
   const calls = [];
   return {
     calls,
     states, entities,
-    config: { time_zone: TZ, currency: 'EUR' },
+    config: { time_zone: TZ, currency },
     locale: { language: lang },
     async callWS(msg) {
       calls.push(msg);
-      if (msg.type === 'frontend/get_user_data') return { value: null };
-      if (msg.type === 'frontend/set_user_data') return {};
+      if (msg.type === 'frontend/get_user_data') return { value: user[msg.key] || null };
+      if (msg.type === 'frontend/set_user_data') { user[msg.key] = JSON.parse(JSON.stringify(msg.value)); return {}; }
       if (msg.type === 'homeems/vehicles') { if (!vehicles) throw new Error('unknown command'); return { vehicles }; }
-      if (msg.type === 'recorder/statistics_during_period') return {};
+      if (msg.type === 'recorder/statistics_during_period') {
+        const id = msg.statistic_ids[0], rows = (stats[id] || {})[msg.period] || [];
+        return { [id]: rows.filter(r => r.start >= Date.parse(msg.start_time) && r.start < Date.parse(msg.end_time)) };
+      }
       if (msg.type === 'history/history_during_period') {
         if (gate) await gate(msg);
         const id = msg.entity_ids[0], s = Date.parse(msg.start_time) / 1000, e = Date.parse(msg.end_time) / 1000;
@@ -141,7 +144,7 @@ test('42: with two chargers nothing is chosen silently; the chosen charger gives
   assert.equal(none.entities.energy, '');
   assert.match(none.error, /2 chargers: choose/);
   const stub = Card.getStubConfig(hass);
-  assert.equal(stub.entities.energy, '');           // the stub does not take the first charger's meter either
+  assert.equal(stub.entities.energy, undefined);    // the stub does not take the first charger's meter either
   const b = Card.resolveSources(hass, { charger: 'sensor.wb_b_setpoint' }, '');
   assert.equal(b.entities.energy, 'sensor.alfen_b_energy');
   assert.equal(b.entities.power, '');                // not the other charger's power sensor
@@ -432,4 +435,209 @@ test('Dutch: the card, the PDF and the Excel speak Dutch, with every text transl
   assert.equal(L.msg('3 charged quarter(s) without a price.'), '3 geladen kwartier(en) zonder prijs.');
   assert.equal(L.msg('Something new.'), 'Something new.');
   assert.equal(ctx.I18n.make('en')('Total'), 'Total');
+});
+
+/* ------------------------------------------------------------ an archive */
+const pick = (card, what) => { Object.assign(card._s, what); card._afterChange('month'); return settle(card); };
+const archiveOf = card => { card._exportArchive(); return saved.pop().blob.parts[0]; };
+const openArchive = (card, text) => card._importArchive({ name: 'a.json', text: async () => text });
+const outcome = card => ({ totals: card._report.totals, quality: card._report.quality, hash: card._hash, sessions: card._report.sessions.map(s => [s.start, s.end, s.kwh, s.cost]) });
+const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
+
+test('An archive of a custom period opens with exactly that period, and another part of it can be chosen', async () => {
+  const h = { states: { 'sensor.e': kwh }, series: { 'sensor.e': meterRows(2026, 11, [[6, 18, 1], [10, 18, 2], [11, 18, 2]]) } };
+  const conf = { entities: { energy: 'sensor.e' }, settings: { default_tariff: 'fixed', fixed_price: 0.25 } };
+  let { card } = await makeCard(conf, h);
+  const november = { mode: 'custom', fromDate: '2026-11-05', fromTime: '00:00', toDate: '2026-11-10', toTime: '00:00' };
+  await pick(card, november);
+  const before = outcome(card), label = card._bound.periodLabel;
+  assert.equal(before.sessions.length, 2);
+  const text = archiveOf(card);
+  ({ card } = await makeCard(conf, h));
+  await openArchive(card, text);
+  assert.equal(card._error, null);
+  same(outcome(card), before);
+  assert.equal(card._bound.periodLabel, label);
+  same(Object.fromEntries(Object.keys(november).map(k => [k, card._s[k]])), november);
+  // another part of the archive
+  await pick(card, { toDate: '2026-11-08' });
+  assert.equal(card._report.sessions.length, 1);
+  assert.equal(card._bound.periodLabel, card._periodLabel());
+  assert.ok(!card._report.issues.some(i => i.code === 'archive_window'));
+  card._openState = false; card._render();
+  assert.ok(card.shadowRoot.innerHTML.includes(card._bound.periodLabel));
+  // what is not in it is said
+  await pick(card, { mode: 'month', year: 2026, month: 12 });
+  assert.equal(card._bound.periodLabel, 'December 2026');
+  assert.ok(card._report.issues.some(i => i.code === 'archive_window'));
+  await pick(card, { mode: 'custom', fromDate: '2026-11-09', toDate: '2026-11-01' });
+  assert.match(card._error, /valid period/); assert.equal(card._exportable(), null);
+  await pick(card, { toDate: '2026-11-10' });
+  assert.equal(card._error, null); assert.equal(card._report.sessions.length, 1);
+});
+
+test('With an archive open the charger and the tag are those of the archive, on the card and in the exports', async () => {
+  const h = twoChargers({ 'sensor.goe_a_cards_0_energy': kwh });
+  h.states['sensor.goe_a_cards_1_energy'] = kwh;
+  h.series = Object.fromEntries(['sensor.goe_a_eto', 'sensor.goe_a_cards_0_energy', 'sensor.goe_a_cards_1_energy'].map(id => [id, meterRows(2026, 12, [[3, 18, 2]])]));
+  h.vehicles = [{ id: 'v', name: 'Blue car', tags: ['2'], charger: null }];
+  const open = async (mine, archive) => {
+    const { card } = await makeCard({ settings: { default_tariff: 'fixed' } }, h);
+    await pick(card, { charger: 'sensor.wb_a_setpoint', ...mine });
+    if (archive) await openArchive(card, archive);
+    return card;
+  };
+  const controls = card => ['data-path="charger"', 'data-subject'].map(x => card.shadowRoot.innerHTML.includes(x));
+  const printed = async card => { const i = (await card._ctx(card._exportable(), false)).info; return [i.tag, i.vehicle, card._bound.fileStem]; };
+  const tag = await open({ tag: 'sensor.goe_a_cards_0_energy' }), car = await open({ car: 'v' }), all = await open({});
+  same(controls(tag), [true, true]);
+  for (const [was, is] of [[tag, car], [car, tag], [all, car]]) {
+    const text = archiveOf(was), card = await open({ tag: is._s.tag, car: is._s.car }, text);
+    same(controls(card), [false, false]);
+    same(await printed(card), await printed(was));
+    assert.ok(card.shadowRoot.innerHTML.match(/<div class="sub">[^]*?<\/div>/)[0].includes(was._bound.entities.energy));
+    // one of an older version, which does not say whose it is: from its meters, not from the live card
+    const old = JSON.parse(text); delete old.subject;
+    const again = await open({ tag: is._s.tag, car: is._s.car }, JSON.stringify(old));
+    assert.equal((await printed(again))[0], (await printed(was))[0]);
+  }
+});
+
+test('An archive of one tag gives the same times, costs and fingerprint as the report it was made from', async () => {
+  const meter = meterRows(2026, 11, [[10, 18, 2]], 500), at = (mo, d, h) => E.zonedToUtc(2026, mo, d, h, 0, TZ);
+  const prices = [];
+  for (let t = at(10, 25, 0); t < at(12, 5, 0); t += 900000) { const l = E.localParts(t, TZ).h; prices.push({ s: l >= 18 && l < 20 ? '0.40' : '0.10', lu: t / 1000 }); }
+  const h = twoChargers({ 'sensor.goe_a_cards_0_energy': kwh });
+  h.series = { 'sensor.goe_a_eto': meter, 'sensor.homeems_import_price': prices,
+    'sensor.goe_a_cards_0_energy': [{ s: '10', lu: at(10, 20, 0) / 1000 }, { s: '24.4', lu: at(11, 10, 23) / 1000 }] };
+  let { card } = await makeCard({ charger: 'sensor.wb_a_setpoint' }, h);
+  await pick(card, { tag: 'sensor.goe_a_cards_0_energy', year: 2026, month: 11 });
+  const before = outcome(card), text = archiveOf(card);
+  assert.equal(before.totals.cost, 5.76);
+  ({ card } = await makeCard({ charger: 'sensor.wb_a_setpoint' }, h));
+  await openArchive(card, text);
+  same(outcome(card), before);
+  assert.equal(card._s.archive.integrity, true);
+  // the fingerprint is of all the data the report was made from
+  card._data.meter[1].v += 0.001; card._data.hash = null; card._compute();
+  assert.notEqual(card._hash, before.hash);
+});
+
+/* ------------------------------------------------ settings and what is kept */
+const persisted = () => new Promise(r => setTimeout(r, 700));
+test('A setting changed in the dashboard counts, also after the card was used; what was chosen on the card stays', async () => {
+  const h = { states: { 'sensor.e': kwh }, series: { 'sensor.e': meterRows(2026, 12, [[10, 18, 2]]) }, user: {} };
+  const conf = settings => ({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'fixed', fixed_price: 0.25, ...settings } });
+  let { card } = await makeCard(conf({ session_pause_minutes: 10 }), h);
+  card._s.tariff.variable_markup_percent = 5; card._s.info.employee = 'A. Name'; card._s.options.quarters = true;
+  await pick(card, { year: 2026, month: 11 });
+  await persisted();
+  const changed = conf({ fixed_price: 0.35, session_pause_minutes: 45, meter_certified: true });
+  ({ card } = await makeCard(changed, h));
+  assert.equal(card._s.tariff.fixed_price, 0.35); assert.equal(card._s.engine.session_pause_minutes, 45); assert.equal(card._s.info.meter_certified, true);
+  assert.equal(card._s.tariff.variable_markup_percent, 5); assert.equal(card._s.info.employee, 'A. Name'); assert.equal(card._s.options.quarters, true);
+  assert.equal(card._s.month, 12); // the month of today, not the one last looked at
+  assert.equal(card._report.sessions.length, 1);
+  // a price chosen on the card after that stays, as long as the dashboard does not change
+  card._s.tariff.fixed_price = 0.40; card._afterChange('tariff.fixed_price'); await persisted();
+  ({ card } = await makeCard(changed, h));
+  assert.equal(card._s.tariff.fixed_price, 0.40);
+});
+
+test('What an older version kept: the own choices stay, the detection and the month follow the dashboard', async () => {
+  const kept = { mode: 'custom', year: 2025, month: 2, fromDate: '2025-02-01', toDate: '2025-02-10', tariff: { model: 'fixed', fixed_price: 0.5 }, engine: { session_pause_minutes: 10 }, info: { employee: 'A. Name' } };
+  const h = { states: { 'sensor.e': kwh }, user: { 'homeems_ev_report:default:sensor_e': kept } };
+  const { card } = await makeCard({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'variable', session_pause_minutes: 45 } }, h);
+  same([card._s.mode, card._s.year, card._s.month, card._s.fromDate], ['month', 2026, 12, '']);
+  assert.equal(card._s.engine.session_pause_minutes, 45);
+  same([card._s.tariff.model, card._s.tariff.fixed_price, card._s.info.employee], ['fixed', 0.5, 'A. Name']);
+  // a change in the dashboard after that counts, also when nothing was touched on the card in between
+  await persisted();
+  const next = await makeCard({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'variable', fixed_price: 0.35 } }, h);
+  same([next.card._s.tariff.model, next.card._s.tariff.fixed_price], ['fixed', 0.35]);
+});
+
+test('A card added with two chargers loads the charger that is chosen on it, also when it was saved with empty entities', async () => {
+  const h = twoChargers();
+  h.series = { 'sensor.alfen_b_energy': meterRows(2026, 12, [[10, 18, 2]]) };
+  const stub = Card.getStubConfig(fakeHass(h));
+  for (const entities of [stub.entities, { energy: '', price: '', power: '', status: '' }]) {
+    const { card } = await makeCard(Object.assign({}, stub, { entities }), h);
+    assert.match(card._error, /choose the charger/);
+    await pick(card, { charger: 'sensor.wb_b_setpoint' });
+    assert.equal(card._error, null);
+    assert.equal(card._cfg().entities.energy, 'sensor.alfen_b_energy');
+    assert.equal(card._cfg().entities.price, 'sensor.homeems_import_price');
+  }
+  // without a HomeEMS charger the sensors found are filled in, and nothing empty
+  same(Card.getStubConfig(fakeHass({ states: { 'sensor.goe_x_eto': kwh } })).entities, { energy: 'sensor.goe_x_eto' });
+});
+
+test('A report per car and one of the charger agree on the last hour before the history starts', async () => {
+  const start = E.zonedToUtc(2026, 11, 20, 0, 0, TZ), hour = [];
+  for (let t = E.zonedToUtc(2026, 10, 30, 0, 0, TZ), v = 100; t < start; t += H) { if (t === start - H) v += 11; hour.push({ start: t, end: t + H, state: v }); }
+  const rows = [{ s: '111', lu: (start + 60000) / 1000 }, { s: '111.0001', lu: (start + 5 * H) / 1000 }];
+  const sessions = [];
+  for (const car of ['', 'v']) {
+    const id = car ? 'sensor.goe_a_cards_0_energy' : 'sensor.e';
+    const { card } = await makeCard({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'fixed' } }, { states: { 'sensor.e': kwh, 'sensor.goe_a_cards_0_energy': kwh },
+      series: { [id]: rows }, stats: { [id]: { hour } }, vehicles: [{ id: 'v', name: 'Car', tags: ['1'], charger: null }] });
+    await pick(card, { car, year: 2026, month: 11 });
+    assert.ok(!card._report.sessions[0].flags.some(f => f.level === 'error'));
+    sessions.push(outcome(card).sessions);
+  }
+  same(sessions[0][0].slice(0, 2), [start - H, start]);
+  same(sessions[1], sessions[0]);
+});
+
+test('A session still charging ends now, not at the end of the month', async () => {
+  const s = NOW - H, energy = [{ s: '10', lu: (s - H) / 1000 }];
+  for (let t = s + 60000, v = 10; t <= NOW; t += 60000) { v += 0.12; energy.push({ s: v.toFixed(2), lu: t / 1000 }); }
+  const { card } = await makeCard({ entities: { energy: 'sensor.e', power: 'sensor.p' }, settings: { default_tariff: 'fixed' } }, {
+    states: { 'sensor.e': kwh, 'sensor.p': { state: '7200', attributes: { unit_of_measurement: 'W' } } },
+    series: { 'sensor.e': energy, 'sensor.p': [{ s: '0', lu: (s - H) / 1000 }, { s: '7200', lu: s / 1000 }] } });
+  assert.equal(card._report.sessions[0].end, NOW);
+  // a session with very many power values can be opened
+  for (let i = 0; i < 200000; i++) card._data.power.push({ t: s + i * 17, v: 7200 });
+  card._openState = true; card._open.add(card._report.sessions[0].id); card._render();
+  assert.match(card.shadowRoot.innerHTML, /<polyline class="pw"/);
+});
+
+/* ------------------------------------------------------ language and times */
+test('Dates and numbers of the exports follow the report language; the card keeps those of Home Assistant', async () => {
+  const h = { states: { 'sensor.e': kwh }, series: { 'sensor.e': meterRows(2026, 4, [[3, 18, 2]]) } };
+  const texts = async (settings, lang) => {
+    const { card } = await makeCard({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'fixed', ...settings } }, h);
+    card._s.options.lang = lang; card._s.options.graphs = true;
+    await pick(card, { mode: 'custom', fromDate: '2026-04-01', toDate: '2026-04-30' });
+    const b = card._exportable();
+    return { pdf: Buffer.from(R.pdf(b.report, await card._ctx(b, false))).toString('latin1'), html: card.shadowRoot.innerHTML, label: b.periodLabel };
+  };
+  const nl = await texts({}, 'nl');
+  assert.ok(nl.pdf.includes('(03-04-2026)') && nl.pdf.includes('14,40') && !nl.pdf.includes('04/03/2026'));
+  assert.ok(nl.pdf.includes('(03-04)')); // the label of a chart
+  assert.match(nl.label, /^01-04-2026 00:00/);
+  assert.ok(nl.html.includes('04/03/2026'));
+  assert.ok((await texts({}, '')).pdf.includes('(04/03/2026)'));
+  assert.ok((await texts({}, 'en')).pdf.includes('(03/04/2026)'));
+  assert.ok((await texts({ locale: 'de' }, 'nl')).pdf.includes('(03.04.2026)'));
+});
+
+test('The bars of a chart are labelled with the day and month, also where a date starts with the year', () => {
+  assert.equal(R.fmt({ tz: TZ, locale: 'sv' }).dm(Date.UTC(2026, 3, 3)), '03/04');
+  assert.equal(R.fmt({ tz: TZ, locale: 'nl-NL' }).dm(Date.UTC(2026, 3, 3)), '03-04');
+});
+
+test('The times in the data quality notes are local, in the card, the PDF and Excel, in any currency', async () => {
+  const s = E.zonedToUtc(2026, 12, 3, 18, 0, TZ);
+  const rows = [{ s: '10', lu: (s - H) / 1000 }, { s: '20', lu: s / 1000 }, { s: '2', lu: (s + 60000) / 1000 }, { s: '4', lu: (s + 30 * 60000) / 1000 }];
+  for (const currency of ['EUR', 'USD']) {
+    const { card } = await makeCard({ entities: { energy: 'sensor.e' }, settings: { default_tariff: 'fixed' } }, { states: { 'sensor.e': kwh }, series: { 'sensor.e': rows }, lang: 'nl', currency });
+    const b = card._exportable(), c = await card._ctx(b, false);
+    const all = { card: card.shadowRoot.innerHTML, xlsx: Buffer.from(R.xlsx(b.report, c)).toString('latin1'), pdf: Buffer.from(R.pdf(b.report, c)).toString('latin1').replace(/\) Tj ET[^(]*\(/g, ' ') };
+    for (const [k, t] of Object.entries(all)) {
+      assert.ok(t.includes('03-12-2026 18:01'), `${currency} ${k}`);
+      assert.ok(!/T\d\d:\d\d:\d\dZ[^<]/.test(t.replace(/<dcterms.*?<\/dcterms:created>/, '')), `${currency} ${k}`);
+    }
+  }
 });

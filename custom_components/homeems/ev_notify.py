@@ -16,6 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import slugify
 
+from .core.wording import is_dutch
+
 _LOGGER = logging.getLogger(__name__)
 
 EVENTS = ("connect", "disconnect", "power")
@@ -55,12 +57,14 @@ TEXT = {
 WHY = {
     "nl": {"planned": "volgens de planning", "solar": "op zonne-overschot", "grid": "om de aansluiting te beschermen",
            "price_above_cap": "de prijs is boven de grens", "waiting_for_cheap_slot": "wacht op een goedkoper moment",
+           "no_plan": "zonder planning, om op tijd klaar te zijn",
            "target_reached": "het doel is bereikt", "car_full": "de auto is zelf gestopt", "paused": "met de hand gepauzeerd", "fast": "snel laden",
            "normal": "normaal laden", "below_min_soc": "onder de minimale laadtoestand", "charge_on": "doorladen",
            "negative_price": "de prijs is onder nul", "identifying_car": "wacht op de laadpas",
            "unreachable": "de laadpaal is niet bereikbaar"},
     "en": {"planned": "as planned", "solar": "on solar surplus", "grid": "to protect the grid connection",
            "price_above_cap": "the price is above the limit", "waiting_for_cheap_slot": "waiting for a cheaper moment",
+           "no_plan": "without a plan, to be ready in time",
            "target_reached": "the target is reached", "car_full": "the car stopped by itself", "paused": "paused by hand", "fast": "fast charging",
            "normal": "normal charging", "below_min_soc": "below the minimum state of charge", "charge_on": "charging on",
            "negative_price": "the price is below zero", "identifying_car": "waiting for the charging tag",
@@ -155,7 +159,7 @@ class EvNotifier:
         """Follow a charger; what to tell, as (event, tag, title, message): for the persons of that tag."""
         s = self._sessions.setdefault(charger_id, _Session(connected=connected, since=now, connect_sent=connected))
         out: list[tuple[str, str, str, str]] = []
-        lang = "nl" if (self.hass.config.language or "en").lower().startswith("nl") else "en"
+        lang = "nl" if is_dutch(self.hass.config.language) else "en"
         tx = TEXT[lang]
         if connected and not s.connected:
             self._sessions[charger_id] = s = _Session(connected=True, since=now)
@@ -212,12 +216,13 @@ class EvNotifier:
         return f" ({text})" if text else ""
 
     # ------------------------------------------------------------- sending
-    def push(self, person: str, title: str, message: str, tag: str) -> None:
-        """A message to someone's phones, in the place of an earlier one with the same ``tag``; without buttons."""
+    def push(self, person: str, title: str, message: str, tag: str, buttons: bool = False) -> None:
+        """A message to someone's phones, in the place of an earlier one with the same ``tag``; with ``buttons`` (the
+        tag is a charger's id then) those of that charger under it."""
         for service in self.phones(person):
             self.sent.append((service, title, message))
             del self.sent[:-20]
-            self.hass.async_create_task(self._call(service, title, message, tag, buttons=False))
+            self.hass.async_create_task(self._call(service, title, message, tag, buttons))
 
     def devices(self, person: str) -> set[str]:
         """The ids their phones give themselves (as in the event of a button)."""
@@ -256,18 +261,15 @@ class EvNotifier:
 
     def send(self, charger_id: str, tag: str | None, event: str, title: str, message: str) -> None:
         for person in self.recipients(charger_id, tag, event):
-            for service in self.phones(person):
-                self.sent.append((service, title, message))
-                del self.sent[:-20]
-                self.hass.async_create_task(self._call(service, title, message, charger_id))
+            self.push(person, title, message, charger_id, buttons=True)
 
-    async def _call(self, service: str, title: str, message: str, charger_id: str, buttons: bool = True) -> None:
-        actions = self.buttons(charger_id) if buttons else []
+    async def _call(self, service: str, title: str, message: str, tag: str, buttons: bool = True) -> None:
+        actions = self.buttons(tag) if buttons else []
         try:
             await self.hass.services.async_call("notify", service, {
                 "title": title, "message": message,
                 # one notification per charger on the phone: a newer one replaces the older
-                "data": {"tag": f"homeems_{charger_id}", "group": "homeems", **({"actions": actions} if actions else {})},
+                "data": {"tag": f"homeems_{tag}", "group": "homeems", **({"actions": actions} if actions else {})},
             }, blocking=True)
         except Exception as err:  # noqa: BLE001 - a phone that is gone must not stop the control
             _LOGGER.warning("Sending a HomeEMS notification via notify.%s failed: %s", service, err)

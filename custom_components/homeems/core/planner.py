@@ -8,7 +8,8 @@ Order (each step sees the loads of the previous steps):
    the home battery takes is held for it first (unless a car has solar priority);
 4. waiting appliance jobs (cheapest start before their deadline);
 5. flexible loads (heating, cooling, hot water, daily switched loads); those placed before every car in the order of
-   the solar surplus already before step 3;
+   the solar surplus already before step 3. One that runs on the surplus and comes after the home battery in that order
+   is planned on the sun the battery leaves;
 6. the home battery schedule (dynamic programming) on top of all of that.
 
 Loads marked ``protected`` (not to be supplied by the home battery) are put
@@ -20,15 +21,16 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
+import math
 
 from .appliance import Job, RunProfile, StartOption, best_start, run_cost
-from .battery_plan import BatteryPlan, BatterySpec, _surplus as surplus_w, optimise
+from .battery_plan import BatteryPlan, BatterySpec, battery_surplus, optimise, rough
 from .consumption import ConsumptionForecast
 from .ev import EVPlan, EVPlanRequest, plan_ev
 from .flexload import FlexPlan, FlexSpec, plan_flex
 from .grid import GridConnection
 from .solar import SolarForecast
-from .sun_room import Curve, room_info, sun_runs
+from .sun_room import Curve, SunRun, room_info, sun_runs
 from .tariff import Tariff
 from .timeline import Slot, average_over, build_grid, overlap
 from .v2x import V2XPlan, V2XSpec, give, plan_v2x
@@ -46,6 +48,7 @@ class EVInput:
     # what the car will really take (kWh), when it stops by itself before its goal: the charging is planned for all of
     # it (the car may go on after all), the battery and the devices count on this much. None: all of it
     takes_kwh: float | None = None
+    sun_rank: int = 0  # its place in the order of the solar surplus (lower: the sun goes to it sooner)
 
 
 @dataclass(slots=True)
@@ -63,6 +66,7 @@ class FlexInput:
     spec: FlexSpec
     protected: bool = False
     before_ev: bool = False  # first in the order of the solar surplus: planned before the cars
+    after_battery: bool = False  # after the home battery in that order: only the surplus the battery leaves is for it
 
 
 @dataclass
@@ -127,8 +131,11 @@ def _add_run(slots: Sequence[Slot], key: str, profile: RunProfile, start: float,
         s.loads[key] = s.loads.get(key, 0.0) + w
 
 
-def _add_flex(slots: Sequence[Slot], result: PlanResult, f: FlexInput, now: float, max_import: float) -> None:
-    fp = plan_flex(slots, f.spec, now, max_import)
+def _add_flex(slots: Sequence[Slot], result: PlanResult, f: FlexInput, now: float, max_import: float,
+              held: Sequence[float] = ()) -> None:
+    """``held``: the sun per slot (W) the home battery takes first."""
+    view = [replace(s, solar_w=s.solar_w - min(w, battery_surplus(s))) for s, w in zip(slots, held)] if held else slots
+    fp = plan_flex(view, f.spec, now, max_import)
     result.flex[f.key] = fp
     for s, w in zip(slots, fp.power_w):
         if w <= 0:
@@ -138,6 +145,40 @@ def _add_flex(slots: Sequence[Slot], result: PlanResult, f: FlexInput, now: floa
         else:
             s.load_w += w
         s.loads[f.key] = s.loads.get(f.key, 0.0) + w
+
+
+def _battery_alone(slots: Sequence[Slot], battery: BatterySpec, max_import: float, max_export: float,
+                   sun_days: Sequence[SunRun], sun_first: bool) -> tuple[list[float], list[float]]:
+    """What the battery takes per slot (W) when it goes first: (from the grid, from the sun).
+
+    ``sun_first``: it takes the sun as soon as it is there, as the control does and as the plan does while a car after
+    it charges. The optimiser alone does not care when free sun is stored: late in the day is as good, and a car
+    planned on the morning's sun would then leave the battery to buy at night. The mark for that rule is half a watt of
+    load after the battery (below the watt that would keep it from selling)."""
+    mark = 0.5 if sun_first else 0.0
+    first = optimise([replace(s, loads=dict(s.loads), after_battery_w=s.after_battery_w + mark, fixed_load_w=s.fixed_load_w + mark)
+                      for s in slots], rough(battery), max_import, max_export, sun_days)  # an outline is enough here
+    if not first.valid:
+        return [0.0] * len(slots), [0.0] * len(slots)
+    return [max(0.0, d.grid_charge_w) for d in first.dispatch], [max(0.0, d.solar_charge_w) for d in first.dispatch]
+
+
+def _sun_for_others(ev: EVInput, later: Sequence[EVInput], every: Sequence[Slot], sun_reserve: Sequence[float]) -> list[float]:
+    """Per slot the sun (W) that goes to cars before ``ev`` in the order of the solar surplus, though they are planned
+    ``later`` (they leave later): when it shines they get it, and ``ev`` would charge from the grid beside them."""
+    out = [0.0] * len(every)
+    for other in sorted((o for o in later if o.sun_rank < ev.sun_rank), key=lambda o: o.sun_rank):
+        req = other.request
+        left = (other.takes_kwh if other.takes_kwh is not None else req.energy_kwh) * 3_600_000
+        for k, s in enumerate(every):
+            if left <= 0 or req.deadline is not None and s.start >= req.deadline:
+                break
+            battery = 0.0 if other.solar_priority or k >= len(sun_reserve) else sun_reserve[k]
+            w = min(req.max_power_w, s.solar_w - s.load_w - s.fixed_load_w - battery - out[k])
+            if w > 0 and w >= req.min_power_w:
+                out[k] += w
+                left -= w * (s.end - s.start)
+    return out
 
 
 def make_plan(
@@ -157,8 +198,7 @@ def make_plan(
     horizon = min(tariff.horizon_end(now), now + max(cfg.max_horizon_s, cfg.ahead_s)) if cfg.ahead_s else known
     if known - now < 60:
         return PlanResult(False, "no_prices", now)
-    fc_from = getattr(tariff, "forecast_from", None)
-    margin = getattr(tariff, "forecast_margin", 0.0) or 0.0
+    fc_from, margin = tariff.forecast_from, tariff.forecast_margin
     every: list[Slot] = []
     for b0, b1, imp, exp in tariff.blocks(now, horizon):
         for s0, s1 in build_grid(b0, b1, cfg.slot_s):
@@ -191,8 +231,10 @@ def make_plan(
         if a.locked and a.job.planned_start is not None:
             _add_run(slots, a.key, a.profile, a.job.planned_start, a.protected)
     # 2b. devices placed before every car in the order of the solar surplus: the sun goes to them first
-    for f in flex:
-        if f.before_ev:
+    on_rest = [f.key for f in flex if battery is not None and f.after_battery and f.spec.surplus_w is not None]
+    early = sorted((f for f in flex if f.before_ev), key=lambda f: f.key in on_rest)
+    for f in early:
+        if f.key not in on_rest:
             _add_flex(slots, result, f, now, max_import)
     # 3. EVs; with the battery first, around the room its grid charging takes (planned without the cars), and
     #    the sun goes to the home battery first: a car only gets the surplus the battery does not take
@@ -204,21 +246,27 @@ def make_plan(
     # only when they do not both fit anyway, and only for a car after the battery in the order of the connection
     grid_first = cfg.battery_first and tight and any(not ev.grid_priority for ev in evs)
     sunny = any(s.solar_w > s.load_w + s.fixed_load_w + 50 for s in slots)
-    sun_first = sunny and any(not ev.solar_priority for ev in evs)
-    if battery is not None and evs and (grid_first or sun_first):
-        first = optimise([replace(s, loads=dict(s.loads)) for s in slots], battery, max_import, grid.max_export_w, sun_days)
-        if first.valid:
-            by_start = {d.start: d for d in first.dispatch}
-            if grid_first:
-                reserve = [max(0.0, by_start[s.start].grid_charge_w) if s.start in by_start else 0.0 for s in slots]
-            if sun_first:
-                sun_reserve = [max(0.0, by_start[s.start].solar_charge_w) if s.start in by_start else 0.0 for s in slots]
-    for ev in evs:
-        held = [0.0 if ev.solar_priority else r for r in sun_reserve]
+    sun_first = sunny and (any(not ev.solar_priority for ev in evs) or any(f.key in on_rest for f in early))
+    if battery is not None and (grid_first or sun_first):
+        buys, stores = _battery_alone(slots, battery, max_import, grid.max_export_w, sun_days, sun_first)
+        if grid_first:
+            reserve = buys
+        if sun_first:
+            sun_reserve = stores
+    for f in early:
+        if f.key in on_rest:
+            _add_flex(slots, result, f, now, max_import, sun_reserve)
+    # the car that leaves first chooses first: one with time to spare finds other hours (the order of a full connection
+    # goes before that). The sun goes by its own order
+    queue = sorted(evs, key=lambda e: (not e.grid_priority, math.inf if e.request.deadline is None else e.request.deadline))
+    for n, ev in enumerate(queue):
+        held = _sun_for_others(ev, queue[n + 1:], every, sun_reserve)
+        if not ev.solar_priority:
+            held = [h + (sun_reserve[k] if k < len(sun_reserve) else 0.0) for k, h in enumerate(held)]
         room = [0.0 if ev.grid_priority else r for r in reserve]  # the battery's grid charging comes first
 
         def charging(req: EVPlanRequest, shut: set[int], held=held, room=room) -> EVPlan:
-            view = [replace(s, solar_w=s.solar_w - (held[k] if k < len(held) else 0.0),
+            view = [replace(s, solar_w=s.solar_w - held[k],
                             fixed_load_w=s.fixed_load_w + (room[k] if k < len(room) else 0.0) + (1e9 if k in shut else 0.0))
                     for k, s in enumerate(every)]
             return plan_ev(view, req, max_import)
@@ -268,15 +316,24 @@ def make_plan(
         result.appliances[a.key] = (start, asap)
         if start is not None:
             _add_run(slots, a.key, a.profile, start.start, a.protected)
-    # 5. flexible loads (those first in the order of the solar surplus were planned before the cars)
-    for f in flex:
-        if not f.before_ev:
-            _add_flex(slots, result, f, now, max_import)
+    # 5. flexible loads (those first in the order of the solar surplus were planned before the cars), the ones the
+    #    battery goes before last: on what it leaves
+    late = [f for f in flex if not f.before_ev]
+    ahead = [f for f in late if f.key not in on_rest]
+    for f in ahead:
+        _add_flex(slots, result, f, now, max_import)
+    rest = [f for f in late if f.key in on_rest]
+    if battery is not None and rest and sunny and (
+            not sun_first or any(ev.solar_priority for ev in evs) or any(f.spec.surplus_w is not None for f in ahead)):
+        # not known yet, or a car or a device before the battery has taken of the sun since
+        sun_reserve = _battery_alone(slots, battery, max_import, grid.max_export_w, sun_days, True)[1]
+    for f in rest:
+        _add_flex(slots, result, f, now, max_import, sun_reserve)
     # 6. battery
     if battery is not None:
         result.battery = optimise(slots, battery, max_import, grid.max_export_w, sun_days)
         if sun_days and result.battery.valid:
-            result.sun_room = room_info(slots, sun_days, result.battery.dispatch, battery.capacity_kwh, battery.max_soc, surplus_w)
+            result.sun_room = room_info(slots, sun_days, result.battery.dispatch, battery.capacity_kwh, battery.max_soc, battery_surplus)
     if cfg.surcharge:
         for s in every:  # it steered; from here on only the price paid counts
             s.import_price, s.extra = s.paid_price, 0.0

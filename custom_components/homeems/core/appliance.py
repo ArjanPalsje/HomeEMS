@@ -25,7 +25,6 @@ from .timeline import Slot, overlap
 
 PROFILE_UNIFORM = "uniform"
 PROFILE_HEAT_FIRST = "heat_first"  # washing machine / dishwasher: heating at the start
-PROFILES = [PROFILE_UNIFORM, PROFILE_HEAT_FIRST]
 
 
 @dataclass(slots=True)
@@ -149,6 +148,8 @@ JOB_FAILED = "failed"
 JOB_CANCELLED = "cancelled"
 JOB_IDLE = "idle"
 ACTIVE_STATES = {JOB_WAITING, JOB_STARTING, JOB_RUNNING}
+POWER_HOLD_S = 120.0  # the last power reading counts on for this long; a longer gap in a run is not measured
+UNMEASURED_MAX = 0.05  # a run with a larger part not measured is not learned from
 JOB_STATES = [JOB_IDLE, JOB_WAITING, JOB_STARTING, JOB_RUNNING, JOB_DONE, JOB_UNCERTAIN, JOB_EXPIRED, JOB_FAILED, JOB_CANCELLED]
 
 
@@ -169,6 +170,16 @@ class Job:
     measured_kwh: float = 0.0
     message: str | None = None
     curve_w: list[float] = field(default_factory=list)
+    power_t: float | None = None  # the last power reading of the run
+    unmeasured_s: float = 0.0  # time of the run without one: its energy is not in ``measured_kwh``
+    detected: bool = False  # the device told whether it runs during this job: a drop-out is then no "no detection"
+
+    @property
+    def well_measured(self) -> bool:
+        """The run was measured (almost) in full: else its energy says nothing about the next one."""
+        if self.started_t is None or self.ended_t is None:
+            return False
+        return self.unmeasured_s <= UNMEASURED_MAX * (self.ended_t - self.started_t)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -179,8 +190,8 @@ class Job:
         known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
         job = cls(**known)
         number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
-        needed = (job.earliest_start, job.finish_by, job.duration_s, job.energy_kwh, job.measured_kwh)
-        maybe = (job.planned_start, job.planned_cost, job.cost_if_now, job.command_t, job.started_t, job.ended_t)
+        needed = (job.earliest_start, job.finish_by, job.duration_s, job.energy_kwh, job.measured_kwh, job.unmeasured_s)
+        maybe = (job.planned_start, job.planned_cost, job.cost_if_now, job.command_t, job.started_t, job.ended_t, job.power_t)
         if (job.status not in JOB_STATES or not all(map(number, needed)) or job.duration_s <= 0
                 or not all(v is None or number(v) for v in maybe)
                 or not isinstance(job.curve_w, list) or not all(map(number, job.curve_w))):
@@ -193,9 +204,6 @@ class TrackerConfig:
     confirm_timeout_s: float = 60.0
     end_debounce_s: float = 180.0
     start_window_s: float = 600.0  # this long after the planned start it may still start; later: planned again
-    # the caller reports what happened to a "start": the job becomes ``starting`` only after ``mark_sent`` (a shadow
-    # mode or refused start never does). False: the old way, ``starting`` as soon as the start is asked
-    await_send: bool = False
 
 
 @dataclass(slots=True)
@@ -229,20 +237,17 @@ class JobTracker:
     """Advance one job; returns the command to execute (``"start"``/``"stop"``/``None``).
 
     The latest start (``finish_by - duration``) is binding: no start more than a minute after it. A planned start that was missed is
-    planned again while there is time (``planned_start`` is None until then). With ``await_send`` the job stays
-    ``waiting`` after a ``"start"`` until the caller reports the result: :meth:`mark_sent` (the command went out:
-    ``starting``), :meth:`mark_confirmed` (the device confirmed: ``running``), :meth:`mark_not_sent` (shadow mode or
-    not ready any more: still ``waiting``) or :meth:`mark_failed` (refused: ``failed``, never retried). Without
-    feedback from the device a job only becomes ``running`` after a sent command.
+    planned again while there is time (``planned_start`` is None until then). The job stays ``waiting`` after a
+    ``"start"`` until the caller reports the result: :meth:`mark_sent` (the command went out: ``starting``),
+    :meth:`mark_not_sent` (shadow mode or not ready any more: still ``waiting``) or :meth:`mark_failed` (refused:
+    ``failed``, never retried). Without feedback from the device a job only becomes ``running`` after a sent command.
     """
 
     def __init__(self, config: TrackerConfig) -> None:
         self.config = config
         self._not_running_since: float | None = None
-        self._detected = False  # the device told whether it runs during this job: a drop-out is then no "no detection"
         self._unknown_since: float | None = None
-        self._last_power_t: float | None = None
-        self._last_power_w: float = 0.0
+        self._last_power_w: float | None = None  # None: no reading yet, also after a restart
         self.start_requested_t: float | None = None  # a "start" was returned and its result not reported yet
 
     def step(self, job: Job, i: TrackerInputs) -> str | None:
@@ -270,10 +275,7 @@ class JobTracker:
                     job.planned_start, job.message = None, None if i.ready else "waiting_for_ready"
                     return None
                 if i.ready:
-                    if c.await_send:
-                        self.start_requested_t = i.now
-                    else:
-                        job.status, job.command_t = JOB_STARTING, i.now
+                    self.start_requested_t = i.now
                     return "start"
                 job.message = "waiting_for_ready"
             return None
@@ -291,19 +293,19 @@ class JobTracker:
             if i.running is None:
                 if self._unknown_since is None:
                     self._unknown_since = i.now
-                lost = not self._detected or i.now - self._unknown_since >= max(DETECTION_LOST_S, c.end_debounce_s)
+                lost = not job.detected or i.now - self._unknown_since >= max(DETECTION_LOST_S, c.end_debounce_s)
                 if lost and i.now - started >= job.duration_s:
-                    job.status, job.ended_t = JOB_DONE, i.now
+                    self._end(job, i.now)
                     return "stop"
                 return None
-            self._detected, self._unknown_since = True, None
+            job.detected, self._unknown_since = True, None
             if i.running:
                 self._not_running_since = None
             else:
                 if self._not_running_since is None:
                     self._not_running_since = i.now
                 if i.now - self._not_running_since >= c.end_debounce_s:
-                    job.status, job.ended_t = JOB_DONE, self._not_running_since
+                    self._end(job, self._not_running_since)
                     self._not_running_since = None
                     return "stop"
         return None
@@ -313,14 +315,6 @@ class JobTracker:
         self.start_requested_t = None
         if job.status == JOB_WAITING:
             job.status, job.command_t, job.message = JOB_STARTING, t, None
-
-    def mark_confirmed(self, job: Job, t: float) -> None:
-        """The device confirmed the start (a response or state that proves it runs)."""
-        self.start_requested_t = None
-        if job.status in (JOB_WAITING, JOB_STARTING, JOB_UNCERTAIN):
-            if job.command_t is None:
-                job.command_t = t
-            job.status, job.started_t, job.message = JOB_RUNNING, t, None
 
     def mark_not_sent(self, job: Job, reason: str) -> None:
         """No command went out (shadow mode, no longer ready, not this job any more): the job stays ``waiting``
@@ -335,12 +329,25 @@ class JobTracker:
         if job.status in (JOB_WAITING, JOB_STARTING):
             job.status, job.message = JOB_FAILED, reason
 
+    def _end(self, job: Job, t: float) -> None:
+        job.status, job.ended_t = JOB_DONE, t
+        self._note_gap(job, t)
+
+    def _note_gap(self, job: Job, t: float) -> None:
+        """No power reading since the last one (or since the start) until ``t``. One from before a restart does not
+        count on."""
+        since = job.power_t if job.power_t is not None else job.started_t
+        if since is not None:
+            job.unmeasured_s += max(0.0, t - since - (POWER_HOLD_S if self._last_power_w is not None else 0.0))
+
     def _integrate(self, job: Job, i: TrackerInputs) -> None:
         if i.power_w is None:
             return
-        if self._last_power_t is not None:
-            dt = max(0.0, min(120.0, i.now - self._last_power_t))
-            job.measured_kwh += self._last_power_w * dt / 3_600_000
+        self._note_gap(job, i.now)
+        if job.power_t is not None:
+            dt = max(0.0, min(POWER_HOLD_S, i.now - job.power_t))
+            held_w = self._last_power_w or 0.0
+            job.measured_kwh += held_w * dt / 3_600_000
             # the mean power of every minute of the run (a heater that pulses counts for what it really used)
             began = job.started_t if job.started_t is not None else i.now
             t = max(began, i.now - dt)
@@ -351,9 +358,9 @@ class JobTracker:
                     break
                 while len(job.curve_w) <= minute:
                     job.curve_w.append(0.0)
-                job.curve_w[minute] += self._last_power_w * (end - t) / 60
+                job.curve_w[minute] += held_w * (end - t) / 60
                 t = end
-        self._last_power_t = i.now
+        job.power_t = i.now
         self._last_power_w = max(0.0, i.power_w)
 
 

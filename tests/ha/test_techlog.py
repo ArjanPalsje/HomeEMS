@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import logging
+from collections import deque
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -14,9 +17,10 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockModule, async_mock_service, mock_integration
 
-from custom_components.homeems.adapters import CALL_WATCHERS
+from custom_components.homeems.adapters import CALL_WATCHERS, call_service
 from custom_components.homeems.core.logfiles import LogFolder
 from test_extras import _early_client, _entry, _run, _start, _states
+from test_init import BATTERY
 
 DAY = "2026-12-07"
 
@@ -81,8 +85,6 @@ async def test_what_is_in_it(hass: HomeAssistant, freezer, folder) -> None:
 async def test_a_command_that_fails(hass: HomeAssistant, freezer, folder) -> None:
     e = _entry(hass, {"tech_log": True})
     rt = await _start(hass, e, freezer)
-    from custom_components.homeems.adapters import call_service
-
     with pytest.raises(Exception):
         await call_service(hass, "number", "no_such_action", {"entity_id": rt.battery.conf["setpoint_entity"], "value": 1})
     await rt.tech.async_write()
@@ -133,6 +135,66 @@ async def test_a_full_disk_does_not_stop_the_control(hass: HomeAssistant, freeze
         assert await hass.config_entries.async_unload(e.entry_id)
 
 
+async def test_what_the_disk_did_not_take_is_written_later(hass: HomeAssistant, freezer, folder) -> None:
+    with patch.object(folder, "write", side_effect=OSError("no space left")):
+        e = _entry(hass, {"tech_log": True})
+        rt = await _start(hass, e, freezer)
+        await _run(hass, freezer, 7, 10)
+        assert folder.days() == []
+    await _run(hass, freezer, 4, 10)
+    assert await hass.config_entries.async_unload(e.entry_id)
+    rows = _rows(folder)
+    assert rt.tech is not None and rows[0][0] == "start" and rows[0][2]["settings"]
+    kinds = [r[0] for r in rows]
+    assert kinds.count("start") == 1 and kinds.count("entity") == len(rt.tech._entities) and kinds[-1] == "stop"
+
+
+async def test_the_disk_full_at_midnight_and_a_file_that_cannot_be_packed(hass: HomeAssistant, freezer, folder) -> None:
+    e = _entry(hass, {"tech_log": True})
+    rt = await _start(hass, e, freezer)
+    write = folder.write
+    freezer.move_to("2026-12-08 07:59:40+00:00")
+    rt.tech.add("log", "test", {"msg": "before"})
+
+    def not_the_new_day(day, lines):
+        if day != DAY:
+            raise OSError("no space left")
+        write(day, lines)
+
+    with patch.object(folder, "write", side_effect=not_the_new_day):
+        freezer.move_to("2026-12-08 08:00:20+00:00")  # midnight where the tests are
+        rt.tech.add("log", "test", {"msg": "after"})
+        await rt.tech.async_write()
+        await rt.tech.async_write()
+    with patch.object(folder, "tidy", side_effect=OSError("locked")):
+        await rt.tech.async_write()
+        await rt.tech.async_write()
+    assert await hass.config_entries.async_unload(e.entry_id)
+    old, new = _rows(folder), _rows(folder, "2026-12-08")
+    assert [d["msg"] for k, dev, d in old + new if dev == "test"] == ["before", "after"]  # each once
+    assert new[0][0] == "start" and new[0][2]["why"] == "day" and [r[0] for r in new].count("start") == 1
+
+
+async def test_what_waits_for_the_disk_has_a_limit(hass: HomeAssistant, freezer, folder, monkeypatch) -> None:
+    e = _entry(hass, {"tech_log": True})
+    rt = await _start(hass, e, freezer)
+    tech = rt.tech
+    monkeypatch.setattr("custom_components.homeems.techlog.MAX_WAITING", 20)
+    tech.lines = deque(maxlen=20)
+    for i in range(15):
+        tech.add("log", "test", {"n": i})
+
+    def write(_day, _lines):
+        for i in range(15, 25):  # what comes in meanwhile
+            tech.lines.append((dt_util.utcnow().timestamp(), "log", "test", {"n": i}))
+        raise OSError("no space left")
+
+    with patch.object(folder, "write", side_effect=write):
+        await tech.async_write()
+    assert [x[3]["n"] for x in tech.lines] == list(range(5, 25))  # the newest are kept
+    assert await hass.config_entries.async_unload(e.entry_id)
+
+
 async def test_the_download(hass: HomeAssistant, folder, hass_ws_client, hass_client, hass_admin_user) -> None:
     assert await async_setup_component(hass, "http", {})
     ws = await _early_client(hass, hass_ws_client)
@@ -150,6 +212,10 @@ async def test_the_download(hass: HomeAssistant, folder, hass_ws_client, hass_cl
     assert res.status == 200 and (await res.text()).startswith(f"# HomeEMS technical log of {today}")
     assert "attachment" in res.headers["Content-Disposition"]
     assert (await client.get(f"{url}/2020-01-01.log")).status == 404
+    (folder_path := Path(folder.path)).joinpath("homeems-2020-01-02.log.gz").write_bytes(gzip.compress(b"x" * 99)[:15])
+    res = await client.get(f"{url}/2020-01-02.log")
+    assert res.status == 500 and "cannot be read" in await res.text()
+    folder_path.joinpath("homeems-2020-01-02.log.gz").unlink()
     assert (await client.get(f"{url}/..%2Fsecrets.log")).status in (400, 404)
     assert (await client.get(f"/api/homeems/log/nope/{today}.log")).status == 404
     hass_admin_user.groups = []  # someone who is no administrator
@@ -236,6 +302,73 @@ async def test_what_others_do(hass: HomeAssistant, freezer, folder, hass_admin_u
         ("charger1", {"action": "select.select_option", "setting": "ev_mode", "option": "fast", "by": "person"})]
     assert any(k == "sent" for k, _, _ in rows)  # its own are not among those of others
     assert any(d == {"current_entity": 9.0, "automation": True} for k, _, d in rows if k == "state")
+
+
+async def test_personal_data_in_an_action_of_somebody_else(hass: HomeAssistant, freezer, folder) -> None:
+    e = _entry(hass, {"tech_log": True})
+    async_mock_service(hass, "script", "turn_on")
+    await _start(hass, e, freezer)
+    await hass.services.async_call("script", "turn_on", {
+        "entity_id": "number.charger_current", "message": "Jan Jansen is home", "code": 4711, "value": 7, "option": "Fast charging",
+        "variables": {"message": "Jan Jansen, Dorpsstraat 1", "email": "jan@example.com", "token": "abcSECRET", "amps": 9,
+                      "code": 4711, "PIN": "4712", "door": [{"pin_code": 4713}]}}, blocking=True)
+    assert await hass.config_entries.async_unload(e.entry_id)
+    row = next(d for k, _, d in _rows(folder) if k == "other")
+    assert row["value"] == 7 and row["option"] == "Fast charging" and row["variables"]["amps"] == 9
+    text = json.dumps(row)
+    assert not any(x in text for x in ("Jan", "Dorpsstraat", "example", "SECRET", "4711", "4712", "4713"))
+
+
+async def test_a_profile_that_starts_with_a_calendar_of_somebody(hass: HomeAssistant, freezer, folder) -> None:
+    away = ConfigSubentryData(subentry_type="profile", title="Away", unique_id=None,
+                              data={"name": "Away", "profile_trigger": "calendar.jan_de_vries"})
+    e = _entry(hass, {"tech_log": True}, subs=(away,))
+    await _start(hass, e, freezer)
+    assert await hass.config_entries.async_unload(e.entry_id)
+    assert _rows(folder)[0][2]["devices"]["profile1"] and "jan_de_vries" not in folder.read(DAY).decode()
+
+
+async def test_every_battery_is_in_the_log_and_the_debug_view(hass: HomeAssistant, freezer, folder) -> None:
+    second = {k: v.replace("bat_", "second_") if isinstance(v, str) else v for k, v in BATTERY.items()}
+    e = _entry(hass, {"tech_log": True, "debug_tab": True}, subs=(
+        ConfigSubentryData(subentry_type="battery", title="First", unique_id=None, data=BATTERY),
+        ConfigSubentryData(subentry_type="battery", title="Second", unique_id=None, data=second)), battery=False)
+    async_mock_service(hass, "number", "set_value")
+    states = {"number__second_setpoint": (0, {"min": -2000, "max": 2000}), "sensor__second_soc": ("unavailable", {})}
+    rt = await _start(hass, e, freezer, **states)
+    assert rt.fleet is not None
+    own = {(name, ent) for name, conf in (("First", BATTERY), ("Second", second)) for k, ent in conf.items() if k.endswith("_entity")}
+    view = rt.debug.payload()
+    assert own <= {(r["name"], r["entity"]) for r in view["sensors"]}
+    assert ("sensor.second_soc", "unavailable") in {(i["entity"], i["code"]) for i in view["nodes"]["battery"]["issues"]}
+    await call_service(hass, "number", "set_value", {"entity_id": "number.second_setpoint", "value": 100})
+    await call_service(hass, "number", "set_value", {"entity_id": "number.bat_setpoint", "value": 200})
+    assert await hass.config_entries.async_unload(e.entry_id)
+    rows = _rows(folder)
+    assert {ent for _, ent in own} <= {d["entity"] for k, _, d in rows if k == "entity"}
+    sent = {(dev, d["value"]) for k, dev, d in rows if k == "sent"}
+    assert {("battery2", 100), ("battery", 200)} <= sent and not [dev for dev, _ in sent if dev == "homeems"]
+
+
+@pytest.mark.parametrize("limit", ["switch.pv", "number.pv"])
+async def test_giving_the_inverter_its_power_back_is_a_command_of_homeems(hass: HomeAssistant, freezer, folder, limit) -> None:
+    e = _entry(hass, {"tech_log": True, "solar_power_entity": "sensor.solar_power", "pv_limit_entity": limit, "pv_limit_switch_entity": "switch.pv_on"})
+    for domain, service in (("switch", "turn_on"), ("switch", "turn_off"), ("number", "set_value")):
+        async_mock_service(hass, domain, service)
+    number = limit.startswith("number")
+    states = {limit.replace(".", "__"): ("0" if number else "off", {"min": 0, "max": 100}), "switch__pv_on": ("off", {})}
+    rt = await _start(hass, e, freezer, **states)
+    if number:  # the switch the limit needs
+        await rt._pv_limit_counts(limit, "%", 100.0)
+        hass.states.async_set("switch.pv_on", "on")
+    rt.pv_limited = True
+    await rt._release_solar(force=True)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(e.entry_id)
+    rows = [(k, dev, d["action"]) for k, dev, d in _rows(folder) if k in ("sent", "other") and "pv" in d.get("entity_id", "")]
+    assert [x[0] for x in rows] == ["sent"] * len(rows)
+    actions = [x[2] for x in rows]
+    assert actions == (["switch.turn_on", "number.set_value", "switch.turn_off"] if number else ["switch.turn_on"])
 
 
 async def test_a_sensor_that_starts_to_look_different(hass: HomeAssistant, freezer, folder) -> None:

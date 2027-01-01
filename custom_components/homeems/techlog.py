@@ -139,10 +139,10 @@ class TechLog:
         return msg
 
     def _find_entities(self) -> None:
-        from .diagnostics import _private  # noqa: PLC0415 - it imports the package
+        from .diagnostics import PEOPLE_DOMAINS, _private  # noqa: PLC0415 - it imports the package
 
         def add(dev: str, key: str, ent: str, what: str | None) -> None:
-            if ent.split(".", 1)[0] in ("person", "device_tracker", "calendar", "notify", "zone"):
+            if ent.split(".", 1)[0] in PEOPLE_DOMAINS:
                 return
             if _private(key):
                 if not _PRESENCE & set(key.split("_")):
@@ -224,10 +224,12 @@ class TechLog:
                     days[day] += [(row[0], "entity", d, x) for d, x in self._entity_rows()]
                 days.setdefault(day, []).append(row)
             today = self._day(time.time())
+            written: set[str] = set()
 
             def job() -> None:
                 for day, items in days.items():
                     self.folder.write(day, [(kind, line(t, kind, dev, data, tz)) for t, kind, dev, data in items])
+                    written.add(day)
                 self.folder.tidy(today)
 
             try:
@@ -237,6 +239,10 @@ class TechLog:
                 if not self._write_failed:  # once, not every half minute
                     self._write_failed = True
                     _LOGGER.warning("The technical log could not be written: %s", err)
+                # what is not in a file goes back in front; when it does not all fit, the oldest are lost
+                lost = [row for day, items in days.items() if day not in written for row in items]
+                room = MAX_WAITING - len(self.lines)
+                self.lines.extendleft(reversed(lost[max(0, len(lost) - room):]))
 
     # ------------------------------------------------------------- the settings
     def _about(self, why: str) -> dict:
@@ -387,9 +393,11 @@ class TechLog:
             self.add("other", dev, {"action": f"{event.data.get(ATTR_DOMAIN)}.{event.data.get(ATTR_SERVICE)}", **what, **rest, "by": by})
 
     def _value(self, key: str, v: Any) -> Any:
-        from .diagnostics import REDACTED, _private  # noqa: PLC0415
+        from .diagnostics import REDACTED  # noqa: PLC0415
 
-        return REDACTED if _private(key) else self.text(v)[:100] if isinstance(v, str) else plain(v)
+        if logfacts.hidden(key):
+            return REDACTED
+        return self.text(v)[:100] if isinstance(v, str) else logfacts.shape(v, key, self.text, private=logfacts.hidden)
 
     def _state(self, ent: str, st: State | None, now: float) -> None:
         for dev, key, what in self._entities[ent]:
@@ -550,7 +558,7 @@ class TechLog:
         row["inputs"] = {k: self._input(v) for k, v in self.rt.plan_inputs.items()}
         t = self.rt.tariff
         row["sources"] = {"prices_until": t.horizon_end(now) if t is not None else None,
-                          "predicted_from": getattr(t, "forecast_from", None), "solar_failed": self.text(str(self.rt.solar_failed))}
+                          "predicted_from": t.forecast_from if t is not None else None, "solar_failed": self.text(str(self.rt.solar_failed))}
         if slots != self._plan_slots:
             self._plan_slots = slots
             row["slots"] = slots

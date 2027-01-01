@@ -19,7 +19,8 @@ from ..core.curtail import FREE
 from ..core.report import month_back
 from ..core.ev import EV_MODE_OFF
 from ..core.timeline import expected_roundtrip
-from .common import TAG_MISSING_S, _f, _parse_time
+from ..core.wording import is_dutch
+from .common import CAR_HAS_ENOUGH, TAG_AGAIN_S, TAG_MISSING_S, _f, _parse_time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -199,7 +200,7 @@ class NoticePart:
         next trip from the calendar, while it is the departure planned for."""
         local = dt_util.now()
         today = local.date().isoformat()
-        nl = (self.hass.config.language or "").lower().startswith("nl")
+        nl = is_dutch(self.hass.config.language)
         for sid, ch in self.chargers.items():
             deadline = self.charger_deadline(ch, now, local)
             trip = ch.trip if ch.trip_applies else None
@@ -231,15 +232,13 @@ class NoticePart:
                 "trip": trip.get("title") if trip else None}, until=deadline)
             self._schedule_save()
             title = f"{ch.name}: " + ("stekker erin?" if nl else "plug in?")
-            day = ("morgen " if nl else "tomorrow ") if when.date() > local.date() else ""
+            ahead = (when.date() - local.date()).days  # at most two: see the 36 hours above
+            day = "" if ahead <= 0 else ("morgen " if nl else "tomorrow ") if ahead == 1 else ("overmorgen " if nl else "the day after tomorrow ")
             kwh = f"{need:.1f}".replace(".", ",") if nl else f"{need:.1f}"
             msg = (f"De auto is niet aangesloten. Vertrek {day}{when:%H:%M}: nog {kwh} kWh nodig." if nl
                    else f"The car is not plugged in. Departure {day}{when:%H:%M}: {kwh} kWh still needed.")
             for person in ch.conf.get(CONF_EV_PLUG_REMINDER_PEOPLE) or []:
-                for service in self.notifier.phones(person):
-                    self.notifier.sent.append((service, title, msg))
-                    del self.notifier.sent[:-20]
-                    self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
+                self.notifier.push(person, title, msg, sid, buttons=True)
 
     def _legionella_notices(self, now: float) -> None:
         """A hot run against legionella that did not get there, or one that is long overdue (the boiler not steered)."""
@@ -255,7 +254,7 @@ class NoticePart:
 
     def _tag_notices(self, now: float) -> None:
         """Plugged in and the charger waits for a tag (card): told at once, not found out the next morning."""
-        nl = (self.hass.config.language or "").lower().startswith("nl")
+        nl = is_dutch(self.hass.config.language)
         for sid, ch in self.chargers.items():
             nid = f"tag_{sid}"
             ent, _tag = self.charger_tag(ch)
@@ -263,15 +262,21 @@ class NoticePart:
             empty = st is not None and st.state.strip().lower() in ("null", "none", "")
             on = ch.current_a >= ch.controller.limits.min_current_a
             # a go-e has no tag only when it asks for one; elsewhere it may be gone between two charging runs, so
-            # there only when it was switched on and nothing happens
-            waits = (empty and ch.connected and not ch.paused and ch.mode != EV_MODE_OFF and (on or str(ent).endswith("_trx"))
-                     and (ch.adapter.power_w() or 0.0) <= CHARGING_W and ch.reason not in ("target_reached", "hard_limit", "full", "car_full"))
+            # there only when it was switched on and nothing happens. So it is with a charger that is known to charge
+            # on without showing the card that was held to it
+            charges = (ch.adapter.power_w() or 0.0) > CHARGING_W
+            if empty and charges and ch.tag_held and not ch.tag_hides and now - st.last_changed.timestamp() >= TAG_MISSING_S:
+                ch.tag_hides = True
+                self._schedule_save()
+            waits = (empty and ch.connected and not ch.paused and ch.mode != EV_MODE_OFF
+                     and (on or str(ent).endswith("_trx") and not (ch.tag_held and ch.tag_hides))
+                     and not charges and ch.reason not in CAR_HAS_ENOUGH)
             if not waits:
                 ch.tag_wait_t, ch.tag_missing = None, False
                 self.notices.clear(nid)
                 continue
             ch.tag_wait_t = ch.tag_wait_t or now
-            if now - ch.tag_wait_t < TAG_MISSING_S:
+            if now - ch.tag_wait_t < (TAG_AGAIN_S if ch.tag_held else TAG_MISSING_S):
                 continue
             ch.tag_missing = True
             if not self.notices.post(nid, "tag", now, "warning", {"charger": ch.name, "car": ch.car.name if ch.car else None}):
@@ -282,6 +287,10 @@ class NoticePart:
             title = f"{ch.name}: " + ("laadpas nodig" if nl else "charging card needed")
             msg = ("De auto is aangesloten, maar de laadpaal wacht op een laadpas. Houd de pas ervoor, anders laadt hij niet." if nl
                    else "The car is plugged in, but the charger waits for a card. Hold the card to it, or it will not charge.")
+            if ch.tag_held:
+                msg = ("De laadpaal toont de laadpas niet meer die ervoor is gehouden. Mogelijk wacht hij opnieuw op de pas: "
+                       "kijk even op de laadpaal." if nl else "The charger no longer shows the card that was held to it. It may "
+                       "be waiting for the card again: have a look at the charger.")
             for person in people:
                 self.notifier.push(person, title, msg, nid)
 
@@ -305,7 +314,7 @@ class NoticePart:
     def _surplus_notices(self, now: float) -> None:
         """The home battery is full, much solar power goes to the grid and the car is not plugged in: say so, once a
         day, when plugging in is still worth it and to the people who are at home."""
-        nl = (self.hass.config.language or "").lower().startswith("nl")
+        nl = is_dutch(self.hass.config.language)
         today = dt_util.now().date().isoformat()
         r = self.battery.adapter.reading() if self.battery is not None else None
         full = r is None or (r.soc is not None and r.soc >= r.max_soc - 1)
@@ -357,10 +366,7 @@ class NoticePart:
                 msg = (("The home battery is full and " if r is not None else "") + f"{kw} kW of solar power goes to the grid. "
                        f"The car is not plugged in; it could still take about {e} kWh today.")
             for person in home:
-                for service in self.notifier.phones(person):
-                    self.notifier.sent.append((service, title, msg))
-                    del self.notifier.sent[:-20]
-                    self.hass.async_create_task(self.notifier._call(service, title, msg, sid))
+                self.notifier.push(person, title, msg, sid, buttons=True)
 
     def _efficiency_notice(self, now: float) -> None:
         """The plan counts with another round trip than the energy meters measured: then charging can look like it

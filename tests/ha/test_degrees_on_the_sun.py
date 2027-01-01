@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigSubentryData
@@ -151,6 +152,23 @@ async def test_the_hot_run_and_back_to_normal(hass: HomeAssistant, freezer) -> N
     await h.tick(30, 5)
     assert h.temp <= 60.0 and h.load.level != "legionella"
     assert hass.states.get(_entity(hass, "legionella_last")).attributes["running"] is False
+
+
+async def test_a_hot_run_done_sooner_than_planned_heats_no_longer(hass: HomeAssistant, freezer) -> None:
+    h, rt, g = await _boiler(hass, freezer)
+    g.last_t = time.time() - 8 * 86400
+    await rt.async_plan()
+    await h.tick(10, 5)
+    assert g.active and h.temp == 62.0
+
+    async def later() -> None:
+        """The new plan takes long: the old one still says hot."""
+
+    with patch.object(rt, "async_plan", later):
+        h.room = 60.5
+        await h.tick(100, 5)
+        assert not g.active and h.load.planned_level(time.time()) == "legionella"
+        assert h.temp < 60.0 and h.load.level != "legionella"
 
 
 async def test_not_due_no_run(hass: HomeAssistant, freezer) -> None:

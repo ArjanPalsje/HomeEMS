@@ -565,3 +565,45 @@ def test_battery_first_plans_against_every_combination():
         assert plan.cost == pytest.approx(paid(slots, [d.battery_w for d in plan.dispatch]))
         assert best is not None and plan.cost <= best + 1e-6, (seed, plan.cost, best)
         assert all(d.battery_w >= -max(0.0, s.load_w - s.solar_w) - 1e-6 for s, d in zip(slots, plan.dispatch))
+
+
+def test_the_steady_room_goes_up_gradually_and_down_at_once_on_the_grid_meter():
+    from core.battery_control import SteadyRoom
+
+    room = SteadyRoom()
+    assert room.step(0, 2000, False) == 2000
+    assert 2000 < room.step(1, 3000, False) < 2100
+    for t in range(2, 80):
+        room.step(t, 3000, False)
+    assert abs(room.value - 3000) < 10
+    assert room.step(80, 1000, False) > 2800  # the meters may only be apart
+    assert room.step(81, 1000, True) == 1000  # the grid meter shows it is too much
+    assert room.step(300, 2500, False) == 2500  # nothing asked for long: it starts again
+
+
+def test_the_steady_room_waits_for_a_new_reading_of_the_grid():
+    from core.battery_control import SteadyRoom
+
+    room = SteadyRoom()
+    room.step(0, 1000, False, read_t=5.0)
+    assert all(room.step(t, 4000, False, read_t=5.0) == 1000 for t in range(1, 30))
+    assert room.step(30, 4000, False, read_t=5.0) > 2500  # nothing new for so long: it holds still
+
+
+def test_the_steady_room_keeps_what_is_promised_to_others_at_once():
+    from core.battery_control import SteadyRoom
+
+    room = SteadyRoom()
+    room.step(0, 3000, False, read_t=1.0)
+    assert room.step(1, 3000, False, 2300, read_t=1.0) == 700  # a car was sent 10 A
+    assert room.step(2, 700, False, 0, read_t=2.0) == 700  # and now the meter shows it
+    assert room.step(3, 700, False, 600, read_t=2.0) == 100  # the next one, right after it
+
+
+def test_the_steady_room_takes_a_promise_that_goes_up_and_down_off_once():
+    from core.battery_control import SteadyRoom
+
+    room = SteadyRoom()
+    for t in range(120):
+        room.step(t, 2000, False, 300 * (t % 2), read_t=float(t))  # what is kept for a car, by a meter with noise
+    assert 1690 <= room.value <= 2000

@@ -63,6 +63,34 @@ async def test_direction_change_order_zero_direction_power(hass: HomeAssistant) 
     assert [s.service for s in res.steps] == [c[0] for c in calls] and all(s.ok for s in res.steps)
 
 
+async def test_an_old_power_does_not_run_when_the_direction_leaves_standby(hass: HomeAssistant) -> None:
+    calls = _mock(hass)
+    hass.states.async_set("number.bat_power", "2400", {"min": 0, "max": 2400})  # left by the maker's app
+    hass.states.async_set("select.bat_dir", "standby")
+    ad = BatteryAdapter(hass, DIRECTION)
+    assert await ad.async_set(-100, force=True)
+    assert calls == [("number.set_value", "number.bat_power", 0),
+                     ("select.select_option", "select.bat_dir", "discharge"),
+                     ("number.set_value", "number.bat_power", 100)]
+    calls.clear()
+    hass.states.async_set("number.bat_power", "0", {"min": 0, "max": 2400})  # nothing left there: no extra write
+    assert await ad.async_set(-100, force=True)
+    assert [c[0] for c in calls] == ["select.select_option", "number.set_value"]
+
+
+async def test_the_other_directions_old_power_is_cleared_too(hass: HomeAssistant) -> None:
+    calls = _mock(hass)
+    hass.states.async_set("number.bat_charge", "800", {"min": 0, "max": 2000})
+    hass.states.async_set("number.bat_discharge", "1900", {"min": 0, "max": 2000})
+    hass.states.async_set("select.bat_dir", "charge")
+    ad = BatteryAdapter(hass, {**DIRECTION, "setpoint_entity": "number.bat_charge",
+                               "discharge_setpoint_entity": "number.bat_discharge"})
+    assert await ad.async_set(-300, force=True)
+    assert calls == [("number.set_value", "number.bat_charge", 0), ("number.set_value", "number.bat_discharge", 0),
+                     ("select.select_option", "select.bat_dir", "discharge"),
+                     ("number.set_value", "number.bat_discharge", 300)]
+
+
 async def test_direction_unavailable_is_selected_before_the_power(hass: HomeAssistant) -> None:
     """An unavailable direction is not assumed right: it is selected (with 0 W first, the setpoint being unknown)."""
     calls = _mock(hass)

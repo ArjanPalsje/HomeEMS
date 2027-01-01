@@ -46,9 +46,10 @@ def _is_number(v: Any) -> bool:
     return True
 
 
-def shape(value: Any, key: str, clean: Clean, depth: int = 0) -> Any:
-    """An attribute as it is when it is technical, else its form: enough to see how a price list is built, say."""
-    if key and _private(key):
+def shape(value: Any, key: str, clean: Clean, depth: int = 0, private: Callable[[str], bool] = _private) -> Any:
+    """An attribute as it is when it is technical, else its form: enough to see how a price list is built, say. What is
+    under a ``private`` key is never shown."""
+    if key and private(key):
         return "hidden"
     if value is None or isinstance(value, (bool, int, float)):
         return value
@@ -65,17 +66,17 @@ def shape(value: Any, key: str, clean: Clean, depth: int = 0) -> Any:
             return {"dict": len(value)}
         rows = list(value.items())
         if len(rows) > 30 or (rows and all(_is_time(str(k)) or _is_number(k) for k, _ in rows)):
-            return {"dict": len(rows), "first": [_key(rows[0][0], clean), shape(rows[0][1], key, clean, depth + 1)],
-                    "last": [_key(rows[-1][0], clean), shape(rows[-1][1], key, clean, depth + 1)]}
-        return {_key(k, clean): shape(v, str(k), clean, depth + 1) for k, v in rows}
+            return {"dict": len(rows), "first": [_key(rows[0][0], clean), shape(rows[0][1], key, clean, depth + 1, private)],
+                    "last": [_key(rows[-1][0], clean), shape(rows[-1][1], key, clean, depth + 1, private)]}
+        return {_key(k, clean): shape(v, str(k), clean, depth + 1, private) for k, v in rows}
     if isinstance(value, (list, tuple, set, frozenset)):
         items = list(value)
         if key in _TECH_ATTRS and all(isinstance(x, str) for x in items):
             return [clean(x)[:60] for x in items[:60]]
         if depth >= 3 or len(items) <= 3:
-            return {"list": len(items)} if depth >= 3 else [shape(x, key, clean, depth + 1) for x in items]
-        return {"list": len(items), "first": shape(items[0], key, clean, depth + 1),
-                "last": shape(items[-1], key, clean, depth + 1)}
+            return {"list": len(items)} if depth >= 3 else [shape(x, key, clean, depth + 1, private) for x in items]
+        return {"list": len(items), "first": shape(items[0], key, clean, depth + 1, private),
+                "last": shape(items[-1], key, clean, depth + 1, private)}
     return type(value).__name__
 
 
@@ -159,9 +160,9 @@ def integrations(hass: HomeAssistant, ents: Iterable[str]) -> dict[str, dict[str
 
 
 def hidden(ent: str) -> bool:
-    """An entity id that may hold something personal (a card, a network, a number of the device)."""
-    name = ent.split(".", 1)[-1]
-    return _private(name) or bool(_HIDE & set(name.split("_")))
+    """An entity id, or a key of an action, that may hold something personal (a card, a network, a number of the device)."""
+    name = ent.split(".", 1)[-1].lower()
+    return _private(name) or bool(_HIDE & set(re.split(r"[^a-z0-9]+", name)))
 
 
 def related(hass: HomeAssistant, used: Iterable[str], known: Iterable[str]) -> list[str]:

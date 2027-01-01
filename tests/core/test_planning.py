@@ -1,6 +1,8 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 
+import pytest
+
 from core.appliance import (
     JOB_DONE, JOB_EXPIRED, JOB_FAILED, JOB_RUNNING, JOB_STARTING, JOB_UNCERTAIN, JOB_WAITING, PROFILE_HEAT_FIRST, Job,
     JobTracker, LearnedProfile, RunProfile, TrackerConfig, TrackerInputs, best_start, replaceable,
@@ -46,6 +48,7 @@ def test_job_tracker_happy_path_and_learning():
     job = Job("j1", earliest_start=0, finish_by=10 * H, duration_s=H, energy_kwh=1, planned_start=100)
     assert tr.step(job, TrackerInputs(50, ready=True, running=False)) is None
     assert tr.step(job, TrackerInputs(100, ready=True, running=False)) == "start"
+    tr.mark_sent(job, 100)
     assert job.status == JOB_STARTING
     tr.step(job, TrackerInputs(110, ready=True, running=True, power_w=2000))
     assert job.status == JOB_RUNNING
@@ -61,10 +64,55 @@ def test_job_tracker_happy_path_and_learning():
     assert abs(prof.energy_kwh - job.measured_kwh) < 1e-9 and prof.curve_w
 
 
+@pytest.mark.parametrize(("away", "restart", "enough"), [
+    ((), False, True), ((600, 700), False, True), ((600, 700), True, True),  # a hiccup, a quick restart
+    ((600, 1800), False, False), ((600, 1800), True, False),                 # half the run: with a restart in it as well
+    ((3000, 9999), False, False), ((0, 1200), False, False),                 # not seen at its end, or at its start
+])
+def test_a_run_not_measured_in_full_is_known_as_such(away: tuple, restart: bool, enough: bool):
+    config = TrackerConfig(end_debounce_s=120)
+    tr = JobTracker(config)
+    job = Job("j1", earliest_start=0, finish_by=10 * H, duration_s=H, energy_kwh=1, status=JOB_RUNNING, started_t=0)
+    for t in range(0, 4000, 10):
+        out = bool(away) and away[0] <= t < away[1]
+        if restart and t == (away[0] + away[1]) // 2:
+            tr, job = JobTracker(config), Job.from_dict(job.to_dict())
+        tr.step(job, TrackerInputs(t, ready=True, running=t < 3600, power_w=None if out else 1000.0 if t < 3600 else 0.0))
+        if job.status == JOB_DONE:
+            break
+    assert job.status == JOB_DONE and job.well_measured is enough
+
+
+def test_a_run_goes_on_over_a_restart_while_its_sensor_is_still_away():
+    """Longer than planned, and after the restart the appliance tells nothing for a while: that is no end of the run."""
+    tr = JobTracker(TrackerConfig())
+    job = Job("j", 0, 10 * H, H, 1, status=JOB_RUNNING, started_t=0)
+    for t in range(0, 4000, 10):
+        tr.step(job, TrackerInputs(t, ready=True, running=True, power_w=1000.0))
+    tr, job = JobTracker(TrackerConfig()), Job.from_dict(job.to_dict())
+    assert tr.step(job, TrackerInputs(4060, ready=True, running=None)) is None and job.status == JOB_RUNNING
+    assert tr.step(job, TrackerInputs(4060 + 700, ready=True, running=None)) == "stop" and job.status == JOB_DONE
+
+
+def test_the_time_a_restart_took_is_not_measured():
+    """Two minutes of a run of half an hour: too much to learn from it."""
+    tr = JobTracker(TrackerConfig())
+    job = Job("j", 0, 10 * H, H / 2, 1, status=JOB_RUNNING, started_t=0)
+    for t in range(0, 2200, 10):
+        if 600 < t < 720:
+            continue
+        if t == 720:
+            tr, job = JobTracker(TrackerConfig()), Job.from_dict(job.to_dict())
+        tr.step(job, TrackerInputs(t, ready=True, running=t < 1800, power_w=2000.0 if t < 1800 else 0.0))
+    assert job.status == JOB_DONE and job.unmeasured_s == pytest.approx(120, abs=20) and not job.well_measured
+    assert job.measured_kwh == pytest.approx((1800 - 120) * 2 / 3600, abs=0.02)
+
+
 def test_job_tracker_uncertain_and_expired():
     tr = JobTracker(TrackerConfig(confirm_timeout_s=60, start_window_s=300))
     job = Job("j", 0, 5 * H, H, 1, planned_start=0)
     tr.step(job, TrackerInputs(0, ready=True, running=False))
+    tr.mark_sent(job, 0)
     tr.step(job, TrackerInputs(61, ready=True, running=False))
     assert job.status == JOB_UNCERTAIN
     job2 = Job("k", 0, 2 * H, H, 1, planned_start=0)
@@ -77,6 +125,7 @@ def test_job_without_running_detection_ends_after_duration():
     tr = JobTracker(TrackerConfig())
     job = Job("j", 0, 5 * H, 600, 1, planned_start=0)
     assert tr.step(job, TrackerInputs(0, ready=True, running=None)) == "start"
+    tr.mark_sent(job, 0)
     tr.step(job, TrackerInputs(6, ready=True, running=None))
     assert job.status == JOB_RUNNING
     assert tr.step(job, TrackerInputs(700, ready=True, running=None)) == "stop"
@@ -373,7 +422,7 @@ def test_the_battery_waits_when_a_car_would_miss_its_goal():
 
 
 def _tracker(**kw):
-    return JobTracker(TrackerConfig(confirm_timeout_s=60, await_send=True, **kw))
+    return JobTracker(TrackerConfig(confirm_timeout_s=60, **kw))
 
 
 def test_job_is_starting_only_after_the_command_was_sent():
@@ -391,8 +440,8 @@ def test_job_is_starting_only_after_the_command_was_sent():
     tr2 = _tracker()
     job2 = Job("k", 0, 10 * H, H, 1, planned_start=0)
     assert tr2.step(job2, TrackerInputs(0, ready=True, running=False)) == "start"
-    tr2.mark_confirmed(job2, 3)
-    assert job2.status == JOB_RUNNING and job2.started_t == 3
+    assert tr2.step(job2, TrackerInputs(3, ready=True, running=True)) is None
+    assert job2.status == JOB_RUNNING and job2.started_t == 3 and job2.message is None
 
 
 def test_job_in_shadow_mode_never_runs_without_feedback():
@@ -423,12 +472,11 @@ def test_job_refused_start_fails_and_is_not_retried():
 
 def test_job_never_starts_after_its_latest_start():
     """Planned close to the latest start, ready only after it: the start window does not stretch the latest start."""
-    for await_send in (False, True):
-        tr = JobTracker(TrackerConfig(start_window_s=600, await_send=await_send))
-        job = Job("j", 0, finish_by=2 * H, duration_s=H, energy_kwh=1, planned_start=H - 60)  # latest start: H
-        assert tr.step(job, TrackerInputs(H - 60, ready=False, running=False)) is None
-        assert tr.step(job, TrackerInputs(H + 120, ready=True, running=False)) is None  # within the window, too late
-        assert job.status == JOB_EXPIRED and job.command_t is None
+    tr = JobTracker(TrackerConfig(start_window_s=600))
+    job = Job("j", 0, finish_by=2 * H, duration_s=H, energy_kwh=1, planned_start=H - 60)  # latest start: H
+    assert tr.step(job, TrackerInputs(H - 60, ready=False, running=False)) is None
+    assert tr.step(job, TrackerInputs(H + 120, ready=True, running=False)) is None  # within the window, too late
+    assert job.status == JOB_EXPIRED and job.command_t is None
 
 
 def test_replanning_keeps_a_running_job_and_its_tracker():

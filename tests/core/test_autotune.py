@@ -3,9 +3,10 @@
 import random
 
 from custom_components.homeems.core.autotune import (
-    BatteryEnergyLearner, Gains, LoopModel, PlugDirectionCheck, LoopTuner, PowerLearner, nearest_phases, simc, step_model,
+    Gains, LoopModel, LoopTuner, PowerLearner, simc, step_model,
 )
 from custom_components.homeems.core.battery_control import PIConfig, ZeroGridController
+from custom_components.homeems.core.battery_learning import BatteryEnergyLearner, PlugDirectionCheck
 
 
 def _simulate(dead_s: int, tau_s: float, gain: float, kp: float, ki: float, seconds: int, seed: int = 1):
@@ -83,7 +84,7 @@ def test_tuner_round_trip():
     assert other.current == Gains(0.3, 0.12, 4.0) and other.model == tuner.model
 
 
-def test_battery_learner_efficiencies():
+def test_battery_learner_measures_the_energy_per_percent():
     learner = BatteryEnergyLearner(min_delta=8)
     soc_f = 20.0
     for _ in range(4):  # charge 20 -> 80 % with 10 kWh nominal: 0.1 kWh per % stored, 0.95 efficient
@@ -97,9 +98,12 @@ def test_battery_learner_efficiencies():
                 break
             soc_f -= 2000 / 0.93 / 3_600_000 / 0.1
             learner.observe(float(int(soc_f)), -2000.0, 1.0)
-    ch, dis = learner.efficiencies(10.0)
-    assert ch is not None and abs(ch - 0.95) < 0.02
-    assert dis is not None and abs(dis - 0.93) < 0.02
+    assert learner.charge_runs >= 3 and abs(0.1 / learner.charge_kwh_per_pct - 0.95) < 0.02
+    assert learner.discharge_runs >= 3 and abs(learner.discharge_kwh_per_pct / 0.1 - 0.93) < 0.02
+    # it survives a restart; the fit of the losses against power that older versions kept with it is left alone
+    other = BatteryEnergyLearner()
+    other.restore({**learner.to_dict(), "charge_fit": {"runs": 5}, "discharge_fit": None})
+    assert other.to_dict() == learner.to_dict()
 
 
 def test_power_learner_one_phase_car():
@@ -107,7 +111,6 @@ def test_power_learner_one_phase_car():
     for _ in range(1200):  # 16 A commanded on a 3-phase charger, car takes one phase
         p.observe(16 * 230.0, 16 * 230.0 * 3, 1.0)
     assert p.ready and abs(p.get() - 1 / 3) < 0.01
-    assert nearest_phases(p.get(), 3) == 1
 
 
 def test_tuned_gains_control_better_than_defaults():
@@ -115,90 +118,6 @@ def test_tuned_gains_control_better_than_defaults():
     _, tuned = _simulate(1, 0.5, 0.95, learned.current.kp, learned.current.ki, 4 * 3600, seed=2)
     _, default = _simulate(1, 0.5, 0.95, 0.7, 0.09, 4 * 3600, seed=2)
     assert sum(tuned) < 0.8 * sum(default)
-
-
-def _true_loss_kw(p_kw: float) -> float:
-    return 0.03 + 0.03 * p_kw + 0.015 * p_kw * p_kw  # electronics + switching + resistive
-
-
-def test_battery_learner_learns_efficiency_against_power():
-    # a 10 kWh battery, charged and discharged at different powers; the loss depends on the power
-    learner = BatteryEnergyLearner(min_delta=8)
-    soc_f = 20.0
-    for p_w in (500, 1500, 3000, 800, 2200, 3000, 500, 1500):
-        p = p_w / 1000
-        for _s in range(3600 * 6):  # charge to 80 %: stored power = P - loss(P)
-            if soc_f >= 80:
-                break
-            soc_f += (p - _true_loss_kw(p)) / 3600 / 0.1
-            learner.observe(float(int(soc_f)), p_w, 1.0)
-        for _s in range(3600 * 6):  # discharge to 20 %: taken from storage = P + loss(P)
-            if soc_f <= 20:
-                break
-            soc_f -= (p + _true_loss_kw(p)) / 3600 / 0.1
-            learner.observe(float(int(soc_f)), -p_w, 1.0)
-    charge, discharge = learner.curves(10.0)
-    assert charge is not None and discharge is not None
-    assert charge[0][0] <= 600 and charge[-1][0] >= 2900  # the range of powers seen
-    for w, eta in charge:
-        p = w / 1000
-        assert abs(eta - (p - _true_loss_kw(p)) / p) < 0.015, (w, eta)
-    for w, eta in discharge:
-        p = w / 1000
-        assert abs(eta - p / (p + _true_loss_kw(p))) < 0.015, (w, eta)
-    # low and high power lose more than the middle
-    best = max(e for _w, e in charge)
-    assert charge[0][1] < best and charge[-1][1] < best
-    # it survives a restart
-    other = BatteryEnergyLearner()
-    other.restore(learner.to_dict())
-    assert other.curves(10.0) == (charge, discharge)
-
-
-def test_battery_learner_one_power_gives_a_flat_curve():
-    learner = BatteryEnergyLearner(min_delta=8)
-    soc_f = 20.0
-    for _ in range(4):
-        for _s in range(3600 * 6):
-            if soc_f >= 80:
-                break
-            soc_f += 2000 * 0.92 / 3_600_000 / 0.1
-            learner.observe(float(int(soc_f)), 2000.0, 1.0)
-        for _s in range(3600 * 6):
-            if soc_f <= 20:
-                break
-            soc_f -= 2000 / 0.93 / 3_600_000 / 0.1
-            learner.observe(float(int(soc_f)), -2000.0, 1.0)
-    charge, discharge = learner.curves(10.0)
-    assert all(abs(e - 0.92) < 0.015 for _w, e in charge)
-    assert all(abs(e - 0.93) < 0.015 for _w, e in discharge)
-
-
-def test_efficiency_from_recorded_history():
-    from custom_components.homeems.core.autotune import fits_from_history
-
-    # recorded as the recorder keeps it: a value only when it changes; one gap of an hour without data
-    soc_rec, pow_rec = [], []
-    soc_f, t = 20.0, 0.0
-    for p_w in (600, 2800, 1500, 600, 2800, 1500):
-        for sign in (1, -1):
-            p = p_w / 1000
-            pow_rec.append((t, sign * p_w))
-            while (soc_f < 80) if sign > 0 else (soc_f > 20):
-                soc_f += sign * (p - sign * _true_loss_kw(p)) / 3600 / 0.1 * 10
-                t += 10
-                if not soc_rec or soc_rec[-1][1] != float(int(soc_f)):
-                    soc_rec.append((t, float(int(soc_f))))
-        pow_rec.append((t, 0.0))
-        t += 3600  # nothing recorded for an hour
-        pow_rec.append((t, None))
-        t += 1
-    learner = fits_from_history(soc_rec, pow_rec)
-    charge, discharge = learner.curves(10.0)
-    assert charge and discharge
-    for w, eta in charge:
-        p = w / 1000
-        assert abs(eta - (p - _true_loss_kw(p)) / p) < 0.02, (w, eta)
 
 
 def _charge_run(learner, ac_w=None, meter=None, battery_w=2000.0, stored_w=1800.0, cap_kwh=10.0):
@@ -213,7 +132,7 @@ def _charge_run(learner, ac_w=None, meter=None, battery_w=2000.0, stored_w=1800.
 
 
 def test_battery_learner_uses_the_smart_plug_when_there_is_one():
-    from core.autotune import BatteryEnergyLearner
+    from core.battery_learning import BatteryEnergyLearner
 
     own = BatteryEnergyLearner()
     _charge_run(own)  # the battery's own power: 2000 W in, 1800 W stored
@@ -227,20 +146,20 @@ def test_battery_learner_uses_the_smart_plug_when_there_is_one():
 
 
 def test_battery_learner_forgets():
-    from core.autotune import BatteryEnergyLearner
+    from core.battery_learning import BatteryEnergyLearner
 
     learner = BatteryEnergyLearner()
     _charge_run(learner)
     assert learner.charge_runs == 1
     learner.forget(123.0)
-    assert learner.charge_runs == 0 and learner.charge_kwh_per_pct is None and learner.charge_fit.runs == 0
+    assert learner.charge_runs == 0 and learner.charge_kwh_per_pct is None
     again = BatteryEnergyLearner()
     again.restore(learner.to_dict())
     assert again.reset_at == 123.0
 
 
 def test_battery_learner_uses_the_batterys_own_counters():
-    from core.autotune import BatteryEnergyLearner
+    from core.battery_learning import BatteryEnergyLearner
 
     learner = BatteryEnergyLearner()
     soc, cin = 20.0, 100.0
@@ -273,7 +192,7 @@ def _cycle(lr, soc0=50.0, cap=7.0, rt=0.88, kwh_in=4.0, soc_noise=0.0, source="c
 
 
 def test_roundtrip_is_measured_with_meters_over_whole_cycles():
-    from core.autotune import RoundTripLearner
+    from core.battery_learning import RoundTripLearner
 
     lr = RoundTripLearner()
     lr.observe(50, 7.0, 10.0, 20.0, "counter")
@@ -299,10 +218,53 @@ def test_roundtrip_is_measured_with_meters_over_whole_cycles():
     assert restored.roundtrip == 0.88 and end[0] > 10
 
 
+def _roundtrip_after(hole) -> float | None:
+    """Two cycles of a 10 kWh battery with a true round trip of 0.9025; ``hole(minute, soc, in, out)`` gives what
+    is seen of each minute from the first discharge on."""
+    from core.battery_learning import RoundTripLearner
 
-def test_only_the_round_trip_does_not_hang_on_the_capacity() -> None:
-    """Charging and discharging against a capacity that is off move apart, their product does not."""
-    from core.autotune import BatteryEnergyLearner
+    lr = RoundTripLearner()
+    soc, e_in, e_out = 20.0, 0.0, 0.0
+    lr.observe(soc, 10.0, e_in, e_out, "counter")
+    minute = -500
+    for w, minutes in ((1, 500), (-1, 451), (1, 500), (-1, 451)):
+        for _ in range(minutes):
+            soc += (w * 0.95 if w > 0 else w / 0.95) / 60 / 10 * 100
+            e_in, e_out = e_in + max(0, w) / 60, e_out + max(0, -w) / 60
+            seen = hole(minute, soc, e_in, e_out) if minute >= 0 else (soc, e_in, e_out)
+            minute += 1
+            lr.observe(seen[0], 10.0, seen[1], seen[2], "counter")
+    return lr.roundtrip
+
+
+def test_a_state_of_charge_that_was_out_does_not_lose_what_the_counters_counted():
+    assert abs(_roundtrip_after(lambda minute, soc, i, o: (None if 100 <= minute < 160 else soc, i, o)) - 0.9025) < 0.005
+
+
+def test_a_cycle_with_a_counter_that_started_again_is_not_used():
+    # it stood still for an hour and then began at 0: the cycle that was in says nothing, the next one does
+    def reset(minute, soc, i, o):
+        return soc, i, o if minute < 100 else 101 / 60 if minute < 162 else o - 162 / 60
+
+    assert abs(_roundtrip_after(reset) - 0.9025) < 0.005
+
+
+def test_counters_that_count_per_part_of_a_day_or_wobble_still_measure_whole_cycles():
+    base = [0.0, 0.0]
+
+    def daily(minute, soc, i, o):  # both begin again at 0 more often than a cycle takes
+        if minute % 700 == 0:
+            base[:] = i, o
+        return soc, i - base[0], o - base[1]
+
+    assert abs(_roundtrip_after(daily) - 0.9025) < 0.005
+    assert abs(_roundtrip_after(lambda minute, soc, i, o: (soc, i - 0.02 * (minute % 7 == 0), o)) - 0.9025) < 0.005
+
+
+
+def test_the_round_trip_of_the_runs_does_not_hang_on_the_capacity_or_the_power() -> None:
+    """Energy out against energy in per percent: how many kWh a percent is drops out."""
+    from core.battery_learning import BatteryEnergyLearner
 
     lr = BatteryEnergyLearner(min_delta=2)
     soc = 50.0
@@ -312,15 +274,7 @@ def test_only_the_round_trip_does_not_hang_on_the_capacity() -> None:
                 stored = w * 60 / 3_600_000 * (0.9 if direction > 0 else 1 / 0.9)
                 soc += direction * stored / 10 * 100
                 lr.observe(round(soc, 1), direction * w, 60.0)
-    a_c, a_d = lr.curves(9.0, clamp=False)
-    b_c, b_d = lr.curves(11.0, clamp=False)
-    assert a_c and a_d and b_c and b_d
-    from core.timeline import interp_curve
-    w = 1500.0
-    assert abs(interp_curve(a_c, w) - interp_curve(b_c, w)) > 0.05  # the split moves with the capacity ...
-    ra = interp_curve(a_c, w) * interp_curve(a_d, w)
-    rb = interp_curve(b_c, w) * interp_curve(b_d, w)
-    assert abs(ra - rb) < 0.005 and abs(ra - 0.81) < 0.01  # ... the round trip does not
+    assert abs(lr.discharge_kwh_per_pct / lr.charge_kwh_per_pct - 0.81) < 0.01
 
 
 def _run_test(test, eta_c, eta_d, soc=30.0, cap=7.0, respond_after=0.0, max_w=None, min_w=0.0):
@@ -840,6 +794,35 @@ def test_calm_control_lifts_the_cap_a_step_at_a_time():
     tuner.gains = tuner.ceiling = Gains(0.1, 0.02, 6.0)
     _calm(tuner, 1000.0, STABLE_REQUIRED_S + 30, fast_step=False)
     assert tuner.last_action == "gains_released" and abs(tuner.ceiling.ki - 0.024) < 1e-9
+
+
+def test_once_the_cap_is_gone_the_gains_are_those_from_before_the_guard():
+    from custom_components.homeems.core.autotune import STABLE_REQUIRED_S, Gains, LoopTuner
+
+    for learned in (None, Gains(0.5, 0.2, 2.0)):
+        tuner = LoopTuner(Gains(0.8, 0.3, 3.0))
+        if learned is not None:
+            tuner.gains, tuner.fits = learned, 2
+        before, t = tuner.applied(), _feed(tuner, 1000.0, 200, lambda t: 1700.0, _swing, fast_step=False)
+        assert tuner.last_action == "gains_lowered" and tuner.applied().kp < before.kp
+        for _ in range(60):
+            if tuner.ceiling is None:
+                break
+            t = _calm(tuner, t, STABLE_REQUIRED_S + 30, fast_step=False)
+        assert tuner.ceiling is None and tuner.last_action == "gains_released" and tuner.applied() == before
+        again = LoopTuner(Gains(0.8, 0.3, 3.0))
+        again.restore(tuner.to_dict())
+        assert again.applied() == before
+
+
+def test_lowered_gains_an_older_version_saved_as_learned_are_not_taken_for_that():
+    from custom_components.homeems.core.autotune import Gains, LoopTuner
+
+    tuner = LoopTuner(Gains(0.7, 0.09, 3.0))
+    tuner.restore({"fits": 0, "oscillations": 4, "gains": [0.22, 0.022, 6.2]})  # the cap was lifted long ago
+    assert tuner.applied() == Gains(0.7, 0.09, 3.0)
+    tuner.restore({"fits": 0, "oscillations": 4, "gains": [0.22, 0.022, 6.2], "ceiling": [0.22, 0.022, 6.2]})
+    assert tuner.applied() == Gains(0.22, 0.022, 6.2)  # the guard's cap still counts
 
 
 # -- point 32: saved tuning belongs to one measuring chain -----------------------------------------------------------

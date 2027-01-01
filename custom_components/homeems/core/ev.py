@@ -32,7 +32,8 @@ class SocEstimator:
     one reported after the anchor (a state of charge entered by hand included);
     without one, a value the car changed since it was last seen. An old reading
     can so never replace a newer anchor (an old 25 % from the car does not undo a
-    60 % entered by hand).
+    60 % entered by hand). A car that was away (:meth:`left`) is read again with its first report since, also when it
+    says the same as before the last charge.
 
     The charger energy comes from a cumulative meter (kWh) when there is one;
     otherwise power is integrated. While a meter that was seen is away
@@ -54,7 +55,7 @@ class SocEstimator:
     gap_kwh: float = 0.0  # integrated while a meter that was seen is away (settled when it returns)
     _last_power_t: float | None = None
     _last_power_w: float = 0.0
-    trust_every_report: bool = False
+    away_t: float | None = None  # unplugged then, and nothing reported since
     manual_anchor: bool = False  # the anchor was entered by hand: it holds while the car stays plugged in
     meter_live: bool = False  # the meter gave a value at its last update
     discharge_efficiency: float = 0.9  # giving back: the energy given is this part of what leaves the battery
@@ -67,19 +68,26 @@ class SocEstimator:
         # energy integrated in a meter gap so far was before this anchor: it does not count for it
         self.integrated_kwh = -self.gap_kwh
         self.given_kwh = 0.0
+        self.away_t = None
 
     def reading(self, t: float, soc: float | None, reported_t: float | None = None) -> None:
         """A SOC value from the car (``reported_t`` = when the car reported it, None: not known)."""
         if soc is None or not (0 <= soc <= 100):
             return
-        seen_before, self._seen_soc = self._seen_soc, soc
+        seen_before = self._seen_soc
+        if seen_before is None or not self.manual_anchor or abs(soc - seen_before) >= 0.5:
+            self._seen_soc = soc  # (one entered by hand holds: small steps add up to another value)
         if self.anchor_soc is None:
             self._anchor(soc, reported_t if reported_t is not None else t, False)
             return
         differs = abs(soc - self.anchor_soc) >= 0.5
         if reported_t is not None:
             newer = self.anchor_t is None or reported_t > self.anchor_t + 1
-            accept = newer and (differs or self.trust_every_report)
+            if self.manual_anchor:
+                # a car that is asked again and again repeats its old value with a new time: only another value counts
+                accept = newer and differs and (seen_before is None or abs(soc - seen_before) >= 0.5)
+            else:
+                accept = newer and (differs or (self.away_t is not None and reported_t > self.away_t))
             rt = reported_t
         else:
             # no report time: only a value the car changed is a new reading. The first one seen (after a restart)
@@ -93,6 +101,14 @@ class SocEstimator:
     def manual(self, t: float, soc: float) -> None:
         """User-entered SOC (for cars without any SOC sensor)."""
         self._anchor(max(0.0, min(100.0, soc)), t, True)
+
+    def left(self, t: float) -> bool:
+        """The car was unplugged at ``t`` and has been away for a while. What is known since (reported, or entered for
+        the next charge) stays. Returns True when a state of charge entered by hand was forgotten."""
+        if self.anchor_t is not None and self.anchor_t > t:
+            return False
+        self.away_t = t
+        return self.forget_manual()
 
     def forget_manual(self) -> bool:
         """The car was unplugged: a state of charge entered by hand no longer says anything (the car is driven).
@@ -201,14 +217,16 @@ class SocEstimator:
             "anchor_soc": self.anchor_soc, "anchor_t": self.anchor_t,
             "anchor_meter_kwh": self.anchor_meter_kwh, "integrated_kwh": self.integrated_kwh,
             "last_meter_kwh": self.last_meter_kwh, "manual_anchor": self.manual_anchor, "gap_kwh": self.gap_kwh,
-            "given_kwh": self.given_kwh,
+            "given_kwh": self.given_kwh, "away_t": self.away_t, "seen_soc": self._seen_soc,
         }
 
     def restore(self, data: dict) -> None:
         for key in ("anchor_soc", "anchor_t", "anchor_meter_kwh", "integrated_kwh", "last_meter_kwh", "manual_anchor",
-                    "gap_kwh", "given_kwh"):
+                    "gap_kwh", "given_kwh", "away_t"):
             if key in data and data[key] is not None:
                 setattr(self, key, data[key])
+        if data.get("seen_soc") is not None:
+            self._seen_soc = float(data["seen_soc"])
 
 
 @dataclass
@@ -276,6 +294,9 @@ class SessionEnergy:
     after the reset; a small dip is ignored. While a meter that was seen is unavailable, power is integrated;
     when it returns its increase settles that estimate without double counting (and without loss when it was
     reset meanwhile). ``start()`` begins a new session: what the meter showed before does not count.
+
+    ``to_dict()`` and ``restore()`` keep the meter's last value over a restart, so what was charged meanwhile counts
+    (``caught_up``: that was in the last update).
     """
 
     kwh: float = 0.0
@@ -285,11 +306,32 @@ class SessionEnergy:
     _gap_kwh: float = 0.0
     _last_power_t: float | None = None
     _last_power_w: float = 0.0
+    _last_t: float = 0.0  # the last update
+    _saved: tuple[float, float] | None = None  # restored: (saved when, the charger's most in W), until the meter answers
+    caught_up: bool = False
 
     def start(self) -> None:
+        if self._saved is not None:
+            self._last_meter = self._saved = None  # of the session before the restart, never settled
         self.kwh = 0.0
         self._gap_kwh = 0.0
         self._last_power_t = None
+
+    def idle(self, meter_kwh: float | None) -> None:
+        """No car: what the meter still reports of the last session (it is often late) is not for the next one."""
+        if meter_kwh is None:
+            return
+        self._last_meter, self._meter_live, self._saved = meter_kwh, True, None
+
+    def to_dict(self) -> dict:
+        # restored and the meter has not answered since: still the moment its last value is from
+        return {"meter": self._last_meter, "t": self._saved[0] if self._saved is not None else self._last_t}
+
+    def restore(self, data: dict, max_w: float) -> None:
+        """The same session after a restart; ``max_w``: the most the charger gives (never more than that meanwhile)."""
+        if data.get("meter") is not None:
+            self._last_meter, self._meter_live = float(data["meter"]), False
+            self._saved = (float(data.get("t") or 0.0), max_w)
 
     @property
     def source(self) -> str | None:
@@ -299,6 +341,7 @@ class SessionEnergy:
 
     def update(self, t: float, meter_kwh: float | None, power_w: float | None) -> float:
         added = 0.0
+        self._last_t, self.caught_up = t, False
         if meter_kwh is not None:
             last = self._last_meter
             returning = not self._meter_live and last is not None
@@ -317,6 +360,10 @@ class SessionEnergy:
                 delta = meter_kwh - last
                 added = max(0.0, delta - self._gap_kwh) if returning else delta
                 self._gap_kwh = 0.0
+            if self._saved is not None:
+                since, max_w = self._saved
+                added = min(added, max_w * max(0.0, t - since) / 3_600_000)
+                self._saved, self.caught_up = None, added > 0
             self._last_meter = meter_kwh
             self._meter_live = True
         elif self._last_meter is not None:
@@ -343,7 +390,6 @@ class SessionEnergy:
 
 EV_MODE_OFF = "off"
 EV_MODE_SOLAR = "solar"
-EV_MODE_MIN_SOLAR = "min_solar"  # retired: a stored one becomes smart
 EV_MODE_NORMAL = "normal"
 EV_MODE_FAST = "fast"
 EV_MODE_SMART = "smart"
@@ -394,11 +440,12 @@ class EVPlan:
     power_by_slot: list[float] = field(default_factory=list)
     energy_kwh: float = 0.0  # what the plan delivers in all (before and, when short, after the departure)
     shortfall_kwh: float = 0.0  # what is missing at the departure
-    cost: float = 0.0
+    cost: float = 0.0  # what is expected to be paid: without what only steers the choice (CO₂, caution)
     energy_before_departure_kwh: float = 0.0  # what the plan's commands deliver before the departure
     # how long it is expected to charge in each slot (s): less than the slot with the departure in it or a start
     # delay. The slot's mean power (for the load in the plan) is power x charge_s / slot length
     charge_s_by_slot: list[float] = field(default_factory=list)
+    cost_by_slot: list[float] = field(default_factory=list)  # ``cost`` per slot
 
     def power_at(self, slots: Sequence[Slot], ts: float) -> float:
         for s, p in zip(slots, self.power_by_slot):
@@ -436,7 +483,7 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
     n = len(slots)
     power = [0.0] * n
     if req.energy_kwh <= 0.01:
-        return EVPlan(True, None, power, 0.0, 0.0, charge_s_by_slot=[0.0] * n)
+        return EVPlan(True, None, power, 0.0, 0.0, charge_s_by_slot=[0.0] * n, cost_by_slot=[0.0] * n)
     step = req.step_w
     dl = req.deadline
 
@@ -477,32 +524,33 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         caps[k] = q_down(min(req.max_power_w, room))
     usable_cap = [c >= req.min_power_w * 0.999 and c > 0 for c in caps]
 
-    options: list[tuple[float, int, float]] = []  # (price per kWh, slot index, max W)
+    # (price per kWh to choose by, slot index, max W, price per kWh that is paid)
+    options: list[tuple[float, int, float, float]] = []
     for k, s in enumerate(slots):
         if dl is not None and s.start >= dl:
             continue
         if not usable_cap[k]:
             continue
         cap = caps[k]
-        other = s.load_w + s.fixed_load_w
-        surplus = max(0.0, s.solar_w - other)
+        surplus = max(0.0, s.surplus_w)
         if surplus >= req.min_power_w:
-            options.append((s.solar_price, k, min(cap, surplus)))
+            options.append((s.solar_price, k, min(cap, surplus), s.solar_price))
             if not req.solar_only and cap > surplus and _under_cap(s, req):
-                options.append((s.import_price, k, cap - surplus))
+                options.append((s.import_price, k, cap - surplus, s.expected_price))
         elif not req.solar_only and _under_cap(s, req):
             least = q_up(req.min_power_w)
             if surplus > 0 and s.solar_price < s.import_price and least <= cap + 1e-6:
                 # too little sun for the least power it can charge at: that power as one block, partly on the sun
                 sun = min(1.0, surplus / least)
-                options.append((s.solar_price * sun + s.import_price * (1 - sun), k, least))
+                options.append((s.solar_price * sun + s.import_price * (1 - sun), k, least,
+                                s.solar_price * sun + s.expected_price * (1 - sun)))
                 if cap > least:
-                    options.append((s.import_price, k, cap - least))
+                    options.append((s.import_price, k, cap - least, s.expected_price))
             else:
-                options.append((s.import_price, k, cap))
+                options.append((s.import_price, k, cap, s.expected_price))
     options.sort(key=lambda o: (o[0], slots[o[1]].start))
-    cost = 0.0
-    for price, k, opt_cap in options:
+    costs = [0.0] * n
+    for _price, k, opt_cap, paid in options:
         before = delivered()[0]
         remaining = req.energy_kwh - before
         if remaining <= 1e-6:
@@ -523,18 +571,18 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         if q <= power[k] + 1e-9:
             continue
         power[k] = q
-        cost += (delivered()[0] - before) * price
+        costs[k] += (delivered()[0] - before) * paid
     # the last slot may have to charge more than was left (the least power): that much less in the dearest slots
     for k in sorted((k for k in range(n) if power[k] > 0), key=lambda k: -slots[k].import_price):
         over = delivered()[0] - req.energy_kwh
         if over <= 1e-6:
             break
         s, eff = slots[k], spans(k)[0]
-        sun = max(0.0, s.solar_w - s.load_w - s.fixed_load_w)
+        sun = max(0.0, s.surplus_w)
         cut = min(power[k] - max(q_up(req.min_power_w), min(power[k], q_up(sun))), over * 3_600_000 / eff if eff > 0 else 0.0)
         cut = q_down(max(0.0, cut))
         power[k] -= cut
-        cost -= cut * eff / 3_600_000 * s.import_price
+        costs[k] -= cut * eff / 3_600_000 * s.expected_price
     pre, post = delivered()
     short = max(0.0, req.energy_kwh - pre)
     after: set[int] = set()
@@ -556,7 +604,7 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
                 continue
             total = pre + post
             power[k] = q
-            cost += (sum(delivered()) - total) * s.paid_price
+            costs[k] += (sum(delivered()) - total) * s.expected_price
         pre, post = delivered()
         short = max(0.0, req.energy_kwh - pre)
     charge_s = []
@@ -567,7 +615,7 @@ def plan_ev(slots: Sequence[Slot], req: EVPlanRequest, max_import_w: float) -> E
         a, b = spans(k)
         charge_s.append(a + (b if dl is None or s.start >= dl or k in after else 0.0))
     delivered_kwh = min(req.energy_kwh, pre + (post if after else 0.0))
-    return EVPlan(True, None, power, delivered_kwh, short, cost, pre, charge_s)
+    return EVPlan(True, None, power, delivered_kwh, short, sum(costs), pre, charge_s, costs)
 
 
 # ---------------------------------------------------------------------------
@@ -582,6 +630,9 @@ class ChargerLimits:
     max_current_a: float = 16.0
     voltage: float = 230.0
     current_step_a: float = 1.0
+
+
+RESTART_FIRST_S = 60.0
 
 
 @dataclass(slots=True)
@@ -600,11 +651,10 @@ class CurrentControlConfig:
     safety_band_a: float = 2.0
     upscale_delay_s: float = 120.0
     response_s: float = 15.0
-    restart_first_s: float = 60.0  # after a stop by the connection: the first new start waits this long
+    restart_first_s: float = RESTART_FIRST_S  # after a stop by the connection: the first new start waits this long
     max_up_step_a: float = 2.0
     start_delay_s: float = 60.0
     stop_delay_s: float = 300.0
-    solar_start_margin_w: float = 0.0
     # an overload must last this long before the safety cut (a car starting draws a peak for a moment, a fuse
     # takes that easily); this far above the room it cuts at once
     overload_confirm_s: float = 0.0
@@ -779,8 +829,45 @@ class CarStop:
         self.done, self.done_t, self.idle_s, self.draw_s = False, 0.0, 0.0, 0.0
 
 
-RESTART_FIRST_S = 60.0  # after a stop by the connection: the first new start waits this long
-RESTART_MAX_S = 1800.0  # ... doubling with each further stop, up to this
+DRAW_RISE_A = 0.5  # this much more than the most it seemed to take: it was not its limit
+DRAW_SAME_A = 1.0  # a difference this small is the meter's noise, or the car's own rounding
+
+
+@dataclass
+class DrawLimit:
+    """The most a car proves to take: its own limit, one phase of the charger's three, or nothing (full).
+
+    Offered more than it takes for longer than a start and the meter need, the rest is not coming, and need not be
+    kept free for it. That holds until it takes more. A car held back by the current it is given proves nothing."""
+
+    takes_a: float | None = None  # None: not known, so all it is offered
+    since: float | None = None  # since when it takes less than it is offered (or the last time that was settled)
+    peak_a: float = 0.0  # the most it took since then
+
+    def step(self, now: float, offered_a: float, draws_a: float, wait_s: float) -> None:
+        if self.takes_a is not None and draws_a > self.takes_a + DRAW_RISE_A:
+            self.reset()
+        if offered_a <= 0 or draws_a >= offered_a - DRAW_SAME_A:
+            self.since = None
+            return
+        if self.since is None or now < self.since:
+            self.since, self.peak_a = now, draws_a
+        self.peak_a = max(self.peak_a, draws_a)
+        if now - self.since >= wait_s:
+            self.takes_a, self.since, self.peak_a = self.peak_a, now, draws_a
+
+    def missing_a(self, wanted_a: float, draws_a: float) -> float:
+        """What it may still come to take of ``wanted_a`` on top of what it draws now."""
+        if self.takes_a is not None and self.takes_a - draws_a < DRAW_SAME_A:
+            return 0.0  # it takes what it takes
+        return max(0.0, (wanted_a if self.takes_a is None else min(wanted_a, self.takes_a)) - draws_a)
+
+    def reset(self) -> None:
+        self.takes_a = self.since = None
+        self.peak_a = 0.0
+
+
+RESTART_MAX_S = 1800.0  # ``restart_first_s`` doubles with each further stop, up to this
 RESTART_MEMORY_S = 3600.0  # stops this long ago no longer count
 RESTART_STABLE_S = 900.0  # charging this long without a stop: the backoff starts afresh
 
@@ -830,6 +917,7 @@ class CurrentController:
         quick: bool = False,
         start_delay_s: float | None = None,
         stop_delay_s: float | None = None,
+        fuse_free_a: float | None = None,
     ) -> float:
         """New current (A, 0 = pause).
 
@@ -840,6 +928,7 @@ class CurrentController:
         solar, plan for smart), before connection limits.
         ``quick``: a start without ``start_delay_s`` (planned or asked for, not the sun's passing room).
         ``start_delay_s``, ``stop_delay_s``: for this step instead of those in the config.
+        ``fuse_free_a``: ``free_a`` without a chosen import limit (None: the same).
         """
         c, lim = self.config, self.limits
         start_s = c.start_delay_s if start_delay_s is None else start_delay_s
@@ -862,6 +951,7 @@ class CurrentController:
         calm = now - self.last_tight_t >= c.upscale_delay_s
         settled = now - self.last_change_t >= c.response_s
         target = max(0.0, min(wanted_a, lim.max_current_a))
+        up_a = max(c.max_up_step_a, lim.current_step_a)  # at least a step of the charger, or it never goes up
 
         over = cur > free_a + 1e-9
         since = self.over_since if self.over_since is not None else now
@@ -879,7 +969,7 @@ class CurrentController:
                                        and charger_a_measured < 0.5 * lim.min_current_a):
             # up only once the car draws what it was given: going up before it started (a charger that simulates
             # unplugging, a car waking up) adds a step the grid shows only all at once
-            new = max(cur, self._round(min(target, worst_free, cur + c.max_up_step_a if cur > 0 else target)))
+            new = max(cur, self._round(min(target, worst_free, cur + up_a if cur > 0 else target)))
         else:
             new = cur
 
@@ -908,8 +998,12 @@ class CurrentController:
                     # a start leaves the safety band free: started right at the limit, the next load (or the battery
                     # taking its share back) stops it again at once
                     room = self._round(free_a - c.safety_band_a)
-                    new = max(lim.min_current_a, min(new, lim.min_current_a + c.max_up_step_a, room))
-                    if new > free_a - c.safety_band_a + 1e-9:
+                    new = max(lim.min_current_a, min(new, lim.min_current_a + up_a, room))
+                    # the band is for the fuse: a chosen limit may be passed for a moment, and a start at the least
+                    # current just under it is what the plan counts on
+                    fuse_a = free_a if fuse_free_a is None else fuse_free_a
+                    if new > (min(free_a, fuse_a - c.safety_band_a) if new <= lim.min_current_a
+                              else free_a - c.safety_band_a) + 1e-9:
                         new = 0.0
                     else:
                         self.started_t = now
@@ -955,9 +1049,6 @@ class CurrentController:
         n = len(self.grid_stops)
         self.restart_at = now + min(RESTART_MAX_S, self.config.restart_first_s * 2 ** (n - 1))
         self.started_t = None
-
-    def amps_for_power(self, watts: float) -> float:
-        return max(0.0, watts) / (self.limits.voltage * self.limits.phases)
 
     def power_for_amps(self, amps: float) -> float:
         return amps * self.limits.voltage * self.limits.phases

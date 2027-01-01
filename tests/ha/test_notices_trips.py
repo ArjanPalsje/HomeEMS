@@ -3,8 +3,10 @@ notices of the bell and the savings of smart charging."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import time
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigSubentryData
@@ -170,6 +172,31 @@ async def test_a_reminder_to_plug_in_once_a_day(hass: HomeAssistant, freezer: Fr
     assert f"plug_{ch.subentry_id}" not in rt.notices.items
 
 
+@pytest.mark.parametrize(("language", "days", "text"), [
+    ("nl", 0, "Vertrek 23:30:"), ("nl", 1, "Vertrek morgen 08:00:"), ("nl", 2, "Vertrek overmorgen 08:00:"),
+    ("en", 2, "Departure the day after tomorrow 08:00:")])
+async def test_the_day_of_the_departure_in_the_reminder(hass: HomeAssistant, freezer: FrozenDateTimeFactory, language, days, text) -> None:
+    hass.config.language = language
+    calls = async_mock_service(hass, "notify", "phone_me")
+    e = _entry(hass, ev_plug_reminder=True, ev_plug_reminder_people=["person.me"])
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = next(iter(rt.chargers.values()))
+    rt.notifier.phones = lambda person: ["phone_me"]
+    rt.notifier.buttons = lambda sid: [{"action": f"now_{sid}", "title": "Now"}]
+    tomorrow = dt_util.start_of_local_day(dt_util.now()) + timedelta(days=1)
+    freezer.move_to(tomorrow + timedelta(hours=21, minutes=5))
+    leave = tomorrow + (timedelta(hours=23, minutes=30) if not days else timedelta(days=days, hours=8))
+    rt.update_charger(ch.subentry_id, departure_at=leave)
+    ch.connected = False
+    rt._plug_reminders(time.time())
+    await hass.async_block_till_done()
+    assert len(calls) == 1 and text in calls[0].data["message"], calls
+    # the buttons are found by the charger, and the message takes the place of its earlier one
+    assert calls[0].data["data"]["tag"].endswith(ch.subentry_id)
+    assert calls[0].data["data"]["actions"] == [{"action": f"now_{ch.subentry_id}", "title": "Now"}]
+
+
 async def test_no_reminder_when_off_or_before_its_time(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     e = _entry(hass, ev_plug_reminder=True, ev_plug_reminder_time="21:00:00")
     await _setup(hass, e, freezer)
@@ -333,6 +360,54 @@ async def test_a_trip_from_an_ical_link(hass: HomeAssistant, freezer: FrozenDate
     assert not [n for n in rt.notice_list() if n["kind"] == "ical"]
 
 
+async def _two_calendars(hass: HomeAssistant, freezer: FrozenDateTimeFactory, **charger):
+    """A charger with a calendar (a later trip, at an address) and a feed (an early one, set by the test)."""
+    later, early = (dt_util.now() + timedelta(hours=h) for h in (30, 5))
+    async_mock_service(hass, "calendar", "get_events", supports_response=SupportsResponse.ONLY, response={
+        "calendar.trips": {"events": [{"start": later.isoformat(), "end": (later + timedelta(hours=1)).isoformat(),
+                                       "summary": "Later", "location": "Street 1"}]}})
+    e = _entry(hass, ev_calendar="calendar.trips", ev_calendar_url="https://example.com/a.ics", **charger)
+    feed: list[list[dict] | None] = [[{"start": early.isoformat(), "end": (early + timedelta(hours=1)).isoformat(), "summary": "Early"}]]
+    with patch("custom_components.homeems.runtime.HomeEMSRuntime._read_ical", side_effect=lambda *_a: feed[-1]):
+        await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    return rt, next(iter(rt.chargers.values())), feed
+
+
+async def test_a_feed_that_cannot_be_read_keeps_its_trip(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The other calendar can be read: its later trip does not take the place of the one in the feed."""
+    rt, ch, feed = await _two_calendars(hass, freezer)
+    assert ch.trip["title"] == "Early"
+    with patch.object(rt, "_read_ical", side_effect=lambda *_a: feed[-1]):
+        for shown, title in ((None, "Early"), ([], "Later"), (None, "Later")):
+            feed.append(shown)
+            await rt.async_refresh_trips()
+            assert ch.trip["title"] == title
+
+
+async def test_a_trip_skipped_while_the_calendar_is_read_stays_skipped(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt, ch, _feed = await _two_calendars(hass, freezer, ev_calendar_distance=True)
+    with patch.object(rt, "_read_ical", return_value=[]):
+        await rt.async_refresh_trips()
+    assert ch.trip["title"] == "Later"
+    found = asyncio.Event()
+
+    async def slow(*_a) -> None:
+        await found.wait()
+
+    with patch.object(rt, "_read_ical", return_value=[]), patch.object(rt, "_locate", slow):
+        ch.trip_checked = 0.0
+        reading = hass.async_create_task(rt._refresh_trips(time.time()))
+        for _ in range(9):
+            await asyncio.sleep(0)
+        rt.extras.skip_trip(ch, True)
+        found.set()
+        await reading
+        assert ch.trip is None
+        await rt._refresh_trips(time.time())
+    assert ch.trip is None
+
+
 async def test_a_trip_in_percent_only_for_a_known_car(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """What the calendar's trip needs in % depends on the car: known only once the car plugged in is recognised.
     Until then it is an estimate, for the car last recognised (else the charger's own settings)."""
@@ -380,6 +455,23 @@ async def test_a_trip_in_percent_only_for_a_known_car(hass: HomeAssistant, freez
     assert trip and trip[0]["params"]["car_known"] is False
     # the car last recognised survives a restart
     assert rt._data()["chargers"][ch.subentry_id]["last_car"] == tesla.subentry_id
+
+
+async def test_the_consumption_set_on_the_charger_counts_for_a_car(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A car whose range taught nothing yet: the distance goes by the consumption of the charger's form (a car has none)."""
+    e = MockConfigEntry(domain=DOMAIN, title="HomeEMS", options=OPTIONS, subentries_data=[
+        ConfigSubentryData(subentry_type="ev_charger", title="Driveway", unique_id=None, subentry_id="c1",
+                           data={**CHARGER, "ev_calendar": "calendar.trips", "ev_trip_reserve_km": 0, "ev_consumption": 25.0}),
+        ConfigSubentryData(subentry_type="vehicle", title="Tesla", unique_id=None, subentry_id="v1",
+                           data={"name": "Tesla", "vehicle_charger": "c1", "ev_capacity_kwh": 60})])
+    e.add_to_hass(hass)
+    await _setup(hass, e, freezer)
+    rt = e.runtime_data
+    ch = rt.chargers["c1"]
+    rt._set_car(ch, rt.vehicles["v1"])
+    ch.trip = {"km": 200.0}
+    assert ch.km_per_pct() == pytest.approx(60 / 25)
+    assert ch.trip_soc() == pytest.approx(200 / 2.4)
 
 
 async def test_the_calendar_is_read_before_the_first_plan_and_kept_over_a_restart(
@@ -611,3 +703,29 @@ async def test_the_book_of_the_battery_goes_with_the_day(hass: HomeAssistant, fr
     d = rt.ledger.day(dt_util.now().date().isoformat())
     assert d["stv"] == pytest.approx(0.12 * 0.20, abs=1e-3) and d["sav"] == pytest.approx(0.0, abs=1e-3)
     assert rt._stored_change == 0.0
+
+
+@pytest.mark.parametrize("soc, late", [(60, False), (None, False), (15, True)])
+async def test_a_car_that_had_enough_for_its_trip_is_not_late_when_the_trip_begins(hass, freezer, soc, late) -> None:
+    """The trip needs little; once its time has passed the fixed target counts again. A car that had enough waits for the
+    cheap hours of the night, one that had not charges on at once."""
+    async_mock_service(hass, "calendar", "get_events", supports_response=SupportsResponse.ONLY, response={"calendar.a": {"events": []}})
+    e = _entry(hass, ev_calendar="calendar.a", ev_consumption=20.0)
+    await _setup(hass, e, freezer)
+    rt, now = e.runtime_data, time.time()
+    ch = next(iter(rt.chargers.values()))
+    ch.connected, ch.mode, ch.target_soc = True, "smart", 80
+    ch.soc.manual(now, soc or 15)
+    ch.trip = {"at": now + 600, "start": now + 600, "km": 20.0, "title": "Shop"}
+    req = rt._ev_inputs(now)[0].request
+    if soc is None:  # charged for the trip: the control stops a hair below the goal, of a large battery over 0.1 kWh
+        ch.soc.capacity_kwh = 90
+        ch.soc.manual(now, ch.goal_soc - 0.15)
+        req = rt._ev_inputs(now + 60)[0].request
+        assert req.energy_kwh > 0.1
+    else:
+        assert (req.energy_kwh > 0.1) == late  # what this trip needs, at once
+    assert ch.trip_applies and ch.goal_soc < 40
+    req = rt._ev_inputs(now + 660)[0].request
+    assert not ch.trip_applies and ch.goal_soc == 80 and req.energy_kwh > 5
+    assert ch.overdue == late

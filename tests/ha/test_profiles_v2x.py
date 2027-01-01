@@ -3,13 +3,17 @@ through the whole integration, against simulated devices."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+import time
+from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigSubentryData
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
-from custom_components.homeems.const import DOMAIN
+from custom_components.homeems.const import CONF_PROFILE_PAUSE, DOMAIN
+from custom_components.homeems.websocket import plan_payload
 from test_flexloads import HEATING
 from test_init import BATTERY, CHARGER, OPTIONS, _entity, _set_states, _setup
 
@@ -138,6 +142,158 @@ async def test_a_profile_by_its_entity_and_over_a_restart(hass, freezer) -> None
     assert rt.profiles.current == "normal" and rt.battery.mode == "auto"
 
 
+def _thermostat() -> tuple[str, dict]:
+    return "heat", {"temperature": 22, "current_temperature": 19, "min_temp": 5, "max_temp": 30, "hvac_modes": ["heat", "off"]}
+
+
+@pytest.fixture
+def gate(hass):
+    """Shut: the cloud of the thermostats does not answer."""
+    event = asyncio.Event()
+    event.set()
+    yield event
+    event.set()
+
+
+async def _steered_heating(hass, freezer, gate, n: int, **away):
+    """A house with ``n`` thermostats, which the profile "Away" leaves off. ``changed`` makes them changed by HomeEMS:
+    given back when it leaves them."""
+    rooms = [f"Room {i}" for i in range(1, n + 1)]
+    home = Home(hass, freezer, sensor__living_t=("19", {"unit_of_measurement": "°C"}), person__me="home",
+                binary_sensor__plug="on", **{f"climate__r{i}": _thermostat() for i in range(1, n + 1)})
+    rt = await home.make([_sub("ev_charger", "Driveway", {**CHARGER, "connected_entity": "binary_sensor.plug"}),
+                          *(_sub("appliance", name, {**HEATING, "name": name, "control_entity": f"climate.r{i}"})
+                            for i, name in enumerate(rooms, 1)), _sub("profile", "Away", {"name": "Away", **away})])
+    rt.profiles.profiles[next(iter(rt.profiles.profiles))][CONF_PROFILE_PAUSE] = list(rt.loads)
+    asked = []
+
+    async def slow(call):
+        asked.append(call.data["entity_id"])
+        await gate.wait()
+
+    def changed() -> None:
+        for load in rt.loads.values():
+            load.restored, load.written_target, load.before_target = False, 22.0, 20.0
+
+    hass.services.async_register("climate", "set_temperature", slow)
+    return home, rt, asked, changed
+
+
+async def _turns(n: int = 80) -> None:
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+async def test_a_profile_whose_thermostats_hang_does_not_hold_the_control(hass, freezer, gate) -> None:
+    home, rt, asked, changed = await _steered_heating(
+        hass, freezer, gate, 2, profile_trigger="person.me", profile_trigger_states=["not_home"])
+    await home.on()
+    next(iter(rt.chargers.values())).mode = "fast"
+    await home.tick(60)
+    gate.clear()
+    asked.clear()
+    changed()
+    before = home.values["number.charger_current"]
+    assert before >= 6
+    home.states["person__me"], home.house = "not_home", 8000.0  # over the fuse just when the profile comes on
+    for _ in range(5):  # not until all is done: the thermostats never answer
+        freezer.tick(timedelta(seconds=1))
+        home.show()
+        async_fire_time_changed(hass)
+        await _turns()
+    assert asked and home.values["number.charger_current"] < before
+    gate.set()
+    await home.tick(3)
+    assert rt.profiles.current == "Away" and not any(x.enabled for x in rt.loads.values())
+
+
+async def test_another_profile_chosen_while_one_is_applied_is_the_last_word(hass, freezer, gate) -> None:
+    _home, rt, asked, changed = await _steered_heating(hass, freezer, gate, 2)
+    rt.active = True
+    changed()
+    gate.clear()
+    first = asyncio.ensure_future(rt.profiles.async_select("Away"))
+    await _turns()
+    second = asyncio.ensure_future(rt.profiles.async_select("normal"))
+    await _turns()
+    assert asked == ["climate.r1"]
+    gate.set()
+    await asyncio.gather(first, second)
+    assert rt.profiles.current == "normal" and all(x.enabled for x in rt.loads.values()) and not rt.profiles.saved
+
+
+async def test_a_profile_that_could_not_be_applied_is_tried_again(hass, freezer) -> None:
+    """Its entity changed once: a failure halfway must not leave half a profile until the next change."""
+    home = Home(hass, freezer, person__me="home")
+    rt = await home.make([_sub("battery", "Battery", BATTERY), _sub("ev_charger", "Driveway", CHARGER), _sub("profile", "Away", AWAY)])
+    ch = next(iter(rt.chargers.values()))
+    rt.battery.mode, ch.mode = "auto", "smart"
+    await home.tick(2)
+    home.states["person__me"] = "not_home"
+    with patch.object(rt, "set_charger_value", side_effect=ValueError("no")):
+        await home.tick(2)
+    assert ch.mode == "smart"
+    await home.tick(3, 30)
+    assert rt.profiles.current == "Away" and ch.mode == "solar" and rt.battery.mode == "hold"
+    await rt.profiles.async_select("normal")
+    assert rt.battery.mode == "auto" and ch.mode == "smart"  # what was there before, not what the first try made of it
+
+
+@pytest.mark.parametrize("then", ["by_hand", "back"])
+async def test_a_profile_that_failed_is_not_forced(hass, freezer, then) -> None:
+    """Chosen otherwise by hand, or its entity back to what it was, before the next try: half a profile does not stay."""
+    home = Home(hass, freezer, person__me="home")
+    rt = await home.make([_sub("battery", "Battery", BATTERY), _sub("ev_charger", "Driveway", CHARGER), _sub("profile", "Away", AWAY)])
+    ch = next(iter(rt.chargers.values()))
+    rt.battery.mode, ch.mode = "auto", "smart"
+    await home.tick(2)
+    home.states["person__me"] = "not_home"
+    with patch.object(rt, "set_charger_value", side_effect=ValueError("no")):
+        await home.tick(2)
+    assert rt.battery.mode == "hold"
+    if then == "by_hand":
+        await rt.profiles.async_select("normal")
+    else:
+        home.states["person__me"] = "home"
+    await home.tick(5, 30)
+    assert rt.profiles.current == "normal" and rt.battery.mode == "auto" and ch.mode == "smart"
+    home.states["person__me"] = "home"
+    await home.tick(2)
+    home.states["person__me"] = "not_home"  # the next time it counts again
+    await home.tick(2)
+    assert rt.profiles.current == "Away" and ch.mode == "solar"
+
+
+async def test_a_value_that_cannot_be_put_back_does_not_hold_the_profile(hass, freezer) -> None:
+    home = Home(hass, freezer)
+    rt = await home.make([_sub("battery", "Battery", BATTERY), _sub("profile", "Away", AWAY)])
+    rt.battery.mode = "auto"
+    await rt.profiles.async_select("Away")
+    rt.profiles.saved = {"boiler:x": [1, 2], **rt.profiles.saved}  # of a version that knew more
+    await rt.profiles.async_select("normal")
+    assert rt.profiles.current == "normal" and rt.battery.mode == "auto" and not rt.profiles.saved
+
+
+async def test_another_car_while_a_profile_ends(hass, freezer, gate) -> None:
+    """The profile's values are taken off that car's settings and put on another's while its thermostats answer."""
+    _home, rt, _asked, _changed = await _steered_heating(hass, freezer, gate, 1, profile_ev_mode="solar")
+    ch = next(iter(rt.chargers.values()))
+    ch.mode = "smart"
+    await rt.profiles.async_select("Away")
+    assert ch.mode == "solar"
+    org = rt.async_update_load
+
+    async def update(*args, **kw):
+        await org(*args, **kw)
+        rt.profiles.charger_off(ch.subentry_id)
+        ch.mode = "normal"  # the next car's own
+        rt.profiles.charger_on(ch.subentry_id)
+
+    with patch.object(rt, "async_update_load", update):
+        await rt.profiles.async_select("normal")
+    assert ch.mode == "normal" and not rt.profiles.saved
+
+
 # ------------------------------------------------------------------ cars
 def _car(name: str, **kw) -> ConfigSubentryData:
     return _sub("vehicle", name, {"name": name, "ev_capacity_kwh": 50, "ev_charge_efficiency": 0.9, **kw})
@@ -209,6 +365,27 @@ async def test_a_battery_that_drops_out(hass, freezer) -> None:
     assert home.values["number.bat2_setpoint"] == 0 and home.values["number.bat_setpoint"] == pytest.approx(-1500, abs=100)
 
 
+@pytest.mark.parametrize("off_house", [True, False])
+async def test_the_live_power_says_what_of_the_car_is_in_the_house(hass, freezer, off_house) -> None:
+    """A charger that counts as house use is in both figures: the dashboard must not add them up."""
+    home = Home(hass, freezer, binary_sensor__plug="on", sensor__car_soc=("40", {"unit_of_measurement": "%"}), house=900)
+    rt = await home.make([_sub("ev_charger", "Driveway", {**CHARGER, "connected_entity": "binary_sensor.plug", "ev_soc_entity": "sensor.car_soc",
+                                                          "charger_house_exclude": off_house})],
+                         {**OPTIONS, "debug_tab": True})
+    next(iter(rt.chargers.values())).mode = "fast"
+    await home.on()
+    await home.tick(120)
+    live, car = rt.live_power(), home.car_w
+    assert car > 1000 and live["ev_w"] == pytest.approx(car, abs=5)
+    assert live["ev_in_house_w"] == (0 if off_house else live["ev_w"])
+    assert live["house_w"] == pytest.approx(900 if off_house else 900 + car, abs=60)
+    payload = plan_payload(rt)
+    assert payload["chargers"][0]["in_house"] is not off_house and payload["live"]["ev_in_house_w"] == pytest.approx(live["ev_in_house_w"], abs=1)
+    # the sum of the meters in the debug tab is of the same house
+    node = rt.debug.payload()["nodes"]["house"]
+    assert node["raw"] == pytest.approx(node["value"], abs=1)
+
+
 # ------------------------------------------------------------------ the car gives power back
 V2G = {**CHARGER, "connected_entity": "binary_sensor.plug", "ev_soc_entity": "sensor.car_soc", "v2x_mode": "home",
        "v2x_setpoint_entity": "number.v2g", "v2x_max_w": 5000, "v2x_min_soc": 40, "v2x_margin": 0.02,
@@ -269,6 +446,140 @@ async def test_a_charger_that_does_not_give(hass, freezer) -> None:
     rt.request_replan()
     await home.tick(240)
     assert ch.v2x.fault == "v2x_no_answer" and home.values["number.v2g"] == 0 and not ch.v2x.planned
+
+
+class SlowToStop(Home):
+    """The car goes on charging for a while after the charger is told to stop."""
+
+    left = 0
+
+    @property
+    def car_w(self) -> float:
+        return super().car_w + (3000.0 if self.left > 0 else 0.0)
+
+    async def tick(self, n=1, s=1.0) -> None:
+        for _ in range(n):
+            self.left = 15 if self.values["number.charger_current"] >= 6 else self.left - 1
+            await super().tick(1, s)
+
+
+class WrongWay(Home):
+    """Asked to give, it charges with that power."""
+
+    @property
+    def car_w(self) -> float:
+        return self.values["number.v2g"] or super().car_w
+
+
+async def _giver(hass, freezer, home: Home, subs=(), options=OPTIONS, **kw):
+    home.states.update(binary_sensor__plug="on", sensor__car_soc=("70", {"unit_of_measurement": "%"}))
+    rt = await home.make([_sub("ev_charger", "Driveway", {**V2G, **kw}), *subs], options)
+    ch = next(iter(rt.chargers.values()))
+    ch.mode = "smart"
+    return rt, ch
+
+
+@pytest.mark.parametrize("house", [300, -1000])
+@pytest.mark.parametrize("phases", [1, 3])
+async def test_selling_stays_within_the_fuse(hass, freezer, phases, house) -> None:
+    """A car on one phase: also when the connection as a whole could take more, and with the sun on that phase too."""
+    home = Home(hass, freezer, house=house)
+    rt, ch = await _giver(hass, freezer, home, options={**OPTIONS, "phases": phases, "fuse_a": 16}, v2x_mode="grid")
+    await home.on()
+    most, out = rt.grid.limit_a * 230, []
+    with patch("custom_components.homeems.runtime.HomeEMSRuntime.async_plan"):
+        ch.v2x.planned = [(time.time() - 60, time.time() + 3600, 5000.0)]
+        for _ in range(90):
+            await home.tick()
+            out.append(-(home.house + home.car_w))
+    assert ch.v2x.giving and most < 4000 and most - 500 < max(out) <= most + 1
+
+
+async def test_what_the_car_sells_is_not_for_the_battery_or_another_car(hass, freezer) -> None:
+    other = {**CHARGER, "name": "Garage", "current_entity": "number.charger2_current", "charger_power_entity": "sensor.charger2_power",
+             "start_delay_s": 5}
+    other.pop("charger_energy_entity", None)
+    home = Home(hass, freezer, house=300, number__charger2_current=("0", {"min": 0, "max": 16}), sensor__charger2_power=("0", W))
+    rt, ch = await _giver(hass, freezer, home, [_sub("ev_charger", "Garage", other), _sub("battery", "Battery", BATTERY)], v2x_mode="grid")
+    second = list(rt.chargers.values())[1]
+    second.mode = "solar"
+    rt.conf["surplus_order"] = [second.subentry_id, "battery", ch.subentry_id]
+    await home.on()
+    rt.set_battery_mode("zero_grid")
+    ch.v2x.enabled = False
+    await home.tick(60)
+    ch.v2x.enabled = True
+    with patch("custom_components.homeems.runtime.HomeEMSRuntime.async_plan"):
+        ch.plan_power, ch.v2x.planned = [], [(time.time() - 60, time.time() + 3600, 3000.0)]
+        await home.tick(90)
+    assert ch.v2x.giving and home.house + home.car_w + home.values["number.bat_setpoint"] < -1000
+    assert home.values["number.bat_setpoint"] <= 50 and second.current_a == 0
+    assert rt._sun_avail[second.subentry_id] < 500
+
+
+async def test_giving_waits_until_the_charging_has_stopped(hass, freezer) -> None:
+    home = SlowToStop(hass, freezer, house=900)
+    rt, ch = await _giver(hass, freezer, home)
+    home.values["number.charger_current"] = 13.0
+    await home.on()
+    rt.request_replan()
+    seen = False
+    for _ in range(90):
+        charging = home.left > 1
+        await home.tick()
+        seen = seen or (charging and home.values["number.charger_current"] == 0)
+        assert not (charging and home.values["number.v2g"] > 0)
+    assert seen and home.values["number.v2g"] > 0
+
+
+async def test_giving_starts_again_only_a_minute_after_a_stop(hass, freezer) -> None:
+    home, _rt, ch = await _v2g(hass, freezer)
+    assert ch.v2x.giving
+    planned = ch.v2x.planned
+    ch.v2x.enabled = False
+    await home.tick(5)
+    assert home.values["number.v2g"] == 0
+    ch.v2x.enabled, ch.v2x.planned = True, planned
+    with patch("custom_components.homeems.runtime.HomeEMSRuntime.async_plan"):
+        await home.tick(50)
+        assert ch.v2x.want_w > 0 and home.values["number.v2g"] == 0
+        await home.tick(15)
+    assert home.values["number.v2g"] > 0
+
+
+async def test_a_charger_that_goes_the_wrong_way_is_stopped(hass, freezer) -> None:
+    """It charges when it is asked to give: stopped and left alone. Its own charging is no use of the house, so it is
+    not asked for more and more meanwhile."""
+    home = WrongWay(hass, freezer, house=900)
+    rt, ch = await _giver(hass, freezer, home)
+    await home.on()
+    rt.request_replan()
+    await home.tick(120)
+    asked = [v for e, v in home.writes if e == "number.v2g" and v > 0]
+    assert asked and max(asked) <= 950
+    assert ch.v2x.fault == "v2x_charges" and home.values["number.v2g"] == 0 and not ch.v2x.giving
+
+
+async def test_no_giving_at_an_unknown_price(hass, freezer) -> None:
+    """The prices known have run out: the forecast is for planning only."""
+    home, rt, ch = await _v2g(hass, freezer)
+    assert ch.v2x.giving
+    with patch("custom_components.homeems.runtime.HomeEMSRuntime.async_plan"):
+        rt.tariff.forecast_from = time.time()
+        await home.tick(20)
+        assert rt.import_price is None and ch.v2x.reason == "price_unknown"
+        assert home.values["number.v2g"] == 0 and not ch.v2x.giving
+
+
+async def test_power_nobody_asked_for_is_stopped(hass, freezer) -> None:
+    """As after a restart of Home Assistant, or a stop the charger did not take."""
+    home = Home(hass, freezer, house=900)
+    _rt, ch = await _giver(hass, freezer, home)
+    ch.v2x.enabled = False
+    await home.on()
+    home.values["number.v2g"] = 2000.0
+    await home.tick(5)
+    assert home.values["number.v2g"] == 0
 
 
 async def test_no_giving_without_it_set_up(hass, freezer) -> None:

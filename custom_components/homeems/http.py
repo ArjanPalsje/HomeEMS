@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
 from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .core.logfiles import valid_day
+from .core.logfiles import UNREADABLE, valid_day
 from .core.report import valid_period
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ReportView(HomeAssistantView):
@@ -53,7 +57,11 @@ class LogView(HomeAssistantView):
         rt = entry.runtime_data
         if rt.tech is not None:
             await rt.tech.async_write()  # up to now
-        data = await hass.async_add_executor_job(rt.log_folder.read, day)
+        try:
+            data = await hass.async_add_executor_job(rt.log_folder.read, day)
+        except (OSError, *UNREADABLE) as err:
+            _LOGGER.warning("The technical log of %s cannot be read: %s", day, err)
+            return web.Response(status=500, text=f"the log of {day} cannot be read")
         if data is None:
             return web.Response(status=404, text="not found")
         res = web.Response(body=data, content_type="text/plain", charset="utf-8", headers={

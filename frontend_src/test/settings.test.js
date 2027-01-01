@@ -5,9 +5,12 @@ const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 
+const elements = {};
 global.window = {};
-global.HTMLElement = class {};
-global.customElements = { get: () => false, define: () => {} };
+global.document = { hidden: false };
+global.localStorage = { getItem: () => null, setItem() {} };
+global.HTMLElement = class { attachShadow() { return (this.shadowRoot = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] }); } };
+global.customElements = { get: () => false, define: (name, cls) => { elements[name] = cls; } };
 // eslint-disable-next-line no-eval
 eval(fs.readFileSync(path.join(__dirname, '../../custom_components/homeems/frontend/homeems-settings.js'), 'utf8'));
 const { initialData, sectionsOf } = window.__homeemsSettings;
@@ -255,4 +258,125 @@ test('the detailed setup has every form, every device apart with its measurement
   for (const l of ['en', 'nl']) for (const s of all) if (!s.title) assert.ok(TEXT[l]['ex_' + s.key] || TEXT[l]['gd_' + s.key], s.key);
   has(fields('tuning', {}, ctx([])), ['tune_price_fade_h', 'tune_surplus_smooth_s'], ['tune_sun_quick_s', 'tune_curtail_start_s', 'tune_bridge_pct', 'tune_restart_first_s']);
   has(fields('tuning', {}, ctx(['battery', 'ev_charger', 'solar', 'appliance'])), flat(FORMS.tuning), []);
+});
+
+// ---- the page itself, with a Home Assistant that answers what the test says
+const tick = () => new Promise(r => setImmediate(r));
+function page(hass = {}, more = {}) {
+  const el = new elements['homeems-settings']();
+  el._hass = { language: 'en', user: { is_admin: true }, callApi: async () => ({}), callWS: async () => ({}), ...hass };
+  el._lang = 'en'; el._entryId = 'x'; el.getBoundingClientRect = () => ({ top: 0 });
+  return Object.assign(el, more);
+}
+const open = (el, step, schema, data, more = {}) => { el._flow = { kind: 'options', target: step, id: '1', step, schema, data, start: JSON.stringify(data), errors: {}, placeholders: {}, ...more }; el._sel = 'g:' + step; };
+const asked = answer => { const q = []; window.confirm = t => { q.push(t); return answer; }; return q; };
+
+test('a refused value: the field is marked with the reason, in a section too, and what was typed stays', async () => {
+  const num = { number: { min: 1, max: 100 } };
+  const form = [{ name: 'amps', selector: num }, { name: 'name', required: true, selector: { text: {} } }, { name: 'limits', type: 'expandable', schema: [{ name: 'peak', selector: num }, { name: 'low', selector: num }] }];
+  // the shapes of Home Assistant's own answer (data_entry_flow.py)
+  const errors = { amps: 'Value 900.0 is too large', name: 'required key not provided', base: ["Value 500.0 is too large at 'limits.peak'", 'something else'] };
+  const el = page({ callApi: async () => { throw { error: 'Response error: 400', status_code: 400, body: { errors } }; } });
+  const data = { amps: 900, limits: { peak: 500, low: 5 } };
+  open(el, 'grid', form, data);
+  await el._submit();
+  const e = el._flow.errors;
+  assert.match(e.amps, /1 – 100/); assert.equal(e.name, TEXT.en.refused_empty); assert.match(e.peak, /1 – 100/); assert.ok(!e.low);
+  assert.ok(e.base.includes('peak: ') && e.base.includes('something else')); // Home Assistant's form shows no remark inside a section
+  assert.equal(el._msg.text, TEXT.en.refused); assert.ok(el._msg.bad);
+  assert.equal(el._flow.data, data); assert.equal(el._busy, false);
+  assert.equal(shown('solar', [{ name: 'l', type: 'expandable', schema: [{ name: 'solar_scale' }] }], {}, { solar_scale: 'x' }, ctx()).length, 1);
+});
+test('leaving on the second page of a form asks first: the first page is not saved yet', async () => {
+  const el = page({ callApi: async m => (m === 'POST' ? { type: 'form', flow_id: '1', step_id: 'tariff_export', data_schema: [{ name: 'export_mode', default: 'market' }], errors: {} } : {}) });
+  open(el, 'tariff_type', [{ name: 'p' }], { p: 0.25 });
+  el._flow.data = { p: 0.31 };
+  assert.ok(el.dirty);
+  await el._submit();
+  assert.equal(el._flow.step, 'tariff_export');
+  assert.ok(el.dirty);
+  assert.match(el.shadowRoot.innerHTML, /data-act="reset" disabled/); // nothing on this page to undo
+  const q = asked(false);
+  el._pick('home');
+  assert.deepEqual(q, [TEXT.en.leave_q]); assert.equal(el._sel, 'g:tariff_type');
+  el._flow.id = null; assert.ok(!el.dirty); // finished: all of it is saved
+});
+test('the button says Next on every page that another one follows', () => {
+  const el = page();
+  const button = step => { open(el, step, [], {}); el._render(); return el.shadowRoot.innerHTML.match(/data-act="save">(\w+)</)[1]; };
+  for (const step of ['tariff_type', 'tariff_integration', 'tariff_current', 'tariff_blocks', 'program']) assert.equal(button(step), 'Next', step);
+  for (const step of ['tariff_export', 'tariff_fixed', 'grid', 'details']) assert.equal(button(step), 'Save', step);
+});
+test('energy from a meter that is gone: the field that must change shows, for a battery, a charger and a device', () => {
+  for (const form of ['battery', 'ev_charger', 'appliance:switched', 'appliance:monitor', 'appliance:program']) {
+    has(fields(form, { energy_source: 'power' }), ['energy_source'], []);
+    has(fields(form, { energy_source: 'auto' }), [], ['energy_source']);
+  }
+});
+test('two orders asked one after the other: the page shows its own, whichever answer comes last', async () => {
+  const wait = [], el = page({ callWS: m => new Promise(r => wait.push([m.type, r])) });
+  el._sel = 'order'; const a = el._openOrder(); el._sel = 'gorder'; const b = el._openOrder();
+  assert.deepEqual(wait.map(x => x[0]), ['homeems/surplus_order', 'homeems/grid_order']);
+  wait[1][1]({ order: [{ key: 'G1' }, { key: 'G2' }] }); await b;
+  wait[0][1]({ order: [{ key: 'SUN1' }] }); await a;
+  assert.deepEqual(el._order.keys, ['G1', 'G2']); assert.equal(el._busy, false);
+  // the same for an order still being saved
+  const c = el._saveOrder(false); el._sel = 'order'; el._order = null;
+  wait[2][1]({ order: [{ key: 'G2' }, { key: 'G1' }] }); await c;
+  assert.equal(el._order, null);
+});
+test('a page left while it loads leaves the next one usable', async () => {
+  const wait = [], el = page({ callWS: m => (m.type === 'homeems/surplus_order' ? new Promise(r => wait.push(r)) : Promise.resolve({})) });
+  const a = el._open('order'); await tick();
+  assert.ok(el._busy);
+  await el._open('home');
+  wait[0]({ order: [] }); await a;
+  assert.equal(el._sel, 'home'); assert.ok(!el._busy);
+});
+test('opened at another part while an order loads: that part opens', async () => {
+  const wait = [], el = page({ callWS: m => (m.type === 'homeems/surplus_order' ? new Promise(r => wait.push(r)) : Promise.resolve({})),
+    callApi: async (m, path, body) => (body && body.next_step_id ? { type: 'form', flow_id: '1', step_id: body.next_step_id, data_schema: [] } : { type: 'menu', flow_id: '1' }) });
+  const a = el._open('order'); await tick();
+  el.show('g:grid'); await tick();
+  wait[0]({ order: [] }); await a; await tick();
+  assert.equal(el._sel, 'g:grid'); assert.equal(el._flow && el._flow.step, 'grid'); assert.ok(!el._busy);
+});
+test('a switch of the setup that needs a choice first goes back to the switches after saving', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const el = page({ callWS: async m => (m.type.includes('subentries') ? [] : { smart: {} }) });
+  el._guide = { at: 'smart', done: {}, expert: false };
+  open(el, 'planning', [{ name: 'co2_entity' }], {});
+  el._msg = { text: 'saved' };
+  await el._after(el._flow);
+  t.mock.timers.tick(1000); await tick();
+  assert.equal(el._guide.at, 'smart'); assert.equal(el._sel, 'guide'); assert.equal(el._msg.text, 'saved'); assert.ok(!el._guide.done.smart);
+  // a form that is a step of its own does go on
+  el._guide.at = 'planning'; open(el, 'planning', [], {});
+  await el._after(el._flow);
+  t.mock.timers.tick(1000); await tick();
+  assert.notEqual(el._guide.at, 'planning');
+});
+test('texts that could not be read are asked again at the next search', async () => {
+  const texts = lang('en');
+  let down = true, calls = 0;
+  const el = page({ callWS: async m => { calls++; if (down || (m.category === 'options' && calls < 5)) throw new Error('gone'); return { resources: Object.fromEntries(Object.entries(texts).filter(([k]) => k.startsWith(`component.homeems.${m.category}.`))) }; } });
+  await el._loadIndex();
+  assert.ok(!el._idx); // not 'nothing found': there is nothing to search in
+  down = false;
+  await el._loadIndex();
+  assert.ok(el._idx.some(x => x.kind === 'sub') && !el._idx.some(x => x.kind === 'options')); // part of it is something
+  await el._loadIndex();
+  assert.ok(el._idx.some(x => x.kind === 'options'));
+  await el._loadIndex();
+  assert.equal(calls, 6); // all there: not asked again
+});
+test('the VAT of an all-in price shows when the export price adds it', () => {
+  const f = (told, set = {}) => fields('tariff_integration', { price_source: 'energyzero:x', price_all_in: true, ...set }, ctx(ALL, told));
+  has(f({ export_mode: 'market' }), ['vat_pct'], ['energy_tax']); has(f({ export_mode: 'fixed' }), [], ['vat_pct']);
+});
+test('a rule looks only at values that its own form has', () => {
+  for (const [form, rules] of Object.entries(RULES)) {
+    const names = new Set(Object.keys(FORMS).filter(k => RULES[k.split(':')[0]] === rules).flatMap(k => flat(FORMS[k])));
+    for (const [, name] of String(rules).matchAll(/\bv\.(\w+)/g)) assert.ok(names.has(name), `${form}: ${name}`);
+  }
 });

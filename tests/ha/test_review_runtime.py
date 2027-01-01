@@ -610,7 +610,7 @@ async def test_day_from_the_recorder_takes_the_battery_counters(hass: HomeAssist
     counters where they have the hour, not from its mean power."""
     from homeassistant.util import dt as dt_util
 
-    from custom_components.homeems.parts import reports as rt_mod
+    from custom_components.homeems.parts import history, reports
 
     await _setup(hass, entry, freezer)
     rt = entry.runtime_data
@@ -624,8 +624,8 @@ async def test_day_from_the_recorder_takes_the_battery_counters(hass: HomeAssist
     async def energy(_hass, ids, start, end):
         return {"sensor.bat_in": {t0: 1.8, t1: 0.0}, "sensor.bat_out": {t0: 0.0, t1: 0.6}}
 
-    monkeypatch.setattr(rt_mod, "hourly_means", means)
-    monkeypatch.setattr(rt_mod, "hourly_energy", energy)
+    monkeypatch.setattr(reports, "hourly_means", means)
+    monkeypatch.setattr(history, "hourly_energy", energy)
     hours = await rt._day_from_recorder(day)
     assert hours["bin"][:2] == [1.8, 0.0] and hours["bout"][:2] == [0.0, 0.6]  # the power said 2.0 and 0.5
 
@@ -1069,3 +1069,23 @@ async def test_solar_limit_with_a_switch_that_makes_it_count(hass: HomeAssistant
     assert await run(160, -0.01) == [("set_value", "number.pv", 200), ("turn_off", "switch.pv_limit", None)]
     await run(180, -0.01)
     assert not rt.pv_limited and await run(200, -0.01) == [] and rt.solar_limit_info() is None
+
+
+async def test_a_counter_that_reports_once_an_hour_is_booked_in_full(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """A charger's lifetime counter that goes up 11 kWh at once after an hour at 11 kW; a jump no charger can make
+    is still nothing."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    sid = next(iter(rt.chargers))
+    kwh, booked = 1000.0, 0.0
+    for n in range(3 * 360 + 1):
+        if n and n % 360 == 0:
+            kwh += 11.0
+        hass.states.async_set("sensor.charger_energy", str(kwh), {"unit_of_measurement": "kWh"})
+        booked += rt._ledger_devices({sid: 11000.0}, 10.0)[sid] * 10 / 3.6e6
+        freezer.tick(10)
+    assert abs(booked - 33.0) < 1e-6
+    hass.states.async_set("sensor.charger_energy", str(kwh + 5000), {"unit_of_measurement": "kWh"})
+    assert rt._ledger_devices({sid: 11000.0}, 1.0)[sid] == 0.0

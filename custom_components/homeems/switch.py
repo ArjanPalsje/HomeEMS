@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, KIND_HYBRID, LOAD_MODELS
+from .const import CONF_READY_ENTITY, DOMAIN, KIND_HYBRID, LOAD_MODELS
 from .core.efficiency_test import TestRefused
 from .entity import HomeEMSEntity
 from .runtime import HomeEMSRuntime
@@ -124,6 +124,8 @@ class AutoScheduleSwitch(HomeEMSEntity, SwitchEntity):
         return self.runtime.appliances[self.subentry_id].auto_schedule
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        if not self.runtime.appliances[self.subentry_id].conf.get(CONF_READY_ENTITY):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="auto_schedule_no_ready")
         self.runtime.update_appliance(self.subentry_id, auto_schedule=True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:

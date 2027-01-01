@@ -1,5 +1,6 @@
 """Backtest, standby and device use, the decision log and the week's advice."""
 
+from dataclasses import replace
 from datetime import datetime, time, timezone
 
 import pytest
@@ -62,6 +63,33 @@ def test_a_day_with_holes_is_left_out():
     assert compare(_rows(2), "UTC", None, None, Contract())["error"] == "too_few_days"
 
 
+def _saves(rows: list[HourRow], tz: str = "UTC") -> dict[str, float]:
+    out = compare(rows, tz, None, BatterySpec(5, 20, max_charge_w=2500, max_discharge_w=2500), Contract())
+    return {r["day"]: r["base"] - r["alt"] for r in out["rows"]}
+
+
+def test_an_hour_that_was_not_measured_does_not_stop_the_battery_that_day():
+    whole = _saves(_rows(8))
+    some = _saves([r for k, r in enumerate(_rows(8)) if k != 3 * 24 + 12])  # one hour on the fourth day
+    assert all(some[d] == pytest.approx(whole[d], rel=0.1) for d in whole) and min(some.values()) > 0.5
+    each = _saves([r for k, r in enumerate(_rows(8)) if k % 24 != 12])
+    assert sum(each.values()) == pytest.approx(sum(whole.values()), rel=0.15)
+
+
+def test_the_day_before_a_missing_day_still_uses_the_battery():
+    whole = _saves(_rows(8))
+    gone = _saves([r for k, r in enumerate(_rows(8)) if k // 24 != 4])
+    assert len(gone) == 7
+    assert all(gone[d] == pytest.approx(whole[d], abs=0.25) and gone[d] > 0.5 for d in gone)
+
+
+def test_the_double_hour_of_the_autumn_clock_change_does_not_stop_the_battery():
+    start = datetime(2026, 10, 21, 22, tzinfo=timezone.utc).timestamp()  # local midnight in Amsterdam
+    rows = [replace(r, start=start + k * H) for k, r in enumerate(_rows(6)) if k != 3 * 24 + 3]  # measured as one hour
+    saves = _saves(rows, "Europe/Amsterdam")
+    assert saves["2026-10-24"] > 0.5 and saves["2026-10-25"] > 0.5
+
+
 def test_standby():
     def hours(last: float) -> dict:
         return {(f"2026-01-{d:02d}", h): (last if d > 25 else 120 + d % 3) + (900 if h == 2 and d % 4 == 0 else 0)
@@ -95,6 +123,15 @@ def test_decisions_that_last():
     assert len(again.items) == 3
     again.note(700 + KEEP_S + 1000, "car", "charger", "idle", None)
     assert [x["dev"] for x in again.items] == ["bat", "car"]
+
+
+def test_a_decision_starts_a_new_line_when_control_goes_on_or_off():
+    log = DecisionLog()
+    for s in range(0, 900, 10):  # the same decision all the time: worked out only, carried out, worked out only
+        log.note(s, "car", "charger", "charge", "cheap", {"a": 16, "shadow": not 300 <= s < 600})
+    assert [(x["t"], x["v"]["shadow"]) for x in log.items] == [(0, True), (300, False), (600, True)]
+    log.note(900, "car", "charger", "charge", "cheap", {"a": 10, "shadow": True})  # another value: the same decision
+    assert len(log.items) == 3
 
 
 def test_week():

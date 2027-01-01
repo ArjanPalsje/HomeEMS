@@ -30,7 +30,7 @@ class BatteryModeSelect(HomeEMSEntity, SelectEntity):
 
 
 class BatteryEfficiencyModeSelect(HomeEMSEntity, SelectEntity):
-    """Which efficiency the plan uses: the published curve, the round-trip test, or the charge and discharge test."""
+    """Which efficiency the plan uses: the published curve, the round-trip test, or the user's own table."""
 
     _attr_options = EFF_MODES
 

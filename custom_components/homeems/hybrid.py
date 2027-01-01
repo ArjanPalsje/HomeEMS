@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+STEER_KEYS = (CONF_CONTROL_ENTITY, CONF_HYBRID_ELECTRIC, CONF_HYBRID_GAS, CONF_HYBRID_INVERT)  # what a source is on the device
+
 SELECTS = ("select", "input_select")
 CONFIRM_S = 120.0  # it shows a command within this; after it a difference is by hand
 RETRY_S = 60.0
@@ -129,7 +131,9 @@ class HybridHeat:
                 break
             last_c = h.outdoor_c = now_c if n == 0 and now_c is not None else temps.get(int(a), last_c)
             hours.append(h)
-        self.hours = plan_hours(hours, self.spec(), self.gas_price(), self.set or self.source())
+        # one chosen by hand is not where HomeEMS stands: a small difference must not make it HomeEMS's own choice
+        current = self.set or self.by_hand or self.source()
+        self.hours = plan_hours(hours, self.spec(), self.gas_price(), current)
         self.wanted = self.hours[0].source if self.hours else None
         self.reason = self.hours[0].reason if self.hours else "no_price"
 
@@ -190,10 +194,13 @@ class HybridHeat:
 
     # ------------------------------------------------------------- kept and shown
     def to_dict(self) -> dict[str, Any]:
-        return {"enabled": self.enabled, "found": self.found, "set": self.set, "set_t": self.set_t, "by_hand": self.by_hand}
+        return {"enabled": self.enabled, "entity": self.entity, "found": self.found, "set": self.set, "set_t": self.set_t,
+                "by_hand": self.by_hand}
 
     def load(self, data: dict[str, Any]) -> None:
         self.enabled = bool(data.get("enabled", True))
+        if data.get("entity") not in (None, self.entity):
+            data = {}  # found and set on another entity than the one chosen since
         self.found, self.set, self.by_hand = data.get("found"), data.get("set"), data.get("by_hand")
         self.set_t = float(data.get("set_t") or 0.0)
 

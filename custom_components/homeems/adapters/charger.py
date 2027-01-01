@@ -67,7 +67,7 @@ class ChargerAdapter:
         self._pause_resends = 0  # pauses sent again while it went on charging (logged once)
         self._refused = 0  # sent again while the entity went on showing the other state
         self._resume_resends = 0  # resumes sent again while it did not start
-        self._written: float | None = None  # what the setting made of the last current (a list has steps)
+        self._written: float | None = None  # what the setting made of the last current (a list, a number with steps)
         self.last_error: str | None = None
         self.watts_per_amp = 230.0 * int(self.conf.get(CONF_CHARGER_PHASES) or 1)  # for a setting in W (the control keeps it)
 
@@ -503,4 +503,5 @@ class ChargerAdapter:
                 if amps > 0 and lo / scale > amps + 1e-6:
                     raise ValueError(f"{amps} A is below the lowest setting {lo / scale} A")  # not executable
                 value = lo
+        self._written = value / scale
         await self._call(*set_value_call(entity, value))

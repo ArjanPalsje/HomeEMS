@@ -7,7 +7,8 @@ const fs = require('node:fs');
 
 global.window = {};
 global.HTMLElement = class {};
-global.customElements = { get: () => false, define: () => {} };
+const elements = {};
+global.customElements = { get: () => false, define: (name, cls) => { elements[name] = cls; } };
 // eslint-disable-next-line no-eval
 eval(fs.readFileSync(path.join(__dirname, '../../custom_components/homeems/frontend/homeems-graphics.js'), 'utf8'));
 const { GRAPHS, TEXT, withGraphics, curveAt, curveMove, curvePoints, secs, isLow, priceAt, shareAt } = window.__homeemsGraphics;
@@ -84,4 +85,15 @@ test('the low tariff over midnight, and the share of cheap hours', () => {
   assert.deepStrictEqual([0, 420, 1379, 1380].map(m => isLow(m, 1380, 420)), [true, false, false, true]);
   assert.deepStrictEqual([0, 60, 300].map(m => isLow(m, 60, 300)), [false, true, false]);
   for (const s of [0, 25, 50, 75, 100]) assert.strictEqual(shareAt(priceAt(s)), s);
+});
+test('a drawing nobody sees does not ask what goes on now', () => {
+  const el = Object.assign(new elements['homeems-graphic'](), { _svg: {}, _g: GRAPHS.curve });
+  let asked = 0;
+  el._s = { live: () => { asked++; throw new Error('asked'); } };
+  global.document = { hidden: false };
+  el.clientWidth = 0; el._now(); // on a tab that is not shown
+  el.clientWidth = 600; document.hidden = true; el._now();
+  assert.strictEqual(asked, 0);
+  document.hidden = false;
+  assert.throws(() => el._now(), /asked/);
 });

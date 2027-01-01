@@ -18,7 +18,7 @@
  */
 (() => {
 'use strict';
-const VERSION = '1.11.0';
+const VERSION = '2.0.0';
 // the logo is served next to this file (/homeems_frontend/ in Home Assistant)
 const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/homeems_frontend/x').replace(/[^/?#]*([?#].*)?$/, '');
 
@@ -26,14 +26,15 @@ const ASSET_BASE = ((document.currentScript && document.currentScript.src) || '/
 const I18N = {
   en: {
     status_title: 'HomeEMS', plan_title: 'Energy plan', schedule_title: 'Schedule', devices_title: 'Devices',
-    dy_cov: 'Measured {p} of the time: gaps (no grid meter, a restart) are not in these totals.', dy_money: 'Not all energy had a known price: the amounts are incomplete.', dy_bat_src: 'Battery energy from the battery\'s own counters.', lim_cannot_pause: 'This charger cannot pause: at its minimum instead', lim_pause_ignored: 'The charger keeps charging despite the pause: it is sent again', lim_write_failed: 'The charger did not take the last command', lim_safe_state_failed: 'The safe setting was not confirmed', lim_no_tag: 'The charger waits for a charging card: hold it to the charger', lim_no_energy_proof: 'No state of charge, kWh meter or power: charging ends at the departure', tab_overview: 'Today', tab_planning: 'Upcoming', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', dy_bat_sun: 'of which solar {v} ({p})', 
+    dy_cov: 'Measured {p} of the time: gaps (no grid meter, a restart) are not in these totals.', dy_money: 'Not all energy had a known price: the amounts are incomplete.', dy_bat_src: 'Battery energy from the battery\'s own counters.', lim_cannot_pause: 'This charger cannot pause: at its minimum instead', lim_pause_ignored: 'The charger keeps charging despite the pause: it is sent again', lim_write_failed: 'The charger did not take the last command', lim_safe_state_failed: 'The safe setting was not confirmed', lim_no_tag: 'The charger waits for a charging card: hold it to the charger', lim_no_energy_proof: 'No state of charge, kWh meter or power: charging ends at the departure', tab_overview: 'Today', tab_planning: 'Upcoming', tab_devices: 'Devices', tab_charging: 'EV charger', tab_history: 'History', tab_advanced: 'Insights', tab_debug: 'Debug', dy_title: 'Day in review', dy_prev: 'Previous day', dy_next: 'Next day', dy_today: 'Today', dy_pick: 'Choose a day', dy_none: 'No measurements for this day: HomeEMS was not running yet and the recorder has nothing of it either.', dy_rec: 'Read from the recorder\'s hourly statistics (HomeEMS was not counting yet): without costs, and per hour import and export are netted.', dy_sol: 'Solar', dy_use: 'House use', dy_ev: 'Charged into the car', dy_bat: 'Battery', dy_self: '{v} self-sufficient', dy_selfuse: '{v} used at home', dy_c1: 'Use and solar per hour', dy_c2: 'Grid per hour', dy_house: 'House (without car)', dy_car: 'Car', dy_devs: 'Per device', dy_rest: 'Rest of the house', dy_loading: 'Loading…', dy_partial: 'Measured {h} of 24 hours.', dy_sav: 'Saved', dy_removed: 'Removed device', dy_removed_n: '{n} (removed)', dy_use_x: 'House use (without car)', dy_tot: '{v} with the car', dy_m_energy: 'Energy', dy_m_power: 'Power', dy_p1: 'Use and solar', dy_p2: 'Grid and battery', dy_bat_l: 'Battery (+ charging)', dy_grid_l: 'Grid (+ import)', dy_p_none: 'No power measurements of this day: the sensors keep no statistics in the recorder.', dy_p_hour: 'Per hour: the recorder keeps the power per 5 minutes for about 10 days.', dy_bat_in: 'Battery charged', dy_bat_out: 'discharged {v}', dy_bat_sun: 'of which solar {v} ({p})',
     ins_review: 'Looking back', ins_review_sub: 'plan against what really happened', ins_learn: 'Self-learning and sensors',
     ins_learn_sub: 'what HomeEMS learned about this home and how the meters behave', ins_devices: 'Per device',
     ins_devices_sub: 'efficiency and reaction as measured', fold_settings: 'Settings', fold_tests: 'Settings and tests', fold_eff: 'Efficiency by power and capacity', rt_not_yet: 'Not measured yet.', rt_not_avail: 'Not available for this device.', sect_goal: 'Goal', sect_plan: 'Plan',
-    st_charging: 'Charging', t_ev_react: '{n}: reaction', t_ev_react_v: '{v} s (learned)', more_on_tab: 'More on the EV charger tab', adv_battery: 'Home battery', adv_solar: 'Solar panels', adv_charger: 'EV charger', adv_appliance: 'Appliance', adv_load: 'Controlled device', adv_monitor: 'Measured device', adv_none: 'No technical details for this device yet.', adv_empty: 'No devices yet: add them in the HomeEMS settings.',
-    subtitle: 'Home energy management', live: 'Live', today_v: 'Today: {v}', today_imp: 'Today: {i} import', today_exp: ' · {e} export',
-    today_charged: 'Today: {v} charged', en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
-    en_total: 'Total: {g} generated · {u} used', en_expect: 'Expected: {g} generated · {u} used', en_solar: 'Solar', en_use: 'Use', en_bat: 'Battery (charging)',
+    st_charging: 'Charging', t_ev_react: '{n}: reaction', t_ev_react_v: '{v} s (learned)', adv_battery: 'Home battery', adv_solar: 'Solar panels', adv_charger: 'EV charger', adv_appliance: 'Appliance', adv_load: 'Controlled device', adv_monitor: 'Measured device', adv_none: 'No technical details for this device yet.', adv_empty: 'No devices yet: add them in the HomeEMS settings.',
+    live: 'Live', today_v: 'Today: {v}', today_imp: 'Today: {i} import', today_exp: ' · {e} export',
+    en_today: 'Energy today', en_tomorrow: 'Energy tomorrow', en_tab_today: 'Today', en_tab_tomorrow: 'Tomorrow',
+    en_expect: 'Expected: {g} generated · {u} used', en_solar: 'Solar', en_use: 'Use', en_bat: 'Battery (charging)',
+    en_none: 'No forecast for tomorrow yet', en_until: ' (until {t})',
     en_sofar: 'So far: {g} generated · {u} used', en_sofar_u: 'So far: {u} used', en_day_u: ' · expected for the whole day: {u}', en_expect_u: 'Expected: {u} used',
     us_title: 'Use per device', us_rest: 'Rest of the house', us_total: '{v} used', us_now: 'now {v}',
     us_none: 'No measurements for this day yet.', us_hint: 'Add a measured device (Devices → Measured device) to split the rest of the house further.',
@@ -54,29 +55,29 @@ const I18N = {
     fl_today: 'Today {v}', fl_grid_today: '{i} in · {e} out', fl_bat_today: '{c} in · {d} out',
     en_measured: 'measured', en_expected: 'expected', en_now: 'Now',
     shadow: 'Shadow mode', shadow_long: 'Calculating only — devices are not controlled', active: 'Controlling', active_long: 'HomeEMS controls the devices',
-    control_toggle: 'Control devices', starting: 'Starting', no_grid_measurement: 'No grid measurement', error: 'Error',
+    starting: 'Starting', no_grid_measurement: 'No grid measurement', error: 'Error',
     price_now: 'Price now', grid: 'Grid', free: 'Free capacity', battery: 'Battery', savings: 'Saved so far',
     importing: 'import', exporting: 'export', cheap: 'cheap', normal: 'average', expensive: 'expensive',
     rank: '{q} for the next 24 h', updated: 'Plan of {t}', invalid: 'No valid plan', no_data: 'Waiting for HomeEMS…',
     not_found: 'HomeEMS is not set up or not loaded.', no_devices: 'No devices yet. Add a battery, charger or appliance on the HomeEMS integration page.',
-    next: 'Coming up', nothing_next: 'Nothing planned', plan_saves: 'The plan saves {v} over the next {h} h compared to no battery.',
+    next: 'Coming up', nothing_next: 'Nothing planned',
     import_price: 'Import price', price_predicted: 'Predicted price', price_pred_v: '{v} (predicted)', export_price: 'Export price', price: 'Price', power: 'Power', soc: 'Battery charge',
-    house: 'House', devices: 'Car & appliances', battery_series: 'Battery (+ charge / − discharge)', bat_charge: 'Battery charging', bat_discharge: 'Battery discharging', solar: 'Solar',
+    house: 'House', devices: 'Car & appliances', bat_charge: 'Battery charging', bat_discharge: 'Battery discharging', solar: 'Solar',
     now: 'now', min: 'min', table: 'Table', chart: 'Chart', pan_back: 'Earlier', pan_fwd: 'Later', pan_now: 'Now', zoom: 'Zoom', zoom_h: 'Show {h} hours', res_l: 'Past', res_t: 'Detail of the measured past (minutes per point)', agg_t: 'How the measurements are put together', agg_auto: 'auto', agg_auto_t: 'Per minute: the median when the meter measures often (at least every 10 s), else the mean', agg_mean: 'mean', agg_median: 'median', agg_mean_t: 'Time-weighted mean: every peak counts', agg_median_t: 'Median: short peaks of the fast meter are left out', h_short: 'h', hide_series: 'Hide', show_series: 'Show', time: 'Time', grid_flow: 'Grid',
     measured: 'Measured', expected: 'Planned', measured_tag: 'measured', no_history: 'measurements appear here',
     a_charge_grid: 'charge from grid', a_charge_solar: 'charge from solar', a_discharge: 'discharge', a_export: 'sell to the grid', a_hold: 'hold', a_idle: 'idle',
     departure: 'departure', ready_by: 'ready by', planned: 'planned', cost_now: 'now: {v}', cost_planned: 'planned: {v}',
     ev_charge_at: 'charges from {t}', ev_need: '{v} kWh needed', ev_short: '{v} kWh short before departure',
-    soc_est: 'estimated', target: 'target {v}%', comfort: 'Comfort', temp_now: 'Now', target_temp: 'Target',
+    soc_est: 'estimated', comfort: 'Comfort', target_temp: 'Target',
     run_today: '{a} of {b} h done', run_left: 'ready by {t}', hours_day: 'Hours per day', controlled: 'Controlled by HomeEMS',
-    plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', mode: 'Mode', target_soc: 'Charge target', dep: 'Departure',
+    plan_run: 'Plan', cancel: 'Cancel', auto_plan: 'Plan automatically when ready', target_soc: 'Charge target', dep: 'Departure',
     extra: 'extra', eco: 'saving', on_lbl: 'on',
     grid_series: 'Grid (+ import / − export)', saves_short: 'Saves over the next {h} h:', why_solar: 'with solar surplus',
     why_price: 'power is {l} then ({p})', st_spread: 'spread over {h} h, {k} kWh', st_charge_grid: '{n} charges from the grid', st_charge_solar: '{n} stores solar power',
     st_discharge: '{n} supplies the house', st_export: '{n} sells to the grid', why_sell: 'the grid pays {p}',
     band_export: 'sell', trading: 'Trading (sell to the grid)', st_ev: '{n} charges', st_none: 'Nothing special planned: the battery keeps the grid at zero.',
     st_none_nobat: 'Nothing planned.', band_charge: 'charge', band_charge_sun: 'charge with solar', band_discharge: 'discharge', lowest: 'lowest {p} · {t}',
-    highest: 'highest {p} · {t}', import_hint: 'from grid', export_hint: 'to grid',
+    highest: 'highest {p} · {t}',
     // battery reasons
     r_plan_grid_charge: 'Charging from the grid: one of the cheapest moments in the plan.',
     r_plan_discharge: 'Supplying the house: the price is high now, so the stored energy is worth most now.',
@@ -98,9 +99,9 @@ const I18N = {
     // charger reasons
     // profiles, a car that gives power back, phases, several batteries
     c_discharging: 'The car gives power back to the house: that pays now.', c_switching_phases: 'Switching between 1 and 3 phases: charging pauses for a moment.', prof_l: 'Profile', prof_normal: 'Normal', prof_t: 'Choose a profile: other settings for a while', car_auto: 'Detect', v2_l: 'Gives power back', v2_t: 'Power from the car', v2_now: 'Now {w}', v2_today: 'Today {k}, worth {m}', v2_plan: '{k} from {t}, saves about {m}', v2_none: 'Nothing planned: it does not pay', v2_min: 'Keeps at least {s} in the car', v2w_switched_off: 'Switched off.', v2w_profile: 'Not in this profile.', v2w_not_smart: 'Only in the mode Smart.', v2w_not_connected: 'No car connected.', v2w_paused: 'Charging is paused.', v2w_car_unknown: 'It is not known which car this is.', v2w_car_not_allowed: 'Not allowed for this car.', v2w_soc_unknown: 'The state of charge of the car is unknown.', v2w_charging_first: 'The car has to charge first.', v2w_blocked: 'Paused for half an hour.', v2w_min_soc: 'The car is at its minimum.', v2w_price_unknown: 'The price is unknown.', v2w_no_house_use: 'The house needs nothing now.', v2f_v2x_no_answer: 'The car gave no power when asked. Not tried again for half an hour.', v2f_v2x_charges: 'The car charged when asked for power. Not tried again for half an hour.', ph_l: 'Phases now', ph_auto: 'Switch phases automatically', ph_phase_no_pause: 'Switching phases failed: charging did not stop.', ph_phase_not_taken: 'Switching phases failed: the charger stayed as it was.', ph_phase_write_failed: 'Switching phases failed: the setting could not be changed.', st_giving: 'Gives power back', scr_giving: 'Gives power back', fl_giving: 'gives back', from_car: 'From the car', bats_t: 'Batteries', bat_off: 'not used', bat_away: 'no answer', bat_use: 'Use {n}', bat_reserve: 'The profile keeps {s} in the battery',
-    c_not_connected: 'No car connected.', c_paused: 'Charging is paused. Resume to charge on in the chosen mode.', ev_pause: 'Pause charging', ev_paused_l: 'Paused', ev_pause_l: 'Pause', ev_resume: 'Resume charging', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', rt_title: 'Reaction test', rt_start: 'Start reaction test', rt_stop: 'Stop', rt_apply: 'Use {v} s as reaction time', rt_applied: 'Reaction time set to {v} s.', rt_about_battery: 'Sends the battery a fixed charge step, back to 0, a discharge step and back to 0, and measures on the fast meter how long it takes to follow. Takes 1–3 minutes.', rt_about_solar: 'Limits the inverter to half of what it produces now and then releases it, and measures on the fast meter how long it takes to follow. Needs at least 600 W of sun.', rt_about_charger: 'Raises the charging current a few amps from the minimum and lowers it again, and measures on the grid\'s fast meter how long the car takes to follow. A car must be charging.', rt_busy: 'Running: step {i} of {n} ({l})…', rt_step: 'Step', rt_change: 'Change', rt_dead: 'Dead time', rt_t90: 'To 90 %', rt_none: 'no reaction', rt_l_start: 'steady start', rt_l_charge: 'charge', rt_l_idle: 'back to 0', rt_l_discharge: 'discharge', rt_l_limit: 'limit', rt_l_release: 'release', rt_l_up: 'current up', rt_l_down: 'current down', rt_res_dead: 'Dead time (median)', rt_res_t90: 'Reaction time to 90 % (median)', rt_setting: 'Reaction time set now', rt_advice: 'Advised reaction time', rt_when: 'Measured {t}.', rt_end_failed: 'The test stopped: {r}', rt_end_stopped: 'The test was stopped.', rt_why_no_fast_meter: 'Only available with a fast meter: set one in the settings (battery: Battery power (fast meter); solar: Solar power (fast meter); charger: the grid\'s fast meter).', rt_why_no_pv_limit: 'Needs a limit entity (a number) for the inverter.', rt_why_no_pv_peak: 'Needs the inverter\'s peak power.', rt_why_shadow: 'Turn HomeEMS control on first (now in shadow mode).', rt_why_running: 'Another reaction test is running.', rt_why_mode_off: 'The battery is off.', rt_why_efficiency_test: 'An efficiency test is running.', rt_why_soc_unknown: 'The battery\'s state of charge is unknown.', rt_why_soc_edge: 'The battery is (nearly) empty or full.', rt_why_too_small: 'The battery\'s power is too small for the test.', rt_why_too_little_sun: 'Too little sun now (at least 600 W).', rt_why_not_connected: 'No car connected.', rt_why_no_room: 'Not enough room on the grid connection for the step.', rt_why_overload: 'The grid connection reached its limit.', rt_why_no_meter: 'The fast meter gave no values.', rt_why_no_result: 'No result to apply.', rt_why_stopped: 'stopped', rt_why_timeout: 'it took too long (the device stopped following).', rt_timed: 'Timed from the moment the setpoint was sent to the device.', rt_send: 'Sending took up to {v} s after the step began.', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings: 'Charger settings', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
+    c_not_connected: 'No car connected.', c_paused: 'Charging is paused. Resume to charge on in the chosen mode.', ev_pause: 'Pause charging', ev_paused_l: 'Paused', ev_pause_l: 'Pause', ev_resume: 'Resume charging', c_mode_off: 'Charging is off.', c_below_min_soc: 'Priority charging: full power up to the priority charge, whatever the price.', c_priority_kwh: 'Priority charging: the first kWh of this session at full power, whatever the price.', c_price_above_cap: 'Waiting: the price is above your limit (sun still charges).', prio_soc: 'Priority charge to', rt_title: 'Reaction test', rt_start: 'Start reaction test', rt_stop: 'Stop', rt_apply: 'Use {v} s as reaction time', rt_applied: 'Reaction time set to {v} s.', rt_about_battery: 'Sends the battery a fixed charge step, back to 0, a discharge step and back to 0, and measures on the fast meter how long it takes to follow. Takes 1–3 minutes.', rt_about_solar: 'Limits the inverter to half of what it produces now and then releases it, and measures on the fast meter how long it takes to follow. Needs at least 600 W of sun.', rt_about_charger: 'Raises the charging current a few amps from the minimum and lowers it again, and measures on the grid\'s fast meter how long the car takes to follow. A car must be charging.', rt_busy: 'Running: step {i} of {n} ({l})…', rt_step: 'Step', rt_change: 'Change', rt_dead: 'Dead time', rt_t90: 'To 90 %', rt_none: 'no reaction', rt_l_start: 'steady start', rt_l_charge: 'charge', rt_l_idle: 'back to 0', rt_l_discharge: 'discharge', rt_l_limit: 'limit', rt_l_release: 'release', rt_l_up: 'current up', rt_l_down: 'current down', rt_res_dead: 'Dead time (median)', rt_res_t90: 'Reaction time to 90 % (median)', rt_setting: 'Reaction time set now', rt_advice: 'Advised reaction time', rt_when: 'Measured {t}.', rt_end_failed: 'The test stopped: {r}', rt_end_stopped: 'The test was stopped.', rt_why_no_fast_meter: 'Only available with a fast meter: set one in the settings (battery: Battery power (fast meter); solar: Solar power (fast meter); charger: the grid\'s fast meter).', rt_why_no_pv_limit: 'Needs a limit entity (a number) for the inverter.', rt_why_no_pv_peak: 'Needs the inverter\'s peak power.', rt_why_shadow: 'Turn HomeEMS control on first (now in shadow mode).', rt_why_running: 'Another reaction test is running.', rt_why_mode_off: 'The battery is off.', rt_why_efficiency_test: 'An efficiency test is running.', rt_why_soc_unknown: 'The battery\'s state of charge is unknown.', rt_why_soc_edge: 'The battery is (nearly) empty or full.', rt_why_too_small: 'The battery\'s power is too small for the test.', rt_why_too_little_sun: 'Too little sun now (at least 600 W).', rt_why_not_connected: 'No car connected.', rt_why_no_room: 'Not enough room on the grid connection for the step.', rt_why_overload: 'The grid connection reached its limit.', rt_why_no_meter: 'The fast meter gave no values.', rt_why_no_result: 'No result to apply.', rt_why_no_measurement: 'The grid was not measured any more.', rt_why_paused: 'Charging was paused.', rt_why_no_setting: 'This device has no reaction time to set.', rt_why_other: 'something went wrong ({e}).', rt_why_stopped: 'stopped', rt_why_timeout: 'it took too long (the device stopped following).', rt_timed: 'Timed from the moment the setpoint was sent to the device.', rt_send: 'Sending took up to {v} s after the step began.', target_kwh: 'Charge target (no state of charge)', prio_kwh: 'Priority charge without state of charge', max_current: 'Max charging current', price_cap: 'Only charge below', no_limit: 'no limit', session_kwh: 'Charged this session', bat_helps: 'Battery helps charge', ev_off: 'off', ev_yes: 'yes', ev_no: 'no', ev_settings_about: 'Priority charging always goes first, whatever the price. Above the price limit only the sun charges. Whether the battery helps is set in the battery settings (Charge car using battery).',
     c_full: 'Car is full.', c_car_full: 'The car stopped charging by itself, at its own limit.', c_car_full_v: 'The car stopped charging by itself at {v}: its own limit.', c_sun_bridge: 'Too little sun: charging as low as possible with some power from the grid. Without more sun it stops at {t}.', c_solar: 'Charging with solar surplus.',
-    c_target_reached: 'Target reached.', c_unreachable: 'Charger not reachable.', st_offline: 'Not reachable', st_offline_l: 'Charger not reachable', offline_since: 'No contact since {t}. Session and departure are kept.', c_waits_tag: 'Plugged in, waiting for tag', tag_wait_hint: 'Hold your charging card or tag to the charger.', st_wait_tag: 'Waiting for tag', car_now: 'Car', dep_next: 'Next departure', st_ready: 'Ready', st_starting: 'Starting to charge', st_starting_s: 'Starting…', scr_starting: 'Starting to charge', starting_note: 'The charger is switched on; the car usually draws power within about {s} s.', starting_note0: 'The charger is switched on; the car starts drawing power in a moment.', scr_idle: 'Not plugged in', scr_charging: 'Charging', scr_charging_sub: 'Your car is charging at home.', scr_waiting: 'Plugged in', scr_paused: 'Paused', scr_done: 'Ready', scr_ring_idle: 'No car', soc_unknown_s: 'Unknown', prot_ev: 'Held at {a} A to protect the grid connection (wants {w} A)', prot_ev_up: 'goes up in {t}', prot_ev_room: 'goes up when the house uses less', prot_bat_charge: 'Charging at {a} instead of {w} to protect the grid connection; goes up as soon as there is room', prot_bat_guard: 'Discharging {w} extra to protect the grid connection', prot_bat_back: 'given back in about {t}', prot_bat_hold: 'as long as needed', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'State of charge', soc_enter: 'Enter', soc_change: 'Change', soc_manual: 'entered', soc_dlg_t: 'State of charge of {n}', soc_dlg_hint: 'What the car shows now. HomeEMS goes on from it with the energy charged, until the car is unplugged; after that the energy target counts again.', soc_save: 'Save', soc_cancel: 'Cancel', scr_target: 'target {v}', scr_est: 'estimated', scr_speed: 'Charging speed', scr_left: 'Time remaining', scr_cost: 'Cost this session', scr_plan_idle: 'Smart charging', scr_plan_from: 'Planned from {t}', scr_plan_now: 'Charging now', scr_plan_none: 'Nothing planned', scr_rate: 'Electricity price', not_connected_t: 'Not plugged in', plug_in_hint: 'Plug in a car to charge', soc_est_l: 'State of charge · estimated', connected_t: 'Plugged in', soc_unknown: 'State of charge unknown', ses_for: 'in {t}', ses_sun_l: 'Sun', ses_sun_kwh: '{v} kWh from the sun', ses_ready: 'Ready', ses_ready_now: 'Now', ses_today: 'today', ev_mode_t: 'Charging mode', pc_peak: 'up to {v}', dep_day_later: 'A day later', dep_date: 'Choose a date', dep_date_l: 'Departure on', dep_none: 'No departure', dep_at: 'Charged by {t}.', dep_none_l: 'No departure time: charges at the cheapest moments in the known prices.', sect_session: 'This session', ses_since: 'Connected', ses_kwh: 'Charged', ses_sun: '{v} from the sun', ses_cost: 'Cost', ses_avg: '{v}/kWh on average', dur_hm: '{h} h {m} min', dur_m: '{m} min', pc_soc: 'State of charge', pc_kwh: 'Charged (kWh)', pc_power: 'Charging power', pc_target: 'target {v}', pc_title: 'Plan: charging power and state of charge', pc_open: 'Click for details', pc_close: 'Close', fs_open: 'Full screen', pc_quarters: 'Per quarter', pc_col_time: 'Time', pc_col_cost: 'Cost', pc_charged: 'charged', pc_planned: 'planned', pc_none_q: 'Nothing charged or planned in this window.', car_unknown: 'Unknown (no tag recognised)', t_pfc: 'Price forecast', t_pfc_learn: 'learning ({d} of 5 days of prices)', t_pfc_v: 'off by ±{v} on average ({n} hours checked)', t_pfc_wait: 'up to {h} h ahead; its error is known once the real prices come', t_meter_grid: 'Grid meter', t_meter_solar: 'Solar meter', t_meter_battery: 'Battery meter', t_delay_v: 'lags {v} s (learned)', t_dev_v: 'fast meter {v}', t_house_m: 'House use computed with', t_house_fast: 'the fast meters (automatic)', t_house_combined: 'hybrid meters (automatic)', t_house_accurate: 'the calibrated meters (automatic)', nt_t: 'Notifications', nt_ev_connect: 'Plugged in', nt_ev_disconnect: 'Unplugged', nt_ev_power: 'Charging power adjusted', nt_none: 'No tag is linked to you yet.', nt_noperson: 'Your user is not a person in Home Assistant (Settings › People), so notifications cannot be set.', nt_nophone: 'No phone with the Home Assistant app found for you: notifications go to the Companion app of your device trackers.', nt_to: 'To: {p}', nt_tag: 'Tag {t}', nt_notags: 'No tags known yet: hold a card to the charger, or add a car with its tags.', nt_err: 'Saving failed: {e}', nt_hint: 'Switch on the tags you charge with ({p}), then choose what you want to hear. Only you see this.', nt_mytag: 'My tag', replan_b: 'Plan again', replan_busy: 'Planning…', busy_history: 'Reading the recent history', busy_plan: 'Making the plan', busy_left: 'about {t} left', busy_almost: 'almost ready', busy_wait: 'one moment', tag_l: 'Tag', tag_none: 'None (no card used)', tag_free: 'not linked to a car', tag_hint: 'Link this tag to a car: Settings › Devices & services › HomeEMS › add a car (a car can have several tags).', car_soc: 'State of charge {n}', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
+    c_no_plan: 'Charging now, not waiting for cheap hours: planning does not work (no prices, for instance) and the car would not be ready in time otherwise.', c_target_reached: 'Target reached.', c_unreachable: 'Charger not reachable.', st_offline: 'Not reachable', st_offline_l: 'Charger not reachable', offline_since: 'No contact since {t}. Session and departure are kept.', c_waits_tag: 'Plugged in, waiting for tag', tag_wait_hint: 'Hold your charging card or tag to the charger.', st_wait_tag: 'Waiting for tag', car_now: 'Car', dep_next: 'Next departure', st_ready: 'Ready', st_starting: 'Starting to charge', st_starting_s: 'Starting…', scr_starting: 'Starting to charge', starting_note: 'The charger is switched on; the car usually draws power within about {s} s.', starting_note0: 'The charger is switched on; the car starts drawing power in a moment.', scr_idle: 'Not plugged in', scr_charging: 'Charging', scr_charging_sub: 'Your car is charging at home.', scr_waiting: 'Plugged in', scr_paused: 'Paused', scr_done: 'Ready', scr_ring_idle: 'No car', soc_unknown_s: 'Unknown', prot_ev: 'Held at {a} A to protect the grid connection (wants {w} A)', prot_ev_up: 'goes up in {t}', prot_ev_room: 'goes up when the house uses less', prot_bat_charge: 'Charging at {a} instead of {w} to protect the grid connection; goes up as soon as there is room', prot_bat_guard: 'Discharging {w} extra to protect the grid connection', prot_bat_back: 'given back in about {t}', prot_bat_hold: 'as long as needed', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'State of charge', soc_enter: 'Enter', soc_change: 'Change', soc_manual: 'entered', soc_dlg_t: 'State of charge of {n}', soc_dlg_hint: 'What the car shows now. HomeEMS goes on from it with the energy charged, until the car is unplugged; after that the energy target counts again.', soc_save: 'Save', soc_cancel: 'Cancel', scr_target: 'target {v}', scr_est: 'estimated', scr_speed: 'Charging speed', scr_left: 'Time remaining', scr_cost: 'Cost this session', scr_plan_idle: 'Smart charging', scr_plan_from: 'Planned from {t}', scr_plan_now: 'Charging now', scr_plan_none: 'Nothing planned', scr_rate: 'Electricity price', not_connected_t: 'Not plugged in', plug_in_hint: 'Plug in a car to charge', connected_t: 'Plugged in', ses_sun_l: 'Sun', ses_ready: 'Ready', ses_ready_now: 'Now', ev_mode_t: 'Charging mode', pc_peak: 'up to {v}', dep_day_later: 'A day later', dep_date: 'Choose a date', dep_date_l: 'Departure on', dep_none: 'No departure', dep_at: 'Charged by {t}.', dep_none_l: 'No departure time: charges at the cheapest moments in the known prices.', ses_kwh: 'Charged', dur_hm: '{h} h {m} min', dur_m: '{m} min', pc_soc: 'State of charge', pc_kwh: 'Charged (kWh)', pc_power: 'Charging power', pc_target: 'target {v}', pc_title: 'Plan: charging power and state of charge', pc_open: 'Click for details', pc_close: 'Close', fs_open: 'Full screen', pc_quarters: 'Per quarter', pc_col_time: 'Time', pc_col_cost: 'Cost', pc_charged: 'charged', pc_planned: 'planned', pc_none_q: 'Nothing charged or planned in this window.', car_unknown: 'Unknown (no tag recognised)', t_pfc: 'Price forecast', t_pfc_learn: 'learning ({d} of 5 days of prices)', t_pfc_v: 'off by ±{v} on average ({n} hours checked)', t_pfc_wait: 'up to {h} h ahead; its error is known once the real prices come', t_meter_grid: 'Grid meter', t_meter_solar: 'Solar meter', t_meter_battery: 'Battery meter', t_delay_v: 'lags {v} s (learned)', t_dev_v: 'fast meter {v}', t_house_m: 'House use computed with', t_house_fast: 'the fast meters (automatic)', t_house_combined: 'hybrid meters (automatic)', t_house_accurate: 'the calibrated meters (automatic)', nt_t: 'Notifications', nt_ev_connect: 'Plugged in', nt_ev_disconnect: 'Unplugged', nt_ev_power: 'Charging power adjusted', nt_noperson: 'Your user is not a person in Home Assistant (Settings › People), so notifications cannot be set.', nt_nophone: 'No phone with the Home Assistant app found for you: notifications go to the Companion app of your device trackers.', nt_to: 'To: {p}', nt_tag: 'Tag {t}', nt_notags: 'No tags known yet: hold a card to the charger, or add a car with its tags.', nt_err: 'Saving failed: {e}', nt_hint: 'Switch on the tags you charge with ({p}), then choose what you want to hear. Only you see this.', nt_mytag: 'My tag', replan_b: 'Plan again', replan_busy: 'Planning…', busy_history: 'Reading the recent history', busy_plan: 'Making the plan', busy_left: 'about {t} left', busy_almost: 'almost ready', busy_wait: 'one moment', tag_l: 'Tag', tag_none: 'None (no card used)', tag_free: 'not linked to a car', tag_hint: 'Link this tag to a car: Settings › Devices & services › HomeEMS › add a car (a car can have several tags).', c_charge_on: 'Charging on at full power until the car stops by itself (the estimated state of charge is set aside).', ev_charge_on: 'Charge on anyway', ev_charge_on_stop: 'Stop charging on', ev_charge_on_t: 'The estimated state of charge may be off: charge on until the car itself is full.', c_normal: 'Charging (normal).', c_fast: 'Charging at full power.',
     c_planned: 'Charging now: a planned cheap moment.', c_waiting_for_cheap_slot: 'Waiting for a cheaper moment.', c_identifying_car: 'Just plugged in: waiting for the charging tag to tell which car it is.',
     // appliance status
     s_idle: 'Idle', s_waiting: 'Planned', s_starting: 'Starting', s_running: 'Running', s_done: 'Done', s_uncertain: 'Uncertain',
@@ -108,10 +109,9 @@ const I18N = {
     m_auto: 'Automatic', m_zero_grid: 'Zero on the meter', m_charge: 'Charge', m_hold: 'Hold', m_off: 'Off',
     e_off: 'Off', e_solar: 'Solar', e_normal: 'Normal', e_fast: 'Fast', e_smart: 'Smart', md_off: 'Off: the car is not charged, not even the priority charge.', md_solar: 'Solar: charges only on surplus solar power, up to a full battery.', md_smart: 'Smart: reaches the target by the departure time in the cheapest hours, and uses surplus solar power on top.', md_normal: 'Normal: charges right away at full current up to the target.', md_fast: 'Fast: charges right away at full current up to the target; the home battery gives way to the car on the grid connection.',
     cheap_exp: 'cheap → expensive', measured_line: 'measured', expected_line: 'expected', off_scale: 'below the scale', trade_margin: 'Min. profit per kWh', trade_reserve: 'Buffer on top of house use',
-    fl_title: 'Right now', fl_solar: 'Solar', fl_grid: 'Grid', fl_bat: 'Battery', fl_house: 'House', fl_ev: 'Car', fl_charger: 'Charger', fl_dev: 'Appliances',
+    fl_title: 'Right now', fl_solar: 'Solar', fl_grid: 'Grid', fl_bat: 'Battery', fl_house: 'House', fl_ev: 'Car', fl_charger: 'Charger',
     fl_import: 'import', fl_export: 'export', fl_charging: 'charging', fl_discharging: 'discharging', fl_idle: 'idle',
-    fl_from: 'Your use now comes from', fl_none: 'no use measured', fl_price: '{p} per kWh',
-    st_by_solar: 'Powered by solar', st_by_battery: 'Powered by the battery', st_by_grid: 'Powered by the grid', st_quiet: 'Little use right now',
+    st_by_solar: 'Powered by solar', st_by_battery: 'Powered by the battery', st_by_grid: 'Powered by the grid', st_by_car: 'Powered by the car', st_quiet: 'Little use right now',
     nx_charge_grid: 'Charging from the grid at {t}', nx_charge_solar: 'Charging with solar at {t}', nx_discharge: 'Discharging at {t}', nx_export: 'Selling at {t}',
     nxt_charge_grid: 'The battery charges from the grid around {t}, when power costs {p} per kWh.',
     nxt_charge_solar: 'The battery stores the solar surplus from around {t}.',
@@ -119,7 +119,7 @@ const I18N = {
     nxt_export: 'The battery sells to the grid around {t}, for {p} per kWh.',
     bb_title: 'Battery budget', bb_limit: 'Discharge limit', bb_house: 'House until the next charge', bb_house_open: 'House, coming hours',
     bb_buffer: 'Buffer', bb_trade: 'Tradable', bb_top: 'Above the charge limit', bb_until: 'until {t}',
-    bb_extra: '+{v} kWh extra: use is {p} above the forecast', bb_trade_now: 'can be sold right now: {v} kWh', bb_trade_full: 'up to {r} kWh when full', bb_short: '{v} kWh short: from the grid',
+    bb_extra: '+{v} kWh extra: use is {p} above the forecast', bb_trade_full: 'up to {r} kWh when full', bb_short: '{v} kWh short: from the grid',
     bb_of: 'of {v} kWh', bb_empty: 'Empty: room to charge', bb_trade_off: 'trading is off',
     bb_now: 'now {p}', pl_title: 'Planned, next {h} hours', pl_sell: 'Sell to the grid', pl_discharge: 'Supply the house', pl_charge: 'Charge',
     pl_none: 'not planned', pl_none_sell: 'not planned: it does not pay now', pl_more: '(+{n} more)', pl_earns: 'earns {v}',
@@ -133,7 +133,8 @@ const I18N = {
     l_cooling_normal: 'At the comfort temperature.',
     l_hot_water_boost: 'Heating the water further: power is cheap or the sun shines.', l_hot_water_eco: 'Saving: power is expensive now.',
     l_hot_water_normal: 'At the normal temperature.',
-    l_on: 'Running: a planned cheap moment.', l_surplus: 'Running on solar surplus.', l_free: 'Left alone: only used when there is solar surplus.', lr_other_mode: 'In use in another mode: left alone.', l_off: 'Off until the next planned moment.',
+    l_on: 'Running: a planned cheap moment.', l_surplus: 'Running on solar surplus.', l_free: 'Left alone: only used when there is solar surplus.', lr_no_room: 'Waiting: no room on the grid connection now.', lr_no_temperature: 'Off: the temperature is not known, check its sensor.',
+    lr_other_mode: 'In use in another mode: left alone.', l_off: 'Off until the next planned moment.',
     lr_min_on_time: 'Stays on for its minimum on time.', lr_min_off_time: 'Stays off for its minimum off time.',
     lr_below_min: 'On: below the lower limit.', lr_above_max: 'Off: above the upper limit.',
     lr_waiting_interval: 'Waiting a moment before changing the setting again.', lr_hvac_mode_unsupported: 'Not switched on: the device has not got the chosen mode (see its settings).', lr_no_comfort_temperature: 'No comfort temperature set.',
@@ -147,7 +148,7 @@ const I18N = {
     tuning: 'Self-tuning', t_learning: 'Learning', t_tuned: 'Tuned', t_off: 'Off',
     t_intro: 'HomeEMS watches how your devices respond and adjusts its control to match.',
     t_response: 'Battery response', t_response_v: '{v} s', t_strength: 'Control', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Efficiency by power', eff_learned: 'learned', eff_options: 'from the settings', et_start: 'Start efficiency test', et_show: 'View measurements', et_hide: 'Hide measurements', et_details: 'Technical details and efficiency test', et_tech: 'Battery measurements', et_rt_meas: 'Round trip measured with {src} over {n} whole cycle(s): {v}. This sets the level of the curve; the state of charge only closes a cycle.', et_rt_open: 'Round trip with {src}: a cycle is measured once at least half the battery went in and out and it is back at about the same state of charge (now {i} in, {o} out).', et_rt_src_plug: 'the smart plug', et_rt_src_counter: 'the battery’s counters', et_counters: 'Battery counters: charged {i} · discharged {o}', et_counter_rt: 'Round trip by the battery’s own counters over {d} days: {v} ({i} in, {o} out, {s} still stored).', et_source_counter: 'Measured with the battery’s own energy counters ({n} runs), otherwise with its power.', et_monitor: 'Test progress', et_col_step: 'Part', et_col_got: 'Measured', et_col_got_plug: 'Measured (plug)', et_col_state: 'Result', et_s_measured: 'follows', et_s_measured_low: 'measured (held back to {w})', et_s_no_response: 'does not follow (below its minimum)', et_s_limit: 'maximum reached', et_s_skipped: 'not needed (beyond the maximum)', et_s_soc_limit: 'battery full or empty', et_s_no_data: 'no measurement', et_s_stopped: 'stopped', et_s_paused: 'paused', et_s_grid_limited: 'limited by the grid connection', et_s_wait: 'waiting for the battery {s} s', et_s_settle: 'settling {s} s', et_s_measure: 'measuring {s} / 60 s', et_range: 'Range found: {r}', et_range_dir: '{d} {a} – {b}', et_range_set: ' (set: {w})', et_last: 'Last test {t}', et_now: 'Now: SoC {soc} · setpoint {sp} · battery {bw}', et_now_plug: ' · plug {pw}', et_wait: 'State-of-charge run: waiting for the percentage to change (now {soc}).', et_run: 'State-of-charge run (for the loss fit): {a} → {b} of {n} · {k} in {m}', et_chart_power: 'Power (kW)', et_chart_soc: 'State of charge (%)', et_setpoint: 'Setpoint', et_battery: 'Battery', et_plug_line: 'Smart plug', et_min: 'Minutes since the start', et_forget: 'Forget learned values', et_forget_confirm: 'Forget the learned battery efficiency? The curves start again from the settings and learn from what is measured from now on.', et_plug: 'Smart plug: {w} · meter {k}', et_source_plug: 'Measured with the smart plug only ({n} runs with its energy meter).', et_source_bat: 'Measured with the battery itself.', et_runs: '{c} charge and {d} discharge runs measured.', et_stop: 'Stop test', et_about: 'The round-trip test charges and discharges {p}% of the battery (the step you set; smaller is quicker, larger more accurate) at 100, 350, 800, 2500 and 3500 W, at most what the battery can do. That gives the round trip per power. It counts from one change of the state of charge to the next, with one meter: the smart plug, else the battery itself. Charging takes power from the grid; discharging above your use gives it back.', et_confirm: 'Start the round-trip test now? For about {t} the battery charges and discharges at four powers, also from and to the grid.', et_running: '{k} running: part {n} of {m}, {d} at {w} ({t}), about {l} left', et_charge: 'charging', et_discharge: 'discharging', et_done: 'Last test finished.', et_done_skip: 'Last test finished; {n} step(s) could not be measured.', et_stopped: 'Last test was stopped.', et_need_control: 'The test needs HomeEMS to control the devices (not shadow mode).', eff_charge: 'Charge', eff_discharge: 'Discharge', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged and given back at this power. Only the round trip is measured, with one meter (the smart plug, else the battery itself). Now (charged at full power, given back at what the house uses) about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Round trip efficiency', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal', et_s_start: 'waiting for the state of charge to change', et_s_progress: '{a} of {b}% · {m} min', et_s_too_slow: 'too slow (held back)', et_pairs: 'Round trip so far: {v}', em_title: 'Efficiency used for the plan', em_internet: 'Published curve', em_roundtrip: 'Round-trip test', em_at: '{v} at {w}', em_src_internet: 'Now: the published curve of {m}: {v}.', em_src_setting: 'No published values for this battery ({m}): the round trip from the settings is used.', em_src_test: 'Now: what the {k} measured on {t}.', em_not_tested: 'The {k} has not been done yet: the published curve is used until then.', em_model: 'Published for {m}: {v}.', em_learn_on: 'Learning from use: on; everyday use measures a round trip of {v}, which sets the level.', em_learn_wait: 'Learning from use: on; not enough measured yet.', em_manual: 'Own table', em_src_manual: 'Your own table: {v}.', em_no_table: 'No table saved yet: fill it in below and save. Until then the published curve is used.', em_tbl_about: 'Your own round trip (charged and given back) per power. Between the rows it is interpolated, beyond them held flat. Learning from use does not change it.', em_tbl_w: 'Power (W)', em_tbl_p: 'Round trip (%)', em_tbl_add: '+ Row', em_tbl_del: 'Remove row', em_tbl_save: 'Save table', em_tbl_clear: 'Clear table', em_tbl_clear_confirm: 'Clear your own table? The published curve is used again.', em_tbl_saved: 'Saved: the plan uses your table from now on.', em_tbl_cleared: 'Table cleared: the published curve is used again.', em_tbl_bad: 'Check the table: every power above 0 W and only once, every percentage between 30 and 100.', em_learn_manual: 'Your table is used as entered: learning from use does not change it.', em_learn_off: 'Learning from use: off.', em_learn_btn_on: 'Learning from use: on', em_learn_btn_off: 'Learning from use: off', em_res: '{k} of {t} ({p}% per part): {v}. In total {i} in, {o} out, {l} lost: {r}.', em_partial: '(stopped early: what was measured)', em_step: 'Round-trip test: step (state of charge per part)', em_start_rt: '▶ Start round-trip test (~{t})', em_hdr_internet: 'published', em_hdr_setting: 'from the settings', em_hdr_manual: 'own table', em_hdr_roundtrip: 'round-trip test', et_pause: 'Pause', et_resume: 'Resume', et_paused: '{k} paused at part {n} of {m}, about {l} left. Resume to go on: the part that was going on starts again.', info_more: 'More information', info_less: 'Less information', em_tests: 'Battery test', plug_one_way: 'The smart plug shows no negative power while the battery discharges, so it cannot measure what comes out. HomeEMS does not use it and measures with the battery itself. Check whether the plug can measure power in both directions.', ck_title: 'Sensor check', ck_about: 'HomeEMS checks its sensors while it works: whether the grid meter sees the battery (right sign, right size, fast enough), whether the battery\'s power has the right sign and unit, whether the battery follows its setpoint the right way, and whether the charger shows the power its current gives. It judges only at clear moments (a fixed battery power, charging at a known current), so a verdict can take a few days. A problem also shows as a repair notice under Settings.', ck_grid: 'Grid meter', ck_battery: '{n}: power', ck_setpoint: '{n}: setpoint', ck_charger: '{n}: power', ck_health: '{n}: capacity', ck_unknown: 'not judged yet', ck_ok: 'ok', ck_ok_delay: 'ok · {s} s', ck_grid_blind: 'does not see the battery', ck_grid_sign: 'wrong sign', ck_grid_part: 'sees only part', ck_grid_scale: 'shows too much', ck_grid_slow: 'slow', ck_battery_sign: 'wrong sign', ck_battery_unit: 'wrong unit', ck_setpoint_sign: 'works the other way round', ck_battery_slow: 'responds slowly', ck_charger_sign: 'wrong sign', ck_charger_unit: 'wrong unit', ck_charger_scale: 'too much power', ck_battery_health: 'going down', wear_title: 'Wear', wear_v: '{v} per kWh', wear_from_price: 'What each kWh into or out of the battery costs in lifetime: the purchase price {p} over {c} cycles of the whole capacity in and out. The plan only charges and discharges when the price difference pays for the losses plus this.', wear_from_setting: 'What each kWh into or out of the battery costs in lifetime, as set. Fill in the purchase price and the number of cycles in the battery\'s settings to have it worked out.', health_title: 'Capacity', health_v: '{k} kWh · {p}', health_about: 'Measured from the energy per percent charging and discharging, a point a day when there is something new; {s} kWh at the start ({t}). The share shows how much is left of that start.', health_trend: 'Trend: {v}% a year.', rp_title: 'Report', rp_loading: 'Loading…', rp_error: 'The report could not be loaded.', rp_period: 'Period', rp_pdf: 'Download PDF', rp_busy: 'Making PDF…', rp_none: 'No measurements in this period yet: HomeEMS keeps the totals from now on.', rp_imp: 'From the grid', rp_exp: 'To the grid', rp_net: 'Net cost', rp_avg: 'avg {v}/kWh', rp_sol: 'Solar', rp_self_use: '{v} used at home', rp_sav: 'Saved by battery', rp_tsav: 'Saved', rp_sav_split: 'battery {a} · solar {b}', sav_stored: '{a} (+ {v} stored)', stored_v: '{k} · {v} ({p}/kWh)', sav_split: 'battery {a} · solar {b}', sav_stored: '{a} (+ {v} stored)', stored_v: '{k} · {v} ({p}/kWh)', rp_bat_io: '{a} in · {b} out', rp_chart_d: 'Per day: from and to the grid', rp_chart_m: 'Per month: from and to the grid', rp_net_law: 'Net metering ends by law on {d} (in {n} days).', rp_net_end: 'Net metering ends on {d} (in {n} days).', rp_net_gave: 'Net metering gave {v} more than export without it.', rp_neg: '{h} h with a price below zero: earned {a} on use, delivering cost {c}.', rp_cut: 'The panels were limited {h} h.', rp_partial: 'Measured on {n} of {l} days.', pv_name: 'Solar panels', pv_off: 'off', pv_limited: 'limited to {w}', pv_export_negative: 'Delivering costs money now (export price below zero): the panels give only what the house and battery use.', pv_import_negative: 'The price is below zero: you are paid for what you take from the grid, so the panels are off.', l_bridging: 'Runs on solar surplus; the full battery supplies the {w} the sun lacks.', l_bridge_wait: 'Paused so the sun fills the battery again; then it may run on surplus again.',
+    eff_title: 'Efficiency by power', et_show: 'View measurements', et_hide: 'Hide measurements', et_rt_meas: 'Round trip measured with {src} over {n} whole cycle(s): {v}. This sets the level of the curve; the state of charge only closes a cycle.', et_rt_open: 'Round trip with {src}: a cycle is measured once at least half the battery went in and out and it is back at about the same state of charge (now {i} in, {o} out).', et_rt_src_plug: 'the smart plug', et_rt_src_counter: 'the battery’s counters', et_counters: 'Battery counters: charged {i} · discharged {o}', et_counter_rt: 'Round trip by the battery’s own counters over {d} days: {v} ({i} in, {o} out, {s} still stored).', et_source_counter: 'Measured with the battery’s own energy counters ({n} runs), otherwise with its power.', et_monitor: 'Test progress', et_col_step: 'Part', et_col_got: 'Measured', et_col_state: 'Result', et_s_measured: 'follows', et_s_measured_low: 'measured (held back to {w})', et_s_no_response: 'does not follow (below its minimum)', et_s_limit: 'maximum reached', et_s_skipped: 'not needed (beyond the maximum)', et_s_soc_limit: 'battery full or empty', et_s_no_data: 'no measurement', et_s_stopped: 'stopped', et_s_paused: 'paused', et_s_grid_limited: 'limited by the grid connection', et_s_wait: 'waiting for the battery {s} s', et_s_settle: 'settling {s} s', et_s_measure: 'measuring {s} / 60 s', et_now: 'Now: SoC {soc} · setpoint {sp} · battery {bw}', et_now_plug: ' · plug {pw}', et_chart_power: 'Power (kW)', et_chart_soc: 'State of charge (%)', et_setpoint: 'Setpoint', et_battery: 'Battery', et_plug_line: 'Smart plug', et_min: 'Minutes since the start', et_forget: 'Forget learned values', et_forget_confirm: 'Forget the learned battery efficiency? The curves start again from the settings and learn from what is measured from now on.', et_plug: 'Smart plug: {w} · meter {k}', et_source_plug: 'Measured with the smart plug only ({n} runs with its energy meter).', et_source_bat: 'Measured with the battery itself.', et_runs: '{c} charge and {d} discharge runs measured.', et_stop: 'Stop test', et_about: 'The round-trip test charges and discharges {p}% of the battery (the step you set; smaller is quicker, larger more accurate) at 100, 350, 800, 2500 and 3500 W, at most what the battery can do. That gives the round trip per power. It counts from one change of the state of charge to the next, with one meter: the smart plug, else the battery itself. Charging takes power from the grid; discharging above your use gives it back.', et_confirm: 'Start the round-trip test now? For about {t} the battery charges and discharges at {n} powers, also from and to the grid.', et_running: '{k} running: part {n} of {m}, {d} at {w} ({t}), about {l} left', et_charge: 'charging', et_discharge: 'discharging', et_done: 'Last test finished.', et_done_skip: 'Last test finished; {n} step(s) could not be measured.', et_stopped: 'Last test was stopped.', et_need_control: 'The test needs HomeEMS to control the devices (not shadow mode).', eff_rt: 'Round trip', eff_key: 'solid: measured · dashed: assumed', eff_rt_note: 'Round trip: charged and given back at this power. Only the round trip is measured, with one meter (the smart plug, else the battery itself). Now (charged at full power, given back at what the house uses) about {v}.', eff_power: 'Power', peak_lbl: 'peak (highest minute)', t_eff: 'Round trip efficiency', t_eff_span: '{a} at {p} – {b} at {q}', t_phases: '{n}: charges at {v} of nominal', et_s_start: 'waiting for the state of charge to change', et_s_progress: '{a} of {b}% · {m} min', et_s_too_slow: 'too slow (held back)', et_pairs: 'Round trip so far: {v}', em_title: 'Efficiency used for the plan', em_internet: 'Published curve', em_roundtrip: 'Round-trip test', em_at: '{v} at {w}', em_src_internet: 'Now: the published curve of {m}: {v}.', em_src_setting: 'No published values for this battery ({m}): the round trip from the settings is used.', em_src_test: 'Now: what the {k} measured on {t}.', em_not_tested: 'The {k} has not been done yet: the published curve is used until then.', em_model: 'Published for {m}: {v}.', em_learn_on: 'Learning from use: on; everyday use measures a round trip of {v}, which sets the level.', em_learn_wait: 'Learning from use: on; not enough measured yet.', em_manual: 'Own table', em_src_manual: 'Your own table: {v}.', em_no_table: 'No table saved yet: fill it in below and save. Until then the published curve is used.', em_tbl_about: 'Your own round trip (charged and given back) per power. Between the rows it is interpolated, beyond them held flat. Learning from use does not change it.', em_tbl_w: 'Power (W)', em_tbl_p: 'Round trip (%)', em_tbl_add: '+ Row', em_tbl_del: 'Remove row', em_tbl_save: 'Save table', em_tbl_clear: 'Clear table', em_tbl_clear_confirm: 'Clear your own table? The published curve is used again.', em_tbl_saved: 'Saved: the plan uses your table from now on.', em_tbl_cleared: 'Table cleared: the published curve is used again.', em_tbl_bad: 'Check the table: every power above 0 W and only once, every percentage between 30 and 100.', em_learn_manual: 'Your table is used as entered: learning from use does not change it.', em_learn_off: 'Learning from use: off.', em_learn_btn_on: 'Learning from use: on', em_learn_btn_off: 'Learning from use: off', em_res: '{k} of {t} ({p}% per part): {v}. In total {i} in, {o} out, {l} lost: {r}.', em_partial: '(stopped early: what was measured)', em_step: 'Round-trip test: step (state of charge per part)', em_start_rt: '▶ Start round-trip test (~{t})', em_hdr_internet: 'published', em_hdr_setting: 'from the settings', em_hdr_manual: 'own table', em_hdr_roundtrip: 'round-trip test', et_pause: 'Pause', et_resume: 'Resume', et_paused: '{k} paused at part {n} of {m}, about {l} left. Resume to go on: the part that was going on starts again.', info_more: 'More information', info_less: 'Less information', em_tests: 'Battery test', plug_one_way: 'The smart plug shows no negative power while the battery discharges, so it cannot measure what comes out. HomeEMS does not use it and measures with the battery itself. Check whether the plug can measure power in both directions.', ck_title: 'Sensor check', ck_about: 'HomeEMS checks its sensors while it works: whether the grid meter sees the battery (right sign, right size, fast enough), whether the battery\'s power has the right sign and unit, whether the battery follows its setpoint the right way, and whether the charger shows the power its current gives. It judges only at clear moments (a fixed battery power, charging at a known current), so a verdict can take a few days. A problem also shows as a repair notice under Settings.', ck_grid: 'Grid meter', ck_battery: '{n}: power', ck_setpoint: '{n}: setpoint', ck_charger: '{n}: power', ck_health: '{n}: capacity', ck_unknown: 'not judged yet', ck_ok: 'ok', ck_ok_delay: 'ok · {s} s', ck_grid_blind: 'does not see the battery', ck_grid_sign: 'wrong sign', ck_grid_part: 'sees only part', ck_grid_scale: 'shows too much', ck_grid_slow: 'slow', ck_battery_sign: 'wrong sign', ck_battery_unit: 'wrong unit', ck_setpoint_sign: 'works the other way round', ck_battery_slow: 'responds slowly', ck_charger_sign: 'wrong sign', ck_charger_unit: 'wrong unit', ck_charger_scale: 'too much power', ck_battery_health: 'going down', wear_title: 'Wear', wear_v: '{v} per kWh', wear_from_price: 'What each kWh into or out of the battery costs in lifetime: the purchase price {p} over {c} cycles of the whole capacity in and out. The plan only charges and discharges when the price difference pays for the losses plus this.', wear_from_setting: 'What each kWh into or out of the battery costs in lifetime, as set. Fill in the purchase price and the number of cycles in the battery\'s settings to have it worked out.', health_title: 'Capacity', health_v: '{k} kWh · {p}', health_about: 'Measured from the energy per percent charging and discharging, a point a day when there is something new; {s} kWh at the start ({t}). The share shows how much is left of that start.', health_trend: 'Trend: {v}% a year.', rp_title: 'Report', rp_loading: 'Loading…', rp_error: 'The report could not be loaded.', rp_period: 'Period', rp_pdf: 'Download PDF', rp_busy: 'Making PDF…', rp_none: 'No measurements in this period yet: HomeEMS keeps the totals from now on.', rp_imp: 'From the grid', rp_exp: 'To the grid', rp_net: 'Net cost', rp_avg: 'avg {v}/kWh', rp_sol: 'Solar', rp_self_use: '{v} used at home', rp_sav: 'Saved by battery', rp_tsav: 'Saved', sav_stored: '{a} (+ {v} stored)', stored_v: '{k} · {v} ({p}/kWh)', sav_split: 'battery {a} · solar {b}', sav_stored: '{a} (+ {v} stored)', stored_v: '{k} · {v} ({p}/kWh)', rp_bat_io: '{a} in · {b} out', rp_chart_d: 'Per day: from and to the grid', rp_chart_m: 'Per month: from and to the grid', rp_net_law: 'Net metering ends by law on {d} (in {n} days).', rp_net_end: 'Net metering ends on {d} (in {n} days).', rp_net_gave: 'Net metering gave {v} more than export without it.', rp_neg: '{h} h with a price below zero: earned {a} on use, delivering cost {c}.', rp_cut: 'The panels were limited {h} h.', rp_partial: 'Measured on {n} of {l} days.', pv_name: 'Solar panels', pv_off: 'off', pv_limited: 'limited to {w}', pv_export_negative: 'Delivering costs money now (export price below zero): the panels give only what the house and battery use.', pv_import_negative: 'The price is below zero: you are paid for what you take from the grid, so the panels are off.', l_bridging: 'Runs on solar surplus; the full battery supplies the {w} the sun lacks.', l_bridge_wait: 'Paused so the sun fills the battery again; then it may run on surplus again.',
     t_one_phase: '{n}: charges on 1 phase', t_power: '{n}: {v} while running', t_osc: 'Swinging detected and damped {v}×',
     t_fast_paused: 'Fast step paused: the control was swinging with it. It is tried again after 6 hours of calm.',
     t_fast_off: 'Fast step off: the control swung with it 3 times. Reset the tuning to try it again.',
@@ -158,9 +159,9 @@ const I18N = {
     t_cons_how: 'Learned: {g}, {w} days of history{h}{y}{c}.', t_cons_year: ', the same season in earlier years counts too', t_g_weekday: 'same weekday counts most', t_g_kind: 'workdays and weekends apart', t_g_none: 'every day alike',
     t_cons_hl: ', older days count less', t_cons_live: ', follows the use of the last quarter',
     t_reserve: 'Planning reserve', t_reserve_v: '{f}× expected use (covers {q} of the time blocks)', t_check: 'Expected vs measured (last {h} h)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'expected beforehand', en_dev: 'devices (part of use)', en_price: 'price',
-    no_device: 'Device not found. Check "device" in the card settings.', am_no_feasible_start: 'No start possible before the ready-by time.', am_not_ready_in_time: 'Could not be ready in time.', am_start_not_confirmed: 'The start was not confirmed: check the appliance.', am_started_externally: 'Started on the appliance itself.', am_waiting_for_ready: 'Waiting until the appliance is ready to start.', am_shadow_mode_not_started: 'Not started: HomeEMS is in shadow mode.', k_charger: 'EV charger', k_appliance: 'Appliance',
+    no_device: 'Device not found. Check "device" in the card settings.', am_no_feasible_start: 'No start possible before the ready-by time.', am_not_ready_in_time: 'Could not be ready in time.', am_start_not_confirmed: 'The start was not confirmed: check the appliance.', am_started_externally: 'Started on the appliance itself.', am_waiting_for_ready: 'Waiting until the appliance is ready to start.', am_shadow_mode_not_started: 'Not started: HomeEMS is in shadow mode.', am_no_grid_measurement: 'Not started: the grid meter gives no value.', am_not_ready: 'Not started: the appliance is no longer ready.', k_charger: 'EV charger', k_appliance: 'Appliance',
     connected: 'connected', not_connected: 'not connected', still_needed: 'Still needed', cc_ready: 'Ready {t}', cc_target: 'Target', cc_no_appt: 'No appointment: the fixed target applies', planned_e: 'Planned', from_t: 'from {t}',
-    exp_cost: 'Expected cost', next_hours: 'Next {h} hours', until_v: 'until {t}', charging: 'charging', discharging: 'discharging', min_soc: 'Minimum',
+    exp_cost: 'Expected cost', next_hours: 'Next {h} hours', until_v: 'until {t}', charging: 'charging', discharging: 'discharging',
     next_up: 'Next', saves_plan: 'Saves in this plan', stored_cost: 'Stored energy (bought at)', bar_is_soc: 'height = charge',
     price_title: 'Electricity price', no_prices: 'No prices yet.', per_kwh_now: 'per kWh now', export_short: 'export',
     cheapest: 'Cheapest', dearest: 'Most expensive', average: 'Average', best_block: 'Cheapest {h} h in a row',
@@ -169,14 +170,15 @@ const I18N = {
   },
   nl: {
     status_title: 'HomeEMS', plan_title: 'Energieplanning', schedule_title: 'Planning per apparaat', devices_title: 'Apparaten',
-    dy_cov: '{p} van de tijd gemeten: gaten (geen netmeter, een herstart) zitten niet in deze totalen.', dy_money: 'Niet alle energie had een bekende prijs: de bedragen zijn onvolledig.', dy_bat_src: 'Batterij-energie uit de eigen tellers van de batterij.', lim_cannot_pause: 'Deze laadpaal kan niet pauzeren: in plaats daarvan op zijn minimum', lim_pause_ignored: 'De laadpaal laadt door ondanks de pauze: die wordt opnieuw gestuurd', lim_write_failed: 'De laadpaal nam de laatste opdracht niet over', lim_safe_state_failed: 'De veilige stand is niet bevestigd', lim_no_tag: 'De laadpaal wacht op een laadpas: houd de pas ervoor', lim_no_energy_proof: 'Geen laadstand, kWh-meter of vermogen: het laden stopt bij vertrek', tab_overview: 'Vandaag', tab_planning: 'Toekomst', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', dy_bat_sun: 'waarvan zon {v} ({p})', 
+    dy_cov: '{p} van de tijd gemeten: gaten (geen netmeter, een herstart) zitten niet in deze totalen.', dy_money: 'Niet alle energie had een bekende prijs: de bedragen zijn onvolledig.', dy_bat_src: 'Batterij-energie uit de eigen tellers van de batterij.', lim_cannot_pause: 'Deze laadpaal kan niet pauzeren: in plaats daarvan op zijn minimum', lim_pause_ignored: 'De laadpaal laadt door ondanks de pauze: die wordt opnieuw gestuurd', lim_write_failed: 'De laadpaal nam de laatste opdracht niet over', lim_safe_state_failed: 'De veilige stand is niet bevestigd', lim_no_tag: 'De laadpaal wacht op een laadpas: houd de pas ervoor', lim_no_energy_proof: 'Geen laadstand, kWh-meter of vermogen: het laden stopt bij vertrek', tab_overview: 'Vandaag', tab_planning: 'Toekomst', tab_devices: 'Apparaten', tab_charging: 'Laadpaal', tab_history: 'Historie', tab_advanced: 'Inzicht', tab_debug: 'Debug', dy_title: 'Dag terugkijken', dy_prev: 'Vorige dag', dy_next: 'Volgende dag', dy_today: 'Vandaag', dy_pick: 'Kies een dag', dy_none: 'Geen metingen van deze dag: HomeEMS draaide toen nog niet en de recorder heeft er ook niets van.', dy_rec: 'Gelezen uit de uurstatistiek van de recorder (HomeEMS telde toen nog niet): zonder kosten, en per uur worden afname en teruglevering verrekend.', dy_sol: 'Zonopwek', dy_use: 'Huisverbruik', dy_ev: 'Geladen in de auto', dy_bat: 'Batterij', dy_self: '{v} zelfvoorzienend', dy_selfuse: '{v} zelf gebruikt', dy_c1: 'Verbruik en zon per uur', dy_c2: 'Net per uur', dy_house: 'Huis (zonder auto)', dy_car: 'Auto', dy_devs: 'Per apparaat', dy_rest: 'Rest van het huis', dy_loading: 'Laden…', dy_partial: '{h} van de 24 uur gemeten.', dy_sav: 'Bespaard', dy_removed: 'Verwijderd apparaat', dy_removed_n: '{n} (verwijderd)', dy_use_x: 'Huisverbruik (zonder auto)', dy_tot: '{v} met auto', dy_m_energy: 'Energie', dy_m_power: 'Vermogen', dy_p1: 'Verbruik en zon', dy_p2: 'Net en batterij', dy_bat_l: 'Batterij (+ laden)', dy_grid_l: 'Net (+ afname)', dy_p_none: 'Geen vermogensmetingen van deze dag: de sensoren houden geen statistiek bij in de recorder.', dy_p_hour: 'Per uur: de recorder bewaart het vermogen per 5 minuten zo’n 10 dagen.', dy_bat_in: 'Batterij geladen', dy_bat_out: 'ontladen {v}', dy_bat_sun: 'waarvan zon {v} ({p})',
     ins_review: 'Terugblik', ins_review_sub: 'het plan tegenover wat er echt gebeurde', ins_learn: 'Zelflerend en sensoren',
     ins_learn_sub: 'wat HomeEMS van dit huis leerde en hoe de meters zich gedragen', ins_devices: 'Per apparaat',
     ins_devices_sub: 'rendement en reactie zoals gemeten', fold_settings: 'Instellingen', fold_tests: 'Instellingen en tests', fold_eff: 'Rendement per vermogen en capaciteit', rt_not_yet: 'Nog niet gemeten.', rt_not_avail: 'Niet beschikbaar voor dit apparaat.', sect_goal: 'Doel', sect_plan: 'Plan',
-    st_charging: 'Laadt', t_ev_react: '{n}: reactie', t_ev_react_v: '{v} s (geleerd)', more_on_tab: 'Meer op het tabblad Laadpaal', adv_battery: 'Thuisbatterij', adv_solar: 'Zonnepanelen', adv_charger: 'Laadpaal', adv_appliance: 'Apparaat', adv_load: 'Gestuurd apparaat', adv_monitor: 'Gemeten apparaat', adv_none: 'Nog geen technische details voor dit apparaat.', adv_empty: 'Nog geen apparaten: voeg ze toe in de instellingen van HomeEMS.',
-    subtitle: 'Energie Management Systeem', live: 'Live', today_v: 'Vandaag: {v}', today_imp: 'Vandaag: {i} afname', today_exp: ' · {e} terug',
-    today_charged: 'Vandaag: {v} geladen', en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
-    en_total: 'Totaal: {g} opgewekt · {u} verbruikt', en_expect: 'Verwacht: {g} opgewekt · {u} verbruik', en_solar: 'Zon', en_use: 'Verbruik', en_bat: 'Accu (laden)',
+    st_charging: 'Laadt', t_ev_react: '{n}: reactie', t_ev_react_v: '{v} s (geleerd)', adv_battery: 'Thuisbatterij', adv_solar: 'Zonnepanelen', adv_charger: 'Laadpaal', adv_appliance: 'Apparaat', adv_load: 'Gestuurd apparaat', adv_monitor: 'Gemeten apparaat', adv_none: 'Nog geen technische details voor dit apparaat.', adv_empty: 'Nog geen apparaten: voeg ze toe in de instellingen van HomeEMS.',
+    live: 'Live', today_v: 'Vandaag: {v}', today_imp: 'Vandaag: {i} afname', today_exp: ' · {e} terug',
+    en_today: 'Energie vandaag', en_tomorrow: 'Energie morgen', en_tab_today: 'Vandaag', en_tab_tomorrow: 'Morgen',
+    en_expect: 'Verwacht: {g} opgewekt · {u} verbruik', en_solar: 'Zon', en_use: 'Verbruik', en_bat: 'Accu (laden)',
+    en_none: 'Nog geen verwachting voor morgen', en_until: ' (tot {t})',
     en_sofar: 'Tot nu: {g} opgewekt · {u} verbruikt', en_sofar_u: 'Tot nu: {u} verbruikt', en_day_u: ' · verwacht hele dag: {u}', en_expect_u: 'Verwacht: {u} verbruik',
     us_title: 'Verbruik per apparaat', us_rest: 'Rest van het huis', us_total: '{v} verbruikt', us_now: 'nu {v}',
     us_none: 'Nog geen metingen voor deze dag.', us_hint: 'Voeg een gemeten apparaat toe (Apparaten → Gemeten apparaat) om de rest van het huis verder op te splitsen.',
@@ -197,29 +199,29 @@ const I18N = {
     fl_today: 'Vandaag {v}', fl_grid_today: 'afname {i} · terug {e}', fl_bat_today: 'in {c} · uit {d}',
     en_measured: 'gemeten', en_expected: 'verwacht', en_now: 'Nu',
     shadow: 'Schaduwmodus', shadow_long: 'Alleen berekenen — apparaten worden niet aangestuurd', active: 'Stuurt aan', active_long: 'HomeEMS stuurt de apparaten aan',
-    control_toggle: 'Apparaten aansturen', starting: 'Opstarten', no_grid_measurement: 'Geen netmeting', error: 'Fout',
+    starting: 'Opstarten', no_grid_measurement: 'Geen netmeting', error: 'Fout',
     price_now: 'Prijs nu', grid: 'Net', free: 'Vrije capaciteit', battery: 'Accu', savings: 'Tot nu bespaard',
     importing: 'afname', exporting: 'teruglevering', cheap: 'goedkoop', normal: 'gemiddeld', expensive: 'duur',
     rank: '{q} voor de komende 24 uur', updated: 'Planning van {t}', invalid: 'Geen geldige planning', no_data: 'Wachten op HomeEMS…',
     not_found: 'HomeEMS is niet ingesteld of niet geladen.', no_devices: 'Nog geen apparaten. Voeg een accu, laadpaal of apparaat toe op de integratiepagina van HomeEMS.',
-    next: 'Wat komt er', nothing_next: 'Niets gepland', plan_saves: 'De planning bespaart {v} over de komende {h} uur ten opzichte van geen accu.',
+    next: 'Wat komt er', nothing_next: 'Niets gepland',
     import_price: 'Afnameprijs', price_predicted: 'Verwachte prijs', price_pred_v: '{v} (verwacht)', export_price: 'Terugleverprijs', price: 'Prijs', power: 'Vermogen', soc: 'Lading accu',
-    house: 'Huis', devices: 'Auto & apparaten', battery_series: 'Accu (+ laden / − ontladen)', bat_charge: 'Accu laden', bat_discharge: 'Accu ontladen', solar: 'Zon',
+    house: 'Huis', devices: 'Auto & apparaten', bat_charge: 'Accu laden', bat_discharge: 'Accu ontladen', solar: 'Zon',
     now: 'nu', min: 'min', table: 'Tabel', chart: 'Grafiek', pan_back: 'Eerder', pan_fwd: 'Later', pan_now: 'Nu', zoom: 'Zoomen', zoom_h: '{h} uur tonen', res_l: 'Verleden', res_t: 'Detail van het gemeten verleden (minuten per punt)', agg_t: 'Hoe de metingen worden samengenomen', agg_auto: 'auto', agg_auto_t: 'Per minuut: de mediaan als de meter vaak meet (minstens elke 10 s), anders het gemiddelde', agg_mean: 'gemiddeld', agg_median: 'mediaan', agg_mean_t: 'Tijdgewogen gemiddelde: elke piek telt mee', agg_median_t: 'Mediaan: korte pieken van de snelle meter vallen weg', h_short: 'u', hide_series: 'Verbergen', show_series: 'Tonen', time: 'Tijd', grid_flow: 'Net',
     measured: 'Gemeten', expected: 'Planning', measured_tag: 'gemeten', no_history: 'hier verschijnen de metingen',
     a_charge_grid: 'laden van net', a_charge_solar: 'laden met zon', a_discharge: 'ontladen', a_export: 'verkopen aan het net', a_hold: 'vasthouden', a_idle: 'rust',
     departure: 'vertrek', ready_by: 'klaar om', planned: 'gepland', cost_now: 'nu: {v}', cost_planned: 'gepland: {v}',
     ev_charge_at: 'laadt vanaf {t}', ev_need: '{v} kWh nodig', ev_short: '{v} kWh tekort voor vertrek',
-    soc_est: 'geschat', target: 'doel {v}%', comfort: 'Comfort', temp_now: 'Nu', target_temp: 'Doel',
+    soc_est: 'geschat', comfort: 'Comfort', target_temp: 'Doel',
     run_today: '{a} van {b} uur gedraaid', run_left: 'klaar om {t}', hours_day: 'Uren per dag', controlled: 'Gestuurd door HomeEMS',
-    plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', mode: 'Modus', target_soc: 'Laaddoel', dep: 'Vertrek',
+    plan_run: 'Inplannen', cancel: 'Annuleren', auto_plan: 'Automatisch plannen zodra klaar', target_soc: 'Laaddoel', dep: 'Vertrek',
     extra: 'extra', eco: 'zuinig', on_lbl: 'aan',
     grid_series: 'Net (+ afname / − teruglevering)', saves_short: 'Bespaart de komende {h} uur:', why_solar: 'met zonne-overschot',
     why_price: 'stroom is dan {l} ({p})', st_spread: 'verspreid, samen {h} uur, {k} kWh', st_charge_grid: '{n} laadt van het net', st_charge_solar: '{n} slaat zonnestroom op',
     st_discharge: '{n} levert aan het huis', st_export: '{n} verkoopt aan het net', why_sell: 'het net betaalt {p}',
     band_export: 'verkopen', trading: 'Handelen (verkopen aan het net)', st_ev: '{n} laadt', st_none: 'Niets bijzonders gepland: de accu houdt het net op nul.',
     st_none_nobat: 'Niets gepland.', band_charge: 'laden', band_charge_sun: 'laden met zon', band_discharge: 'ontladen', lowest: 'laagst {p} · {t}',
-    highest: 'hoogst {p} · {t}', import_hint: 'van het net', export_hint: 'naar het net',
+    highest: 'hoogst {p} · {t}',
     r_plan_grid_charge: 'Laden van het net: een van de goedkoopste momenten in de planning.',
     r_plan_discharge: 'Levert aan het huis: de prijs is nu hoog, de opgeslagen energie is nu het meest waard.',
     sun_low_stop: '{w} tekort aan zon · laden stopt over {t}', sun_low_battery: '{w} tekort aan zon · de accu krijgt de zon over {t}', c_sun_low: 'Te weinig zon: laadt zo laag mogelijk met wat stroom van het net.',
@@ -239,19 +241,18 @@ const I18N = {
     r_hold: 'Houdt vast (handmatige modus).', r_mode_off: 'Accusturing staat uit.', r_soc_unknown: 'Lading accu onbekend: wacht.',
     // profiles, a car that gives power back, phases, several batteries
     c_discharging: 'De auto levert stroom terug aan het huis: dat loont nu.', c_switching_phases: 'Wisselt tussen 1 en 3 fasen: het laden pauzeert even.', prof_l: 'Profiel', prof_normal: 'Normaal', prof_t: 'Kies een profiel: tijdelijk andere instellingen', car_auto: 'Zelf herkennen', v2_l: 'Levert terug', v2_t: 'Stroom uit de auto', v2_now: 'Nu {w}', v2_today: 'Vandaag {k}, waard {m}', v2_plan: '{k} vanaf {t}, scheelt ongeveer {m}', v2_none: 'Niets gepland: het loont niet', v2_min: 'Houdt minstens {s} in de auto', v2w_switched_off: 'Uitgeschakeld.', v2w_profile: 'Niet in dit profiel.', v2w_not_smart: 'Alleen in de modus Slim.', v2w_not_connected: 'Geen auto aangesloten.', v2w_paused: 'Laden is gepauzeerd.', v2w_car_unknown: 'Onbekend welke auto dit is.', v2w_car_not_allowed: 'Niet toegestaan voor deze auto.', v2w_soc_unknown: 'De laadtoestand van de auto is onbekend.', v2w_charging_first: 'De auto moet eerst laden.', v2w_blocked: 'Een half uur gepauzeerd.', v2w_min_soc: 'De auto zit op zijn minimum.', v2w_price_unknown: 'De prijs is onbekend.', v2w_no_house_use: 'Het huis heeft nu niets nodig.', v2f_v2x_no_answer: 'De auto gaf geen stroom toen dat werd gevraagd. Een half uur niet opnieuw geprobeerd.', v2f_v2x_charges: 'De auto ging laden terwijl om stroom werd gevraagd. Een half uur niet opnieuw geprobeerd.', ph_l: 'Fasen nu', ph_auto: 'Automatisch fasen wisselen', ph_phase_no_pause: 'Fasen wisselen mislukt: het laden stopte niet.', ph_phase_not_taken: 'Fasen wisselen mislukt: de laadpaal bleef zoals hij was.', ph_phase_write_failed: 'Fasen wisselen mislukt: de instelling kon niet worden gewijzigd.', st_giving: 'Levert terug', scr_giving: 'Levert terug', fl_giving: 'levert terug', from_car: 'Uit de auto', bats_t: 'Batterijen', bat_off: 'niet gebruikt', bat_away: 'geen antwoord', bat_use: '{n} gebruiken', bat_reserve: 'Het profiel houdt {s} in de accu',
-    c_not_connected: 'Geen auto aangesloten.', c_paused: 'Laden is gepauzeerd. Hervat om verder te laden in de gekozen modus.', ev_pause: 'Laden pauzeren', ev_paused_l: 'Gepauzeerd', ev_pause_l: 'Pauze', ev_resume: 'Laden hervatten', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', rt_title: 'Reactietest', rt_start: 'Reactietest starten', rt_stop: 'Stoppen', rt_apply: '{v} s als reactietijd gebruiken', rt_applied: 'Reactietijd ingesteld op {v} s.', rt_about_battery: 'Geeft de accu een vaste laadstap, terug naar 0, een ontlaadstap en terug naar 0, en meet op de snelle meter hoe lang het volgen duurt. Duurt 1–3 minuten.', rt_about_solar: 'Begrenst de omvormer tot de helft van wat hij nu levert en geeft hem daarna weer vrij, en meet op de snelle meter hoe lang het volgen duurt. Vraagt minstens 600 W zon.', rt_about_charger: 'Zet de laadstroom een paar ampère boven het minimum en weer terug, en meet op de snelle netmeter hoe lang de auto erover doet. Er moet een auto laden.', rt_busy: 'Bezig: stap {i} van {n} ({l})…', rt_step: 'Stap', rt_change: 'Verandering', rt_dead: 'Dode tijd', rt_t90: 'Tot 90 %', rt_none: 'geen reactie', rt_l_start: 'rustige start', rt_l_charge: 'laden', rt_l_idle: 'terug naar 0', rt_l_discharge: 'ontladen', rt_l_limit: 'begrenzen', rt_l_release: 'vrijgeven', rt_l_up: 'stroom omhoog', rt_l_down: 'stroom omlaag', rt_res_dead: 'Dode tijd (mediaan)', rt_res_t90: 'Reactietijd tot 90 % (mediaan)', rt_setting: 'Ingestelde reactietijd', rt_advice: 'Geadviseerde reactietijd', rt_when: 'Gemeten {t}.', rt_end_failed: 'De test is gestopt: {r}', rt_end_stopped: 'De test is gestopt.', rt_why_no_fast_meter: 'Alleen beschikbaar met een snelle meter: stel er een in bij de instellingen (accu: Accuvermogen (snelle meter); zon: Zonnevermogen (snelle meter); laadpaal: de snelle netmeter).', rt_why_no_pv_limit: 'Vraagt een begrenzingsentiteit (een getal) voor de omvormer.', rt_why_no_pv_peak: 'Vraagt het piekvermogen van de omvormer.', rt_why_shadow: 'Zet eerst de HomeEMS-sturing aan (nu schaduwmodus).', rt_why_running: 'Er loopt al een andere reactietest.', rt_why_mode_off: 'De accu staat uit.', rt_why_efficiency_test: 'Er loopt een rendementstest.', rt_why_soc_unknown: 'De laadtoestand van de accu is onbekend.', rt_why_soc_edge: 'De accu is (bijna) leeg of vol.', rt_why_too_small: 'Het vermogen van de accu is te klein voor de test.', rt_why_too_little_sun: 'Nu te weinig zon (minstens 600 W).', rt_why_not_connected: 'Geen auto aangesloten.', rt_why_no_room: 'Te weinig ruimte op de netaansluiting voor de stap.', rt_why_overload: 'De netaansluiting bereikte zijn grens.', rt_why_no_meter: 'De snelle meter gaf geen waarden.', rt_why_no_result: 'Geen resultaat om toe te passen.', rt_why_stopped: 'gestopt', rt_why_timeout: 'het duurde te lang (het apparaat volgde niet meer).', rt_timed: 'Gemeten vanaf het moment dat het setpoint naar het apparaat is verzonden.', rt_send: 'Het verzenden duurde tot {v} s na het begin van de stap.', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings: 'Instellingen laadpaal', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
+    c_not_connected: 'Geen auto aangesloten.', c_paused: 'Laden is gepauzeerd. Hervat om verder te laden in de gekozen modus.', ev_pause: 'Laden pauzeren', ev_paused_l: 'Gepauzeerd', ev_pause_l: 'Pauze', ev_resume: 'Laden hervatten', c_mode_off: 'Laden staat uit.', c_below_min_soc: 'Voorrang laden: vol vermogen tot de voorranglading, wat de prijs ook is.', c_priority_kwh: 'Voorrang laden: de eerste kWh van deze sessie op vol vermogen, wat de prijs ook is.', c_price_above_cap: 'Wacht: de prijs is hoger dan je grens (de zon laadt wel).', prio_soc: 'Voorrang laden tot', rt_title: 'Reactietest', rt_start: 'Reactietest starten', rt_stop: 'Stoppen', rt_apply: '{v} s als reactietijd gebruiken', rt_applied: 'Reactietijd ingesteld op {v} s.', rt_about_battery: 'Geeft de accu een vaste laadstap, terug naar 0, een ontlaadstap en terug naar 0, en meet op de snelle meter hoe lang het volgen duurt. Duurt 1–3 minuten.', rt_about_solar: 'Begrenst de omvormer tot de helft van wat hij nu levert en geeft hem daarna weer vrij, en meet op de snelle meter hoe lang het volgen duurt. Vraagt minstens 600 W zon.', rt_about_charger: 'Zet de laadstroom een paar ampère boven het minimum en weer terug, en meet op de snelle netmeter hoe lang de auto erover doet. Er moet een auto laden.', rt_busy: 'Bezig: stap {i} van {n} ({l})…', rt_step: 'Stap', rt_change: 'Verandering', rt_dead: 'Dode tijd', rt_t90: 'Tot 90 %', rt_none: 'geen reactie', rt_l_start: 'rustige start', rt_l_charge: 'laden', rt_l_idle: 'terug naar 0', rt_l_discharge: 'ontladen', rt_l_limit: 'begrenzen', rt_l_release: 'vrijgeven', rt_l_up: 'stroom omhoog', rt_l_down: 'stroom omlaag', rt_res_dead: 'Dode tijd (mediaan)', rt_res_t90: 'Reactietijd tot 90 % (mediaan)', rt_setting: 'Ingestelde reactietijd', rt_advice: 'Geadviseerde reactietijd', rt_when: 'Gemeten {t}.', rt_end_failed: 'De test is gestopt: {r}', rt_end_stopped: 'De test is gestopt.', rt_why_no_fast_meter: 'Alleen beschikbaar met een snelle meter: stel er een in bij de instellingen (accu: Accuvermogen (snelle meter); zon: Zonnevermogen (snelle meter); laadpaal: de snelle netmeter).', rt_why_no_pv_limit: 'Vraagt een begrenzingsentiteit (een getal) voor de omvormer.', rt_why_no_pv_peak: 'Vraagt het piekvermogen van de omvormer.', rt_why_shadow: 'Zet eerst de HomeEMS-sturing aan (nu schaduwmodus).', rt_why_running: 'Er loopt al een andere reactietest.', rt_why_mode_off: 'De accu staat uit.', rt_why_efficiency_test: 'Er loopt een rendementstest.', rt_why_soc_unknown: 'De laadtoestand van de accu is onbekend.', rt_why_soc_edge: 'De accu is (bijna) leeg of vol.', rt_why_too_small: 'Het vermogen van de accu is te klein voor de test.', rt_why_too_little_sun: 'Nu te weinig zon (minstens 600 W).', rt_why_not_connected: 'Geen auto aangesloten.', rt_why_no_room: 'Te weinig ruimte op de netaansluiting voor de stap.', rt_why_overload: 'De netaansluiting bereikte zijn grens.', rt_why_no_meter: 'De snelle meter gaf geen waarden.', rt_why_no_result: 'Geen resultaat om toe te passen.', rt_why_no_measurement: 'Het net werd niet meer gemeten.', rt_why_paused: 'Het laden is gepauzeerd.', rt_why_no_setting: 'Dit apparaat heeft geen reactietijd om in te stellen.', rt_why_other: 'er ging iets mis ({e}).', rt_why_stopped: 'gestopt', rt_why_timeout: 'het duurde te lang (het apparaat volgde niet meer).', rt_timed: 'Gemeten vanaf het moment dat het setpoint naar het apparaat is verzonden.', rt_send: 'Het verzenden duurde tot {v} s na het begin van de stap.', target_kwh: 'Laaddoel (zonder laadtoestand)', prio_kwh: 'Voorrang laden zonder laadtoestand', max_current: 'Maximale laadstroom', price_cap: 'Alleen laden onder', no_limit: 'geen grens', session_kwh: 'Geladen deze sessie', bat_helps: 'Accu helpt laden', ev_off: 'uit', ev_yes: 'ja', ev_no: 'nee', ev_settings_about: 'Voorrang laden gaat altijd eerst, wat de prijs ook is. Boven de prijsgrens laadt alleen de zon. Of de accu helpt stel je in bij de accu (Auto laden met accu).',
     c_full: 'Auto is vol.', c_car_full: 'De auto is zelf gestopt met laden, bij zijn eigen grens.', c_car_full_v: 'De auto is zelf gestopt met laden bij {v}: zijn eigen grens.', c_sun_bridge: 'Te weinig zon: laadt zo laag mogelijk met wat stroom van het net. Komt er niet meer zon, dan stopt het om {t}.', c_solar: 'Laadt met zonne-overschot.',
-    c_target_reached: 'Doel bereikt.', c_unreachable: 'Laadpaal niet bereikbaar.', st_offline: 'Niet bereikbaar', st_offline_l: 'Laadpaal niet bereikbaar', offline_since: 'Geen contact sinds {t}. Sessie en vertrektijd blijven bewaard.', c_waits_tag: 'Aangesloten, wachten op tag', tag_wait_hint: 'Houd je laadpas of tag voor de laadpaal.', st_wait_tag: 'Wachten op tag', car_now: 'Auto', dep_next: 'Eerstvolgende', st_ready: 'Klaar', st_starting: 'Laden wordt gestart', st_starting_s: 'Starten…', scr_starting: 'Laden wordt gestart', starting_note: 'De laadpaal staat aan; de auto begint meestal binnen zo’n {s} s met laden.', starting_note0: 'De laadpaal staat aan; de auto begint zo met laden.', scr_idle: 'Niet aangesloten', scr_charging: 'Laden', scr_charging_sub: 'Je auto laadt thuis.', scr_waiting: 'Aangesloten', scr_paused: 'Gepauzeerd', scr_done: 'Klaar', scr_ring_idle: 'Geen auto', soc_unknown_s: 'Onbekend', prot_ev: 'Begrensd op {a} A om de aansluiting te beschermen (wil {w} A)', prot_ev_up: 'schaalt op over {t}', prot_ev_room: 'schaalt op wanneer het huisverbruik vermindert', prot_bat_charge: 'Laadt met {a} i.p.v. {w} om de aansluiting te beschermen; schaalt op zodra er ruimte is', prot_bat_guard: 'Ontlaadt {w} extra om de aansluiting te beschermen', prot_bat_back: 'teruggegeven over ca. {t}', prot_bat_hold: 'zolang het nodig is', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'Laadtoestand', soc_enter: 'Invullen', soc_change: 'Wijzigen', soc_manual: 'ingevuld', soc_dlg_t: 'Laadtoestand van {n}', soc_dlg_hint: 'Wat de auto nu aangeeft. HomeEMS rekent hiermee door met de geladen energie, tot de auto wordt losgekoppeld; daarna telt het laaddoel in kWh weer.', soc_save: 'Opslaan', soc_cancel: 'Annuleren', scr_target: 'doel {v}', scr_est: 'geschat', scr_speed: 'Laadsnelheid', scr_left: 'Resterende tijd', scr_cost: 'Kosten deze sessie', scr_plan_idle: 'Slim laden', scr_plan_from: 'Gepland vanaf {t}', scr_plan_now: 'Laadt nu', scr_plan_none: 'Niets gepland', scr_rate: 'Stroomprijs', not_connected_t: 'Niet aangesloten', plug_in_hint: 'Sluit een auto aan om te laden', soc_est_l: 'Laadtoestand · geschat', connected_t: 'Aangesloten', soc_unknown: 'Laadtoestand onbekend', ses_for: 'in {t}', ses_sun_l: 'Zon', ses_sun_kwh: '{v} kWh van de zon', ses_ready: 'Klaar om', ses_ready_now: 'Nu', ses_today: 'vandaag', ev_mode_t: 'Laadmodus', pc_peak: 'tot {v}', dep_day_later: 'Een dag later', dep_date: 'Kies een datum', dep_date_l: 'Vertrek op', dep_none: 'Geen vertrek', dep_at: 'Geladen vóór {t}.', dep_none_l: 'Geen vertrektijd: laadt op de goedkoopste momenten binnen de bekende prijzen.', sect_session: 'Deze laadsessie', ses_since: 'Aangesloten', ses_kwh: 'Geladen', ses_sun: '{v} van de zon', ses_cost: 'Kosten', ses_avg: 'gem. {v}/kWh', dur_hm: '{h} u {m} min', dur_m: '{m} min', pc_soc: 'Laadtoestand', pc_kwh: 'Geladen (kWh)', pc_power: 'Laadvermogen', pc_target: 'doel {v}', pc_title: 'Planning: laadvermogen en laadtoestand', pc_open: 'Klik voor details', pc_close: 'Sluiten', fs_open: 'Volledig scherm', pc_quarters: 'Per kwartier', pc_col_time: 'Tijd', pc_col_cost: 'Kosten', pc_charged: 'geladen', pc_planned: 'gepland', pc_none_q: 'Niets geladen of gepland in deze periode.', car_unknown: 'Onbekend (geen tag herkend)', t_pfc: 'Prijsvoorspelling', t_pfc_learn: 'aan het leren ({d} van 5 dagen prijzen)', t_pfc_v: 'gemiddeld ±{v} ernaast ({n} uur nagekeken)', t_pfc_wait: 'tot {h} uur vooruit; de fout is bekend zodra de echte prijzen komen', t_meter_grid: 'Netmeter', t_meter_solar: 'Zonmeter', t_meter_battery: 'Accumeter', t_delay_v: 'loopt {v} s achter (geleerd)', t_dev_v: 'snelle meter {v}', t_house_m: 'Huisverbruik berekend met', t_house_fast: 'de snelle meters (automatisch)', t_house_combined: 'hybride meters (automatisch)', t_house_accurate: 'de geijkte meters (automatisch)', nt_t: 'Meldingen', nt_ev_connect: 'Aansluiten', nt_ev_disconnect: 'Loskoppelen', nt_ev_power: 'Vermogen aangepast', nt_none: 'Er is nog geen tag aan jou gekoppeld.', nt_noperson: 'Je gebruiker is geen persoon in Home Assistant (Instellingen › Personen), dus meldingen kun je niet instellen.', nt_nophone: 'Geen telefoon met de Home Assistant-app gevonden bij jou: meldingen gaan naar de Companion-app van je apparaattrackers.', nt_to: 'Naar: {p}', nt_tag: 'Tag {t}', nt_notags: 'Nog geen tags bekend: houd een pas voor de laadpaal, of voeg een auto toe met zijn tags.', nt_err: 'Opslaan mislukt: {e}', nt_hint: 'Zet de tags aan waarmee jij laadt ({p}) en kies wat je wilt horen. Alleen jij ziet dit.', nt_mytag: 'Mijn tag', replan_b: 'Opnieuw plannen', replan_busy: 'Bezig met plannen…', busy_history: 'Recente historie lezen', busy_plan: 'Planning maken', busy_left: 'nog ca. {t}', busy_almost: 'bijna klaar', busy_wait: 'even geduld', tag_l: 'Tag', tag_none: 'Geen (zonder pas gestart)', tag_free: 'niet gekoppeld aan een auto', tag_hint: 'Koppel deze tag aan een auto: Instellingen › Apparaten en diensten › HomeEMS › auto toevoegen (een auto kan meerdere tags hebben).', car_soc: 'Laadtoestand {n}', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
+    c_no_plan: 'Laadt nu en wacht niet op goedkope uren: plannen lukt niet (bijvoorbeeld zonder prijzen) en anders is de auto niet op tijd klaar.', c_target_reached: 'Doel bereikt.', c_unreachable: 'Laadpaal niet bereikbaar.', st_offline: 'Niet bereikbaar', st_offline_l: 'Laadpaal niet bereikbaar', offline_since: 'Geen contact sinds {t}. Sessie en vertrektijd blijven bewaard.', c_waits_tag: 'Aangesloten, wachten op tag', tag_wait_hint: 'Houd je laadpas of tag voor de laadpaal.', st_wait_tag: 'Wachten op tag', car_now: 'Auto', dep_next: 'Eerstvolgende', st_ready: 'Klaar', st_starting: 'Laden wordt gestart', st_starting_s: 'Starten…', scr_starting: 'Laden wordt gestart', starting_note: 'De laadpaal staat aan; de auto begint meestal binnen zo’n {s} s met laden.', starting_note0: 'De laadpaal staat aan; de auto begint zo met laden.', scr_idle: 'Niet aangesloten', scr_charging: 'Laden', scr_charging_sub: 'Je auto laadt thuis.', scr_waiting: 'Aangesloten', scr_paused: 'Gepauzeerd', scr_done: 'Klaar', scr_ring_idle: 'Geen auto', soc_unknown_s: 'Onbekend', prot_ev: 'Begrensd op {a} A om de aansluiting te beschermen (wil {w} A)', prot_ev_up: 'schaalt op over {t}', prot_ev_room: 'schaalt op wanneer het huisverbruik vermindert', prot_bat_charge: 'Laadt met {a} i.p.v. {w} om de aansluiting te beschermen; schaalt op zodra er ruimte is', prot_bat_guard: 'Ontlaadt {w} extra om de aansluiting te beschermen', prot_bat_back: 'teruggegeven over ca. {t}', prot_bat_hold: 'zolang het nodig is', cd_s: '{s} s', cd_ms: '{m} min {s} s', soc_l: 'Laadtoestand', soc_enter: 'Invullen', soc_change: 'Wijzigen', soc_manual: 'ingevuld', soc_dlg_t: 'Laadtoestand van {n}', soc_dlg_hint: 'Wat de auto nu aangeeft. HomeEMS rekent hiermee door met de geladen energie, tot de auto wordt losgekoppeld; daarna telt het laaddoel in kWh weer.', soc_save: 'Opslaan', soc_cancel: 'Annuleren', scr_target: 'doel {v}', scr_est: 'geschat', scr_speed: 'Laadsnelheid', scr_left: 'Resterende tijd', scr_cost: 'Kosten deze sessie', scr_plan_idle: 'Slim laden', scr_plan_from: 'Gepland vanaf {t}', scr_plan_now: 'Laadt nu', scr_plan_none: 'Niets gepland', scr_rate: 'Stroomprijs', not_connected_t: 'Niet aangesloten', plug_in_hint: 'Sluit een auto aan om te laden', connected_t: 'Aangesloten', ses_sun_l: 'Zon', ses_ready: 'Klaar om', ses_ready_now: 'Nu', ev_mode_t: 'Laadmodus', pc_peak: 'tot {v}', dep_day_later: 'Een dag later', dep_date: 'Kies een datum', dep_date_l: 'Vertrek op', dep_none: 'Geen vertrek', dep_at: 'Geladen vóór {t}.', dep_none_l: 'Geen vertrektijd: laadt op de goedkoopste momenten binnen de bekende prijzen.', ses_kwh: 'Geladen', dur_hm: '{h} u {m} min', dur_m: '{m} min', pc_soc: 'Laadtoestand', pc_kwh: 'Geladen (kWh)', pc_power: 'Laadvermogen', pc_target: 'doel {v}', pc_title: 'Planning: laadvermogen en laadtoestand', pc_open: 'Klik voor details', pc_close: 'Sluiten', fs_open: 'Volledig scherm', pc_quarters: 'Per kwartier', pc_col_time: 'Tijd', pc_col_cost: 'Kosten', pc_charged: 'geladen', pc_planned: 'gepland', pc_none_q: 'Niets geladen of gepland in deze periode.', car_unknown: 'Onbekend (geen tag herkend)', t_pfc: 'Prijsvoorspelling', t_pfc_learn: 'aan het leren ({d} van 5 dagen prijzen)', t_pfc_v: 'gemiddeld ±{v} ernaast ({n} uur nagekeken)', t_pfc_wait: 'tot {h} uur vooruit; de fout is bekend zodra de echte prijzen komen', t_meter_grid: 'Netmeter', t_meter_solar: 'Zonmeter', t_meter_battery: 'Accumeter', t_delay_v: 'loopt {v} s achter (geleerd)', t_dev_v: 'snelle meter {v}', t_house_m: 'Huisverbruik berekend met', t_house_fast: 'de snelle meters (automatisch)', t_house_combined: 'hybride meters (automatisch)', t_house_accurate: 'de geijkte meters (automatisch)', nt_t: 'Meldingen', nt_ev_connect: 'Aansluiten', nt_ev_disconnect: 'Loskoppelen', nt_ev_power: 'Vermogen aangepast', nt_noperson: 'Je gebruiker is geen persoon in Home Assistant (Instellingen › Personen), dus meldingen kun je niet instellen.', nt_nophone: 'Geen telefoon met de Home Assistant-app gevonden bij jou: meldingen gaan naar de Companion-app van je apparaattrackers.', nt_to: 'Naar: {p}', nt_tag: 'Tag {t}', nt_notags: 'Nog geen tags bekend: houd een pas voor de laadpaal, of voeg een auto toe met zijn tags.', nt_err: 'Opslaan mislukt: {e}', nt_hint: 'Zet de tags aan waarmee jij laadt ({p}) en kies wat je wilt horen. Alleen jij ziet dit.', nt_mytag: 'Mijn tag', replan_b: 'Opnieuw plannen', replan_busy: 'Bezig met plannen…', busy_history: 'Recente historie lezen', busy_plan: 'Planning maken', busy_left: 'nog ca. {t}', busy_almost: 'bijna klaar', busy_wait: 'even geduld', tag_l: 'Tag', tag_none: 'Geen (zonder pas gestart)', tag_free: 'niet gekoppeld aan een auto', tag_hint: 'Koppel deze tag aan een auto: Instellingen › Apparaten en diensten › HomeEMS › auto toevoegen (een auto kan meerdere tags hebben).', c_charge_on: 'Laadt door op vol vermogen tot de auto zelf stopt (de geschatte laadtoestand wordt genegeerd).', ev_charge_on: 'Toch doorladen', ev_charge_on_stop: 'Doorladen stoppen', ev_charge_on_t: 'De geschatte laadtoestand kan ernaast zitten: laad door tot de auto zelf vol is.', c_normal: 'Laadt (normaal).', c_fast: 'Laadt op vol vermogen.',
     c_planned: 'Laadt nu: een gepland goedkoop moment.', c_waiting_for_cheap_slot: 'Wacht op een goedkoper moment.', c_identifying_car: 'Net aangesloten: wacht tot de laadpas laat zien welke auto het is.',
     s_idle: 'Inactief', s_waiting: 'Gepland', s_starting: 'Starten', s_running: 'Bezig', s_done: 'Klaar', s_uncertain: 'Onzeker',
     s_expired: 'Verlopen', s_failed: 'Mislukt', s_cancelled: 'Geannuleerd',
     m_auto: 'Automatisch', m_zero_grid: 'Nul op de meter', m_charge: 'Laden', m_hold: 'Vasthouden', m_off: 'Uit',
     e_off: 'Uit', e_solar: 'Zon', e_normal: 'Normaal', e_fast: 'Snel', e_smart: 'Slim', md_off: 'Uit: de auto wordt niet geladen, ook niet de voorranglading.', md_solar: 'Zon: laadt alleen op overschot aan zonnestroom, tot een volle accu.', md_smart: 'Slim: haalt het doel vóór de vertrektijd in de goedkoopste uren en gebruikt daarnaast overschot aan zonnestroom.', md_normal: 'Normaal: laadt direct op volle stroom tot het doel.', md_fast: 'Snel: laadt direct op volle stroom tot het doel; de thuisaccu maakt ruimte op de netaansluiting voor de auto.',
     cheap_exp: 'goedkoop → duur', measured_line: 'gemeten', expected_line: 'verwacht', off_scale: 'onder de schaal', trade_margin: 'Min. winst per kWh', trade_reserve: 'Buffer bovenop huisverbruik',
-    fl_title: 'Nu', fl_solar: 'Zon', fl_grid: 'Net', fl_bat: 'Accu', fl_house: 'Huis', fl_ev: 'Auto', fl_charger: 'Laadpaal', fl_dev: 'Apparaten',
+    fl_title: 'Nu', fl_solar: 'Zon', fl_grid: 'Net', fl_bat: 'Accu', fl_house: 'Huis', fl_ev: 'Auto', fl_charger: 'Laadpaal',
     fl_import: 'afname', fl_export: 'teruglevering', fl_charging: 'laadt', fl_discharging: 'ontlaadt', fl_idle: 'rust',
-    fl_from: 'Je verbruik komt nu van', fl_none: 'geen verbruik gemeten', fl_price: '{p} per kWh',
-    st_by_solar: 'Gevoed door de zon', st_by_battery: 'Gevoed door de accu', st_by_grid: 'Gevoed door het net', st_quiet: 'Nu weinig verbruik',
+    st_by_solar: 'Gevoed door de zon', st_by_battery: 'Gevoed door de accu', st_by_grid: 'Gevoed door het net', st_by_car: 'Gevoed door de auto', st_quiet: 'Nu weinig verbruik',
     nx_charge_grid: 'Laden van het net om {t}', nx_charge_solar: 'Laden met zon om {t}', nx_discharge: 'Ontladen om {t}', nx_export: 'Verkopen om {t}',
     nxt_charge_grid: 'De accu laadt rond {t} van het net, als stroom {p} per kWh kost.',
     nxt_charge_solar: 'De accu slaat vanaf ongeveer {t} het zonne-overschot op.',
@@ -259,7 +260,7 @@ const I18N = {
     nxt_export: 'De accu verkoopt rond {t} aan het net, voor {p} per kWh.',
     bb_title: 'Accuverdeling', bb_limit: 'Ontlaadlimiet', bb_house: 'Huis tot het volgende laden', bb_house_open: 'Huis, komende uren',
     bb_buffer: 'Buffer', bb_trade: 'Te handelen', bb_top: 'Boven de laadlimiet', bb_until: 'tot {t}',
-    bb_extra: '+{v} kWh extra: verbruik ligt {p} boven de verwachting', bb_trade_now: 'nu direct te verkopen: {v} kWh', bb_trade_full: 'tot {r} kWh bij een volle accu', bb_short: '{v} kWh tekort: van het net',
+    bb_extra: '+{v} kWh extra: verbruik ligt {p} boven de verwachting', bb_trade_full: 'tot {r} kWh bij een volle accu', bb_short: '{v} kWh tekort: van het net',
     bb_of: 'van {v} kWh', bb_empty: 'Leeg: ruimte om te laden', bb_trade_off: 'handelen staat uit',
     bb_now: 'nu {p}', pl_title: 'Gepland, komende {h} uur', pl_sell: 'Verkopen aan het net', pl_discharge: 'Huis voeden', pl_charge: 'Laden',
     pl_none: 'niet gepland', pl_none_sell: 'niet gepland: het loont nu niet', pl_more: '(+{n} keer)', pl_earns: 'levert {v} op',
@@ -272,7 +273,8 @@ const I18N = {
     l_cooling_normal: 'Op comforttemperatuur.',
     l_hot_water_boost: 'Water verder opwarmen: stroom is goedkoop of de zon schijnt.', l_hot_water_eco: 'Zuinig: stroom is nu duur.',
     l_hot_water_normal: 'Op normale temperatuur.',
-    l_on: 'Draait: een gepland goedkoop moment.', l_surplus: 'Draait op zonne-overschot.', l_free: 'Met rust gelaten: alleen bij zonne-overschot in gebruik.', lr_other_mode: 'In gebruik in een andere stand: met rust gelaten.', l_off: 'Uit tot het volgende geplande moment.',
+    l_on: 'Draait: een gepland goedkoop moment.', l_surplus: 'Draait op zonne-overschot.', l_free: 'Met rust gelaten: alleen bij zonne-overschot in gebruik.', lr_no_room: 'Wacht: nu geen ruimte op de netaansluiting.', lr_no_temperature: 'Uit: de temperatuur is niet bekend, controleer de sensor.',
+    lr_other_mode: 'In gebruik in een andere stand: met rust gelaten.', l_off: 'Uit tot het volgende geplande moment.',
     lr_min_on_time: 'Blijft aan voor de minimale aan-tijd.', lr_min_off_time: 'Blijft uit voor de minimale uit-tijd.',
     lr_below_min: 'Aan: onder de ondergrens.', lr_above_max: 'Uit: boven de bovengrens.',
     lr_waiting_interval: 'Wacht even voordat de instelling weer verandert.', lr_hvac_mode_unsupported: 'Niet aangezet: het apparaat heeft de gekozen modus niet (zie zijn instellingen).', lr_no_comfort_temperature: 'Geen comforttemperatuur ingesteld.',
@@ -286,7 +288,7 @@ const I18N = {
     tuning: 'Zelflerend', t_learning: 'Aan het leren', t_tuned: 'Afgesteld', t_off: 'Uit',
     t_intro: 'HomeEMS kijkt hoe je apparaten reageren en stemt de regeling daarop af.',
     t_response: 'Reactie accu', t_response_v: '{v} s', t_strength: 'Regeling', t_strength_v: 'P {p} · I {i}',
-    eff_title: 'Rendement per vermogen', eff_learned: 'geleerd', eff_options: 'uit de instellingen', et_start: 'Rendementstest starten', et_show: 'Meetwaarden bekijken', et_hide: 'Meetwaarden verbergen', et_details: 'Technische details en rendementstest', et_tech: 'Metingen van de accu', et_rt_meas: 'Heen en terug gemeten met {src} over {n} hele cyclus/cycli: {v}. Dit bepaalt het niveau van de curve; de SoC sluit alleen een cyclus af.', et_rt_open: 'Heen en terug met {src}: een cyclus telt zodra minstens een halve accu erin en eruit is gegaan en hij weer op ongeveer dezelfde SoC staat (nu {i} in, {o} uit).', et_rt_src_plug: 'de slimme stekker', et_rt_src_counter: 'de accutellers', et_counters: 'Accutellers: geladen {i} · ontladen {o}', et_counter_rt: 'Heen en terug volgens de eigen tellers van de accu over {d} dagen: {v} ({i} in, {o} uit, {s} nog opgeslagen).', et_source_counter: 'Gemeten met de eigen energietellers van de accu ({n} runs), anders met zijn vermogen.', et_monitor: 'Voortgang van de test', et_col_step: 'Deel', et_col_got: 'Gemeten', et_col_got_plug: 'Gemeten (stekker)', et_col_state: 'Uitkomst', et_s_measured: 'volgt', et_s_measured_low: 'gemeten (begrensd op {w})', et_s_no_response: 'volgt niet (onder zijn minimum)', et_s_limit: 'maximum bereikt', et_s_skipped: 'niet nodig (boven het maximum)', et_s_soc_limit: 'accu vol of leeg', et_s_no_data: 'geen meting', et_s_stopped: 'gestopt', et_s_paused: 'gepauzeerd', et_s_grid_limited: 'begrensd door de aansluiting', et_s_wait: 'wacht op de accu {s} s', et_s_settle: 'inregelen {s} s', et_s_measure: 'meten {s} / 60 s', et_range: 'Gevonden bereik: {r}', et_range_dir: '{d} {a} – {b}', et_range_set: ' (ingesteld: {w})', et_last: 'Laatste test {t}', et_now: 'Nu: SoC {soc} · doel {sp} · accu {bw}', et_now_plug: ' · stekker {pw}', et_wait: 'SoC-run: wacht tot het percentage verandert (nu {soc}).', et_run: 'SoC-run (voor de verliesfit): {a} → {b} van {n} · {k} in {m}', et_chart_power: 'Vermogen (kW)', et_chart_soc: 'Laadtoestand (%)', et_setpoint: 'Doel', et_battery: 'Accu', et_plug_line: 'Slimme stekker', et_min: 'Minuten sinds de start', et_forget: 'Geleerde waarden wissen', et_forget_confirm: 'Het geleerde accurendement wissen? De curves beginnen weer bij de instellingen en leren vanaf nu opnieuw van wat er gemeten wordt.', et_plug: 'Slimme stekker: {w} · meter {k}', et_source_plug: 'Alleen gemeten met de slimme stekker ({n} runs met zijn energiemeter).', et_source_bat: 'Gemeten met de accu zelf.', et_runs: '{c} laad- en {d} ontlaadruns gemeten.', et_stop: 'Test stoppen', et_about: 'De round-trip-test laadt en ontlaadt {p}% van de accu (de stap die je instelt; kleiner is sneller, groter nauwkeuriger) op 100, 350, 800, 2500 en 3500 W, hooguit wat de accu kan. Dat geeft het rendement per vermogen. Er wordt geteld van de ene verandering van de laadtoestand tot de volgende, met één meter: de slimme stekker, anders de accu zelf. Laden haalt stroom uit het net; ontladen boven je verbruik levert terug.', et_confirm: 'De round-trip-test nu starten? De accu laadt en ontlaadt dan zo’n {t} op vier vermogens, ook uit en naar het net.', et_running: '{k} loopt: deel {n} van {m}, {d} op {w} ({t}), nog ongeveer {l}', et_charge: 'laden', et_discharge: 'ontladen', et_done: 'Laatste test klaar.', et_done_skip: 'Laatste test klaar; {n} stap(pen) konden niet gemeten worden.', et_stopped: 'Laatste test is gestopt.', et_need_control: 'De test moet de apparaten kunnen aansturen (niet in schaduwmodus).', eff_charge: 'Laden', eff_discharge: 'Ontladen', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen en teruggegeven op dit vermogen. Alleen de round-trip wordt gemeten, met één meter (de slimme stekker, anders de accu zelf). Nu (geladen op vol vermogen, teruggegeven op wat het huis gebruikt) ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement heen en terug', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal', et_s_start: 'wacht tot de laadtoestand verandert', et_s_progress: '{a} van {b}% · {m} min', et_s_too_slow: 'te traag (begrensd)', et_pairs: 'Round-trip tot nu toe: {v}', em_title: 'Rendement voor de planning', em_internet: 'Gepubliceerde curve', em_roundtrip: 'Round-trip-test', em_at: '{v} bij {w}', em_src_internet: 'Nu: de gepubliceerde curve van {m}: {v}.', em_src_setting: 'Geen gepubliceerde waarden voor deze accu ({m}): de round-trip uit de instellingen wordt gebruikt.', em_src_test: 'Nu: wat de {k} op {t} gemeten heeft.', em_not_tested: 'De {k} is nog niet gedaan: tot dan wordt de gepubliceerde curve gebruikt.', em_model: 'Gepubliceerd voor {m}: {v}.', em_learn_on: 'Bijleren uit gebruik: aan; dagelijks gebruik meet een round-trip van {v}, die het niveau bepaalt.', em_learn_wait: 'Bijleren uit gebruik: aan; nog niet genoeg gemeten.', em_manual: 'Eigen tabel', em_src_manual: 'Je eigen tabel: {v}.', em_no_table: 'Nog geen tabel opgeslagen: vul hem hieronder in en sla op. Tot dan wordt de gepubliceerde curve gebruikt.', em_tbl_about: 'Je eigen rendement heen en terug (laden en teruggeven) per vermogen. Tussen de rijen wordt geïnterpoleerd, daarbuiten vlak gehouden. Bijleren uit gebruik past hem niet aan.', em_tbl_w: 'Vermogen (W)', em_tbl_p: 'Rendement (%)', em_tbl_add: '+ Rij', em_tbl_del: 'Rij verwijderen', em_tbl_save: 'Tabel opslaan', em_tbl_clear: 'Tabel wissen', em_tbl_clear_confirm: 'Je eigen tabel wissen? Dan wordt de gepubliceerde curve weer gebruikt.', em_tbl_saved: 'Opgeslagen: de planning gebruikt vanaf nu je tabel.', em_tbl_cleared: 'Tabel gewist: de gepubliceerde curve wordt weer gebruikt.', em_tbl_bad: 'Controleer de tabel: elk vermogen boven 0 W en maar één keer, elk percentage tussen 30 en 100.', em_learn_manual: 'Je tabel wordt gebruikt zoals ingevuld: bijleren uit gebruik past hem niet aan.', em_learn_off: 'Bijleren uit gebruik: uit.', em_learn_btn_on: 'Bijleren uit gebruik: aan', em_learn_btn_off: 'Bijleren uit gebruik: uit', em_res: '{k} van {t} ({p}% per deel): {v}. In totaal {i} erin, {o} eruit, {l} verloren: {r}.', em_partial: '(eerder gestopt: wat gemeten is)', em_step: 'Round-trip-test: stap (laadtoestand per deel)', em_start_rt: '▶ Round-trip-test starten (~{t})', em_hdr_internet: 'gepubliceerd', em_hdr_setting: 'uit de instellingen', em_hdr_manual: 'eigen tabel', em_hdr_roundtrip: 'round-trip-test', et_pause: 'Pauzeren', et_resume: 'Hervatten', et_paused: '{k} gepauzeerd bij deel {n} van {m}, nog ongeveer {l}. Hervat om verder te gaan: het deel dat bezig was begint opnieuw.', info_more: 'Meer informatie', info_less: 'Minder informatie', em_tests: 'Accutest', plug_one_way: 'De slimme stekker laat geen negatief vermogen zien als de accu ontlaadt, dus kan hij niet meten wat eruit komt. HomeEMS gebruikt hem niet en meet met de accu zelf. Kijk of de stekker vermogen in beide richtingen kan meten.', ck_title: 'Sensorcontrole', ck_about: 'HomeEMS controleert zijn sensoren terwijl hij werkt: of de netmeter de accu ziet (goed teken, goede grootte, snel genoeg), of het vermogen van de accu het goede teken en de goede eenheid heeft, of de accu zijn instelpunt de goede kant op volgt, en of de laadpaal het vermogen toont dat bij zijn stroom hoort. Hij oordeelt alleen op duidelijke momenten (een vast accuvermogen, laden met een bekende stroom), dus een oordeel kan een paar dagen duren. Een probleem staat ook als reparatiemelding onder Instellingen.', ck_grid: 'Netmeter', ck_battery: '{n}: vermogen', ck_setpoint: '{n}: instelpunt', ck_charger: '{n}: vermogen', ck_health: '{n}: capaciteit', ck_unknown: 'nog niet beoordeeld', ck_ok: 'in orde', ck_ok_delay: 'in orde · {s} s', ck_grid_blind: 'ziet de accu niet', ck_grid_sign: 'verkeerd teken', ck_grid_part: 'ziet maar een deel', ck_grid_scale: 'toont te veel', ck_grid_slow: 'traag', ck_battery_sign: 'verkeerd teken', ck_battery_unit: 'verkeerde eenheid', ck_setpoint_sign: 'werkt omgekeerd', ck_battery_slow: 'reageert traag', ck_charger_sign: 'verkeerd teken', ck_charger_unit: 'verkeerde eenheid', ck_charger_scale: 'te veel vermogen', ck_battery_health: 'loopt terug', wear_title: 'Slijtage', wear_v: '{v} per kWh', wear_from_price: 'Wat elke kWh de accu in of uit kost aan levensduur: de aanschafprijs {p} over {c} cycli van de hele capaciteit erin en eruit. De planning laadt en ontlaadt alleen als het prijsverschil de verliezen plus dit betaalt.', wear_from_setting: 'Wat elke kWh de accu in of uit kost aan levensduur, zoals ingesteld. Vul de aanschafprijs en het aantal cycli in bij de instellingen van de accu om het uit te laten rekenen.', health_title: 'Capaciteit', health_v: '{k} kWh · {p}', health_about: 'Gemeten uit de energie per procent bij laden en ontladen, één punt per dag als er iets nieuws is; {s} kWh bij het begin ({t}). Het percentage is wat er over is van dat begin.', health_trend: 'Trend: {v}% per jaar.', rp_title: 'Overzicht', rp_loading: 'Laden…', rp_error: 'Het overzicht kon niet worden geladen.', rp_period: 'Periode', rp_pdf: 'PDF downloaden', rp_busy: 'PDF maken…', rp_none: 'Nog geen metingen in deze periode: HomeEMS houdt de totalen vanaf nu bij.', rp_imp: 'Afgenomen', rp_exp: 'Teruggeleverd', rp_net: 'Netto kosten', rp_avg: 'gem. {v}/kWh', rp_sol: 'Zonne-opwek', rp_self_use: '{v} zelf gebruikt', rp_sav: 'Bespaard door accu', rp_tsav: 'Bespaard', rp_sav_split: 'accu {a} · zon {b}', sav_stored: '{a} (+ {v} in de accu)', stored_v: '{k} · {v} ({p}/kWh)', sav_split: 'accu {a} · zon {b}', sav_stored: '{a} (+ {v} in de accu)', stored_v: '{k} · {v} ({p}/kWh)', rp_bat_io: '{a} in · {b} uit', rp_chart_d: 'Per dag: afgenomen en teruggeleverd', rp_chart_m: 'Per maand: afgenomen en teruggeleverd', rp_net_law: 'Salderen stopt wettelijk op {d} (over {n} dagen).', rp_net_end: 'Salderen stopt op {d} (over {n} dagen).', rp_net_gave: 'Salderen leverde {v} meer op dan teruglevering zonder salderen.', rp_neg: '{h} uur met een prijs onder nul: {a} verdiend met verbruik, terugleveren kostte {c}.', rp_cut: 'De panelen zijn {h} uur beperkt.', rp_partial: 'Gemeten op {n} van {l} dagen.', pv_name: 'Zonnepanelen', pv_off: 'uit', pv_limited: 'beperkt tot {w}', pv_export_negative: 'Terugleveren kost nu geld (terugleverprijs onder nul): de panelen leveren alleen wat huis en accu gebruiken.', pv_import_negative: 'De prijs is onder nul: je krijgt betaald voor wat je afneemt, dus de panelen staan uit.', l_bridging: 'Draait op zonne-overschot; de volle accu vult de {w} aan die de zon tekortkomt.', l_bridge_wait: 'Pauzeert zodat de zon de accu weer vult; daarna mag het weer op overschot draaien.',
+    eff_title: 'Rendement per vermogen', et_show: 'Meetwaarden bekijken', et_hide: 'Meetwaarden verbergen', et_rt_meas: 'Heen en terug gemeten met {src} over {n} hele cyclus/cycli: {v}. Dit bepaalt het niveau van de curve; de SoC sluit alleen een cyclus af.', et_rt_open: 'Heen en terug met {src}: een cyclus telt zodra minstens een halve accu erin en eruit is gegaan en hij weer op ongeveer dezelfde SoC staat (nu {i} in, {o} uit).', et_rt_src_plug: 'de slimme stekker', et_rt_src_counter: 'de accutellers', et_counters: 'Accutellers: geladen {i} · ontladen {o}', et_counter_rt: 'Heen en terug volgens de eigen tellers van de accu over {d} dagen: {v} ({i} in, {o} uit, {s} nog opgeslagen).', et_source_counter: 'Gemeten met de eigen energietellers van de accu ({n} runs), anders met zijn vermogen.', et_monitor: 'Voortgang van de test', et_col_step: 'Deel', et_col_got: 'Gemeten', et_col_state: 'Uitkomst', et_s_measured: 'volgt', et_s_measured_low: 'gemeten (begrensd op {w})', et_s_no_response: 'volgt niet (onder zijn minimum)', et_s_limit: 'maximum bereikt', et_s_skipped: 'niet nodig (boven het maximum)', et_s_soc_limit: 'accu vol of leeg', et_s_no_data: 'geen meting', et_s_stopped: 'gestopt', et_s_paused: 'gepauzeerd', et_s_grid_limited: 'begrensd door de aansluiting', et_s_wait: 'wacht op de accu {s} s', et_s_settle: 'inregelen {s} s', et_s_measure: 'meten {s} / 60 s', et_now: 'Nu: SoC {soc} · doel {sp} · accu {bw}', et_now_plug: ' · stekker {pw}', et_chart_power: 'Vermogen (kW)', et_chart_soc: 'Laadtoestand (%)', et_setpoint: 'Doel', et_battery: 'Accu', et_plug_line: 'Slimme stekker', et_min: 'Minuten sinds de start', et_forget: 'Geleerde waarden wissen', et_forget_confirm: 'Het geleerde accurendement wissen? De curves beginnen weer bij de instellingen en leren vanaf nu opnieuw van wat er gemeten wordt.', et_plug: 'Slimme stekker: {w} · meter {k}', et_source_plug: 'Alleen gemeten met de slimme stekker ({n} runs met zijn energiemeter).', et_source_bat: 'Gemeten met de accu zelf.', et_runs: '{c} laad- en {d} ontlaadruns gemeten.', et_stop: 'Test stoppen', et_about: 'De round-trip-test laadt en ontlaadt {p}% van de accu (de stap die je instelt; kleiner is sneller, groter nauwkeuriger) op 100, 350, 800, 2500 en 3500 W, hooguit wat de accu kan. Dat geeft het rendement per vermogen. Er wordt geteld van de ene verandering van de laadtoestand tot de volgende, met één meter: de slimme stekker, anders de accu zelf. Laden haalt stroom uit het net; ontladen boven je verbruik levert terug.', et_confirm: 'De round-trip-test nu starten? De accu laadt en ontlaadt dan zo’n {t} op {n} vermogens, ook uit en naar het net.', et_running: '{k} loopt: deel {n} van {m}, {d} op {w} ({t}), nog ongeveer {l}', et_charge: 'laden', et_discharge: 'ontladen', et_done: 'Laatste test klaar.', et_done_skip: 'Laatste test klaar; {n} stap(pen) konden niet gemeten worden.', et_stopped: 'Laatste test is gestopt.', et_need_control: 'De test moet de apparaten kunnen aansturen (niet in schaduwmodus).', eff_rt: 'Heen en terug', eff_key: 'doorgetrokken: gemeten · gestippeld: aangenomen', eff_rt_note: 'Heen en terug: geladen en teruggegeven op dit vermogen. Alleen de round-trip wordt gemeten, met één meter (de slimme stekker, anders de accu zelf). Nu (geladen op vol vermogen, teruggegeven op wat het huis gebruikt) ongeveer {v}.', eff_power: 'Vermogen', peak_lbl: 'piek (hoogste minuut)', t_eff: 'Rendement heen en terug', t_eff_span: '{a} bij {p} – {b} bij {q}', t_phases: '{n}: laadt met {v} van nominaal', et_s_start: 'wacht tot de laadtoestand verandert', et_s_progress: '{a} van {b}% · {m} min', et_s_too_slow: 'te traag (begrensd)', et_pairs: 'Round-trip tot nu toe: {v}', em_title: 'Rendement voor de planning', em_internet: 'Gepubliceerde curve', em_roundtrip: 'Round-trip-test', em_at: '{v} bij {w}', em_src_internet: 'Nu: de gepubliceerde curve van {m}: {v}.', em_src_setting: 'Geen gepubliceerde waarden voor deze accu ({m}): de round-trip uit de instellingen wordt gebruikt.', em_src_test: 'Nu: wat de {k} op {t} gemeten heeft.', em_not_tested: 'De {k} is nog niet gedaan: tot dan wordt de gepubliceerde curve gebruikt.', em_model: 'Gepubliceerd voor {m}: {v}.', em_learn_on: 'Bijleren uit gebruik: aan; dagelijks gebruik meet een round-trip van {v}, die het niveau bepaalt.', em_learn_wait: 'Bijleren uit gebruik: aan; nog niet genoeg gemeten.', em_manual: 'Eigen tabel', em_src_manual: 'Je eigen tabel: {v}.', em_no_table: 'Nog geen tabel opgeslagen: vul hem hieronder in en sla op. Tot dan wordt de gepubliceerde curve gebruikt.', em_tbl_about: 'Je eigen rendement heen en terug (laden en teruggeven) per vermogen. Tussen de rijen wordt geïnterpoleerd, daarbuiten vlak gehouden. Bijleren uit gebruik past hem niet aan.', em_tbl_w: 'Vermogen (W)', em_tbl_p: 'Rendement (%)', em_tbl_add: '+ Rij', em_tbl_del: 'Rij verwijderen', em_tbl_save: 'Tabel opslaan', em_tbl_clear: 'Tabel wissen', em_tbl_clear_confirm: 'Je eigen tabel wissen? Dan wordt de gepubliceerde curve weer gebruikt.', em_tbl_saved: 'Opgeslagen: de planning gebruikt vanaf nu je tabel.', em_tbl_cleared: 'Tabel gewist: de gepubliceerde curve wordt weer gebruikt.', em_tbl_bad: 'Controleer de tabel: elk vermogen boven 0 W en maar één keer, elk percentage tussen 30 en 100.', em_learn_manual: 'Je tabel wordt gebruikt zoals ingevuld: bijleren uit gebruik past hem niet aan.', em_learn_off: 'Bijleren uit gebruik: uit.', em_learn_btn_on: 'Bijleren uit gebruik: aan', em_learn_btn_off: 'Bijleren uit gebruik: uit', em_res: '{k} van {t} ({p}% per deel): {v}. In totaal {i} erin, {o} eruit, {l} verloren: {r}.', em_partial: '(eerder gestopt: wat gemeten is)', em_step: 'Round-trip-test: stap (laadtoestand per deel)', em_start_rt: '▶ Round-trip-test starten (~{t})', em_hdr_internet: 'gepubliceerd', em_hdr_setting: 'uit de instellingen', em_hdr_manual: 'eigen tabel', em_hdr_roundtrip: 'round-trip-test', et_pause: 'Pauzeren', et_resume: 'Hervatten', et_paused: '{k} gepauzeerd bij deel {n} van {m}, nog ongeveer {l}. Hervat om verder te gaan: het deel dat bezig was begint opnieuw.', info_more: 'Meer informatie', info_less: 'Minder informatie', em_tests: 'Accutest', plug_one_way: 'De slimme stekker laat geen negatief vermogen zien als de accu ontlaadt, dus kan hij niet meten wat eruit komt. HomeEMS gebruikt hem niet en meet met de accu zelf. Kijk of de stekker vermogen in beide richtingen kan meten.', ck_title: 'Sensorcontrole', ck_about: 'HomeEMS controleert zijn sensoren terwijl hij werkt: of de netmeter de accu ziet (goed teken, goede grootte, snel genoeg), of het vermogen van de accu het goede teken en de goede eenheid heeft, of de accu zijn instelpunt de goede kant op volgt, en of de laadpaal het vermogen toont dat bij zijn stroom hoort. Hij oordeelt alleen op duidelijke momenten (een vast accuvermogen, laden met een bekende stroom), dus een oordeel kan een paar dagen duren. Een probleem staat ook als reparatiemelding onder Instellingen.', ck_grid: 'Netmeter', ck_battery: '{n}: vermogen', ck_setpoint: '{n}: instelpunt', ck_charger: '{n}: vermogen', ck_health: '{n}: capaciteit', ck_unknown: 'nog niet beoordeeld', ck_ok: 'in orde', ck_ok_delay: 'in orde · {s} s', ck_grid_blind: 'ziet de accu niet', ck_grid_sign: 'verkeerd teken', ck_grid_part: 'ziet maar een deel', ck_grid_scale: 'toont te veel', ck_grid_slow: 'traag', ck_battery_sign: 'verkeerd teken', ck_battery_unit: 'verkeerde eenheid', ck_setpoint_sign: 'werkt omgekeerd', ck_battery_slow: 'reageert traag', ck_charger_sign: 'verkeerd teken', ck_charger_unit: 'verkeerde eenheid', ck_charger_scale: 'te veel vermogen', ck_battery_health: 'loopt terug', wear_title: 'Slijtage', wear_v: '{v} per kWh', wear_from_price: 'Wat elke kWh de accu in of uit kost aan levensduur: de aanschafprijs {p} over {c} cycli van de hele capaciteit erin en eruit. De planning laadt en ontlaadt alleen als het prijsverschil de verliezen plus dit betaalt.', wear_from_setting: 'Wat elke kWh de accu in of uit kost aan levensduur, zoals ingesteld. Vul de aanschafprijs en het aantal cycli in bij de instellingen van de accu om het uit te laten rekenen.', health_title: 'Capaciteit', health_v: '{k} kWh · {p}', health_about: 'Gemeten uit de energie per procent bij laden en ontladen, één punt per dag als er iets nieuws is; {s} kWh bij het begin ({t}). Het percentage is wat er over is van dat begin.', health_trend: 'Trend: {v}% per jaar.', rp_title: 'Overzicht', rp_loading: 'Laden…', rp_error: 'Het overzicht kon niet worden geladen.', rp_period: 'Periode', rp_pdf: 'PDF downloaden', rp_busy: 'PDF maken…', rp_none: 'Nog geen metingen in deze periode: HomeEMS houdt de totalen vanaf nu bij.', rp_imp: 'Afgenomen', rp_exp: 'Teruggeleverd', rp_net: 'Netto kosten', rp_avg: 'gem. {v}/kWh', rp_sol: 'Zonne-opwek', rp_self_use: '{v} zelf gebruikt', rp_sav: 'Bespaard door accu', rp_tsav: 'Bespaard', sav_stored: '{a} (+ {v} in de accu)', stored_v: '{k} · {v} ({p}/kWh)', sav_split: 'accu {a} · zon {b}', sav_stored: '{a} (+ {v} in de accu)', stored_v: '{k} · {v} ({p}/kWh)', rp_bat_io: '{a} in · {b} uit', rp_chart_d: 'Per dag: afgenomen en teruggeleverd', rp_chart_m: 'Per maand: afgenomen en teruggeleverd', rp_net_law: 'Salderen stopt wettelijk op {d} (over {n} dagen).', rp_net_end: 'Salderen stopt op {d} (over {n} dagen).', rp_net_gave: 'Salderen leverde {v} meer op dan teruglevering zonder salderen.', rp_neg: '{h} uur met een prijs onder nul: {a} verdiend met verbruik, terugleveren kostte {c}.', rp_cut: 'De panelen zijn {h} uur beperkt.', rp_partial: 'Gemeten op {n} van {l} dagen.', pv_name: 'Zonnepanelen', pv_off: 'uit', pv_limited: 'beperkt tot {w}', pv_export_negative: 'Terugleveren kost nu geld (terugleverprijs onder nul): de panelen leveren alleen wat huis en accu gebruiken.', pv_import_negative: 'De prijs is onder nul: je krijgt betaald voor wat je afneemt, dus de panelen staan uit.', l_bridging: 'Draait op zonne-overschot; de volle accu vult de {w} aan die de zon tekortkomt.', l_bridge_wait: 'Pauzeert zodat de zon de accu weer vult; daarna mag het weer op overschot draaien.',
     t_one_phase: '{n}: laadt op 1 fase', t_power: '{n}: {v} als hij draait', t_osc: 'Slingeren gezien en gedempt: {v}×',
     t_fast_paused: 'Snel bijregelen gepauzeerd: de regeling slingerde ermee. Na 6 uur rust wordt het opnieuw geprobeerd.',
     t_fast_off: 'Snel bijregelen uit: de regeling slingerde er 3× mee. Reset de zelf-tuning om het opnieuw te proberen.',
@@ -297,9 +299,9 @@ const I18N = {
     t_cons_hl: ', oudere dagen tellen minder', t_cons_live: ', volgt het verbruik van het laatste kwartier',
     t_reserve: 'Planningsreserve', t_reserve_v: '{f}× verwacht verbruik (dekt {q} van de tijdblokken)', t_check: 'Verwacht vs gemeten (laatste {h} u)', t_check_v: '{e} vs {m} ({p})', en_expect_line: 'vooraf verwacht', en_dev: 'apparaten (deel van verbruik)', en_price: 'prijs',
     t_reset: 'Wissen', t_wait: 'Nog aan het leren: heeft een paar uur sturen nodig.',
-    no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', am_no_feasible_start: 'Geen start mogelijk vóór de klaar-tijd.', am_not_ready_in_time: 'Kon niet op tijd klaar zijn.', am_start_not_confirmed: 'De start is niet bevestigd: controleer het apparaat.', am_started_externally: 'Op het apparaat zelf gestart.', am_waiting_for_ready: 'Wacht tot het apparaat klaar is om te starten.', am_shadow_mode_not_started: 'Niet gestart: HomeEMS staat in schaduwmodus.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
+    no_device: 'Apparaat niet gevonden. Controleer "device" in de kaartinstellingen.', am_no_feasible_start: 'Geen start mogelijk vóór de klaar-tijd.', am_not_ready_in_time: 'Kon niet op tijd klaar zijn.', am_start_not_confirmed: 'De start is niet bevestigd: controleer het apparaat.', am_started_externally: 'Op het apparaat zelf gestart.', am_waiting_for_ready: 'Wacht tot het apparaat klaar is om te starten.', am_shadow_mode_not_started: 'Niet gestart: HomeEMS staat in schaduwmodus.', am_no_grid_measurement: 'Niet gestart: de netmeter geeft geen waarde.', am_not_ready: 'Niet gestart: het apparaat staat niet meer klaar.', k_charger: 'Laadpaal', k_appliance: 'Apparaat',
     connected: 'aangesloten', not_connected: 'niet aangesloten', still_needed: 'Nog nodig', cc_ready: 'Klaar {t}', cc_target: 'Doel', cc_no_appt: 'Geen afspraak: het vaste laaddoel geldt', planned_e: 'Gepland', from_t: 'vanaf {t}',
-    exp_cost: 'Verwachte kosten', next_hours: 'Komende {h} uur', until_v: 'tot {t}', charging: 'laadt', discharging: 'ontlaadt', min_soc: 'Minimaal',
+    exp_cost: 'Verwachte kosten', next_hours: 'Komende {h} uur', until_v: 'tot {t}', charging: 'laadt', discharging: 'ontlaadt',
     next_up: 'Hierna', saves_plan: 'Bespaart in deze planning', stored_cost: 'Opgeslagen energie (inkoop)', bar_is_soc: 'hoogte = lading',
     price_title: 'Stroomprijs', no_prices: 'Nog geen prijzen.', per_kwh_now: 'per kWh nu', export_short: 'teruglevering',
     cheapest: 'Goedkoopst', dearest: 'Duurst', average: 'Gemiddeld', best_block: 'Goedkoopste {h} uur achter elkaar',
@@ -340,7 +342,7 @@ Object.assign(I18N.en, {
   tr_geo_revoke: 'Withdraw consent', tr_geo_revoked: 'Consent withdrawn: saved with Save.',
   tr_reserve: 'Reserve on return', tr_consumption: 'Consumption (until learned)', tr_save: 'Save', tr_saving: 'Saving…',
   tr_saved: 'Saved: HomeEMS reloads with it.', tr_nothing: 'Nothing changed.', tr_error: 'Not saved: {e}', tr_admin: 'Only an administrator can change this.', c_negative_price: 'Charging on: the price is below zero.', target_km_l: 'Target in km', target_km_note: 'Charges to {s} for {km} km.',
-  trip_l: 'Calendar trip', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
+  trip_v: '{t} · {v}',
   goal_src_cal: 'Follow calendar', goal_src_fixed: 'Fixed target', appt_l: 'Next event', appt_loc_l: 'Location',
   appt_ret_l: 'There and back', appt_ret_v: 'about {km} km', appt_dep_l: 'At departure', appt_leave_l: 'Departure',
   appt_leave_v: '{t} ({m} min before)', appt_note: 'Charges to {s} before {t}: {km} km there and back plus {r} km reserve.',
@@ -388,7 +390,7 @@ Object.assign(I18N.nl, {
   tr_geo_revoke: 'Toestemming intrekken', tr_geo_revoked: 'Toestemming ingetrokken: wordt bewaard met Opslaan.',
   tr_reserve: 'Reserve bij terugkomst', tr_consumption: 'Verbruik (tot het geleerd is)', tr_save: 'Opslaan', tr_saving: 'Opslaan…',
   tr_saved: 'Opgeslagen: HomeEMS laadt opnieuw.', tr_nothing: 'Niets gewijzigd.', tr_error: 'Niet opgeslagen: {e}', tr_admin: 'Alleen een beheerder kan dit wijzigen.', c_negative_price: 'Doorladen: de prijs is onder nul.', target_km_l: 'Laaddoel in km', target_km_note: 'Laadt tot {s} voor {km} km.',
-  trip_l: 'Rit uit agenda', trip_v: '{t} · {v}', trip_v_km: '{t} · {v} · {km} km → {s}',
+  trip_v: '{t} · {v}',
   goal_src_cal: 'Volg agenda', goal_src_fixed: 'Vast laaddoel', appt_l: 'Eerstvolgende afspraak', appt_loc_l: 'Locatie',
   appt_ret_l: 'Retour', appt_ret_v: 'ca. {km} km', appt_dep_l: 'Bij vertrek', appt_leave_l: 'Vertrek',
   appt_leave_v: '{t} ({m} min ervoor)', appt_note: 'Laadt tot {s} vóór {t}: {km} km heen en terug plus {r} km reserve.',
@@ -608,12 +610,13 @@ function timeline(d, hours, pan = 0) {
   let x0 = Math.min(d.now - HOUR, Math.max(d.now - (x1 - d.now) / 2, first));
   const back = Math.max(0, x0 - first), fwd = Math.max(0, planEnd - x1), shift = clamp(pan || 0, -back, fwd);
   x0 += shift; x1 += shift;
-  const planStart = d.slots.length ? d.slots[0].s : d.now;
+  // a plan kept from before (no prices since) begins long ago: what was measured goes before what was planned
+  const planStart = (d.slots.find(s => s.e > d.now) || { s: d.now }).s;
   const past = (d.history || []).filter(h => h.e > x0 && h.e <= planStart + 1000).map(h => Object.assign({}, h, {
     m: true, action: h.bat > 50 ? (h.grid > 50 ? 'charge_grid' : 'charge_solar') : h.bat < -50 ? 'discharge' : 'idle',
   }));
   const after = past.length ? past[past.length - 1].e : x0;
-  const fut = plan.filter(s => s.e > Math.max(x0, after) && s.s < x1);
+  const fut = plan.filter(s => s.e > Math.max(x0, after, d.now) && s.s < x1);
   return { x0, x1, slots: past.concat(fut), pan: shift, back, fwd };
 }
 
@@ -814,13 +817,17 @@ function peakCap(x0, x1, y, color) {
 }
 const PEAK_MIN_W = 150; // a peak shows only when it goes this far beyond the 5-minute line
 
+const Kept = { // what this browser keeps; one that keeps nothing (private mode, storage blocked) is no error
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+};
 // earlier / now / later buttons for a scrollable time chart (none when everything fits)
 // what the plan and schedule show: the zoom (hours) and the series and devices that are hidden; kept in this
 // browser and shared by the plan and the schedule, so their time axes stay the same
 const ZOOMS = [3, 6, 12, 24, 48, 72];
 const PlanView = {
-  get() { try { return JSON.parse(localStorage.getItem('homeems-plan-view')) || {}; } catch (e) { return {}; } },
-  set(v) { try { localStorage.setItem('homeems-plan-view', JSON.stringify(v)); } catch (e) { /* private mode */ } window.dispatchEvent(new CustomEvent('homeems-view')); },
+  get() { try { return JSON.parse(Kept.get('homeems-plan-view')) || {}; } catch (e) { return {}; } },
+  set(v) { Kept.set('homeems-plan-view', JSON.stringify(v)); window.dispatchEvent(new CustomEvent('homeems-view')); },
   hidden() { return new Set(this.get().hide || []); },
   toggle(k) { const v = this.get(), h = new Set(v.hide || []); if (h.has(k)) h.delete(k); else h.add(k); v.hide = [...h]; this.set(v); },
   zoom() { return Number(this.get().zoom) || null; },
@@ -829,7 +836,7 @@ const PlanView = {
   setAgg(a) { const v = this.get(); v.agg = a; this.set(v); },
   setRes(r) { const v = this.get(); v.res = r; this.set(v); },
   setZoom(h) { const v = this.get(); v.zoom = h || null; this.set(v); },
-  key() { return localStorage.getItem('homeems-plan-view') || ''; },
+  key() { return Kept.get('homeems-plan-view') || ''; },
 };
 const PLANVIEW_CSS = `
   .legend button.lt{all:unset;display:inline-flex;align-items:center;gap:6px;cursor:pointer;border-radius:6px;padding:1px 5px;margin:-1px -5px}
@@ -907,13 +914,15 @@ class Fmt {
   constructor(hass, data) {
     const lang = ((hass.locale && hass.locale.language) || hass.language || 'en').toLowerCase();
     const tz = (hass.config && hass.config.time_zone) || undefined, cur = (data && data.currency) || (hass.config && hass.config.currency) || 'EUR';
-    const tu = (data && data.temperature_unit) || '°C', key = [lang, tz, cur, tu].join('|');
+    const tu = (data && data.temperature_unit) || '°C', clock = { 12: 'h12', 24: 'h23' }[(hass.locale || {}).time_format]; // the user's choice; else as the language has it
+    const key = [lang, tz, cur, tu, clock].join('|'), hourCycle = clock ? { hourCycle: clock } : {};
     if (Fmt.made && Fmt.made.key === key) return Fmt.made; // the formats are costly to make: the same ones every time
     this.key = key;
     this.lang = lang.startsWith('nl') ? 'nl' : 'en';
     this.t = I18N[this.lang];
     this.tz = tz; this.cur = cur; this.tu = tu;
-    this._time = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', timeZone: this.tz });
+    this._time = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', timeZone: this.tz, ...hourCycle });
+    this._timeS = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: this.tz, ...hourCycle });
     this._day = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: this.tz });
     this._hm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: this.tz });
     this._ymd = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: this.tz });
@@ -921,6 +930,7 @@ class Fmt {
     this._price = new Intl.NumberFormat(lang, { style: 'currency', currency: this.cur, minimumFractionDigits: 3, maximumFractionDigits: 3 });
     this._n1 = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
     this._n0 = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 });
+    this._n3 = new Intl.NumberFormat(lang, { maximumFractionDigits: 3 });
     Fmt.made = this;
   }
   s(key, vars) { let s = this.t[key] ?? I18N.en[key] ?? key; for (const k in vars || {}) s = s.split('{' + k + '}').join(vars[k]); return s; }
@@ -1069,7 +1079,7 @@ const BASE_CSS = `
   details.fold[open]>summary::before{transform:rotate(45deg)}
   details.fold>summary:hover{color:var(--primary-text-color)}
   details.fold>.fb{display:flex;flex-direction:column;gap:10px;padding:4px 0 2px}
-  .x-nodetail .sub,.x-nodetail .why,.x-nodetail .bnote,.x-nodetail small,.x-nodetail .s,.x-nodetail .ls-sub{display:none}
+  .x-nodetail .sub,.x-nodetail .why,.x-nodetail .bnote,.x-nodetail small,.x-nodetail .s{display:none}
   .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85em;color:var(--secondary-text-color);margin:2px 0 6px}
   .legend span{display:inline-flex;align-items:center;gap:6px} .legend .sep{width:1px;height:12px;background:var(--divider-color,rgba(0,0,0,.15))}
   .sw{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
@@ -1305,7 +1315,7 @@ class HomeEMSBase extends HTMLElement {
   _render() {
     if (!this._hass || !this._config || !this.isConnected) return;
     const d = this.data, f = new Fmt(this._hass, d);
-    const key = [d, this.dark, f.lang, this.clientWidth, this._table, !!this._full, this.extraKey ? this.extraKey() : ''].map(x => typeof x === 'object' ? x : String(x));
+    const key = [d, this.dark, f.key, this.clientWidth, this._table, !!this._full, this.extraKey ? this.extraKey() : ''].map(x => typeof x === 'object' ? x : String(x));
     const old = this._key, others = old && key.every((v, i) => !i || v === old[i]), was = old && old[0];
     if (others && d === was) return;
     // not on the screen (a card that hides itself is never "on screen")
@@ -1396,7 +1406,7 @@ class HomeEMSBase extends HTMLElement {
   _tall(h, k = 1.8) { return this._full ? Math.round(clamp(h * k, h, ((typeof window !== 'undefined' && window.innerHeight) || 800) * 0.6)) : h; }
   _fullButton(f) {
     const c = this._card;
-    if (!this.fullable || (!this._full && !c.querySelector('svg[role="img"], svg#svg, .strip, .hm, .evplan, .us .track'))) return;
+    if (!this.fullable || c.querySelector('.fsb') || (!this._full && !c.querySelector('svg[role="img"], svg#svg, .strip, .hm, .evplan, .us .track'))) return;
     const b = document.createElement('button'), lbl = f.s(this._full ? 'pc_close' : 'fs_open');
     b.type = 'button'; b.className = 'fsb' + (this._full ? ' x' : ''); b.title = lbl; b.setAttribute('aria-label', lbl);
     b.innerHTML = this._full
@@ -1679,7 +1689,7 @@ class HomeEMSStatusCard extends HomeEMSBase {
   }
   _next(d, f) {
     const out = [];
-    if (d.battery) for (const w of d.battery.windows || []) if (w.e > d.now) out.push({ t: Math.max(w.s, d.now), text: `${d.battery.name}: ${f.s('a_charge_grid')} → ${f.time(w.e)} (${f.n1(w.kwh)} kWh)` });
+    if (d.battery && planFollowed(d.battery)) for (const w of d.battery.windows || []) if (w.e > d.now) out.push({ t: Math.max(w.s, d.now), text: `${d.battery.name}: ${f.s('a_charge_grid')} → ${f.time(w.e)} (${f.n1(w.kwh)} kWh)` });
     for (const c of d.chargers) if (c.next_start && c.next_start > d.now) out.push({ t: c.next_start, text: `${c.name}: ${f.s('ev_charge_at', { t: f.time(c.next_start) })}` });
     for (const a of d.appliances) if (a.status === 'waiting' && a.planned_start) out.push({ t: a.planned_start, text: `${a.name}: ${f.s('planned')}` });
     for (const l of d.loads || []) {
@@ -1883,13 +1893,14 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
     const pLo = pMin >= 0 ? Math.max(0, pMin - pad) : pMin - pad, pHi = pMax + pad;
     const pt = niceTicks(pLo, pHi, 4).filter(v => v >= pLo - 1e-9 && v <= pHi + 1e-9);
     const YP = v => yP0 + hP - (v - pLo) / (pHi - pLo) * hP;
+    // euros in cents, another currency as it is; on the axis every line has its own number, also between two cents
+    const ctxt = (v, cents = f._n0) => eur ? cents.format(v * 100) : f._n3.format(v);
     const pTitle = f.s('price') + (eur ? ' (ct/kWh)' : ' (/kWh)'), ty = yP0 - 28;
     parts.push(title(ty, pTitle));
     { // the price legend sits next to the panel title, away from the power lines
       let lx = L + pTitle.length * 6.6 + 18;
       const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'];
       parts.push(`<defs><linearGradient id="pg"><stop offset="0" stop-color="${ramp[0]}"/><stop offset=".5" stop-color="${ramp[2]}"/><stop offset="1" stop-color="${ramp[4]}"/></linearGradient></defs>`);
-      const ctxt = v => eur ? f._n0.format(v * 100) : f.n1(v);
       const epLbl = f.s('export_price') + (epIn || !eps.length ? '' : `: ${ctxt(eMin)}${eMax - eMin > 0.005 ? '–' + ctxt(eMax) : ''}${eur ? ' ct' : ''} (${f.s('off_scale')})`);
       const keys = [[f.s('import_price'), 'url(#pg)', ''], [epLbl, p.ink2, '5 3']];
       if (slots.some(s => s.pf)) keys.splice(1, 0, [f.s('price_predicted'), p.ink, '2 4']);
@@ -1900,7 +1911,7 @@ class HomeEMSPlanCard extends viewMixin(HomeEMSBase) {
         lx += 21 + lbl.length * 6.2 + 16;
       }
     }
-    for (const v of pt) { parts.push(hline(YP(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YP(v) + 4, eur ? f._n0.format(v * 100) : f.n1(v))); }
+    for (const v of pt) { parts.push(hline(YP(v), v === 0 ? p.axis : p.grid)); parts.push(text(L - 6, YP(v) + 4, ctxt(v, f._n1))); }
     if (epIn) {
       let dd = '';
       slots.forEach((s, i) => { if (epv[i] != null) dd += `${dd ? 'L' : 'M'}${X(s.s).toFixed(1)},${YP(epv[i]).toFixed(1)}L${X(s.e).toFixed(1)},${YP(epv[i]).toFixed(1)}`; });
@@ -2287,23 +2298,23 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         <div class="why">${esc(evWhyShort(c, f))}${this._sunLow(c, d, f)}</div>
         ${e.ev_mode ? this._seg(EV_MODES.map(m => [m, f.s('e_' + m)]), c.mode, `select|${e.ev_mode}`) : ''}
         ${e.ev_paused && c.connected ? `<div class="row"><span class="l">${esc(f.s(c.paused ? 'ev_paused_l' : 'ev_pause_l'))}</span><button class="btn" data-act="toggle|${e.ev_paused}|${!!c.paused}">${esc(f.s(c.paused ? 'ev_resume' : 'ev_pause'))}</button></div>` : ''}
-        ${this._fold('ev-' + c.id, f.s('sect_goal'), `<div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc))}</div>
+        ${this._fold('ev-' + c.id, f.s('sect_goal'), `<div class="row"><span class="l">${esc(f.s('target_soc'))}</span>${e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v), f.s('target_soc')) : esc(f.pct(c.target_soc))}</div>
         <div class="row"><span class="l">${esc(f.s('dep'))}</span>${e.ev_departure ? `<input type="time" value="${esc(depVal)}" data-act="time|${e.ev_departure}">` : esc(depVal)}</div>
         ${e.ev_departure_day ? this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], c.departure_day || 'next', `select|${e.ev_departure_day}`) : ''}${Optim.pick(e.ev_departure_day, c.departure_day) === 'date' && e.ev_departure_at ? depInput(c, d, e.ev_departure_at, f) : ''}`)}</div>`);
     }
     for (const l of d.loads || []) {
       const e = ent(l.id);
-      const main = l.thermal ? f.temp(l.temperature) : (l.on ? f.s('on_lbl') : f.s('e_off'));
+      const main = l.thermal ? f.temp(l.temperature) : l.on == null ? '—' : (l.on ? f.s('on_lbl') : f.s('e_off'));
       const sub = l.thermal && l.target != null ? `${f.s('target_temp')} ${f.temp(l.target)}` : l.power_w ? f.watt(l.power_w) : '';
       tiles.push(`<div class="dv"><div class="top"><span class="dic" style="--c:${p.devices}">${lineIcon(LINE_ICONS[l.kind] ? l.kind : 'plug', 19)}</span><span class="n">${esc(l.name)}</span><span class="k">${esc(f.s('k_' + l.kind))}</span></div>
         <div class="big"><span class="v">${esc(main)}</span><span class="s">${esc(sub)}</span></div>
         <div class="why">${esc(f.load(l, d.active))}</div>
-        ${l.thermal && e.load_comfort_temperature && l.comfort != null ? `<div class="row"><span class="l">${esc(f.s('comfort'))}</span>${this._stepper(f.temp(l.comfort), `num|${e.load_comfort_temperature}|${l.comfort}|0.5|-50|100`, v => f.temp(v))}</div>` : ''}
+        ${l.thermal && e.load_comfort_temperature && l.comfort != null ? `<div class="row"><span class="l">${esc(f.s('comfort'))}</span>${this._stepper(f.temp(l.comfort), `num|${e.load_comfort_temperature}|${l.comfort}|0.5|-50|100`, v => f.temp(v), f.s('comfort'))}</div>` : ''}
         ${l.daily ? `<div class="row"><span class="l">${esc(f.s('run_today', { a: f.n1(l.run_today_h), b: f.n1(l.daily_hours) }))}</span><span class="l">${esc(f.s('run_left', { t: f.time(l.period_end) }))}</span></div>
           ${this._bar(l.daily_hours ? l.run_today_h / l.daily_hours * 100 : 0, null, p.devices)}
-          ${e.load_daily_hours ? `<div class="row"><span class="l">${esc(f.s('hours_day'))}</span>${this._stepper(f.n1(l.daily_hours) + ' h', `num|${e.load_daily_hours}|${l.daily_hours}|0.5|0|24`, v => f.n1(v) + ' h')}</div>` : ''}` : ''}
+          ${e.load_daily_hours ? `<div class="row"><span class="l">${esc(f.s('hours_day'))}</span>${this._stepper(f.n1(l.daily_hours) + ' h', `num|${e.load_daily_hours}|${l.daily_hours}|0.5|0|24`, v => f.n1(v) + ' h', f.s('hours_day'))}</div>` : ''}` : ''}
         ${l.legionella ? this._legionella(l, e, d, f) : ''}
-        ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span><button class="tg ${l.enabled ? 'on' : ''}" aria-pressed="${l.enabled}" data-act="toggle|${e.load_control}|${l.enabled}"></button></div>` : ''}</div>`);
+        ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span>${this._toggle(e.load_control, l.enabled, `${l.name} · ${f.s('controlled')}`)}</div>` : ''}</div>`);
     }
     for (const h of d.hybrids || []) tiles.push(this._hybrid(h, ent(h.id), d, f, p));
     for (const a of d.appliances) {
@@ -2313,7 +2324,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
         <div class="why">${esc(info)}${a.status === 'waiting' && a.planned_cost != null && a.cost_if_now != null ? '<br>' + esc(f.s('cost_planned', { v: f.money(a.planned_cost) }) + ' · ' + f.s('cost_now', { v: f.money(a.cost_if_now) })) : ''}</div>
         <div class="btns">${e.appliance_schedule && !busy ? `<button class="btn pri" data-act="press|${e.appliance_schedule}">${esc(f.s('plan_run'))}</button>` : ''}
           ${e.appliance_cancel && busy ? `<button class="btn" data-act="press|${e.appliance_cancel}">${esc(f.s('cancel'))}</button>` : ''}</div>
-        ${e.appliance_auto_schedule ? `<div class="row"><span class="l">${esc(f.s('auto_plan'))}</span><button class="tg ${this._isOn(e.appliance_auto_schedule) ? 'on' : ''}" data-act="toggle|${e.appliance_auto_schedule}|${this._isOn(e.appliance_auto_schedule)}"></button></div>` : ''}</div>`);
+        ${e.appliance_auto_schedule ? `<div class="row"><span class="l">${esc(f.s('auto_plan'))}</span>${this._toggle(e.appliance_auto_schedule, this._isOn(e.appliance_auto_schedule), `${a.name} · ${f.s('auto_plan')}`)}</div>` : ''}</div>`);
     }
     if (d.tuning && this._config.tuning !== false) tiles.push(this._tuning(d, f));
     return `${this._config.title === false ? '' : `<div class="hdr"><span class="title">${esc(this._config.title || f.s('devices_title'))}</span></div>`}
@@ -2335,7 +2346,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       <div class="why">${esc([h.enabled ? (h.reason ? f.s('hy_' + h.reason) : '') : f.s('l_not_controlled'), now && now.el != null && now.gas != null ? f.s('hy_cost', { e: f.price(now.el), g: f.price(now.gas) }) : ''].filter(Boolean).join(' '))}</div>
       ${hours.length > 1 ? `<div class="row" style="display:block"><span class="l">${esc(f.s('hy_strip'))}</span><div style="display:flex;gap:2px;margin:6px 0 4px">${cells}</div>
         <div class="l" style="display:flex;justify-content:space-between"><small>${esc(f.time(Math.max(d.now, hours[0].s)))}</small><small>${used.map(s => `<span class="sw" style="background:${col[s]};display:inline-block;margin:0 4px 0 8px"></span>${esc(src(s))}`).join('')}</small><small>${esc(f.time(hours[hours.length - 1].e))}</small></div></div>` : ''}
-      ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span><button class="tg ${h.enabled ? 'on' : ''}" aria-pressed="${h.enabled}" data-act="toggle|${e.load_control}|${h.enabled}"></button></div>` : ''}</div>`;
+      ${e.load_control ? `<div class="row"><span class="l">${esc(f.s('controlled'))}</span>${this._toggle(e.load_control, h.enabled, `${h.name} · ${f.s('controlled')}`)}</div>` : ''}</div>`;
   }
   _tuning(d, f, withEff = true) {
     const t = d.tuning, hub = (d.entities || {}).hub || {}, rows = [], names = {};
@@ -2410,7 +2421,7 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       ${d.battery && withEff ? effChart(d.battery.efficiency, f, this.pal) : ''}
       ${notes.length ? `<div class="why">${notes.map(esc).join('<br>')}</div>` : t.state === 'learning' ? `<div class="why">${esc(f.s('t_wait'))}</div>` : ''}
       ${this._checkRows(t.checks, f)}
-      ${this._fold('tune', f.s('fold_settings'), [hub.self_tuning ? `<div class="row"><span class="l">${esc(f.s('tuning'))}</span><button class="tg ${t.enabled ? 'on' : ''}" aria-pressed="${t.enabled}" data-act="toggle|${hub.self_tuning}|${t.enabled}"></button></div>` : '',
+      ${this._fold('tune', f.s('fold_settings'), [hub.self_tuning ? `<div class="row"><span class="l">${esc(f.s('tuning'))}</span>${this._toggle(hub.self_tuning, t.enabled, f.s('tuning'))}</div>` : '',
         hub.reset_tuning && t.state !== 'off' ? `<div class="btns"><button class="btn" data-act="press|${hub.reset_tuning}">${esc(f.s('t_reset'))}</button></div>` : ''].join(''))}</div>`;
   }
   // what the sensor checks found: per sensor ok, not judged yet, or the problem (the details are a repair notice)
@@ -2428,9 +2439,9 @@ class HomeEMSDevicesCard extends HomeEMSBase {
       ${infoText('checks', esc(f.s('ck_about')))}${rows}`;
   }
   _tradeRows(b, e, f) {
-    return `${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span><button class="tg ${b.trading ? 'on' : ''}" aria-pressed="${!!b.trading}" data-act="toggle|${e.battery_trading}|${!!b.trading}"></button></div>` : ''}
-      ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`, v => f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v))}</div>` : ''}
-      ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`, v => f.pct(v))}</div>` : ''}`;
+    return `${e.battery_trading ? `<div class="row"><span class="l">${esc(f.s('trading'))}</span>${this._toggle(e.battery_trading, b.trading, f.s('trading'))}</div>` : ''}
+      ${b.trading && e.battery_trade_margin ? `<div class="row"><span class="l">${esc(f.s('trade_margin'))}</span>${this._stepper(f.cur === 'EUR' ? f._n0.format(b.trade_margin * 100) + ' ct' : f.price(b.trade_margin), `num|${e.battery_trade_margin}|${b.trade_margin}|0.01|0|1`, v => f.cur === 'EUR' ? f._n0.format(v * 100) + ' ct' : f.price(v), f.s('trade_margin'))}</div>` : ''}
+      ${b.trading && e.battery_trade_reserve ? `<div class="row"><span class="l">${esc(f.s('trade_reserve'))}</span>${this._stepper(f.pct(b.trade_reserve), `num|${e.battery_trade_reserve}|${b.trade_reserve}|5|0|100`, v => f.pct(v), f.s('trade_reserve'))}</div>` : ''}`;
   }
   _isOn(entityId) { const st = this._hass.states[entityId]; return !!st && st.state === 'on'; }
   _fold(key, title, inner) { return inner ? `<details class="fold" data-fold="${esc(key)}"><summary>${esc(title)}</summary><div class="fb">${inner}</div></details>` : ''; }
@@ -2447,10 +2458,10 @@ class HomeEMSDevicesCard extends HomeEMSBase {
     return `<select class="pk" data-act="choose|${entity}" aria-label="${esc(label || '')}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === current ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   }
   _toggle(entity, on, label) { return `<button class="tg ${on ? 'on' : ''}" aria-pressed="${!!on}" aria-label="${esc(label || '')}" data-act="toggle|${entity}|${!!on}"></button>`; }
-  _stepper(label, act, fmt) {
+  _stepper(label, act, fmt, name) { // name: what is set, for a screen reader
     const a = act.split('|'), cur = Number(a[2]), v = Optim.pick(a[1], cur);
     if (fmt && v !== cur) { a[2] = v; act = a.join('|'); label = fmt(v); }
-    return `<span class="step"><button data-act="${act}|-" aria-label="−">−</button><span>${esc(label)}</span><button data-act="${act}|+" aria-label="+">+</button></span>`;
+    return `<span class="step" role="group" aria-label="${esc(name || '')}"><button data-act="${act}|-" aria-label="−">−</button><span>${esc(label)}</span><button data-act="${act}|+" aria-label="+">+</button></span>`;
   }
   afterRender() {
     const refused = () => this.rerender();
@@ -2499,6 +2510,8 @@ class HomeEMSDevicesCard extends HomeEMSBase {
 /* ======================================================================= single-device cards */
 // homeems-charger-card, homeems-battery-card, homeems-price-card, homeems-appliance-card.
 // They build on the devices card (same controls and actions) and add a strip of the coming hours.
+// only the automatic mode follows the plan: in every other mode what the plan has for the battery will not happen
+const planFollowed = b => !b.mode || b.mode === 'auto';
 const pickDevice = (list, cfg) => {
   const want = String((cfg && cfg.device) || '').trim().toLowerCase();
   if (!want) return list[0] || null;
@@ -2517,6 +2530,10 @@ const batteryStored = b => {
   return { kwh, value: kwh * b.charge_cost };
 };
 // what of the battery's savings is still in it (or was taken out of what an earlier day stored)
+// what the saved amount (``tsav``) is made of: by the devices the home has, or that saved something
+const savedParts = (x, f, has = {}) => [has.has_battery || x.sav ? f.s('nb_m_bat', { v: f.money(x.sav || 0) }) : '', has.has_solar || x.ssav ? f.s('nb_m_sol', { v: f.money(x.ssav || 0) }) : '',
+  x.evn || x.evsav ? f.s('nb_m_ev', { v: f.money(x.evsav || 0) }) : ''].filter(Boolean);
+const savedSplit = (x, f, has) => { const parts = savedParts(x, f, has); return parts.length > 1 ? parts.join(' · ') : ''; }; // one part is the amount itself
 const storedNote = (x, f) => Math.abs(x.stv || 0) < 0.01 ? '' : f.s(x.stv > 0 ? 'sav_more' : 'sav_less', { v: f.money(Math.abs(x.stv)) });
 const priceLevel = prices => {
   const v0 = prices.filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b);
@@ -2549,8 +2566,7 @@ const SINGLE_CSS = `
   .chip{font-size:.72em;font-weight:500;padding:2px 8px;border-radius:999px;color:#fff;letter-spacing:.02em}
   .warn{font-size:.85em;color:var(--warning-color,#b26a00)}
   .sect{font-size:.74em;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
-  .one{display:flex;flex-direction:column;gap:10px;min-width:0}
-  .evg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px 36px;align-items:start}`;
+  .one{display:flex;flex-direction:column;gap:10px;min-width:0}`;
 
 class HomeEMSSingleCard extends HomeEMSDevicesCard {
   static getStubConfig() { return {}; }
@@ -2857,7 +2873,6 @@ const EV_CSS = `
   .evflow{stroke-dasharray:.1 13;animation:evflow 1.1s linear infinite}
   @keyframes evflow{to{stroke-dashoffset:-13.1}}
   .evbreath{animation:evbreath 2.6s ease-in-out infinite}
-  .evslow{animation:evbreath 5s ease-in-out infinite}
   @keyframes evbreath{0%,100%{opacity:1}50%{opacity:.35}}
   .evspin{animation:evspin 2.6s linear infinite;transform-box:fill-box;transform-origin:center}
   @keyframes evspin{to{transform:rotate(360deg)}}
@@ -2889,7 +2904,9 @@ function evProjection(c, d) {
     acc = useSoc ? clamp(acc + (kwh * eff - g / 1000 * h / eff) / cap * 100, 0, 100) : acc + kwh;
     if (kw(s) > 1) last = s.e;
     if (useSoc && ready == null && kw(s) > 1 && acc >= (c.goal_soc ?? c.target_soc ?? 100) - 0.5) ready = s.e;
-    rows.push({ s: Math.max(s.s, d.now), e: s.e, w: kw(s), v: acc, ip: s.ip, ...(s.pf ? { pf: 1 } : {}), ...(g > 1 ? { g } : {}) });
+    // what this quarter costs as planned (the part still to come); an integration from before that: at the import price
+    const planned = (s.cost || {})[c.id], cost = planned != null ? planned * h * 3600000 / (s.e - s.s) : s.ip != null ? kwh * s.ip : null;
+    rows.push({ s: Math.max(s.s, d.now), e: s.e, w: kw(s), v: acc, ip: s.ip, cost, ...(s.pf ? { pf: 1 } : {}), ...(g > 1 ? { g } : {}) });
   }
   return { rows, useSoc, ready: ready || last };
 }
@@ -3024,7 +3041,8 @@ function socDialog(card, entity, value, name) {
     Store.act(card._hass, card.entryId, 'number', 'set_value', { entity_id: entity, value: v });
     close();
   };
-  const key = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } else if (ev.key === 'Enter') { ev.preventDefault(); save(); } };
+  const key = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); }
+    else if (ev.key === 'Enter' && (root.activeElement || {}).tagName !== 'BUTTON') { ev.preventDefault(); save(); } }; // on a button: that button
   rng.addEventListener('input', () => set(rng.value));
   num.addEventListener('input', () => { if (num.value !== '') rng.value = clamp(Number(num.value), 0, 100); });
   num.addEventListener('change', () => { if (num.value !== '') set(num.value); });
@@ -3038,6 +3056,11 @@ function socDialog(card, entity, value, name) {
   setTimeout(() => { num.focus(); num.select(); }, 30);
 }
 
+// the car takes power. Without a power reading (the sensor is optional, and can drop off): it is given current, and
+// nothing says that it takes none
+const evCharging = (c, paused, d) => !!c.connected && !paused && (c.power_w != null ? c.power_w > 200
+  : d.active !== false && c.current_a > 0 && c.current_a >= (c.min_current_a || 0) && !c.starting && !evHold(c) && !(c.v2x && c.v2x.giving)
+    && !['target_reached', 'full', 'car_full'].includes(c.reason));
 // why the charger does what it does
 // the charger does not answer, or waits for a tag (card): goes before what is planned
 const evHold = c => c.offline ? 'offline' : c.waits_tag && !c.paused ? 'tag' : null;
@@ -3084,7 +3107,7 @@ function chargerDevice(c, d, f, sys, dark, st) {
     : mins >= 60 ? f.s('dur_hm', { h: Math.floor(mins / 60), m: String(mins % 60).padStart(2, '0') }) : f.s('dur_m', { m: mins });
   const stat = (k, l, v) => `<div class="stat"><span class="ic">${icon(k, '#f5f5f7')}</span><span class="tx"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></span></div>`;
   const stats = c.connected ? [
-    stat('bolt', f.s('scr_speed'), giving ? '−' + f.kw(c.v2x.power_w) : charging ? f.kw(c.power_w) : hold === 'offline' ? '—' : '0 kW'),
+    stat('bolt', f.s('scr_speed'), giving ? '−' + f.kw(c.v2x.power_w) : charging ? f.kw(c.power_w) : hold === 'offline' || c.power_w == null ? '—' : '0 kW'),
     stat('clock', mins != null && mins > 12 * 60 ? f.s('ses_ready') + (f.day(proj.ready) !== f.day(d.now) ? ' · ' + f.day(proj.ready) : '') : f.s('scr_left'), mins != null && mins > 12 * 60 ? f.time(proj.ready) : left),
     stat('leaf', f.s('ses_sun_l'), kwh > 0.05 && c.session_solar_kwh != null ? f.pct(c.session_solar_kwh / kwh * 100) : '—'),
     stat('euro', f.s('scr_cost'), f.money(c.session_cost || 0)),
@@ -3120,6 +3143,14 @@ function chargerDevice(c, d, f, sys, dark, st) {
   return `<div class="wall" style="--ev-wall:${wall};--ev-alu:${alu};--ev-led:${led};--ev-led-o:${ledOn};--ev-green:${green}"><div class="dev">${screen}${low}</div></div>`;
 }
 
+// what a kWh charged in a measured quarter cost, as the session's cost is counted: the grid at the import price, the
+// battery at what is paid for what it holds, the sun at what selling it would have brought
+function evPaid(d, used, { grid, bat, ip, ep }) {
+  if (ip == null || grid == null) return ip;
+  const sunPrice = Math.max(0, ep || 0), all = Math.max(1, used);
+  const fromGrid = clamp(grid / all, 0, 1), fromBat = Math.min(1 - fromGrid, Math.max(0, -(bat || 0)) / all);
+  return fromGrid * ip + fromBat * ((d.battery || {}).charge_cost ?? sunPrice) + (1 - fromGrid - fromBat) * sunPrice;
+}
 // The plan: the state of charge (or the energy) above, the charging power per quarter below, on one time axis.
 // The session so far: per quarter since the car was plugged in (the last 48 hours HomeEMS keeps), what it charged and
 // the car's state of charge then; the quarter under way up to now from the live values.
@@ -3128,14 +3159,21 @@ function evPast(c, d, useSoc) {
   const hist = (d.history || []).filter(h => h.e > c.session_start && h.s < d.now).sort((a, b) => a.s - b.s);
   const kwh0 = Math.max(0, (c.session_kwh || 0) - hist.reduce((a, h) => a + ((h.loads || {})[c.id] || 0) / 1000 * (h.e - Math.max(h.s, c.session_start)) / 3600000, 0));
   let acc = kwh0, out = [];
+  // cars that charge at the same time share what comes from the grid
+  const together = of => (d.chargers || []).reduce((a, x) => a + Math.max(0, of(x) || 0), 0);
+  const row = (s, e, w, v, q, used) => {
+    const price = evPaid(d, used, q);
+    out.push({ s, e, w, v, ip: q.ip, cost: price == null ? null : w / 1000 * (e - s) / 3600000 * price, past: 1 });
+  };
   for (const h of hist) {
     const s = Math.max(h.s, c.session_start), w = (h.loads || {})[c.id] || 0;
     acc += w / 1000 * (h.e - s) / 3600000;
     const soc = h.evsoc && h.evsoc[c.id] != null ? h.evsoc[c.id] : null;
-    out.push({ s, e: h.e, w, v: useSoc ? soc : acc, ip: h.ip, past: 1 });
+    row(s, h.e, w, useSoc ? soc : acc, h, together(x => (h.loads || {})[x.id]));
   }
   const from = out.length ? out[out.length - 1].e : c.session_start;
-  if (d.now - from > 30000) out.push({ s: from, e: d.now, w: c.power_w || 0, v: useSoc ? c.soc : (c.session_kwh || 0), ip: d.import_price, past: 1 });
+  if (d.now - from > 30000) row(from, d.now, c.power_w || 0, useSoc ? c.soc : (c.session_kwh || 0),
+    { grid: d.grid_w, bat: (d.live || {}).battery_w, ip: d.import_price, ep: d.export_price }, together(x => x.power_w));
   // a quarter without a state of charge (before the car's reading): the next known one, else leave it out of the line
   if (useSoc) for (let i = out.length - 2; i >= 0; i--) if (out[i].v == null) out[i].v = out[i + 1].v;
   return out.filter(r => r.v != null);
@@ -3150,21 +3188,19 @@ function planUntil(c, d, f, hours) {
   return end > d.now + hours * 3600000 + 1000 ? f.s('until_v', { t: f.when(end, d.now) }) : f.s('next_hours', { h: hours });
 }
 
-// big: the full-screen view, this wide (360-640: on a phone as the card, else wider; always taller); else the chart on the charger tab, which
-// opens that view when clicked
+// the quarters of the plan, for the chart and the table: what was charged this session, then what is planned
 function chargerPlanRows(c, d, hours) {
-  const proj = evProjection(c, d), useSoc = proj.useSoc, past = evPast(c, d, useSoc);
-  const end = planEnd(c, d, hours);
-  const ahead = proj.rows.filter(r => r.s < end).map(r => useSoc ? r : Object.assign({}, r, { v: r.v + (c.session_kwh || 0) }));
-  return { useSoc, past, rows: [...past, ...ahead] };
-}
-function chargerPlanChart(c, d, f, sys, dark, hours, big) {
   const proj = evProjection(c, d), useSoc = proj.useSoc, past = evPast(c, d, useSoc);
   // the set hours; further when the car is planned at a predicted price beyond them (a departure days away)
   const end = planEnd(c, d, hours);
-  // ahead: what is planned, after what was charged this session (energy mode)
+  // energy mode: on top of what this session already took
   const ahead = proj.rows.filter(r => r.s < end).map(r => useSoc ? r : Object.assign({}, r, { v: r.v + (c.session_kwh || 0) }));
-  const rows = [...past, ...ahead];
+  return { useSoc, past, rows: [...past, ...ahead] };
+}
+// big: the full-screen view, this wide (360-640: on a phone as the card, else wider; always taller); else the chart on the charger tab, which
+// opens that view when clicked
+function chargerPlanChart(c, d, f, sys, dark, hours, big) {
+  const { useSoc, past, rows } = chargerPlanRows(c, d, hours);
   if (!rows.length || !rows.some(r => r.w > 1 || r.g)) return '';
   const pts = [[rows[0].s, past.length ? past[0].v : useSoc ? c.soc : (c.session_kwh || 0)], ...rows.map(r => [r.e, r.v])];
   const W = big ? Math.round(clamp(big, 360, 640)) : 360, L = big ? 34 : 30, R = 6, iw = W - L - R, x0 = rows[0].s, x1 = rows[rows.length - 1].e;
@@ -3251,7 +3287,7 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     if (!c) return this._head(f.s('k_charger')) + this._missing(f);
     const e = (d.entities || {})[c.id] || {}, slots = this._future(d);
     const paused = !!Optim.pick(e.ev_paused, !!c.paused), chargeOn = !!Optim.pick(e.ev_charge_on, !!c.charge_on);
-    const charging = c.connected && !paused && c.power_w > 200;
+    const charging = evCharging(c, paused, d);
     const kw = s => ((s.loads || {})[c.id] || 0);
     const cost = chargeCost(c, d);
     const vars = `--ev-ink:${sys.ink};--ev-label:${sys.label};--ev-fill:${sys.fill};--ev-fill2:${sys.fill2};--ev-sep:${sys.sep};--ev-hero:${sys.hero};--ev-blue:${sys.blue};--ev-knob:${this.dark ? '#636366' : '#fff'}`;
@@ -3318,11 +3354,11 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     if (c.hard_limit) appt += row(f.s('hard_l'), esc(f.pct(c.hard_limit)));
     const goal = `<div class="grp">${cars}${tagRow}${socRow}${srcSeg}${appt}
       ${showFixed && kmOn ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['percent', f.s('unit_pct')], ['km', f.s('unit_km')]], unit, `select|${e.ev_target_unit}`)}</div>` : ''}
-      ${!showFixed ? '' : unit === 'km' && kmOn ? row(f.s(byCal ? 'appt_fixed_l' : 'target_km_l'), this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`))
-        : row(f.s(byCal ? 'appt_fixed_l' : 'target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v)) : esc(f.pct(c.target_soc)))}
+      ${!showFixed ? '' : unit === 'km' && kmOn ? row(f.s(byCal ? 'appt_fixed_l' : 'target_km_l'), this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`, f.s(byCal ? 'appt_fixed_l' : 'target_km_l')))
+        : row(f.s(byCal ? 'appt_fixed_l' : 'target_soc'), e.ev_target_soc ? this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v), f.s(byCal ? 'appt_fixed_l' : 'target_soc')) : esc(f.pct(c.target_soc)))}
       ${showFixed && unit === 'km' && kmOn && c.target_km && c.goal_soc != null ? `<div class="note">${esc(f.s('target_km_note', { s: f.pct(c.goal_soc), km: f._n0.format(c.target_km) }))}</div>` : ''}
-      ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`)) : ''}
-      ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'))) : ''}
+      ${e.ev_energy_target && c.soc == null ? row(f.s('target_kwh'), this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`, f.s('target_kwh'))) : ''}
+      ${e.ev_min_soc ? row(f.s('prio_soc'), this._stepper(c.min_soc ? f.pct(c.min_soc) : f.s('ev_off'), `num|${e.ev_min_soc}|${c.min_soc}|5|0|100`, v => v ? f.pct(v) : f.s('ev_off'), f.s('prio_soc'))) : ''}
       ${!showDep ? '' : row(f.s('dep'), e.ev_departure ? `<input type="time" value="${esc(c.departure_time || (c.departure ? f.hm(c.departure) : ''))}" data-act="time|${e.ev_departure}"${day === 'none' ? ' disabled' : ''}>` : esc(f.time(c.departure)))}
       ${showDep && e.ev_departure_day ? `<div class="row" style="display:block;padding:8px 0">${this._seg([['next', f.s('dep_next')], ['day_later', f.s('dep_day_later')], ['date', f.s('dep_date')], ['none', f.s('dep_none')]], day, `select|${e.ev_departure_day}`)}</div>` : ''}
       ${showDep && day === 'date' && e.ev_departure_at ? row(f.s('dep_date_l'), depInput(c, d, e.ev_departure_at, f)) : ''}
@@ -3373,11 +3409,10 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     const q = rows.filter(r => r.w > 1);
     const tbl = q.length ? `<table class="evq"><thead><tr><th>${esc(f.s('pc_col_time'))}</th><th></th><th class="n">${esc(f.s('pc_power'))}</th>
       <th class="n">${esc(f.s(useSoc ? 'pc_soc' : 'pc_kwh'))}</th><th class="n">${esc(f.s('price'))}</th><th class="n">${esc(f.s('pc_col_cost'))}</th></tr></thead><tbody>${q.map(r => {
-        const kwh = r.w / 1000 * (r.e - r.s) / 3600000;
         return `<tr class="${r.past ? 'past' : ''}"><td>${esc(f.when(r.s, d.now) + ' – ' + f.time(r.e))}</td><td class="k">${esc(f.s(r.past ? 'pc_charged' : 'pc_planned'))}</td>
           <td class="n">${esc(f.watt(r.w))}</td><td class="n">${esc(useSoc ? f.pct(r.v) : f.n1(r.v) + ' kWh')}</td>
           <td class="n">${r.ip != null ? esc(r.pf ? f.s('price_pred_v', { v: f.price(r.ip) }) : f.price(r.ip)) : '—'}</td>
-          <td class="n">${r.ip != null ? esc(f.money(kwh * r.ip)) : '—'}</td></tr>`;
+          <td class="n">${esc(f.money(r.cost))}</td></tr>`;
       }).join('')}</tbody></table>` : `<div class="note">${esc(f.s('pc_none_q'))}</div>`;
     return `<div class="head"><span class="tt">${esc(f.s('pc_title'))}<small>${esc(c.name || '')} · ${esc(planUntil(c, d, f, hours))}</small></span></div>
       ${plan ? `<div class="grp evfull-sum">${plan}</div>` : ''}
@@ -3391,10 +3426,10 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     this._hass.callWS({ type: 'homeems/ev_notify', ...(this.entryId ? { entry_id: this.entryId } : {}) })
       .then(r => this._ntSet(r)).catch(() => {}).finally(() => { this._ntBusy = false; this._ntAt = Date.now(); });
   }
-  _ntSet(r) { this._nt = r; this._ntSig = JSON.stringify(r); this._ntErr = null; this._render(); }
+  _ntSet(r) { this._nt = r; this._ntSig = this._ntSaved = JSON.stringify(r); this._ntErr = null; this._render(); }
   async _ntSend(msg) {
     try { this._ntSet(await this._hass.callWS({ ...msg, ...(this.entryId ? { entry_id: this.entryId } : {}) })); }
-    catch (err) { this._ntErr = (err && (err.message || err.code)) || String(err); this._ntSig = (this._ntSig || '') + '!'; this._render(); }
+    catch (err) { this._ntErr = (err && (err.message || err.code)) || String(err); this._ntSig = (this._ntSig || '') + '!'; if (this._ntSaved) this._nt = JSON.parse(this._ntSaved); this._render(); } // as it was last stored
   }
   _ntSection(c, f) {
     const n = this._nt;
@@ -3409,11 +3444,11 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
     else {
       parts.push(`<div class="note" style="margin:2px 4px 4px">${esc(f.s('nt_hint', { p: n.name || '' }))}</div>`);
       for (const t of ch.tags) {
-        parts.push(`<div class="row" style="font-weight:600"><span class="l">${esc(label(t))}</span><button class="tg ${t.linked ? 'on' : ''}" aria-pressed="${t.linked}" title="${esc(f.s('nt_mytag'))}" data-nt="link|${esc(t.tag)}|${t.linked ? 0 : 1}"></button></div>`);
+        parts.push(`<div class="row" style="font-weight:600"><span class="l">${esc(label(t))}</span><button class="tg ${t.linked ? 'on' : ''}" aria-pressed="${t.linked}" title="${esc(f.s('nt_mytag'))}" aria-label="${esc(`${label(t)} · ${f.s('nt_mytag')}`)}" data-nt="link|${esc(t.tag)}|${t.linked ? 0 : 1}"></button></div>`);
         if (!t.linked) continue;
         for (const ev of n.events || []) {
           const on = (t.mine || []).includes(ev);
-          parts.push(`<div class="row" style="padding-left:14px"><span class="l">${esc(f.s('nt_ev_' + ev))}</span><button class="tg ${on ? 'on' : ''}" aria-pressed="${on}" data-nt="pref|${esc(t.tag)}|${ev}"></button></div>`);
+          parts.push(`<div class="row" style="padding-left:14px"><span class="l">${esc(f.s('nt_ev_' + ev))}</span><button class="tg ${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(`${label(t)} · ${f.s('nt_ev_' + ev)}`)}" data-nt="pref|${esc(t.tag)}|${ev}"></button></div>`);
         }
       }
       if (ch.tags.some(t => t.linked)) parts.push(`<div class="note">${esc(n.phones && n.phones.length ? f.s('nt_to', { p: n.phones.map(p => p.replace(/^mobile_app_/, '')).join(', ') }) : f.s('nt_nophone'))}</div>`);
@@ -3483,11 +3518,11 @@ class HomeEMSChargerCard extends HomeEMSSingleCard {
   _evSettings(c, e, f) {
     const rows = [];
     if (e.ev_max_current) rows.push(this._row(f.s('max_current'), this._stepper(`${f.n1(c.max_current_a)} A`,
-      `num|${e.ev_max_current}|${c.max_current_a}|1|${c.min_current_a ?? 6}|${c.max_current_conf ?? 32}`, v => `${f.n1(v)} A`)));
+      `num|${e.ev_max_current}|${c.max_current_a}|1|${c.min_current_a ?? 6}|${c.max_current_conf ?? 32}`, v => `${f.n1(v)} A`, f.s('max_current'))));
     if (e.ev_price_cap) rows.push(this._row(f.s('price_cap'), this._stepper(c.price_cap > 0 ? f.price(c.price_cap) : f.s('no_limit'),
-      `num|${e.ev_price_cap}|${c.price_cap || 0}|0.01|0|2`, v => v > 0 ? f.price(v) : f.s('no_limit'))));
+      `num|${e.ev_price_cap}|${c.price_cap || 0}|0.01|0|2`, v => v > 0 ? f.price(v) : f.s('no_limit'), f.s('price_cap'))));
     if (e.ev_priority_kwh) rows.push(this._row(f.s('prio_kwh'), this._stepper(c.priority_kwh > 0 ? `${f.n1(c.priority_kwh)} kWh` : f.s('ev_off'),
-      `num|${e.ev_priority_kwh}|${c.priority_kwh || 0}|1|0|100`, v => v > 0 ? `${f.n1(v)} kWh` : f.s('ev_off'))));
+      `num|${e.ev_priority_kwh}|${c.priority_kwh || 0}|1|0|100`, v => v > 0 ? `${f.n1(v)} kWh` : f.s('ev_off'), f.s('prio_kwh'))));
     if (c.connected && c.session_kwh != null) rows.push(this._row(f.s('session_kwh'), esc(`${f.n1(c.session_kwh)} kWh`)));
     if (c.phase_switch) {
       rows.push(this._row(f.s('ph_l'), esc(String(c.phases))));
@@ -3656,7 +3691,7 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
     if (!c) return this._head(f.s('k_charger')) + this._missing(f);
     const e = (d.entities || {})[c.id] || {};
     const paused = !!Optim.pick(e.ev_paused, !!c.paused);
-    const charging = c.connected && !paused && c.power_w > 200, starting = c.connected && !paused && !charging && !!c.starting;
+    const charging = evCharging(c, paused, d), starting = c.connected && !paused && !charging && !!c.starting;
     const giving = c.connected && !!(c.v2x && c.v2x.giving);
     const hold = evHold({ ...c, paused });
     const st = hold === 'offline' ? ['st_offline_l', sys.gray] : hold ? ['c_waits_tag', sys.orange] : !c.connected ? ['not_connected_t', sys.gray] : giving ? ['st_giving', sys.green] : paused ? ['ev_paused_l', sys.orange] : charging ? ['st_charging', sys.green]
@@ -3666,7 +3701,7 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
       : '<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="1.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="8.5" y="1.5" width="3" height="11" rx="1" fill="currentColor"/></svg>'}</button>` : '';
     const name = this._config.title === false ? '' : esc(this._config.title || c.name);
     const head = `<div class="t1"><span class="nm">${name}${c.connected && c.car ? `<small>${esc(c.car)}</small>` : ''}</span>
-      <span class="pl" style="color:${st[1]}"><i></i><span>${esc(f.s(st[0]))}${charging ? ' · ' + esc(f.kw(c.power_w)) : giving ? ' · ' + esc(f.kw(c.v2x.power_w)) : ''}</span></span>${pause}</div>`;
+      <span class="pl" style="color:${st[1]}"><i></i><span>${esc(f.s(st[0]))}${charging && c.power_w != null ? ' · ' + esc(f.kw(c.power_w)) : giving ? ' · ' + esc(f.kw(c.v2x.power_w)) : ''}</span></span>${pause}</div>`;
     // the target: in km (when the car's range is known and km is chosen), in %, or in kWh without a state of charge
     const kmOn = !!(c.km_ready && e.ev_target_unit && e.ev_target_km);
     const unit = kmOn ? Optim.pick(e.ev_target_unit, c.target_unit || 'percent') : 'percent';
@@ -3675,9 +3710,9 @@ class HomeEMSChargerCompactCard extends HomeEMSSingleCard {
     const byTrip = !!(trip && trip.km && c.goal_soc != null);  // the appointment sets the goal (its trip there and back)
     const tgtPct = byTrip ? c.goal_soc : unit === 'percent' && e.ev_target_soc ? Optim.pick(e.ev_target_soc, c.target_soc) : (c.goal_soc ?? c.target_soc);
     let target = '';
-    if (unit === 'km' && kmOn) target = this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`);
-    else if (c.soc == null && e.ev_energy_target) target = this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`);
-    else if (e.ev_target_soc) target = this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v));
+    if (unit === 'km' && kmOn) target = this._stepper(`${f._n0.format(c.target_km || 0)} km`, `num|${e.ev_target_km}|${c.target_km || 0}|10|10|1500`, v => `${f._n0.format(v)} km`, f.s('target_km_l'));
+    else if (c.soc == null && e.ev_energy_target) target = this._stepper(`${f.n1(c.energy_target_kwh ?? 0)} kWh`, `num|${e.ev_energy_target}|${c.energy_target_kwh ?? 0}|1|0|200`, v => `${f.n1(v)} kWh`, f.s('target_kwh'));
+    else if (e.ev_target_soc) target = this._stepper(f.pct(c.target_soc), `num|${e.ev_target_soc}|${c.target_soc}|5|0|100`, v => f.pct(v), f.s('target_soc'));
     // the state of charge with a bar to the target
     const soc = c.connected ? c.soc : null;
     const proj = c.connected ? evProjection(c, d) : null;
@@ -3731,7 +3766,7 @@ class HomeEMSBatteryCard extends HomeEMSSingleCard {
     const kind = a => ['charge_grid', 'charge_solar'].includes(a) ? 'charge' : ['discharge', 'export'].includes(a) ? 'out' : null;
     // the next run of charging, discharging or selling
     let next = null;
-    for (const s of slots) {
+    for (const s of planFollowed(b) ? slots : []) {
       if (!next) { if (kind(s.action)) next = { a: s.action, s: s.s, e: s.e }; }
       else if (s.action === next.a && Math.abs(s.s - next.e) < 1000) next.e = s.e;
       else break;
@@ -3841,14 +3876,14 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     else if (t && t.state === 'stopped') status = f.s('et_stopped');
     // how long the test takes with this battery (as the integration plans it)
     const pct = e.test_pct || 10, cap = b.capacity_kwh || 10, top = Math.min(e.max_charge_w || 0, e.max_discharge_w || 0) || 2500;
-    const powers = [...new Set([100, 350, 800, 2500, 3500].map(p => Math.round(Math.min(p, top))))].filter(w => w >= 100);
+    const powers = [100, 350, 800, 2500, 3500].map(p => Math.round(Math.min(p, top))).reduce((a, w) => w >= 100 && a.every(x => Math.abs(w - x) > 50) ? [...a, w] : a, []);
     const part = w => cap * (pct + 0.5) / 100 / w * 3.6e6 + 60;  // seconds: kWh over W
     const hours = powers.reduce((a, w) => a + 2 * part(w), 0);
     const mode = ents.battery_efficiency_mode ? this._seg([['internet', f.s('em_internet')], ['roundtrip', f.s('em_roundtrip')], ['manual', f.s('em_manual')]], e.mode, `select|${ents.battery_efficiency_mode}`) : '';
     const learn = ents.battery_efficiency_learning ? `<button class="btn ${e.learning ? 'pri' : ''}" data-act="toggle|${ents.battery_efficiency_learning}|${!!e.learning}">${esc(f.s(e.learning ? 'em_learn_btn_on' : 'em_learn_btn_off'))}</button>` : '';
-    const stepRow = (label, ent, v) => ent ? `<div class="row"><span class="l">${esc(f.s(label))}</span>${this._stepper(`${f.n1(v)}%`, `num|${ent}|${v}|1|2|20`, x => `${f.n1(x)}%`)}</div>` : '';
+    const stepRow = (label, ent, v) => ent ? `<div class="row"><span class="l">${esc(f.s(label))}</span>${this._stepper(`${f.n1(v)}%`, `num|${ent}|${v}|1|2|20`, x => `${f.n1(x)}%`, f.s(label))}</div>` : '';
     const step = stepRow('em_step', ents.battery_test_step, pct);
-    const startBtn = ent => ent ? `<button class="btn pri" data-test="${esc(ent)}" data-on="false" data-h="${Math.round(hours)}">${esc(f.s('em_start_rt', { t: dur(hours) }))}</button>` : '';
+    const startBtn = ent => ent ? `<button class="btn pri" data-test="${esc(ent)}" data-on="false" data-h="${Math.round(hours)}" data-n="${powers.length}">${esc(f.s('em_start_rt', { t: dur(hours) }))}</button>` : '';
     const runEnt = running || paused ? (ents.battery_efficiency_test) : null;
     const pauseBtn = running && ents.battery_test_pause ? `<button class="btn" data-act="press|${ents.battery_test_pause}">${esc(f.s('et_pause'))}</button>`
       : paused && ents.battery_test_resume ? `<button class="btn pri" data-act="press|${ents.battery_test_resume}">${esc(f.s('et_resume'))}</button>` : '';
@@ -3865,8 +3900,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
       ${running || paused ? '' : `<div class="row"><span class="l">${esc(f.s('em_tests'))}${infoBtn('eff_tests', f)}</span></div>
       ${infoText('eff_tests', esc(f.s('et_about', { p: f.n1(pct) })), 'font-size:.8em')}${step}
       ${d.active === false ? `<div class="why" style="font-size:.8em">${esc(f.s('et_need_control'))}</div>` : ''}`}
-      <div class="btns">${btns}${t && !running && !paused ? `<button class="btn" id="effshow">${esc(f.s(this._etShow ? 'et_hide' : 'et_show'))}</button>` : ''}${ents.battery_forget_efficiency ? `<button class="btn" id="efff" data-ent="${esc(ents.battery_forget_efficiency)}">${esc(f.s('et_forget'))}</button>` : ''}</div>
-      ${this._etErr ? `<div class="why" style="color:var(--error-color,#db4437)">${esc(this._etErr)}</div>` : ''}`;
+      <div class="btns">${btns}${t && !running && !paused ? `<button class="btn" id="effshow">${esc(f.s(this._etShow ? 'et_hide' : 'et_show'))}</button>` : ''}${ents.battery_forget_efficiency ? `<button class="btn" id="efff" data-ent="${esc(ents.battery_forget_efficiency)}">${esc(f.s('et_forget'))}</button>` : ''}</div>`;
   }
   // the user's own round trip per power: rows of power (W) and percentage, saved to HomeEMS
   _tableEditor(e, f, top) {
@@ -3901,7 +3935,7 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
       this._tblMsg = { text: f.s(points.length ? 'em_tbl_saved' : 'em_tbl_cleared') };
       Store.fetch(this._hass, this.entryId);
     } catch (err) {
-      this._tblMsg = { bad: true, text: f.s('em_tbl_bad') };
+      this._tblMsg = { bad: true, text: err && err.code === 'invalid_format' ? f.s('em_tbl_bad') : f.s('tr_error', { e: (err && (err.message || err.code)) || String(err) }) };
     }
     this.rerender();
   }
@@ -3984,10 +4018,8 @@ class HomeEMSEfficiencyCard extends HomeEMSSingleCard {
     });
     for (const btn of this.shadowRoot.querySelectorAll('button[data-test]')) btn.addEventListener('click', async () => {
       const on = btn.dataset.on === 'true';
-      if (!on && !window.confirm(f.s('et_confirm', { t: `${Math.round(Number(btn.dataset.h) / 3600)} h` }))) return;
-      this._etErr = null;
-      try { await Store.act(this._hass, this.entryId, 'switch', on ? 'turn_off' : 'turn_on', { entity_id: btn.dataset.test }); }
-      catch (e) { this._etErr = (e && e.message) || String(e); }
+      if (!on && !window.confirm(f.s('et_confirm', { t: `${Math.round(Number(btn.dataset.h) / 3600)} h`, n: btn.dataset.n }))) return;
+      await Store.act(this._hass, this.entryId, 'switch', on ? 'turn_off' : 'turn_on', { entity_id: btn.dataset.test });
       this.rerender();
     });
   }
@@ -4054,7 +4086,7 @@ class HomeEMSApplianceCard extends HomeEMSSingleCard {
         key: [`<span><i class="sw" style="background:${p.devices}"></i>${esc(f.s('planned_run'))}</span>`, a.finish_by ? `<span>▏${esc(f.s('ready_by'))} ${esc(f.time(a.finish_by))}</span>` : ''] })}
       <div class="btns">${e.appliance_schedule && !busy ? `<button class="btn pri" data-act="press|${e.appliance_schedule}">${esc(f.s('plan_run'))}</button>` : ''}
         ${e.appliance_cancel && busy ? `<button class="btn" data-act="press|${e.appliance_cancel}">${esc(f.s('cancel'))}</button>` : ''}</div>
-      ${e.appliance_auto_schedule ? this._row(f.s('auto_plan'), `<button class="tg ${this._isOn(e.appliance_auto_schedule) ? 'on' : ''}" data-act="toggle|${e.appliance_auto_schedule}|${this._isOn(e.appliance_auto_schedule)}"></button>`) : ''}
+      ${e.appliance_auto_schedule ? this._row(f.s('auto_plan'), this._toggle(e.appliance_auto_schedule, this._isOn(e.appliance_auto_schedule), f.s('auto_plan'))) : ''}
     </div>`;
   }
 }
@@ -4155,7 +4187,8 @@ function weatherBack(wx, id) {
   }
   if (!i.grey) {
     if (wx.night) {
-      out.push(`<mask id="${id('moon')}"><rect x="${sx - 12}" y="${sy - 12}" width="24" height="24" fill="#fff"/><circle cx="${sx + 4.5}" cy="${sy - 3}" r="7.2" fill="#000"/></mask>`
+      // in a mask black and white by name: lightScene changes only colours written as #hex
+      out.push(`<mask id="${id('moon')}"><rect x="${sx - 12}" y="${sy - 12}" width="24" height="24" fill="white"/><circle cx="${sx + 4.5}" cy="${sy - 3}" r="7.2" fill="black"/></mask>`
         + `<g style="filter:drop-shadow(0 0 3px rgba(236,232,216,.5))"><circle cx="${sx}" cy="${sy}" r="8" fill="#ece8d8" mask="url(#${id('moon')})"/></g>`);
     } else {
       out.push(`<radialGradient id="${id('sun')}"><stop offset="0" stop-color="rgba(255,221,120,.55)"/><stop offset="1" stop-color="rgba(255,221,120,0)"/></radialGradient>`
@@ -4239,6 +4272,9 @@ function weatherFront(wx, VB, id) {
    the car). Colours are given for the dusk and for the day: they are not worked out from each other as in the others. */
 const EXTRA_HOUSES = { modern: { K: 15.5 }, barn: { K: 15.5 }, brick: { K: 14.5 }, apartment: { K: 11 },
   small: { K: 17 }, semi_brick: { K: 13.8 }, semi_modern: { K: 13.8 }, terraced_brick: { K: 12.6 }, terraced_modern: { K: 12.6 } };
+// three puffs of smoke, each in its own place of the animation: drawing the card again does not start it anew
+const chimneySmoke = (top, wx) => { const ms = Date.now() % 6000;
+  return [0, 1, 2].map(k => `<circle class="smoke" cx="${top[0].toFixed(1)}" cy="${top[1].toFixed(1)}" r="${(2.6 + k * 0.4).toFixed(1)}" fill="${wx.night ? '#8f97a3' : '#c9ced6'}" filter="blur(1.5px)" style="animation-delay:${(-((ms + k * 2000) % 6000) / 1000).toFixed(2)}s"/>`); };
 function extraHouse(style, T) {
   const { P, poly, path, box, cable, id, parts, lay, dark, lit, wx, snowy, snowRim, roller, carModel, hasSolar, solar, charger, charging, carHere, evW, evBack, b, bat, grid, use, C, VB, tint } = T;
   const put = (...x) => parts.push(...x), yw = -0.04;
@@ -4327,8 +4363,7 @@ function extraHouse(style, T) {
   // round shrubs with light on top
   const shrub = (x, y, r) => { const p = P(x, y, 0); return `<ellipse cx="${p[0].toFixed(1)}" cy="${(p[1] - r * 0.7).toFixed(1)}" rx="${r}" ry="${r * 0.85}" fill="${c('#1f2c20', '#4c7440')}"/><ellipse cx="${(p[0] - r * 0.25).toFixed(1)}" cy="${(p[1] - r * 1.05).toFixed(1)}" rx="${r * 0.6}" ry="${r * 0.4}" fill="${c('#2c3d2c', '#6e9958')}" opacity=".8"/>`; };
   // from the chimney when it is cold
-  const smoke = (x, y, z) => { if (!wx || !wx.cold) return; const top = P(x, y, z), ms = Date.now() % 6000;
-    for (let k = 0; k < 3; k++) put(`<circle class="smoke" cx="${top[0].toFixed(1)}" cy="${top[1].toFixed(1)}" r="${(2.6 + k * 0.4).toFixed(1)}" fill="${wx.night ? '#8f97a3' : '#c9ced6'}" filter="blur(1.5px)" style="animation-delay:${(-((ms + k * 2000) % 6000) / 1000).toFixed(2)}s"/>`); };
+  const smoke = (x, y, z) => { if (wx && wx.cold) put(...chimneySmoke(P(x, y, z), wx)); };
 
   if (style === 'modern') {
     // white below, dark above and standing out over the glass; flat roofs, the panels on the upper one
@@ -4646,32 +4681,29 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     for (const w of COVER_WINDOWS) {
       const ent = this._config[`cover_${w}`] || ((d && d.covers) || {})[w], st = ent && h && h.states[ent];
       if (!ent) continue;
-      let open = st ? Number(st.attributes.current_position) : NaN;
-      if (!Number.isFinite(open)) open = !st || st.state === 'unavailable' || st.state === 'unknown' ? 100 : st.state === 'closed' ? 0 : 100;
+      const known = !!st && st.state !== 'unavailable' && st.state !== 'unknown'; // one that is not known is drawn open
+      let open = known ? Number(st.attributes.current_position ?? NaN) : 100;
+      if (!Number.isFinite(open)) open = st.state === 'closed' ? 0 : 100;
       const name = st ? (st.attributes.friendly_name || ent) : ent;
-      out[w] = { ent, open: clamp(open, 0, 100), name, moving: !!st && (st.state === 'opening' || st.state === 'closing') };
+      out[w] = { ent, open: clamp(open, 0, 100), known, name };
     }
     return out;
   }
   extraKey() {
-    const w = this._weather(this.data), c = Object.values(this._covers(this.data)).map(x => `${x.ent}:${Math.round(x.open)}`).join(',');
+    const w = this._weather(this.data), c = Object.values(this._covers(this.data)).map(x => `${x.ent}:${x.known ? Math.round(x.open) : '—'}`).join(',');
     return `${w ? `${w.state}|${w.night}|${w.text}|${w.cold}` : ''}|${c}`;
   }
   // An isometric house at dusk: solar panels on the roof (when configured), a home battery on the front wall
   // (when configured), a charger by the drive (when configured) with a car when one is plugged in, and the grid
   // cable leaving under ground. The cables between them light up with moving dashes where power flows now.
   body(d, f) {
-    const L = d.live || {}, b = d.battery;
-    const chargers = d.chargers || [];
-    const charger = chargers.reduce((a, c) => (!a || (c.power_w || 0) > (a.power_w || 0) ? c : a), null);
-    const hasSolar = L.has_solar != null ? !!L.has_solar : L.solar_w != null;
-    const solar = hasSolar ? Math.max(0, L.solar_w || 0) : 0;
-    const grid = L.grid_w != null ? L.grid_w : d.grid_w;
-    const bat = b ? (L.battery_w != null ? L.battery_w : b.power_w) || 0 : 0;
-    const given = L.ev_given_w || 0, ev = L.ev_w || 0, dev = L.devices_w || 0;
-    const house = L.house_w != null ? L.house_w : grid != null ? Math.max(0, grid + solar + given - bat - ev - dev) : null;
+    const b = d.battery, chargers = d.chargers || [], now = liveNow(d);
+    // the charger to show: the one with the most power (either way; a charger at rest takes a few watts itself), else one with a car
+    const busy = c => Math.abs(c.power_w || 0) >= 50 ? Math.abs(c.power_w) : c.connected ? 1 : 0;
+    const charger = chargers.reduce((a, c) => (!a || busy(c) > busy(a) ? c : a), null);
+    const { hasSolar, grid, house, dev, evBack } = now, solar = now.solar || 0, bat = now.bat || 0;
     // a car that gives power: against the drawn direction
-    const evBack = given > ev, evW = charger ? evBack ? given - ev : Math.max(0, chargers.length > 1 ? ev : charger.power_w || ev) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
+    const evW = charger ? Math.abs(now.ev || 0) : 0, charging = !!charger && evW >= 50, carHere = !!charger && (charger.connected || charging);
     // the house: the card's own `house`, else the one chosen in the integration (Display)
     const style = this._config.house || d.house_style, front = style === 'semi_detached_front';
     const semi = style === 'semi_detached' || front, terraced = style === 'terraced';
@@ -4711,7 +4743,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const W = 15, D = semi ? 6 : row ? 8 : 6, h = row ? 5.2 : 3.4, H = semi ? 7.5 : row ? 8.4 : 6.3, o = 0.4, he = h - o * (H - h) / (D / 2);
     const C = { wallTop: '#40454d', wallBot: '#2c2f35', end: '#25282d', roof: '#1a1c21', verge: '#3b4048', line: '#7ee396', idle: '#3c424c' };
     // a line on the sun's power gets the sun's colour, one on the battery's that of the battery, unless switched off
-    const paths = powerPaths({ solar, house: (house || 0) + dev, ev: evBack ? 0 : ev, bat, grid: grid || 0 }, this._paths);
+    const paths = powerPaths({ solar, house: now.home ?? dev, ev: evBack ? 0 : now.charged, bat, grid: grid || 0 }, this._paths);
     this._paths = paths;
     const own = (k, x) => /^#[0-9a-f]{6}$/i.test((d.line_colors || {})[k] || '') ? d.line_colors[k] : x, sunC = own('sun', SUN_LINE);
     const shows = { sun: d.solar_paths !== false && !this._config.green_paths && sunC, bat: d.battery_paths !== false && !this._config.green_paths && own('bat', BAT_LINE) };
@@ -4723,6 +4755,15 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const snowy = !!wx && weatherInfo(wx).snow, SN = wx && wx.night ? '#aab4c2' : '#eef2f6';
     let sseed = 11;
     const srnd = () => (sseed = (sseed * 9301 + 49297) % 233280) / 233280;
+    // the solar panels on a slope of the roof, three rows high, each with a thin cross
+    const slopePanels = (slope, x0, x1, v0, v1, cols, rows = 3) => {
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const gx = 0.05, gv = 0.012, xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
+        const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
+        parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
+        parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
+      }
+    };
     const snowRim = (a, b, t) => {
       const A = a.length === 3 ? P(...a) : a, B = b.length === 3 ? P(...b) : b;
       const dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy) || 1;
@@ -4821,7 +4862,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       if (down > 0.01) g += shutter(x0, x1, zc, z1, '#9ea4ad', n)
         + `<path d="${path([[x0, -0.035, zc], [x1, -0.035, zc]])}" stroke="#6b717a" stroke-width="1.1"/>`;
       const hit = poly([[x0 - 0.05, -0.04, z0], [x1 + 0.05, -0.04, z0], [x1 + 0.05, -0.04, zb], [x0 - 0.05, -0.04, zb]], 'transparent');
-      return `<g class="cover" data-cover="${esc(c.ent)}"><title>${esc(c.name)}: ${esc(pctTxt(c.open))}</title>${g}${hit}</g>`;
+      return `<g class="cover" data-cover="${esc(c.ent)}"><title>${esc(c.name)}: ${esc(c.known ? pctTxt(c.open) : '—')}</title>${g}${hit}</g>`;
     };
     const lit = (house || 0) > 30;
     const lay = {}; // where the labels go: [anchor, x, y]
@@ -4870,13 +4911,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         snowRim([Xp, vy, cgz + 0.2], [cg1 + 0.35, vy, he], 2.6));
       // our solar panels, right of the front gable
       if (hasSolar) {
-        const cols = 4, rows = 3, x0 = 7.2, x1 = Xr - 0.3, v0 = 0.14, v1 = 0.9, gx = 0.05, gv = 0.012;
-        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-          const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
-          const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
-          parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
-          parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
-        }
+        const x0 = 7.2, x1 = Xr - 0.3, v0 = 0.14, v1 = 0.9;
+        slopePanels(slope, x0, x1, v0, v1, 4);
         if (snowy) parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3));
         solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
       }
@@ -4920,8 +4956,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         parts.push(`<defs><g id="${id('semi')}">${art}</g>`
           // the blurred copy lies fully opaque under the whole change (two half-masked copies over each other would
           // only cover ~75 % there and let the trees and the sun behind the roof shine through); the sharp copy on top
-          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb + 10).toFixed(1)}" x2="${(xb + 16).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
-          + `<linearGradient id="${id('dofs')}" gradientUnits="userSpaceOnUse" x1="${(xb - 60).toFixed(1)}" x2="${(xb + 10).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`
+          + `<linearGradient id="${id('dofg')}" gradientUnits="userSpaceOnUse" x1="${(xb + 10).toFixed(1)}" x2="${(xb + 16).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient>`
+          + `<linearGradient id="${id('dofs')}" gradientUnits="userSpaceOnUse" x1="${(xb - 60).toFixed(1)}" x2="${(xb + 10).toFixed(1)}" y1="0" y2="0"><stop offset="0" stop-color="black"/><stop offset="1" stop-color="white"/></linearGradient>`
           + `<mask id="${id('soft')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofg')})"/></mask>`
           + `<mask id="${id('sharp')}" maskUnits="userSpaceOnUse" ${r}><rect ${r} fill="url(#${id('dofs')})"/></mask>`
           + `<filter id="${id('dof')}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.8"/></filter></defs>`
@@ -5001,13 +5037,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       parts.push(poly([[7.88, -8.56, 1.27], [8.2, -8.56, 1.27], [8.2, -8.56, 1.31], [7.88, -8.56, 1.31]], '#1b1d22'));
       parts.push(carSvg);
       // smoke from the chimney when it is cold outside
-      if (wx && wx.cold) {
-        const top = P(chx + 0.3, chy + 0.25, chTop + 0.15), ms = Date.now() % 6000;
-        for (let k = 0; k < 3; k++) {
-          const delay = -((ms + k * 2000) % 6000) / 1000;
-          parts.push(`<circle class="smoke" cx="${top[0].toFixed(1)}" cy="${top[1].toFixed(1)}" r="${(2.6 + k * 0.4).toFixed(1)}" fill="${wx.night ? '#8f97a3' : '#c9ced6'}" filter="blur(1.5px)" style="animation-delay:${delay.toFixed(2)}s"/>`);
-        }
-      }
+      if (wx && wx.cold) parts.push(...chimneySmoke(P(chx + 0.3, chy + 0.25, chTop + 0.15), wx));
       if (solarAnchor) lay.solar = [solarAnchor, solarAnchor[0], -165];
       lay.house = [P(6.0, 0, 1.9), -30, -66];
       lay.grid = [P(gdx, gyL, 0), 214, P(gdx, gyL, 0)[1] - 18];
@@ -5063,13 +5093,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       // the roof: snow rims and our solar panels
       if (snowy) parts.push(snowRim(slope(Xl - o, 0), slope(Xr + o, 0), 5), snowRim(slope(Xl - o, 1), slope(Xr + o, 1), 4));
       if (hasSolar) {
-        const cols = 4, rows = 3, x0 = X0 + 0.3, x1 = X1 - 0.3, v0 = 0.14, v1 = 0.9, gx = 0.05, gv = 0.012;
-        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-          const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
-          const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
-          parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
-          parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
-        }
+        const x0 = X0 + 0.3, x1 = X1 - 0.3, v0 = 0.14, v1 = 0.9;
+        slopePanels(slope, x0, x1, v0, v1, 4);
         if (snowy) parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3));
         solarAnchor = P(...slope((x0 + x1) / 2, 0.55));
       }
@@ -5148,13 +5173,8 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
         snowRim([-o, -o, he], [-o, D / 2, H], 4));
       parts.push(`<path d="${path([slope(W + o, 0), slope(W + o, 1)])} ${path([slope(-o, 1), slope(W + o, 1)])}" fill="none" stroke="#4a5059" stroke-width="1.4" stroke-linecap="round"/>`);
       if (hasSolar) {
-        const cols = 8, rows = 3, x0 = 5.4, x1 = W - 0.3, v0 = 0.12, v1 = 0.92, gx = 0.05, gv = 0.012;
-        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-          const xa = x0 + (x1 - x0) * c / cols + gx, xb = x0 + (x1 - x0) * (c + 1) / cols - gx;
-          const va = v0 + (v1 - v0) * r / rows + gv, vb = v0 + (v1 - v0) * (r + 1) / rows - gv;
-          parts.push(poly([slope(xa, va), slope(xb, va), slope(xb, vb), slope(xa, vb)], `url(#${id('panel')})`, ' stroke="#3a4560" stroke-width=".5"'));
-          parts.push(`<path d="${path([slope((xa + xb) / 2, va), slope((xa + xb) / 2, vb)])} ${path([slope(xa, (va + vb) / 2), slope(xb, (va + vb) / 2)])}" stroke="#2c3550" stroke-width=".35" fill="none"/>`);
-        }
+        const x0 = 5.4, x1 = W - 0.3, v0 = 0.12, v1 = 0.92;
+        slopePanels(slope, x0, x1, v0, v1, 8);
         if (snowy) {
           // a thin ridge of snow on the upper edge of the panels
           parts.push(snowRim(slope(x0, v1), slope(x1, v1), 3.2));
@@ -5186,7 +5206,7 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     }
     if (wx) parts.push(weatherFront(wx, VB, id));
     // labels with leader lines, like a product shot
-    const kw = w => f.watt(w == null ? null : Math.abs(w)), batKnown = !!b && (L.battery_w != null || b.power_w != null);
+    const kw = w => f.watt(w == null ? null : Math.abs(w)), batKnown = now.bat != null;
     const cw = Math.max(280, this.clientWidth || 600), u = VB[2] / cw; // scene units per screen pixel
     const ts = this.textScale, fV = clamp(cw * 0.025, 14, 20) * u * ts, fC = clamp(cw * 0.016, 10.5, 13) * u * ts, ic = fV * 1.25, pad = fV * 0.62;
     const chip = (anchor, cx, cy, iconName, cap, valueHtml, valueLen, sub) => {
@@ -5210,10 +5230,10 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
     const labels = [];
     // under each live value: today's energy (from the measured quarters)
     const T = todayTotals(d, f), kwhT = v => `${f.n1(v)} kWh`, n1 = v => f.n1(v);
-    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(L.solar_w == null ? null : solar)), kw(solar).length, f.s('fl_today', { v: kwhT(T.solar) })));
+    if (lay.solar) labels.push(chip(...lay.solar, 'sun', f.s('fl_solar'), esc(kw(now.solar)), kw(solar).length, f.s('fl_today', { v: kwhT(T.solar) })));
     labels.push(chip(...lay.house, 'home', f.s('fl_house'), esc(kw(house == null ? null : house + dev)), kw((house || 0) + dev).length, f.s('fl_today', { v: kwhT(T.house) })));
     if (lay.ev) {
-      const v = charging ? (evBack ? '−' : '') + kw(evW) : charger.offline ? '—' : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
+      const v = charging ? (evBack ? '−' : '') + kw(evW) : charger.offline || now.ev == null ? '—' : '0 W', socTxt = carHere && charger.soc != null ? f.pct(charger.soc) : '';
       labels.push(chip(...lay.ev, 'plug', f.s('fl_charger'), esc(v) + (socTxt ? ` <tspan font-size="${(fC * 1.15).toFixed(2)}" fill="#aab3c2">${esc(socTxt)}</tspan>` : ''), v.length + socTxt.length * 0.7,
         f.s('fl_today', { v: kwhT(T.ev) })));
     }
@@ -5239,16 +5259,16 @@ class HomeEMSFlowCard extends HomeEMSSingleCard {
       ${parts.join('')}${labels.join('')}</svg>`;
 
     // ---- system status in words: what powers the house now, and the battery's next step
-    const use = (house || 0) + ev + dev;
+    const use = now.use, from = now.from;
     const items = [];
-    if (use >= 15) {
-      const fromSolar = Math.min(solar, use), fromBat = Math.min(Math.max(0, -bat), use - fromSolar), fromGrid = Math.max(0, use - fromSolar - fromBat);
-      const src = [['solar', fromSolar], ['battery', fromBat], ['grid', fromGrid]].sort((a, c) => c[1] - a[1]);
-      const mix = [['fl_solar', fromSolar], ['fl_bat', fromBat], ['fl_grid', fromGrid]].filter(x => x[1] / use >= 0.005)
+    if (house == null) items.push([f.s('no_grid_measurement'), b && b.reason ? f.s('r_' + b.reason) : '', '']); // then the use is not known either
+    else if (use >= 15) {
+      const src = Object.entries(from).sort((a, c) => c[1] - a[1]);
+      const mix = [['fl_solar', from.solar], ['fl_bat', from.battery], ['fl_ev', from.car], ['fl_grid', from.grid]].filter(x => x[1] / use >= 0.005)
         .map(([k, v]) => `${f.pct(v / use * 100)} ${f.s(k).toLowerCase()}`).join(' · ');
       items.push([f.s('st_by_' + src[0][0]), b && b.reason ? f.s('r_' + b.reason) : '', mix]);
     } else items.push([f.s('st_quiet'), b && b.reason ? f.s('r_' + b.reason) : '', '']);
-    if (b) {
+    if (b && planFollowed(b)) {
       const fut = (d.slots || []).filter(x => x.e > d.now && x.action);
       const cur = fut[0] && fut[0].action;
       const nx = fut.find(x => x.s > d.now && x.action !== cur && ['charge_grid', 'charge_solar', 'discharge', 'export'].includes(x.action));
@@ -5321,20 +5341,43 @@ const STATS_CSS = `
   .tl .pb{height:7px;border-radius:4px;background:rgba(127,127,127,.25);margin-top:9px;overflow:hidden}
   .tl .pb i{display:block;height:100%;border-radius:4px}
 `;
+// what flows now, for every card that shows it: W, null when it is not known. The battery: up is charging. The chargers
+// together: ``ev`` is below zero while the cars give more than they take
+const liveNow = d => {
+  const L = d.live || {}, b = d.battery, chargers = d.chargers || [];
+  const hasSolar = L.has_solar != null ? !!L.has_solar : L.solar_w != null, solar = hasSolar && L.solar_w != null ? Math.max(0, L.solar_w) : null;
+  const grid = L.grid_w ?? d.grid_w ?? null, bat = b ? L.battery_w ?? b.power_w ?? null : 0, dev = L.devices_w || 0;
+  const charged = L.ev_w || 0, given = L.ev_given_w || 0, evBack = given > charged;
+  const evIn = L.ev_in_house_w || 0; // what of the charging counts as house use (a setting of the charger): it is in both
+  const house = L.house_w ?? (grid == null ? null : Math.max(0, grid + (solar || 0) + given - (bat || 0) - (charged - evIn) - dev));
+  const ev = evBack ? charged - given : !charged && chargers.every(c => c.power_w == null) ? null : Math.max(0, chargers.length === 1 ? chargers[0].power_w || charged : charged);
+  // the house without the car, everything that is used, and where that comes from
+  const home = house == null ? null : Math.max(0, house - evIn) + dev, use = home == null ? null : home + charged;
+  let left = use || 0;
+  const take = w => { const x = Math.min(Math.max(0, w), left); left -= x; return x; };
+  return { hasSolar, solar, grid, bat, house, dev, charged, given, evBack, ev, home, use, from: { solar: take(solar || 0), battery: take(-(bat || 0)), car: take(given), grid: Math.max(0, left) } };
+};
+// A quarter's power for a total. Measured for too short to count as a whole quarter: what its 5-minute parts
+// did measure ([grid, house, sun, ...]: ``i``), rather than nothing.
+const seenW = (h, key, i) => {
+  if (h[key] != null) return h[key];
+  const parts = (h.f || []).filter(v => v && v[i] != null);
+  return parts.length ? parts.reduce((a, v) => a + v[i], 0) / parts.length : 0;
+};
 // kWh per part today (local day) from the measured quarters
 function todayTotals(d, f) {
-  const day = f.ymd(d.now), out = { solar: 0, use: 0, house: 0, imp: 0, exp: 0, charged: 0, discharged: 0, ev: 0 };
-  const evIds = new Set((d.chargers || []).map(c => c.id));
+  const day = f.ymd(d.now), out = { solar: 0, house: 0, imp: 0, exp: 0, charged: 0, discharged: 0, ev: 0 };
+  const evIds = new Set((d.chargers || []).map(c => c.id)), inHouse = new Set((d.chargers || []).filter(c => c.in_house).map(c => c.id));
   for (const h of d.history || []) {
     if (f.ymd(h.s) !== day) continue;
     const k = (h.e - h.s) / 3600000 / 1000;
     const loads = h.loads || {};
     const ev = Object.entries(loads).filter(([id]) => evIds.has(id)).reduce((a, [, w]) => a + w, 0);
-    const other = Object.entries(loads).filter(([id]) => !evIds.has(id)).reduce((a, [, w]) => a + w, 0);
-    out.solar += (h.solar || 0) * k; out.house += ((h.house || 0) + other) * k; out.ev += ev * k;
+    // a charger that counts as house use is in the house's total too, as it is in the house's power now
+    const other = Object.entries(loads).filter(([id]) => !evIds.has(id) || inHouse.has(id)).reduce((a, [, w]) => a + w, 0);
+    out.solar += seenW(h, 'solar', 2) * k; out.house += (seenW(h, 'house', 1) + other) * k; out.ev += ev * k;
     out.imp += Math.max(0, h.grid || 0) * k; out.exp += Math.max(0, -(h.grid || 0)) * k; out.charged += Math.max(0, h.bat || 0) * k; out.discharged += Math.max(0, -(h.bat || 0)) * k;
   }
-  out.use = out.house + out.ev;
   return out;
 }
 class HomeEMSStatsCard extends HomeEMSSingleCard {
@@ -5342,27 +5385,22 @@ class HomeEMSStatsCard extends HomeEMSSingleCard {
   static getConfigForm() { return withCommon({ schema: [] }); }
   get css() { return super.css + STATS_CSS; }
   body(d, f) {
-    const p = this.pal, L = d.live || {}, b = d.battery, charger = (d.chargers || [])[0] || null;
-    const hasSolar = L.has_solar != null ? !!L.has_solar : L.solar_w != null;
+    const p = this.pal, b = d.battery, { hasSolar, solar, grid, bat, house, dev, ev, evBack } = liveNow(d);
     const T = todayTotals(d, f), kwh = v => `${f.n1(v)} kWh`, kw = w => w == null ? '—' : f.kw(Math.abs(w));
-    const bat = b ? L.battery_w ?? b.power_w ?? null : 0;
     const tile = (tab, icon, label, value, right) => `<div class="tl" data-tab="${tab}" role="button" tabindex="0"><span class="ic">${lineIcon(icon, 30, 'currentColor', 1.5)}</span>
       <span><div class="ln"><span class="lb">${esc(label)}</span><span class="vl">${value}</span></div><div class="rt">${right}</div></span></div>`;
     const rows = [];
-    if (hasSolar) rows.push(tile('planning', 'sun', f.s('fl_solar'), esc(kw(L.solar_w)), esc(f.s('today_v', { v: kwh(T.solar) }))));
+    if (hasSolar) rows.push(tile('planning', 'sun', f.s('fl_solar'), esc(kw(solar)), esc(f.s('today_v', { v: kwh(T.solar) }))));
     if (b) {
       const st = bat == null ? '—' : Math.abs(bat) < 15 ? f.s('fl_idle') : `${f.s(bat > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(bat)}`;
       rows.push(tile('devices', 'battery', f.s('fl_bat'), esc(f.pct(b.soc)),
         `${esc(st)}<div class="pb"><i style="width:${clamp(b.soc || 0, 0, 100)}%;background:${p.battery}"></i></div>`));
     }
-    rows.push(tile('planning', 'home', f.s('fl_house'), esc(kw(L.house_w == null ? null : L.house_w + (L.devices_w || 0))), esc(f.s('today_v', { v: kwh(T.house) }))));
-    const g = L.grid_w != null ? L.grid_w : d.grid_w;
-    rows.push(tile('planning', 'grid', f.s('fl_grid'), esc((g != null && g < -15 ? '−' : '') + kw(g)),
+    rows.push(tile('planning', 'home', f.s('fl_house'), esc(kw(house == null ? null : house + dev)), esc(f.s('today_v', { v: kwh(T.house) }))));
+    rows.push(tile('planning', 'grid', f.s('fl_grid'), esc((grid != null && grid < -15 ? '−' : '') + kw(grid)),
       esc(f.s('today_imp', { i: kwh(T.imp) }) + (T.exp >= 0.05 ? f.s('today_exp', { e: kwh(T.exp) }) : ''))));
     // all chargers together: today's energy is of all of them too
-    const evBack = (L.ev_given_w || 0) > (L.ev_w || 0);
-    const evNow = evBack ? L.ev_given_w - (L.ev_w || 0) : (d.chargers || []).length > 1 ? L.ev_w : charger && charger.power_w;
-    if (charger) rows.push(tile('devices', 'plug', f.s('fl_charger'), esc((evBack ? '−' : '') + kw(evNow)), esc(f.s('today_v', { v: kwh(T.ev) }))));
+    if ((d.chargers || []).length) rows.push(tile('devices', 'plug', f.s('fl_charger'), esc((evBack ? '−' : '') + kw(ev)), esc(f.s('today_v', { v: kwh(T.ev) }))));
     return `<div class="tiles">${rows.join('')}</div>`;
   }
   afterRender(d, f) {
@@ -5396,31 +5434,32 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
   get css() { return super.css + ENERGY_CSS; }
   body(d, f) {
     const day = this._day || 'today';
-    const T = todayTotals(d, f);
     const m = this._series(d, f, day);
     // today: what was measured so far, plus the expected total of the whole day; tomorrow: the plan
-    const hasSolar = this._hasSolar(d);
+    const { hasSolar } = liveNow(d);
     const kwh = (arr, k) => `${f.n1(arr.reduce((a, q) => a + (q[k] || 0) * (q.e - q.s) / 3.6e9, 0))} kWh`;
     const done = m.filter(q => q.m);
+    const last = m[m.length - 1], until = last && last.e < m.t1 - 60000 ? f.s('en_until', { t: f.time(last.e) }) : ''; // a plan that ends during the day
     let sub;
-    if (day === 'today') sub = (hasSolar ? f.s('en_sofar', { g: kwh(done, 'solar'), u: kwh(done, 'use') }) : f.s('en_sofar_u', { u: kwh(done, 'use') }))
-      + f.s('en_day_u', { u: kwh(m, 'use') });
-    else sub = hasSolar ? f.s('en_expect', { g: kwh(m, 'solar'), u: kwh(m, 'use') }) : f.s('en_expect_u', { u: kwh(m, 'use') });
-    void T;
+    if (!m.length && day !== 'today') sub = f.s('en_none');
+    else if (day === 'today') sub = (hasSolar ? f.s('en_sofar', { g: kwh(done, 'solar'), u: kwh(done, 'use') }) : f.s('en_sofar_u', { u: kwh(done, 'use') }))
+      + f.s('en_day_u', { u: kwh(m, 'use') }) + until;
+    else sub = (hasSolar ? f.s('en_expect', { g: kwh(m, 'solar'), u: kwh(m, 'use') }) : f.s('en_expect_u', { u: kwh(m, 'use') })) + until;
     return `<div class="eh"><div><div class="title">${esc(this._config.title || f.s(day === 'today' ? 'en_today' : 'en_tomorrow'))}</div><div class="sub">${esc(sub)}</div></div>
       <div class="pills">${['today', 'tomorrow'].map(k => `<button data-day="${k}" class="${k === day ? 'on' : ''}">${esc(f.s('en_tab_' + k))}</button>`).join('')}</div></div>
       <div class="wrap"><svg class="ec" id="svg"></svg><div class="tip" id="tip"></div></div><div class="lg" id="lg"></div>`;
   }
   // solar only counts when a solar meter is configured; a forecast alone (no panels) is ignored here
-  _hasSolar(d) { const L = d.live || {}; return L.has_solar != null ? !!L.has_solar : L.solar_w != null; }
-  // quarters of the chosen local day: measured where we have them, the plan for the rest
+  // quarters of the chosen local day: measured where we have them, the plan for the rest (beyond the known prices too;
+  // there it has no plan for the battery: null)
   _series(d, f, day) {
     const today = f.midnight(d.now), t0 = day === 'today' ? today : f.midnight(today + 129600000), t1 = f.midnight(t0 + 129600000);
-    const out = [], seen = new Set();
+    const out = [];
+    let from = t0; // up to here it is measured
     const loads = q => Object.values(q.loads || {}).reduce((a, w) => a + w, 0);
     for (const h of d.history || []) {
       if (h.s < t0 || h.s >= t1) continue;
-      seen.add(h.s);
+      from = Math.max(from, h.e);
       const base = { m: true, ip: h.ip, pk: h.pk || null, q0: h.s, q1: h.e,
         // what was expected for this quarter beforehand (house as the forecast sees it, plus what really ran on top)
         exp: h.fc != null && h.fc_meas != null ? Math.max(0, h.fc + ((h.house || 0) + loads(h) - h.fc_meas)) : null };
@@ -5431,9 +5470,14 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
           ? { solar: v[2], use: v[1] + v[4], bat: Math.max(0, v[3]), dev: v[4] } : quarter)));
       } else out.push(Object.assign({ s: h.s, e: h.e }, base, quarter));
     }
-    for (const q of d.slots || []) {
-      if (q.s < t0 || q.s >= t1 || seen.has(q.s) || q.e <= d.now - 900000) continue;
-      out.push({ s: q.s, e: q.e, m: false, solar: q.solar || 0, use: (q.house || 0) + loads(q), bat: Math.max(0, q.bat || 0), dev: loads(q), ip: q.ip });
+    // the plan starts when it was made, not on the quarter: its first slot is cut where the measured part ends, or
+    // starts there when that is less than a quarter earlier
+    let first = true;
+    for (const q of [...(d.slots || []), ...(d.ahead || []).map(a => ({ ...a, pf: 1 }))]) {
+      if (q.e <= from || q.s >= t1 || q.e <= d.now - 900000) continue;
+      out.push({ s: first && q.s - from < 900000 ? from : Math.max(q.s, from), e: Math.min(q.e, t1), m: false, solar: q.solar || 0, use: (q.house || 0) + loads(q),
+        bat: q.pf ? null : Math.max(0, q.bat || 0), dev: loads(q), ip: q.ip, pf: q.pf });
+      first = false;
     }
     out.sort((a, b) => a.s - b.s);
     out.t0 = t0; out.t1 = t1;
@@ -5444,14 +5488,14 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
     for (const btn of this.shadowRoot.querySelectorAll('.pills button')) btn.addEventListener('click', () => { this._day = btn.dataset.day; this.rerender(); });
     const p = this.pal, svg = this.shadowRoot.getElementById('svg'), tip = this.shadowRoot.getElementById('tip');
     const day = this._day || 'today', q = this._series(d, f, day);
-    const showPrice = !this._config.hide_price && q.some(x => x.ip != null);
+    const showPrice = !this._config.hide_price && q.some(x => x.ip != null), price = x => x.pf ? f.s('price_pred_v', { v: f.price(x.ip) }) : f.price(x.ip);
     const W = Math.max(300, this.clientWidth - 40), H = this._tall(W < 520 ? 210 : 250) + (showPrice ? 10 : 0), L = 44, R = 10, T = 22, B = showPrice ? 36 : 26;
     const iw = W - L - R, ih = H - T - B, t0 = q.t0, t1 = q.t1;
     const X = t => L + (t - t0) / (t1 - t0) * iw;
     // devices: the part of the use that the devices HomeEMS knows (controlled or only measured) took
     const showDev = !this._config.hide_devices && q.some(x => x.dev > 0);
     const series = [['solar', '#f5c542', 'en_solar'], ['use', '#5b93f0', 'en_use'], ['bat', '#a585f5', 'en_bat'], ['dev', p.devices, 'en_dev']]
-      .filter(([k]) => (k !== 'solar' || this._hasSolar(d)) && (k !== 'dev' || showDev) && (k !== 'bat' || !!d.battery));
+      .filter(([k]) => (k !== 'solar' || liveNow(d).hasSolar) && (k !== 'dev' || showDev) && (k !== 'bat' || !!d.battery));
     const peak = Math.max(1000, ...q.map(x => Math.max(...series.map(([k]) => x[k]))));
     const step = [500, 1000, 2000, 2500, 5000, 10000].find(st => peak / st <= 6) || 20000, top = Math.ceil(peak / step) * step;
     const Y = w => T + ih - w / top * ih;
@@ -5481,7 +5525,7 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       for (const measured of [true, false]) {
         // the measured part up to now and the expected part from now on, joined at the live value
         const mid = x => (x.s + x.e) / 2;
-        let part = nowPt ? q.filter(x => x.m === measured && (measured ? mid(x) < d.now : mid(x) > d.now)) : q.filter(x => x.m === measured);
+        let part = q.filter(x => x.m === measured && x[k] != null && (!nowPt || (measured ? mid(x) < d.now : mid(x) > d.now)));
         if (nowPt) part = measured ? part.concat([nowPt]) : [nowPt].concat(part);
         else if (!measured) part = q.filter(x => x.m).slice(-1).concat(part);
         if (part.length < 2) continue;
@@ -5501,7 +5545,7 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       const ramp = PRICE_RAMP[this.dark ? 'dark' : 'light'], lvl = priceLevel(q.map(x => x.ip));
       for (const x of q) if (x.ip != null) {
         const x0 = X(x.s), x1 = X(x.e);
-        parts.push(`<rect x="${(x0 + 0.3).toFixed(1)}" y="${T + ih + 4}" width="${Math.max(0.5, x1 - x0 - 0.6).toFixed(1)}" height="5" rx="1" fill="${ramp[lvl(x.ip)]}" opacity="${x.m ? 0.55 : 1}"><title>${esc(f.time(x.s))}: ${esc(f.price(x.ip))}</title></rect>`);
+        parts.push(`<rect x="${(x0 + 0.3).toFixed(1)}" y="${T + ih + 4}" width="${Math.max(0.5, x1 - x0 - 0.6).toFixed(1)}" height="5" rx="1" fill="${ramp[lvl(x.ip)]}" opacity="${x.m ? 0.55 : 1}"><title>${esc(f.time(x.s))}: ${esc(price(x))}</title></rect>`);
       }
     }
     // peaks of use: the highest minute of a measured quarter, where it went beyond the line
@@ -5533,11 +5577,11 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
       if (!x) { hide(); return; }
       const cx = X((x.s + x.e) / 2);
       cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
-      dots.innerHTML = series.map(([k, c]) => `<circle cx="${cx}" cy="${Y(x[k])}" r="4" fill="${c}" stroke="var(--card-background-color)" stroke-width="2"/>`).join('');
+      dots.innerHTML = series.filter(([k]) => x[k] != null).map(([k, c]) => `<circle cx="${cx}" cy="${Y(x[k])}" r="4" fill="${c}" stroke="var(--card-background-color)" stroke-width="2"/>`).join('');
       tip.innerHTML = `<div><b>${esc(f.time(x.s))}–${esc(f.time(x.e))}</b><span class="tag">${esc(f.s(x.m ? 'en_measured' : 'en_expected'))}</span></div>`
         + series.map(([k, c, lk]) => `<div class="row"><span class="k"><i class="sw" style="background:${c}"></i>${esc(f.s(lk))}</span><b>${esc(f.watt(x[k]))}</b></div>`).join('')
         + (x.m && x.exp != null ? `<div class="row"><span class="k">${esc(f.s('en_expect_line'))}</span><b>${esc(f.watt(x.exp))}</b></div>` : '')
-        + (showPrice && x.ip != null ? `<div class="row"><span class="k">${esc(f.s('en_price'))}</span><b>${esc(f.price(x.ip))}</b></div>` : '');
+        + (showPrice && x.ip != null ? `<div class="row"><span class="k">${esc(f.s('en_price'))}</span><b>${esc(price(x))}</b></div>` : '');
       tip.style.display = 'block';
       const px = cx * r.width / W, tw = tip.offsetWidth;
       tip.style.left = (px + 14 + tw > r.width ? px - tw - 14 : px + 14) + 'px'; tip.style.top = '10px';
@@ -5551,7 +5595,9 @@ class HomeEMSEnergyCard extends HomeEMSSingleCard {
 // Registered by the integration as a sidebar page: no YAML, no resources to add.
 /* ======================================================================= reaction test */
 // How fast a device follows a step (battery, solar inverter, charger), read on a fast meter. Only with a fast meter.
+const RT_MSG_MS = 30000;
 class HomeEMSResponseCard extends HomeEMSSingleCard {
+  _why(code, f) { return f.has('rt_why_' + code) ? f.s('rt_why_' + code) : f.s('rt_why_other', { e: code }); }
   static getConfigForm() { return withCommon({ schema: [{ name: 'device', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] }); }
   body(d, f) {
     const dev = this._config.device || 'battery', x = (d.response || {})[dev];
@@ -5559,9 +5605,9 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
     this.style.display = '';
     const head = this._head(this._config.title || f.s('rt_title'));
     const about = `<div class="why" style="font-size:.85em">${esc(f.s('rt_about_' + (dev === 'battery' || dev === 'solar' ? dev : 'charger')))}</div>`;
-    const inSettings = this._config.tests === false, admin0 = !this._hass.user || this._hass.user.is_admin;
+    const inSettings = this._config.tests === false, admin = !this._hass.user || this._hass.user.is_admin;
     if (x.unavailable && inSettings) { this.style.display = 'none'; return ''; }
-    if (x.unavailable) return `${head}<div class="one"><div class="why">${esc(f.s('rt_not_avail'))}</div>${this._fold('rt-' + dev, f.s('fold_tests'), `${about}<div class="why">ⓘ ${esc(f.s('rt_why_' + x.unavailable))}</div>`)}</div>`;
+    if (x.unavailable) return `${head}<div class="one"><div class="why">${esc(f.s('rt_not_avail'))}</div>${this._fold('rt-' + dev, f.s('fold_tests'), `${about}<div class="why">ⓘ ${esc(this._why(x.unavailable, f))}</div>`)}</div>`;
     const run = x.running, last = run || x.last;
     const rows = [], res = [];
     if (run) res.push(`<div class="why">⏳ ${esc(f.s('rt_busy', { i: Math.max(1, run.step), n: run.steps, l: f.s('rt_l_' + run.label) }))}</div>`);
@@ -5571,7 +5617,7 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
     }
     if (!run && last) {
       const sm = last.summary || {};
-      if (last.state === 'failed' || last.state === 'stopped') rows.push(`<div class="why">${esc(f.s('rt_end_' + last.state, { r: f.s('rt_why_' + (last.reason || 'stopped')) }))}</div>`);
+      if (last.state === 'failed' || last.state === 'stopped') rows.push(`<div class="why">${esc(f.s('rt_end_' + last.state, { r: this._why(last.reason || 'stopped', f) }))}</div>`);
       if (sm.t90_s != null) {
         res.push(this._row(f.s('rt_res_dead'), esc(`${f.n1(sm.dead_s ?? 0)} s`)));
         res.push(this._row(f.s('rt_res_t90'), esc(`${f.n1(sm.t90_s)} s`)));
@@ -5586,7 +5632,7 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
         if (last.finished) rows.push(`<div class="why" style="font-size:.8em">${esc(f.s('rt_when', { t: f.when(last.finished * 1000, d.now) }))}</div>`);
       }
     }
-    const btns = [], admin = !this._hass.user || this._hass.user.is_admin;
+    const btns = [];
     if (!admin) btns.push(`<span class="why">${esc(f.s('tr_admin'))}</span>`);
     else if (run) btns.push(`<button class="btn" data-rt="stop">${esc(f.s('rt_stop'))}</button>`);
     else {
@@ -5594,9 +5640,11 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
       const adv = last && last.summary && last.summary.advice_s;
       if (adv != null && x.response_s != null && Math.abs(adv - x.response_s) >= 0.5) btns.push(`<button class="btn" data-rt="apply">${esc(f.s('rt_apply', { v: f.n1(adv) }))}</button>`);
     }
-    const msg = this._rtMsg ? `<div class="why" style="color:${this._rtMsg.bad ? 'var(--error-color,#db4437)' : 'inherit'}">${esc(this._rtMsg.text)}</div>` : '';
+    // what the last click gave: for a while, and not beside a test that tells more
+    const m = this._rtMsg, fresh = m && Date.now() - m.t < RT_MSG_MS && !run && !(last && last.finished * 1000 > m.at);
+    const msg = fresh ? `<div class="why" style="color:${m.bad ? 'var(--error-color,#db4437)' : 'inherit'}">${esc(m.text)}</div>` : '';
     if (!res.length) res.push(`<div class="why">${esc(f.s('rt_not_yet'))}</div>`);
-    if (inSettings) return `${head}<div class="one">${res.join('')}${admin0 ? `<div class="btns"><button class="btn" data-totests>${esc(f.s('mt_link'))} ›</button></div>` : ''}</div>`;
+    if (inSettings) return `${head}<div class="one">${res.join('')}${admin ? `<div class="btns"><button class="btn" data-totests>${esc(f.s('mt_link'))} ›</button></div>` : ''}</div>`;
     return `${head}<div class="one">${res.join('')}${msg}${this._fold('rt-' + dev, f.s('fold_tests'), `${about}${rows.join('')}<div class="btns">${btns.join('')}</div>`)}</div>`;
   }
   get css() { return super.css + `.rt{width:100%;border-collapse:collapse;font-size:.85em;margin:6px 0;font-variant-numeric:tabular-nums}
@@ -5615,8 +5663,10 @@ class HomeEMSResponseCard extends HomeEMSSingleCard {
         this._rtMsg = action === 'apply' ? { text: f.s('rt_applied', { v: f.n1(res.response_s) }) } : null;
       } catch (err) {
         const code = err && (err.code || err.message);
-        this._rtMsg = { bad: true, text: f.s('rt_why_' + code) !== 'rt_why_' + code ? f.s('rt_why_' + code) : String(code) };
+        this._rtMsg = { bad: true, text: this._why(String(code), f) };
       }
+      // ``at``: the moment on Home Assistant's clock, as that of a finished test
+      if (this._rtMsg) { Object.assign(this._rtMsg, { t: Date.now(), at: (this.data || d).now }); setTimeout(() => this.rerender(), RT_MSG_MS + 200); }
       await Store.fetch(this._hass, this.entryId);
       this.rerender();
     }));
@@ -5629,26 +5679,26 @@ const DBG_STR = {
   en: {
     title: 'Debug', pause: 'Pause', resume: 'Resume', copy: 'Copy as JSON', copied: 'Copied', loading: 'Loading…', off: 'The debug tab is off: HomeEMS → Configure → Display.',
     err: 'Could not load the debug data.', updated: 'updated {t}', issues: 'Problems', no_issues: 'Nothing found that looks wrong.',
-    grid: 'Grid', solar: 'Solar', battery: 'Battery', house: 'House', slow: 'slow', fast: 'fast', fused: 'used',
+    grid: 'Grid', solar: 'Solar', battery: 'Battery', house: 'House', slow: 'slow', fast: 'fast', sum: 'sum of the meters',
     sensors: 'Sensors', s_dev: 'Device', s_key: 'Setting', s_ent: 'Entity', s_meter: 'Meter', s_state: 'State', s_val: 'Value', s_age: 'Reported',
     m_slow: 'slow', m_fast: 'fast', m_combined: 'hybrid (calibrated + fast)', m_accurate: 'calibrated meters only', m_other: '—', ago: '{v} ago', checks: 'Sensor checks', mt_t: 'Fast vs calibrated meter', mt_none: 'No meter pairs: a fast meter next to a calibrated one (grid, solar, battery) is needed.', mt_circ: 'Circuit', mt_dev: 'Fast off calibrated (steady)', mt_off: 'Difference', mt_n: 'Measured', mt_last: 'Last steady moment', mt_delay: 'Delay of the calibrated meter', mt_learned: '{v} s learned', mt_set: '{v} s set', mt_wait: 'still learning ({n}/5)', mt_auto_off: 'learning off: {v} s set', mt_house: 'House computed with', mt_hint: 'The deviation is only measured when the power held for 2 minutes (every value within 2 %), so the meters\' own delays do not count. The percentage only above 100 W.', mt_range: '{a} to {b}', c_none: 'No checks yet.', c_wait: 'not judged yet',
     control: 'Control', log: 'Log', l_all: 'All', l_warn: 'Warnings', l_events: 'Changes', l_none: 'Nothing logged yet.', l_level: 'Logger level: {v} (more detail: set custom_components.homeems to debug in the logger integration)',
     i_missing: 'entity does not exist', i_unavailable: 'unavailable', i_not_number: 'not a number', i_unit: 'unit {u} not understood', i_stale: 'no report for {a}',
     i_grid_stale: 'grid measurement too old: the control waits', i_check: 'check {c}: {s}', i_mismatch: 'fast meter {f} vs slow {s} (difference {d})',
     i_balance: 'the meters do not add up: the house comes out at {h}', i_monitors_exceed: 'measured devices {m} exceed the house {h}',
-    k_homeems: 'HomeEMS', k_grid: 'Grid connection', k_plan: 'Plan', k_battery: 'Battery', k_chargers: 'Chargers',
+    k_homeems: 'HomeEMS', k_grid: 'Grid connection', k_plan: 'Plan', k_battery: 'Battery',
   },
   nl: {
     title: 'Debug', pause: 'Pauzeren', resume: 'Hervatten', copy: 'Kopiëren als JSON', copied: 'Gekopieerd', loading: 'Laden…', off: 'De debugtab staat uit: HomeEMS → Configureren → Weergave.',
     err: 'Debuggegevens konden niet worden geladen.', updated: 'bijgewerkt {t}', issues: 'Problemen', no_issues: 'Niets gevonden dat niet klopt.',
-    grid: 'Net', solar: 'Zon', battery: 'Accu', house: 'Huis', slow: 'traag', fast: 'snel', fused: 'gebruikt',
+    grid: 'Net', solar: 'Zon', battery: 'Accu', house: 'Huis', slow: 'traag', fast: 'snel', sum: 'som van de meters',
     sensors: 'Sensoren', s_dev: 'Apparaat', s_key: 'Instelling', s_ent: 'Entiteit', s_meter: 'Meter', s_state: 'Toestand', s_val: 'Waarde', s_age: 'Gemeld',
     m_slow: 'traag', m_fast: 'snel', m_combined: 'hybride (geijkt + snel)', m_accurate: 'alleen geijkte meters', m_other: '—', ago: '{v} geleden', checks: 'Sensorcontroles', mt_t: 'Snelle vs geijkte meter', mt_none: 'Geen meterparen: daarvoor is een snelle meter naast een geijkte nodig (net, zon, accu).', mt_circ: 'Kring', mt_dev: 'Snel t.o.v. geijkt (stabiel)', mt_off: 'Verschil', mt_n: 'Gemeten', mt_last: 'Laatste stabiele moment', mt_delay: 'Vertraging geijkte meter', mt_learned: '{v} s geleerd', mt_set: '{v} s ingesteld', mt_wait: 'nog aan het leren ({n}/5)', mt_auto_off: 'leren uit: {v} s ingesteld', mt_house: 'Huis berekend met', mt_hint: 'De afwijking wordt alleen gemeten als het vermogen 2 minuten gelijk bleef (elke waarde binnen 2 %), zodat de vertraging van de meters niet meetelt. Het percentage alleen boven 100 W.', mt_range: '{a} tot {b}', c_none: 'Nog geen controles.', c_wait: 'nog niet beoordeeld',
     control: 'Regeling', log: 'Logboek', l_all: 'Alles', l_warn: 'Waarschuwingen', l_events: 'Wijzigingen', l_none: 'Nog niets gelogd.', l_level: 'Loggerniveau: {v} (meer detail: zet custom_components.homeems op debug in de logger-integratie)',
     i_missing: 'entiteit bestaat niet', i_unavailable: 'niet beschikbaar', i_not_number: 'geen getal', i_unit: 'eenheid {u} onbekend', i_stale: 'al {a} geen melding',
     i_grid_stale: 'netmeting te oud: de regeling wacht', i_check: 'controle {c}: {s}', i_mismatch: 'snelle meter {f} vs trage {s} (verschil {d})',
     i_balance: 'de meters kloppen niet: het huis komt uit op {h}', i_monitors_exceed: 'gemeten apparaten {m} meer dan het huis {h}',
-    k_homeems: 'HomeEMS', k_grid: 'Netaansluiting', k_plan: 'Planning', k_battery: 'Accu', k_chargers: 'Laadpalen',
+    k_homeems: 'HomeEMS', k_grid: 'Netaansluiting', k_plan: 'Planning', k_battery: 'Accu',
   },
 };
 const DEBUG_CSS = `
@@ -5690,10 +5740,11 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
     this._fetch();
   }
   disconnectedCallback() { super.disconnectedCallback(); clearInterval(this._poll); }
-  // the whole card only when the language or theme changes: the values are painted in place (keeps the animation)
+  // the whole card only when the language, the theme, the full screen or whether there is data changes: the values are
+  // painted in place (keeps the animation)
   _render() {
     if (!this._hass || !this._config || !this.isConnected) return;
-    const k = [this.dark, new Fmt(this._hass, this.data).lang, !!this.data].join('|');
+    const d = this.data, k = [this.dark, new Fmt(this._hass, d).key, !d ? 0 : d.error ? 1 : 2, !!this._full].join('|');
     if (this._built === k && this._card && this._card.isConnected) return;
     this._built = k; this._key = null; this._sch = null;
     super._render();
@@ -5746,12 +5797,18 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
     if (!x) { rest.innerHTML = `<div class="msg2">${esc(this._err === 'disabled' ? this.s('off') : this._err ? this.s('err') : this.s('loading'))}</div>`; return; }
     sr.getElementById('upd').textContent = this.s('updated', { t: f.time(x.now * 1000) }) + (this._err ? ' · ' + this.s('err') : '');
     this._schematic(sch, x, f);
+    this._fullButton(f); // the card itself is made before there is a drawing to show large
     // keep what is open and the log filter when the rest is rebuilt; not while selecting text in it
     const sel = this.shadowRoot.getSelection ? this.shadowRoot.getSelection() : window.getSelection();
     if (sel && !sel.isCollapsed && rest.contains(sel.anchorNode)) return;
     const logTop = (rest.querySelector('.log') || {}).scrollTop || 0;
+    // the tables by the section they are in: one of them can come or go
+    const eachTable = fn => { const n = {}; for (const t of rest.querySelectorAll('.tw')) { const k = t.closest('details').dataset.fold; n[k] = (n[k] || 0) + 1; fn(t, k + n[k]); } };
+    const left = {};
+    eachTable((t, k) => { left[k] = t.scrollLeft; });
     rest.innerHTML = this._sections(x, f);
     const lg = rest.querySelector('.log'); if (lg) lg.scrollTop = logTop;
+    eachTable((t, k) => { if (left[k]) t.scrollLeft = left[k]; });
     for (const b of rest.querySelectorAll('[data-lf]')) b.onclick = () => { this._lf = b.dataset.lf; this._paint(); };
     this._folds = this._folds || {};
     for (const el of rest.querySelectorAll('details[data-fold]')) {
@@ -5765,21 +5822,23 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
     const S = n.solar ? Math.max(0, n.solar.value || 0) : 0, G = n.grid.value || 0, B = n.battery ? n.battery.value || 0 : 0;
     const exp = Math.max(0, -G), imp = Math.max(0, G), chg = Math.max(0, B), dis = Math.max(0, -B);
     const sg = Math.min(S, exp), sb = Math.min(S - sg, chg), sh = Math.max(0, S - sg - sb);
-    const gb = Math.max(0, chg - sb), bg = Math.max(0, exp - sg), gh = Math.max(0, imp - gb), bh = Math.max(0, dis - bg);
+    // never more than the battery or the grid gives: meters that do not add up are told in the checks, not drawn
+    const gb = Math.min(imp, Math.max(0, chg - sb)), bg = Math.min(dis, Math.max(0, exp - sg)), gh = Math.max(0, imp - gb), bh = Math.max(0, dis - bg);
     const devs = n.devices || [];
-    const W = 1000, H = 560, R = 64;
-    const P = { grid: [140, 280], solar: [440, 100], battery: [440, 460], house: [740, 280] };
+    // higher with more devices: each needs room for its circle and its name
+    const W = 1000, H = Math.max(560, 100 + devs.length * 100), R = 64, mid = H / 2;
+    const P = { grid: [140, mid], solar: [440, mid - 180], battery: [440, mid + 180], house: [740, mid] };
     const col = { grid: p.house, solar: p.solar, battery: p.battery, house: '#30d158', dev: p.devices, discharge: p.discharge };
     const flows = [
-      ['solar', 'house', sh, col.solar, `M${P.solar[0] + 20},${P.solar[1] + R - 4} C${P.solar[0] + 40},250 ${P.house[0] - 160},${P.house[1] - 20} ${P.house[0] - R},${P.house[1] - 20}`],
-      ['solar', 'grid', sg, col.solar, `M${P.solar[0] - 20},${P.solar[1] + R - 4} C${P.solar[0] - 40},250 ${P.grid[0] + 160},${P.grid[1] - 20} ${P.grid[0] + R},${P.grid[1] - 20}`],
+      ['solar', 'house', sh, col.solar, `M${P.solar[0] + 20},${P.solar[1] + R - 4} C${P.solar[0] + 40},${mid - 30} ${P.house[0] - 160},${P.house[1] - 20} ${P.house[0] - R},${P.house[1] - 20}`],
+      ['solar', 'grid', sg, col.solar, `M${P.solar[0] - 20},${P.solar[1] + R - 4} C${P.solar[0] - 40},${mid - 30} ${P.grid[0] + 160},${P.grid[1] - 20} ${P.grid[0] + R},${P.grid[1] - 20}`],
       ['solar', 'battery', sb, col.solar, `M${P.solar[0]},${P.solar[1] + R} L${P.battery[0]},${P.battery[1] - R}`],
       ['grid', 'house', gh, col.grid, `M${P.grid[0] + R},${P.grid[1]} L${P.house[0] - R},${P.house[1]}`],
-      ['grid', 'battery', gb, col.grid, `M${P.grid[0] + R},${P.grid[1] + 20} C${P.grid[0] + 160},${P.grid[1] + 20} ${P.battery[0] - 40},310 ${P.battery[0] - 20},${P.battery[1] - R + 4}`],
-      ['battery', 'house', bh, col.battery, `M${P.battery[0] + 20},${P.battery[1] - R + 4} C${P.battery[0] + 40},310 ${P.house[0] - 160},${P.house[1] + 20} ${P.house[0] - R},${P.house[1] + 20}`],
-      ['battery', 'grid', bg, col.discharge, `M${P.battery[0] - 20},${P.battery[1] - R + 4} C${P.battery[0] - 40},330 ${P.grid[0] + 160},${P.grid[1] + 32} ${P.grid[0] + R},${P.grid[1] + 32}`],
+      ['grid', 'battery', gb, col.grid, `M${P.grid[0] + R},${P.grid[1] + 20} C${P.grid[0] + 160},${P.grid[1] + 20} ${P.battery[0] - 40},${mid + 30} ${P.battery[0] - 20},${P.battery[1] - R + 4}`],
+      ['battery', 'house', bh, col.battery, `M${P.battery[0] + 20},${P.battery[1] - R + 4} C${P.battery[0] + 40},${mid + 30} ${P.house[0] - 160},${P.house[1] + 20} ${P.house[0] - R},${P.house[1] + 20}`],
+      ['battery', 'grid', bg, col.discharge, `M${P.battery[0] - 20},${P.battery[1] - R + 4} C${P.battery[0] - 40},${mid + 50} ${P.grid[0] + 160},${P.grid[1] + 32} ${P.grid[0] + R},${P.grid[1] + 32}`],
     ].filter(([a, b]) => n[a] && (b === 'house' || n[b]));
-    const dy = devs.length ? Math.min(118, 460 / Math.max(1, devs.length)) : 0, dy0 = P.house[1] - dy * (devs.length - 1) / 2;
+    const dy = devs.length ? Math.min(118, (H - 100) / devs.length) : 0, dy0 = P.house[1] - dy * (devs.length - 1) / 2;
     const dpos = devs.map((d, k) => [920, dy0 + k * dy]);
     const shape = JSON.stringify([f.lang, Object.keys(n).filter(k => n[k]), devs.map(d => d.id), flows.map(fl => [fl[0], fl[1], fl[2] > 15, Math.round(Math.log2(1 + fl[2] / 100))]),
       devs.map(d => (d.value || 0) > 15)]);
@@ -5811,19 +5870,19 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
           <svg x="${cx - 13}" y="${cy - 44}" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${LINE_ICONS[icon]}</svg>
           <text x="${cx}" y="${cy + 6}" font-size="19" font-weight="700" text-anchor="middle" fill="#f5f5f7" data-v="${key}-main"></text>
           ${lines.map((l, k) => `<text x="${cx}" y="${cy + 26 + k * 15}" font-size="11.5" text-anchor="middle" fill="rgba(235,235,245,.6)" data-v="${key}-${l}"></text>`).join('')}
-          <text x="${cx}" y="${key === 'solar' ? cy - R - 12 : cy + R + 22}" font-size="15" text-anchor="middle" fill="rgba(235,235,245,.75)">${esc(label)}</text>
+          <text x="${cx}" y="${key === 'solar' ? cy - R - 12 : cy + R + 22}" font-size="15" text-anchor="middle" fill="var(--secondary-text-color)">${esc(label)}</text>
           <g data-b="${key}"></g></g>`;
       };
       parts.push(node('grid', this.s('grid'), 'grid', col.grid, ['l1', 'l2']));
       if (n.solar) parts.push(node('solar', this.s('solar'), 'sun', col.solar, ['l1', 'l2']));
       if (n.battery) parts.push(node('battery', n.battery.name || this.s('battery'), 'battery', col.battery, ['l1', 'l2']));
-      parts.push(node('house', this.s('house'), 'home', col.house, ['l1']));
+      parts.push(node('house', this.s('house'), 'home', col.house, ['l1', 'l2']));
       devs.forEach((d, k) => {
         const [cx, cy] = dpos[k], ic = d.kind === 'charger' ? 'car' : 'plug';
         parts.push(`<g><circle cx="${cx}" cy="${cy}" r="36" fill="#1c1c1e" stroke="${col.dev}" stroke-width="2.5"/>
           <svg x="${cx - 10}" y="${cy - 26}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${col.dev}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${LINE_ICONS[ic]}</svg>
           <text x="${cx}" y="${cy + 12}" font-size="13" font-weight="700" text-anchor="middle" fill="#f5f5f7" data-v="dev${k}-main"></text>
-          <text x="${cx}" y="${cy + 52}" font-size="12" text-anchor="middle" fill="rgba(235,235,245,.75)">${esc((d.name || '').slice(0, 18))}</text><g data-b="dev${k}"></g></g>`);
+          <text x="${cx}" y="${cy + 52}" font-size="12" text-anchor="middle" fill="var(--secondary-text-color)">${esc((d.name || '').slice(0, 18))}</text><g data-b="dev${k}"></g></g>`);
       });
       parts.push('</svg>');
       el.innerHTML = parts.join('');
@@ -5841,7 +5900,7 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
     put('solar', n.solar);
     if (n.battery) { put('battery', n.battery); set('battery-main', `${w(n.battery.value)}${n.battery.soc != null ? ' · ' + f.pct(n.battery.soc) : ''}`); }
     put('house', { ...n.house, slow: null, fast: null });
-    if (n.house.raw != null && n.house.raw !== n.house.value) set('house-l1', `${this.s('fused')} ${w(n.house.raw)}`);
+    if (n.house.raw != null && n.house.raw !== n.house.value) { set('house-l1', this.s('sum')); set('house-l2', w(n.house.raw)); }
     devs.forEach((d, k) => {
       set(`dev${k}-main`, w(d.value));
       const g = el.querySelector(`[data-b="dev${k}"]`); if (g) g.innerHTML = bang(d.issues, dpos[k][0] + 26, dpos[k][1] - 26);
@@ -5901,7 +5960,7 @@ class HomeEMSDebugCard extends HomeEMSSingleCard {
     const logs = x.log.filter(l => lf === 'all' || (lf === 'warn' ? ['warning', 'error', 'critical'].includes(l.level) : l.event));
     const log = `<div class="dbg-bar">${['all', 'warn', 'events'].map(k => `<button class="btn${k === lf ? ' pri' : ''}" data-lf="${k}">${esc(this.s('l_' + k))}</button>`).join('')}
         <span class="sp"></span><small>${esc(this.s('l_level', { v: x.logger_level }))}</small></div>
-      ${logs.length ? `<div class="log">${logs.map(l => `<div><span>${esc(new Date(l.t * 1000).toLocaleTimeString(f.lang))}</span><span class="lv ${esc(l.level)}">${esc(l.level)}</span>
+      ${logs.length ? `<div class="log">${logs.map(l => `<div><span>${esc(f._timeS.format(new Date(l.t * 1000)))}</span><span class="lv ${esc(l.level)}">${esc(l.level)}</span>
         <span class="src${l.event ? ' ev' : ''}">${esc(l.src)}</span><span>${esc(l.msg)}</span></div>`).join('')}</div>` : `<div class="msg2">${esc(this.s('l_none'))}</div>`}`;
     const fold = (k, title, html, open) => `<details data-fold="${k}"${open ? ' open' : ''}><summary><h3 style="display:inline">${esc(title)}</h3></summary>${html}</details>`;
     return `<h3>${esc(this.s('issues'))} (${all.length})</h3>${iss}
@@ -5941,8 +6000,7 @@ class HomeEMSPanel extends HTMLElement {
     if (dark === this._dk) return;
     this._dk = dark;
     this.classList.toggle('light', !dark);
-    const cards = [...this._cards, ...(this._ev || []), this._dbgCard, ...Object.values(this._advResp || {})].filter(Boolean);
-    for (const c of cards) { c._navy = dark; if (c._render) c._render(); }
+    for (const c of this._cards) { c._navy = dark; if (c._render) c._render(); }
   }
   set narrow(n) { this._narrow = n; this._update(); }
   set panel(p) { this._panel = p; }
@@ -5954,9 +6012,9 @@ class HomeEMSPanel extends HTMLElement {
   }
   disconnectedCallback() { Store.listeners.delete(this._onStore); this.removeEventListener('homeems-nav', this._onNav); clearInterval(this._clock); clearInterval(this._busyT); this._busyT = null; }
   get _entry() { return (this._panel && this._panel.config && this._panel.config.entry_id) || undefined; }
-  get _tab() { const t = (location.hash || '').replace('#', ''); return TABS.includes(t) ? t : (localStorage.getItem('homeems-tab') || 'overview'); }
+  get _tab() { const t = (location.hash || '').replace('#', ''); return TABS.includes(t) ? t : (Kept.get('homeems-tab') || 'overview'); }
   _go(tab) {
-    localStorage.setItem('homeems-tab', tab);
+    Kept.set('homeems-tab', tab);
     window.history.replaceState(window.history.state, '', '#' + tab);
     this._update();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -6016,7 +6074,6 @@ class HomeEMSPanel extends HTMLElement {
       .pane{display:none;gap:18px} .pane.on{display:grid}
       .ov{grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr);align-items:start}
       .ov .full{grid-column:1/-1}
-      .tri{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:18px;align-items:start}
       .one{grid-template-columns:minmax(0,1fr)}
       .duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;align-items:start}
       .insec{display:flex;flex-direction:column;gap:18px}
@@ -6040,7 +6097,7 @@ class HomeEMSPanel extends HTMLElement {
       .nb-b a{color:var(--primary-color);cursor:pointer;text-decoration:none}
       .nb-x{border:none;background:var(--secondary-background-color);color:var(--primary-text-color);border-radius:999px;font:inherit;font-size:12.5px;padding:5px 11px;cursor:pointer;flex:none}
       .nb-e{color:var(--secondary-text-color);font-size:14px;margin:4px}
-      @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px} .tri{gap:12px}
+      @media (max-width:980px){.ov{grid-template-columns:minmax(0,1fr)} main{padding:12px} .pane{gap:12px}
         .bar{padding:10px 12px 8px} nav{padding:0 12px 10px} h1{font-size:22px} .st{display:none}}
       @media (max-width:760px){nav button{padding:7px 12px} nav button svg{display:none}}
       @media (max-width:520px){.live .lb,.live.prf{display:none} .logo{display:none}}
@@ -6282,8 +6339,7 @@ class HomeEMSPanel extends HTMLElement {
       }
     }
     // nothing set up yet besides the connection: straight to the settings, which begin with the step-by-step setup (once)
-    if (admin && ok && !d.battery && !(d.live || {}).has_solar && ![d.chargers, d.appliances, d.loads, d.monitors].some(x => x && x.length) && this._tab !== 'settings' && !localStorage.getItem('homeems-guide-seen')) {
-      localStorage.setItem('homeems-guide-seen', '1');
+    if (admin && ok && !d.battery && !(d.live || {}).has_solar && ![d.chargers, d.appliances, d.loads, d.monitors].some(x => x && x.length) && this._tab !== 'settings' && !Kept.get('homeems-guide-seen') && Kept.set('homeems-guide-seen', '1')) {
       this._go('settings');
       return;
     }
@@ -6320,7 +6376,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
     if (this._hass.loadBackendTranslation) this._hass.loadBackendTranslation('issues', 'homeems').then(done, () => done());
     else done();
   }
-  const key = JSON.stringify([f.lang, list, typeof this._issueLoc === 'function', d && d.now ? Math.floor(d.now / 60000) : 0]);
+  const key = JSON.stringify([f.key, list, typeof this._issueLoc === 'function', d && d.now ? Math.floor(d.now / 60000) : 0]);
   if (key === this._nbKey) return;
   this._nbKey = key;
   const now = (d && d.now) || Date.now(), p = n => n.params || {};
@@ -6349,9 +6405,7 @@ HomeEMSPanel.prototype._notices = function (d, f) {
         f.s(x.plan > x.measured ? 'nb_eff_high' : 'nb_eff_low'), f.s('nb_eff_do')].join(' ')];
       case 'month': {
         const lbl = new Intl.DateTimeFormat(f.lang, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(+x.period.slice(0, 4), +x.period.slice(5, 7) - 1, 15)));
-        const parts = [x.sav ? f.s('nb_m_bat', { v: f.money(x.sav) }) : '', x.ssav ? f.s('nb_m_sol', { v: f.money(x.ssav) }) : '',
-          x.evsav ? f.s('nb_m_ev', { v: f.money(x.evsav) }) : ''].filter(Boolean).join(' · ');
-        return [f.s('nb_month', { m: lbl, v: f.money(x.tsav) }), [parts, f.s('nb_month_b', { n: f.money(x.net) })].filter(Boolean).join(' · ')];
+        return [f.s('nb_month', { m: lbl, v: f.money(x.tsav) }), [...savedParts(x, f), f.s('nb_month_b', { n: f.money(x.net) })].filter(Boolean).join(' · ')];
       }
       case 'peak': return [f.s('nb_peak', { v: f.kw(x.w) }), [f.s('nb_peak_b', { v: f.kw(x.w), b: f.kw(x.before_w), t: f.when(x.at * 1000, now) }), x.cost ? f.s('nb_peak_c', { c: f.money(x.cost) }) : ''].filter(Boolean).join(' ')];
       case 'standby': return [f.s('nb_standby'), f.s('nb_standby_b', { w: f.watt(x.w), b: f.watt(x.before_w), y: f.money(x.year) })];
@@ -6540,8 +6594,7 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
     this._loading = period || '-';
     this._hass.callWS({ type: 'homeems/report', entry_id: d.entry_id, ...(period ? { period } : {}) }).then(r => {
       if (n !== this._reqN) return;
-      this._rep = { ...r, t: Date.now() };
-      this._period = r.period;
+      this._rep = { ...r, t: Date.now() }; // ``_period`` stays empty until one is chosen: the newest, also after the month changes
     }).catch(() => { if (n === this._reqN) this._rep = this._rep && !this._rep.error && (!this._period || this._rep.period === this._period) ? { ...this._rep, t: Date.now() - 90000 } : { error: true, t: Date.now() }; }).finally(() => { if (n === this._reqN) { this._loading = false; this.rerender(); } });
   }
   body(d, f) {
@@ -6549,24 +6602,22 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
     const rep = this._rep, stale = !rep || (rep.error ? Date.now() - rep.t > 30000
       : (rep.period !== this._period && this._period) || Date.now() - rep.t > 120000);
     if (stale) this._fetch(d, this._period);
-    const head = '';
-    const head0 = this._head(f.s('rp_title'));
-    if (!rep) return `${head0}<div class="empty" data-hold>${esc(f.s('rp_loading'))}</div>`;
-    if (rep.error) return `${head0}<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
+    const head = this._head(f.s('rp_title'));
+    if (!rep) return `${head}<div class="empty" data-hold>${esc(f.s('rp_loading'))}</div>`;
+    if (rep.error) return `${head}<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
     const x = rep.data || {}, p = this.pal, month = x.kind === 'month';
     const names = new Intl.DateTimeFormat(f.lang, { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const label = per => per.length === 7 ? names.format(new Date(Date.UTC(+per.slice(0, 4), +per.slice(5, 7) - 1, 15))) : per;
     const periods = rep.periods && rep.periods.length ? rep.periods : [rep.period];
     const sel = `<select class="rp-sel" aria-label="${esc(f.s('rp_period'))}">${periods.map(per => `<option value="${esc(per)}"${per === rep.period ? ' selected' : ''}>${esc(label(per))}</option>`).join('')}</select>`;
     const act = `<div class="rp-h"><span class="title">${esc(this._config.title || f.s('rp_title'))}</span><div class="rp-act">${sel}<button class="rp-dl"${x.days ? '' : ' disabled'}>${esc(this._busy ? f.s('rp_busy') : f.s('rp_pdf'))}</button></div></div>`;
-    if (!x.days) return `${head}${act}<div class="empty">${esc(f.s('rp_none'))}</div>`;
+    if (!x.days) return `${act}<div class="empty">${esc(f.s('rp_none'))}</div>`;
     const kwh = v => `${f.n1(v)} kWh`;
     const tile = (l, v, n) => `<div><small>${esc(l)}</small><b>${esc(v)}</b>${n ? `<i>${esc(n)}</i>` : ''}</div>`;
     const tiles = [tile(f.s('rp_imp'), kwh(x.imp), f.money(x.cost)), tile(f.s('rp_exp'), kwh(x.exp), f.money(x.rev)),
       tile(f.s('rp_net'), f.money(x.net_cost), x.avg_imp != null ? f.s('rp_avg', { v: f.price(x.avg_imp) }) : '')];
     if (rep.has_solar) tiles.push(tile(f.s('rp_sol'), kwh(x.sol), x.self_use != null ? f.s('rp_self_use', { v: f.pct(x.self_use * 100) }) : ''));
-    if (rep.has_solar && x.ssav != null) tiles.push(tile(f.s('rp_tsav'), f.money((x.sav || 0) + x.ssav),
-      rep.has_battery ? [f.s('rp_sav_split', { a: f.money(x.sav || 0), b: f.money(x.ssav) }), storedNote(x, f)].filter(Boolean).join(' · ') : ''));
+    if (rep.has_solar || x.evn) tiles.push(tile(f.s('rp_tsav'), f.money(x.tsav), [savedSplit(x, f, rep), storedNote(x, f)].filter(Boolean).join(' · ')));
     else if (rep.has_battery) tiles.push(tile(f.s('rp_sav'), f.money(x.sav), [f.s('rp_bat_io', { a: kwh(x.bin), b: kwh(x.bout) }), storedNote(x, f)].filter(Boolean).join(' · ')));
     if (x.evn) tiles.push(tile(f.s('rp_ev'), f.money(x.evsav || 0), f.s('rp_ev_n', { n: f._n0.format(x.evn), k: kwh(x.evkwh || 0) })));
     // per day (month) or per month (year): from the grid up, to the grid down; one axis
@@ -6596,7 +6647,7 @@ class HomeEMSReportCard extends HomeEMSSingleCard {
     if ((x.neg_s || 0) >= 60) notes.push(f.s('rp_neg', { h: f.n1(x.neg_s / 3600), a: f.money(x.nearn), c: f.money(x.ncost) })
       + ((x.cut_s || 0) >= 60 ? ' ' + f.s('rp_cut', { h: f.n1(x.cut_s / 3600) }) : ''));
     if (x.days < x.length) notes.push(f.s('rp_partial', { n: x.days, l: x.length }));
-    return `${head}${act}<div class="rp-k">${tiles.join('')}</div>${chart}${notes.map(n => `<div class="why rp-n">${esc(n)}</div>`).join('')}`;
+    return `${act}<div class="rp-k">${tiles.join('')}</div>${chart}${notes.map(n => `<div class="why rp-n">${esc(n)}</div>`).join('')}`;
   }
   afterRender(d, f) {
     super.afterRender(d, f);
@@ -6639,7 +6690,7 @@ class HomeEMSUsageCard extends HomeEMSSingleCard {
     const kwh = {}, k = h => (h.e - h.s) / 3.6e9;
     let rest = 0;
     for (const h of q) {
-      rest += (h.house || 0) * k(h);
+      rest += seenW(h, 'house', 1) * k(h);
       for (const [id, w] of Object.entries(h.loads || {})) kwh[id] = (kwh[id] || 0) + w * k(h);
     }
     const info = {};
@@ -6663,6 +6714,19 @@ class HomeEMSUsageCard extends HomeEMSSingleCard {
     for (const btn of this.shadowRoot.querySelectorAll('.pills button')) btn.addEventListener('click', () => { this._day = btn.dataset.day; this.rerender(); });
   }
 }
+// the line over a chart at ``x`` (of its width ``W``) and beside it the tip with the values there ([label, text, colour]);
+// without rows the line alone, without ``x`` neither
+const chartTip = (w, x, W, title, rows) => {
+  const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), line = svg.querySelector('.dy-x');
+  line.setAttribute('visibility', x == null ? 'hidden' : 'visible');
+  if (x != null) { line.setAttribute('x1', x); line.setAttribute('x2', x); }
+  if (x == null || !rows) { tip.style.display = 'none'; return; }
+  tip.innerHTML = `<b>${esc(title)}</b>` + rows.map(([l, text, c]) => `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c};margin-right:6px"></i>` : ''}${esc(l)}</span><span>${esc(text)}</span></div>`).join('');
+  tip.style.display = 'block';
+  const px = x / W * svg.clientWidth, tw = tip.offsetWidth;
+  tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`;
+  tip.style.top = '6px';
+};
 const DAY_CSS = `
   .rp-h{padding-right:30px}
   .dy-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -6694,6 +6758,10 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     return r;
   }
   _today(f) { return f.ymd(Date.now()); }
+  _midnight(f, day) { // of that day in the house's time zone (noon in UTC is the next day already from UTC+12 on)
+    const noon = Date.parse(day + 'T12:00:00Z');
+    return f.midnight(f.ymd(noon) > day ? noon - 43200000 : noon);
+  }
   _shift(day, n) { const t = new Date(day + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
   _get(d, f, day) {
     this._days = this._days || {};
@@ -6750,7 +6818,7 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     }
     if (!rec) {
       tiles.push(tile(f.s('rp_net'), f.money(x.net_cost), x.avg_imp != null ? f.s('rp_avg', { v: f.price(x.avg_imp) }) : ''));
-      if ((x.tsav || 0) !== 0) tiles.push(tile(f.s('dy_sav'), f.money(x.tsav), [r.has_battery && r.has_solar ? f.s('rp_sav_split', { a: f.money(x.sav || 0), b: f.money(x.ssav || 0) }) : '', storedNote(x, f)].filter(Boolean)));
+      if ((x.tsav || 0) !== 0) tiles.push(tile(f.s('dy_sav'), f.money(x.tsav), [savedSplit(x, f, r), storedNote(x, f)].filter(Boolean)));
     }
     // per hour: use (the car apart) with solar as a line; the grid, from it up and to it down. kWh, one axis each
     const hs = x.hours, notes = [], mode = this._mode || 'energy';
@@ -6759,6 +6827,9 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     this._tipRows = null;
     if (mode === 'power') charts = this._powerCharts(d, f, day, cars, p);
     else if (hs) {
+      // an hour that is still to come, or in which nothing was measured, is not an hour without power
+      const nowH = day === today ? Number(f.hour(Date.now())) : 24, clock = f.hoursOf(this._midnight(f, day));
+      const unknown = h => h > nowH || !!(hs.t && !hs.t[h]);
       const evh = Array.from({ length: 24 }, (_, h) => cars.reduce((a, c) => a + ((hs.dev[c.id] || [])[h] || 0), 0));
       const W = Math.max(280, (this.clientWidth || 640) - 40), L = 34, T = 10, B = 20, sw = (W - L) / 24, bw = Math.max(3, sw * 0.62);
       const bx = h => L + h * sw + (sw - bw) / 2, cx = h => L + h * sw + sw / 2;
@@ -6772,7 +6843,13 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
         if (car > 0.005) c1 += `<rect x="${bx(h).toFixed(1)}" y="${(z1 - hs.use[h] * s1).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, car * s1 - 2).toFixed(1)}" rx="2" fill="${p.devices}"/>`;
         c1 += ticks(h).replace('{H}', H1 - 5);
       }
-      const solPath = hs.sol.some(v => v > 0.005) ? `<path d="${hs.sol.map((v, h) => `${h ? 'L' : 'M'}${cx(h).toFixed(1)} ${(z1 - v * s1).toFixed(1)}`).join('')}" fill="none" stroke="${p.solar}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+      let pen = 'M';
+      const solPath = hs.sol.some(v => v > 0.005) ? `<path d="${hs.sol.map((v, h) => {
+        if (unknown(h)) { if (clock[h].length) pen = 'M'; return ''; } // the hour the clock skips leaves no gap
+        const to = `${pen}${cx(h).toFixed(1)} ${(z1 - v * s1).toFixed(1)}${pen === 'M' ? 'h0' : ''}`; // h0: an hour by itself is a dot
+        pen = 'L';
+        return to;
+      }).join('')}" fill="none" stroke="${p.solar}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '';
       const grid1 = [0.5, 1].map(k => `<line x1="${L}" x2="${W}" y1="${(z1 - top1 * k * s1).toFixed(1)}" y2="${(z1 - top1 * k * s1).toFixed(1)}" stroke="${p.grid}"/><text x="${L - 5}" y="${(z1 - top1 * k * s1 + 3).toFixed(1)}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(top1 * k))}</text>`).join('');
       const lg1 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s(cars.length ? 'dy_house' : 'dy_use'))}</span>${cars.length ? `<span><i style="background:${p.devices}"></i>${esc(f.s('dy_car'))}</span>` : ''}${hs.sol.some(v => v > 0.005) ? `<span><i style="background:${p.solar}"></i>${esc(f.s('dy_sol'))}</span>` : ''}<span class="ls">kWh</span></div>`;
       // chart 2
@@ -6786,16 +6863,18 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
       const ax2 = `<line x1="${L}" x2="${W}" y1="${z2.toFixed(1)}" y2="${z2.toFixed(1)}" stroke="${p.axis}"/><text x="${L - 5}" y="${T + 8}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(up))}</text>`
         + (dn > 0 ? `<text x="${L - 5}" y="${H2 - B}" font-size="10" text-anchor="end" fill="${p.ink2}">${esc(f.n1(dn))}</text>` : '');
       const lg2 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s('rp_imp'))}</span><span><i style="background:${p.solar}"></i>${esc(f.s('rp_exp'))}</span><span class="ls">kWh</span></div>`;
-      const hover = (H, z) => `<line class="dy-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-dasharray="2 3" visibility="hidden"/>`;
+      const hover = H => `<line class="dy-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-dasharray="2 3" visibility="hidden"/>`;
       // what the tip shows per hour
-      this._tipRows = Array.from({ length: 24 }, (_, h) => [
-        ...(hs.sol.some(v => v > 0.005) ? [[f.s('dy_sol'), hs.sol[h], p.solar]] : []), [f.s(cars.length ? 'dy_house' : 'dy_use'), Math.max(0, hs.use[h] - evh[h]), p.house],
-        ...(cars.length ? [[f.s('dy_car'), evh[h], p.devices]] : []), [f.s('rp_imp'), hs.imp[h]], [f.s('rp_exp'), hs.exp[h]],
-        ...(r.has_battery ? [[f.s('dy_bat'), null, p.battery, f.s('rp_bat_io', { a: kwh(hs.bin[h]), b: kwh(hs.bout[h]) })]] : [])]);
+      this._tipRows = Array.from({ length: 24 }, (_, h) => {
+        const v = x => unknown(h) ? null : x;
+        return [...(hs.sol.some(v => v > 0.005) ? [[f.s('dy_sol'), v(hs.sol[h]), p.solar]] : []), [f.s(cars.length ? 'dy_house' : 'dy_use'), v(Math.max(0, hs.use[h] - evh[h])), p.house],
+          ...(cars.length ? [[f.s('dy_car'), v(evh[h]), p.devices]] : []), [f.s('rp_imp'), v(hs.imp[h])], [f.s('rp_exp'), v(hs.exp[h])],
+          ...(r.has_battery ? [[f.s('dy_bat'), null, p.battery, v(f.s('rp_bat_io', { a: kwh(hs.bin[h]), b: kwh(hs.bout[h]) })) || '—']] : [])];
+      });
       const geo = `data-l="${L}" data-sw="${sw.toFixed(3)}" data-w="${W}"`;
       charts = `<div class="dy-h">${esc(f.s('dy_c1'))}</div><div class="dy-w" ${geo}><svg viewBox="0 0 ${W} ${H1}" role="img" aria-label="${esc(f.s('dy_c1'))}">
-          <line x1="${L}" x2="${W}" y1="${z1}" y2="${z1}" stroke="${p.axis}"/>${grid1}${c1}${solPath}${hover(H1, z1)}</svg><div class="tip"></div></div>${lg1}
-        <div class="dy-h">${esc(f.s('dy_c2'))}</div><div class="dy-w" ${geo}><svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(f.s('dy_c2'))}">${ax2}${c2}${hover(H2, z2)}</svg><div class="tip"></div></div>${lg2}`;
+          <line x1="${L}" x2="${W}" y1="${z1}" y2="${z1}" stroke="${p.axis}"/>${grid1}${c1}${solPath}${hover(H1)}</svg><div class="tip"></div></div>${lg1}
+        <div class="dy-h">${esc(f.s('dy_c2'))}</div><div class="dy-w" ${geo}><svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${esc(f.s('dy_c2'))}">${ax2}${c2}${hover(H2)}</svg><div class="tip"></div></div>${lg2}`;
     }
     // per device, the rest of the house as its own row
     // a removed device keeps its name (marked as removed); one removed before names were kept: "removed device"
@@ -6820,12 +6899,13 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     if (!pw) return `<div class="empty" data-hold>${esc(f.s('dy_loading'))}</div>`;
     if (pw.error) return `<div class="empty" data-hold>${esc(f.s('rp_error'))}</div>`;
     if (!pw.t.length) return `<div class="empty">${esc(f.s('dy_p_none'))}</div>`;
-    const min = pw.t.map(t => { const [h, m] = f.hm(t).split(':').map(Number); return h * 60 + m + pw.step / 120; });
+    // the place of a point is the part of the day that has passed, not the clock: that one jumps on the day it changes
+    const mid = this._midnight(f, day), len = f.atHour(mid, 24) - mid, step = pw.step * 1000, clock = f.hoursOf(mid), at = pw.t.map(t => (t - mid + step / 2) / len);
     const ev = pw.t.map((_, i) => cars.reduce((a, c) => a + ((pw.dev[c.id] || [])[i] || 0), 0)) , hasSol = pw.sol.some(v => v > 20), hasBat = pw.bat.some(v => Math.abs(v) > 20);
-    const W = Math.max(280, (this.clientWidth || 640) - 40), L = 34, T = 10, B = 20, X = m => L + m / 1440 * (W - L);
-    const xt = H => Array.from({ length: 13 }, (_, k) => k * 2).filter(h => h < 24 && (W > 420 || h % 4 === 0)).map(h => `<text x="${X(h * 60).toFixed(1)}" y="${H - 5}" font-size="10" text-anchor="middle" fill="${p.ink2}">${String(h).padStart(2, '0')}</text>`).join('');
-    const line = (vals, y, c, w = 2) => `<path d="${vals.map((v, i) => `${i ? 'L' : 'M'}${X(min[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
-    const area = (vals, y, z, c) => `<path d="M${X(min[0]).toFixed(1)} ${z.toFixed(1)}${vals.map((v, i) => `L${X(min[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}L${X(min[min.length - 1]).toFixed(1)} ${z.toFixed(1)}Z" fill="${c}" fill-opacity=".28" stroke="none"/>`;
+    const W = Math.max(280, (this.clientWidth || 640) - 40), L = 34, T = 10, B = 20, X = v => L + v * (W - L);
+    const xt = H => Array.from({ length: 13 }, (_, k) => k * 2).filter(h => h < 24 && clock[h].length && (W > 420 || h % 4 === 0)).map(h => `<text x="${X((clock[h][0] - mid) / len).toFixed(1)}" y="${H - 5}" font-size="10" text-anchor="middle" fill="${p.ink2}">${String(h).padStart(2, '0')}</text>`).join('');
+    const line = (vals, y, c, w = 2) => `<path d="${vals.map((v, i) => `${i ? 'L' : 'M'}${X(at[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const area = (vals, y, z, c) => `<path d="M${X(at[0]).toFixed(1)} ${z.toFixed(1)}${vals.map((v, i) => `L${X(at[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}L${X(at[at.length - 1]).toFixed(1)} ${z.toFixed(1)}Z" fill="${c}" fill-opacity=".28" stroke="none"/>`;
     const kw = v => f.n1(v / 1000);
     // chart 1
     const house = pw.use.map((v, i) => Math.max(0, v - ev[i]));  // the house without the car
@@ -6842,8 +6922,7 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
       + (dn > 0 ? `<text x="${L - 5}" y="${H2 - B}" font-size="10" text-anchor="end" fill="${p.ink2}">−${esc(kw(dn))}</text>` : '');
     const lg2 = `<div class="lg"><span><i style="background:${p.house}"></i>${esc(f.s('rp_imp'))}</span><span><i style="background:${p.solar}"></i>${esc(f.s('rp_exp'))}</span>${hasBat ? `<span><i style="background:${p.battery}"></i>${esc(f.s('dy_bat_l'))}</span>` : ''}<span class="ls">kW</span></div>`;
     const hv = H => `<line class="dy-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${p.ink2}" stroke-dasharray="2 3" visibility="hidden"/>`;
-    const to = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
-    this._pwTip = { min, L, W, rows: pw.t.map((t, i) => [f.hm(t) + (pw.step > 300 ? ' – ' + to((min[i] - pw.step / 120) + pw.step / 60) : ''), [
+    this._pwTip = { at, L, W, rows: pw.t.map((t, i) => [f.hm(t) + (pw.step > 300 ? ' – ' + f.hm(t + step) : ''), [
       ...(hasSol ? [[f.s('dy_sol'), pw.sol[i], p.solar]] : []), [f.s(cars.length ? 'dy_house' : 'dy_use'), house[i], p.house],
       ...(cars.length ? [[f.s('dy_car'), ev[i], p.devices]] : []), [f.s('dy_grid_l'), pw.grid[i]], ...(hasBat ? [[f.s('dy_bat_l'), pw.bat[i], p.battery]] : [])]]) };
     const note = pw.step >= 3600 ? `<div class="why rp-n">${esc(f.s('dy_p_hour'))}</div>` : '';
@@ -6876,17 +6955,10 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     // the line in both charts, the tip only in the one under the pointer
     if (wraps.length && wraps[0].classList.contains('pw')) return this._pwHover(wraps, f);
     const show = (h, at) => wraps.forEach(w => {
-      const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), xl = svg.querySelector('.dy-x');
-      if (h == null || !this._tipRows) { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); return; }
-      const L = +w.dataset.l, sw = +w.dataset.sw, W = +w.dataset.w, x = L + h * sw + sw / 2;
-      xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
-      if (w !== at) { tip.style.display = 'none'; return; }
-      tip.innerHTML = `<b>${String(h).padStart(2, '0')}:00 – ${String((h + 1) % 24).padStart(2, '0')}:00</b>` + this._tipRows[h].map(([l, v, c, txt]) =>
-        `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c};margin-right:6px"></i>` : ''}${esc(l)}</span><span>${esc(txt || `${f.n1(v || 0)} kWh`)}</span></div>`).join('');
-      tip.style.display = 'block';
-      const px = x / W * svg.clientWidth, tw = tip.offsetWidth;
-      tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`;
-      tip.style.top = '6px';
+      if (h == null || !this._tipRows) return chartTip(w, null);
+      const sw = +w.dataset.sw, hour = k => `${String(k % 24).padStart(2, '0')}:00`;
+      chartTip(w, +w.dataset.l + h * sw + sw / 2, +w.dataset.w, `${hour(h)} – ${hour(h + 1)}`,
+        w === at && this._tipRows[h].map(([l, v, c, txt]) => [l, txt || (v == null ? '—' : `${f.n1(v)} kWh`), c]));
     });
     for (const w of wraps) {
       const at = ev => {
@@ -6902,25 +6974,17 @@ class HomeEMSDayCard extends HomeEMSSingleCard {
     const tp = this._pwTip;
     if (!tp) return;
     const show = (i, at) => wraps.forEach(w => {
-      const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), xl = svg.querySelector('.dy-x');
-      if (i == null) { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); return; }
-      const x = tp.L + tp.min[i] / 1440 * (tp.W - tp.L);
-      xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
-      if (w !== at) { tip.style.display = 'none'; return; }
+      if (i == null) return chartTip(w, null);
       const [when, rows] = tp.rows[i];
-      tip.innerHTML = `<b>${esc(when)}</b>` + rows.map(([l, v, c]) => `<div class="row"><span class="k">${c ? `<i class="sw" style="background:${c};margin-right:6px"></i>` : ''}${esc(l)}</span><span>${esc(f.watt(v))}</span></div>`).join('');
-      tip.style.display = 'block';
-      const px = x / tp.W * svg.clientWidth, tw = tip.offsetWidth;
-      tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`;
-      tip.style.top = '6px';
+      chartTip(w, tp.L + tp.at[i] * (tp.W - tp.L), tp.W, when, w === at && rows.map(([l, v, c]) => [l, f.watt(v), c]));
     });
     for (const w of wraps) {
       const at = ev => {
         const rect = w.querySelector('svg').getBoundingClientRect(), x = (ev.clientX - rect.left) / rect.width * tp.W;
-        const m = (x - tp.L) / (tp.W - tp.L) * 1440;
-        if (m < 0 || m > 1440) return show(null);
+        const m = (x - tp.L) / (tp.W - tp.L);
+        if (m < 0 || m > 1) return show(null);
         let best = 0;
-        for (let k = 1; k < tp.min.length; k++) if (Math.abs(tp.min[k] - m) < Math.abs(tp.min[best] - m)) best = k;
+        for (let k = 1; k < tp.at.length; k++) if (Math.abs(tp.at[k] - m) < Math.abs(tp.at[best] - m)) best = k;
         show(best, w);
       };
       w.addEventListener('pointermove', at); w.addEventListener('pointerdown', at);
@@ -6945,15 +7009,16 @@ class HomeEMSPriceHeatmapCard extends HomeEMSSingleCard {
   get css() { return super.css + HEATMAP_CSS; }
   body(d, f) {
     const head = this._head(f.s('hm_title'));
+    // whole hours of the house: not everywhere those of UTC
+    const d0 = f.midnight(d.now), hourOf = t => t - (t - d0 % 3600000) % 3600000, nowH = hourOf(d.now);
     const byHour = {}, add = (t, v) => {
       if (v == null) return;
-      const h = t - t % 3600000, b = byHour[h] || (byHour[h] = [0, 0]);
+      const h = hourOf(t), b = byHour[h] || (byHour[h] = [0, 0]);
       b[0] += v; b[1] += 1;
     };
     for (const h of d.history || []) add(h.s, h.ip);
-    for (const s of d.slots || []) if (s.s >= d.now - 900000 || !byHour[s.s - s.s % 3600000]) add(s.s, s.ip);
+    for (const s of d.slots || []) if (s.s >= d.now - 900000 || !byHour[hourOf(s.s)]) add(s.s, s.ip);
     const mean = ts => { const b = ts.map(t => byHour[t]).filter(Boolean); return b.length ? sum(b.map(x => x[0])) / sum(b.map(x => x[1])) : null; };
-    const d0 = f.midnight(d.now), nowH = d.now - d.now % 3600000;
     const days = [['hm_yesterday', -1], ['hm_today', 0], ['hm_tomorrow', 1]].map(([key, off]) => {
       const hours = f.hoursOf(f.midnight(d0 + off * 86400000 + 43200000));
       return { key, hours, vals: hours.map(mean) };
@@ -6980,9 +7045,9 @@ Object.assign(I18N.en, {
   nb_week: 'Your energy week {a} – {b}', nb_week_b: '{k} kWh used, {p}, {s} saved.', nb_paid: '{v} paid', nb_got: '{v} received', nb_week_n: 'Notable: {n} {a} kWh, {b} kWh the week before.',
   tip_standby: 'Tip: find what uses {w} more at night, it costs {g} a week.', tip_dear_hours: 'Tip: {k} kWh came from the grid in the dearest hours. Moving half of it saves {g} a week.',
   tip_use_sun: 'Tip: {k} kWh of solar went to the grid. Using more yourself saves up to {g} a week.', tip_efficiency: 'Tip: the battery reaches another efficiency than the plan uses. Updating it saves up to {g} a week.',
-  skip_b: 'Skip this event', skip_undo: 'Count it again', skip_l: 'Event skipped', skip_v: 'The planning goes on without it.',
+  skip_b: 'Skip this event', skip_undo: 'Count it again', skip_l: 'Event skipped',
   wy_title: 'Why does it do this?', wy_sub: 'Every decision with its reason, newest first', wy_all: 'Everything', wy_none: 'No decisions kept for this day.', wy_since: 'since {t}', wy_more: 'Show all ({n})',
-  wy_away: 'No car connected.', wy_free: 'The solar panels may give all they can.', wy_limited: 'The solar panels are limited: feeding in costs money now.', wy_setp: 'set to {v}', wy_price: 'price {v}', wy_soc: 'charge {v}', wy_goal: 'goal {v}', wy_next: 'charges from {t}', wy_start: 'starts at {t}',
+  wy_away: 'No car connected.', wy_free: 'The solar panels may give all they can.', wy_limited: 'The solar panels are limited: feeding in costs money now.', wy_setp: 'set to {v}', wy_price: 'price {v}', wy_export: 'export price {v}', wy_soc: 'charge {v}', wy_goal: 'goal {v}', wy_next: 'charges from {t}', wy_start: 'starts at {t}',
   wy_ap_idle: 'Nothing planned.', wy_ap_waiting: 'Waiting for its planned start.', wy_ap_starting: 'Being started: the cheapest moment is now.', wy_ap_running: 'Running.', wy_ap_done: 'Finished.', wy_ap_uncertain: 'Started, but whether it runs cannot be seen.', wy_ap_failed: 'Starting did not work.', wy_ap_cancelled: 'The planned run was cancelled.', wy_ap_expired: 'The planned start passed without a run.',
   bt_title: 'Look back: what if?', bt_sub: 'Your own measured days, worked out again with another contract or battery', bt_contract: 'Contract', bt_c_current: 'As it was', bt_c_fixed: 'Fixed price', bt_c_day_night: 'High and low rate', bt_c_dynamic: 'Price per hour',
   bt_battery: 'Battery', bt_b_current: 'As it is', bt_b_none: 'No battery', bt_b_custom: 'Another size', bt_price: 'Price per kWh', bt_high: 'High rate', bt_low: 'Low rate', bt_from: 'Low from', bt_to: 'until', bt_weekend: 'Low rate all weekend', bt_export: 'Paid for export', bt_export_ph: 'as now', bt_net: 'Net metering', bt_net_same: 'As now', bt_yes: 'Yes', bt_no: 'No',
@@ -6990,14 +7055,14 @@ Object.assign(I18N.en, {
   bt_saves: '{v} cheaper', bt_costs: '{v} more expensive', bt_same: 'No difference', bt_over: 'over {n} measured days ({a} – {b})', bt_year: 'About {v} per year (between {a} and {b}).', bt_year_m: 'About {v} more per year (between {a} and {b}).',
   bt_year_s: 'This is not a whole year: summer and winter differ, so take the figure per year as a rough guess.', bt_r_meas: 'Measured: what you really paid', bt_r_base: 'Calculated: as it is now', bt_r_alt: 'Calculated: the choice above',
   bt_assume: 'What this counts with', bt_a1: 'Both calculated lines use the same method, so the difference between them is fair. The measured line only shows how close the method is.', bt_a2: 'The calculated battery knows the prices, the sun and the use beforehand. In real life it does somewhat worse.', bt_a3: 'The car and the devices ran when they really ran. With other prices HomeEMS would have moved them, so a contract with prices per hour can do better than this.', bt_a4: 'It counts per hour, and only days that were measured whole.',
-  bt_e_few: 'Too few whole days measured: {n} of the {m} needed.', bt_e_hourly: 'HomeEMS only knows hourly prices with a contract that has them, so this comparison is not possible.', bt_e_size: 'Fill in a capacity and a power above zero.', bt_e_busy: 'Another one is still being worked out.', bt_e_other: 'It did not work: {e}',
-  sm_title: 'Smart functions', sm_sub: 'What each one learned and does now', sm_none: 'No smart functions are on. Turn them on in the settings.', sm_set: 'Settings', sm_peak: 'Monthly peak', sm_peak_v: '{v} · limit now {l}', sm_peak_no: 'below {l}', sm_peak_help: 'The battery now takes {v} off the peak.', sm_peak_up: 'Raised for a car that otherwise is not charged in time.', sm_peak_q: 'This quarter so far {v}.',
+  bt_e_few: 'Too few whole days measured: {n} of the {m} needed.', bt_e_hourly: 'HomeEMS only knows hourly prices with a contract that has them, so this comparison is not possible.', bt_e_size: 'Fill in a capacity and a power above zero.', bt_e_price: 'Fill in the price first.', bt_e_busy: 'Another one is still being worked out.', bt_e_other: 'It did not work: {e}',
+  sm_title: 'Smart functions', sm_none: 'No smart functions are on. Turn them on in the settings.', sm_set: 'Settings', sm_peak: 'Monthly peak', sm_peak_v: '{v} · limit now {l}', sm_peak_no: 'below {l}', sm_peak_help: 'The battery now takes {v} off the peak.', sm_peak_up: 'Raised for a car that otherwise is not charged in time.', sm_peak_q: 'This quarter so far {v}.',
   sm_reserve: 'Evening reserve', sm_res_v: '{v} on top', sm_res_fixed: 'Fixed margin.', sm_res_wait: 'Still learning: the fixed margin counts until then.', sm_res_parts: 'Night {a} · morning {b} · afternoon {c} · evening {d}.', sm_res_one: 'Learned from how far your use was above the forecast.',
   sm_wx: 'Weather', sm_wx_used: 'In use: the forecast is {v} better with it.', sm_wx_not: 'Learned, but the forecast does not improve with it. So it is not used.', sm_wx_wait: 'Learning: {n} of {m} days.', sm_wx_err: 'The temperature cannot be read: {e}', sm_wx_heat: '{v} kWh a day more per degree colder than {t}.', sm_wx_cool: '{v} kWh a day more per degree warmer.', sm_wx_out: '{t} outside',
   sm_co2: 'CO₂', sm_co2_now: '{v} g/kWh now', sm_co2_plan: 'Planned use: {a} g/kWh. Without planning about {b} g/kWh.', sm_co2_wait: 'Learning the daily pattern: until then only the price counts.',
   sm_th: '{n}: thermal behaviour', sm_th_ready: 'Warms up {a}° an hour, cools down {b}° an hour.', sm_th_ready_c: 'Cools {a}° an hour, warms up {b}° an hour.', sm_th_wait: 'Learning: {a} of {n} times off and {b} of {n} times on seen.', sm_learned: 'learned', sm_learning: 'learning',
   sm_standby: 'Standby use', sm_sb_v: '{v} at night', sm_sb_ok: 'No rise found.', sm_sb_up: 'Since {t} about {v} more than before.', sm_sb_wait: 'Measuring: {n} nights so far, about 17 are needed.', sm_dev_up: '{n}: {a} kWh per day of use, {b} kWh before.',
-  mt_note: 'The tests and measurements of this device.', mt_none: 'There is nothing to measure or test for this device.', mt_link: 'Measure and test', hs_why: 'why', hs_whatif: 'what if', temp_exp: 'expected {a} – {b}',
+  mt_none: 'There is nothing to measure or test for this device.', mt_link: 'Measure and test', temp_exp: 'expected {a} – {b}',
 });
 Object.assign(I18N.nl, {
   r_guard_refill: 'Bijna leeg na het helpen van de netaansluiting: laadt in de rustige momenten bij, klaar voor de volgende piek.', nb_leg_fail: '{n} haalde de {t} niet', nb_leg_fail_b: 'Het water werd niet lang genoeg heet genoeg tegen legionella. Laatste keer wel: {t}. HomeEMS probeert het morgen opnieuw. Kijk naar de bovengrens van de boiler en of hij zo heet kan worden.', nb_leg_late: '{n} moet nodig heet gestookt worden ({t})', nb_leg_late_b: 'Het water is niet op tijd heet genoeg geweest tegen legionella. Laatste keer: {t}. Kijk of HomeEMS de boiler aanstuurt.',
@@ -7009,9 +7074,9 @@ Object.assign(I18N.nl, {
   nb_week: 'Je energieweek {a} – {b}', nb_week_b: '{k} kWh gebruikt, {p}, {s} bespaard.', nb_paid: '{v} betaald', nb_got: '{v} ontvangen', nb_week_n: 'Opvallend: {n} {a} kWh, een week eerder {b} kWh.',
   tip_standby: 'Tip: zoek uit wat er \'s nachts {w} extra gebruikt, dat kost {g} per week.', tip_dear_hours: 'Tip: {k} kWh kwam in de duurste uren van het net. De helft verschuiven scheelt {g} per week.',
   tip_use_sun: 'Tip: {k} kWh zon ging naar het net. Meer zelf gebruiken scheelt tot {g} per week.', tip_efficiency: 'Tip: de accu haalt een ander rendement dan de planning gebruikt. Bijwerken scheelt tot {g} per week.',
-  skip_b: 'Deze afspraak overslaan', skip_undo: 'Weer meetellen', skip_l: 'Afspraak overgeslagen', skip_v: 'De planning gaat verder zonder deze afspraak.',
+  skip_b: 'Deze afspraak overslaan', skip_undo: 'Weer meetellen', skip_l: 'Afspraak overgeslagen',
   wy_title: 'Waarom doet hij dit?', wy_sub: 'Elke beslissing met de reden, de nieuwste bovenaan', wy_all: 'Alles', wy_none: 'Van deze dag zijn geen beslissingen bewaard.', wy_since: 'sinds {t}', wy_more: 'Toon alles ({n})',
-  wy_away: 'Geen auto aangesloten.', wy_free: 'De zonnepanelen mogen alles leveren.', wy_limited: 'De zonnepanelen zijn beperkt: terugleveren kost nu geld.', wy_setp: 'ingesteld op {v}', wy_price: 'prijs {v}', wy_soc: 'lading {v}', wy_goal: 'doel {v}', wy_next: 'laadt vanaf {t}', wy_start: 'start om {t}',
+  wy_away: 'Geen auto aangesloten.', wy_free: 'De zonnepanelen mogen alles leveren.', wy_limited: 'De zonnepanelen zijn beperkt: terugleveren kost nu geld.', wy_setp: 'ingesteld op {v}', wy_price: 'prijs {v}', wy_export: 'terugleverprijs {v}', wy_soc: 'lading {v}', wy_goal: 'doel {v}', wy_next: 'laadt vanaf {t}', wy_start: 'start om {t}',
   wy_ap_idle: 'Niets gepland.', wy_ap_waiting: 'Wacht op de geplande start.', wy_ap_starting: 'Wordt gestart: dit is het goedkoopste moment.', wy_ap_running: 'Draait.', wy_ap_done: 'Klaar.', wy_ap_uncertain: 'Gestart, maar of hij draait is niet te zien.', wy_ap_failed: 'Starten lukte niet.', wy_ap_cancelled: 'De geplande beurt is geannuleerd.', wy_ap_expired: 'De geplande start ging voorbij zonder beurt.',
   bt_title: 'Terugrekenen: wat als?', bt_sub: 'Je eigen gemeten dagen, opnieuw uitgerekend met een ander contract of een andere accu', bt_contract: 'Contract', bt_c_current: 'Zoals het was', bt_c_fixed: 'Vaste prijs', bt_c_day_night: 'Dal- en normaaltarief', bt_c_dynamic: 'Prijs per uur',
   bt_battery: 'Accu', bt_b_current: 'Zoals nu', bt_b_none: 'Geen accu', bt_b_custom: 'Andere maat', bt_price: 'Prijs per kWh', bt_high: 'Normaaltarief', bt_low: 'Daltarief', bt_from: 'Dal vanaf', bt_to: 'tot', bt_weekend: 'Hele weekend daltarief', bt_export: 'Vergoeding teruglevering', bt_export_ph: 'zoals nu', bt_net: 'Salderen', bt_net_same: 'Zoals nu', bt_yes: 'Ja', bt_no: 'Nee',
@@ -7019,14 +7084,14 @@ Object.assign(I18N.nl, {
   bt_saves: '{v} goedkoper', bt_costs: '{v} duurder', bt_same: 'Geen verschil', bt_over: 'over {n} gemeten dagen ({a} – {b})', bt_year: 'Ongeveer {v} per jaar (tussen {a} en {b}).', bt_year_m: 'Ongeveer {v} per jaar meer (tussen {a} en {b}).',
   bt_year_s: 'Dit is nog geen heel jaar: zomer en winter verschillen, dus zie het bedrag per jaar als een grove schatting.', bt_r_meas: 'Gemeten: wat je echt betaalde', bt_r_base: 'Berekend: zoals het nu is', bt_r_alt: 'Berekend: de keuze hierboven',
   bt_assume: 'Waar dit mee rekent', bt_a1: 'De twee berekende regels gebruiken dezelfde methode, dus het verschil daartussen is eerlijk. De gemeten regel laat alleen zien hoe dicht de methode erbij zit.', bt_a2: 'De berekende accu kent de prijzen, de zon en het verbruik vooraf. In het echt doet hij het iets minder goed.', bt_a3: 'De auto en de apparaten draaiden wanneer ze echt draaiden. Bij andere prijzen had HomeEMS ze verschoven, dus een contract met prijzen per uur kan het beter doen dan hier staat.', bt_a4: 'Er wordt per uur gerekend, en alleen met dagen die helemaal gemeten zijn.',
-  bt_e_few: 'Te weinig hele dagen gemeten: {n} van de {m} die nodig zijn.', bt_e_hourly: 'HomeEMS kent uurprijzen alleen bij een contract dat ze heeft, dus deze vergelijking kan niet.', bt_e_size: 'Vul een capaciteit en een vermogen boven nul in.', bt_e_busy: 'Er loopt nog een andere berekening.', bt_e_other: 'Het lukte niet: {e}',
-  sm_title: 'Slimme functies', sm_sub: 'Wat elke functie leerde en nu doet', sm_none: 'Er staan geen slimme functies aan. Zet ze aan bij de instellingen.', sm_set: 'Instellingen', sm_peak: 'Maandpiek', sm_peak_v: '{v} · grens nu {l}', sm_peak_no: 'onder {l}', sm_peak_help: 'De accu haalt nu {v} van de piek af.', sm_peak_up: 'Verhoogd voor een auto die anders niet op tijd vol is.', sm_peak_q: 'Dit kwartier tot nu toe {v}.',
+  bt_e_few: 'Te weinig hele dagen gemeten: {n} van de {m} die nodig zijn.', bt_e_hourly: 'HomeEMS kent uurprijzen alleen bij een contract dat ze heeft, dus deze vergelijking kan niet.', bt_e_size: 'Vul een capaciteit en een vermogen boven nul in.', bt_e_price: 'Vul eerst de prijs in.', bt_e_busy: 'Er loopt nog een andere berekening.', bt_e_other: 'Het lukte niet: {e}',
+  sm_title: 'Slimme functies', sm_none: 'Er staan geen slimme functies aan. Zet ze aan bij de instellingen.', sm_set: 'Instellingen', sm_peak: 'Maandpiek', sm_peak_v: '{v} · grens nu {l}', sm_peak_no: 'onder {l}', sm_peak_help: 'De accu haalt nu {v} van de piek af.', sm_peak_up: 'Verhoogd voor een auto die anders niet op tijd vol is.', sm_peak_q: 'Dit kwartier tot nu toe {v}.',
   sm_reserve: 'Avondreserve', sm_res_v: '{v} extra', sm_res_fixed: 'Vaste marge.', sm_res_wait: 'Nog aan het leren: tot dan geldt de vaste marge.', sm_res_parts: 'Nacht {a} · ochtend {b} · middag {c} · avond {d}.', sm_res_one: 'Geleerd van hoe ver je verbruik boven de voorspelling lag.',
   sm_wx: 'Weer', sm_wx_used: 'In gebruik: de voorspelling is er {v} beter door.', sm_wx_not: 'Geleerd, maar de voorspelling wordt er niet beter van. Daarom telt het niet mee.', sm_wx_wait: 'Aan het leren: {n} van {m} dagen.', sm_wx_err: 'De temperatuur is niet te lezen: {e}', sm_wx_heat: '{v} kWh per dag meer per graad kouder dan {t}.', sm_wx_cool: '{v} kWh per dag meer per graad warmer.', sm_wx_out: 'buiten {t}',
   sm_co2: 'CO₂', sm_co2_now: 'nu {v} g/kWh', sm_co2_plan: 'Gepland verbruik: {a} g/kWh. Zonder plannen ongeveer {b} g/kWh.', sm_co2_wait: 'Leert het dagpatroon: tot dan telt alleen de prijs.',
   sm_th: '{n}: warmtegedrag', sm_th_ready: 'Warmt {a}° per uur op, koelt {b}° per uur af.', sm_th_ready_c: 'Koelt {a}° per uur, warmt {b}° per uur op.', sm_th_wait: 'Aan het leren: {a} van {n} keer uit en {b} van {n} keer aan gezien.', sm_learned: 'geleerd', sm_learning: 'leert',
   sm_standby: 'Sluipverbruik', sm_sb_v: '\'s nachts {v}', sm_sb_ok: 'Geen stijging gevonden.', sm_sb_up: 'Sinds {t} ongeveer {v} meer dan daarvoor.', sm_sb_wait: 'Aan het meten: {n} nachten tot nu toe, er zijn er ongeveer 17 nodig.', sm_dev_up: '{n}: {a} kWh per dag dat het draait, eerder {b} kWh.',
-  mt_note: 'De tests en metingen van dit apparaat.', mt_none: 'Bij dit apparaat valt niets te meten of te testen.', mt_link: 'Meten en testen', hs_why: 'waarom', hs_whatif: 'wat als', temp_exp: 'verwacht {a} – {b}',
+  mt_none: 'Bij dit apparaat valt niets te meten of te testen.', mt_link: 'Meten en testen', temp_exp: 'verwacht {a} – {b}',
 });
 const navTo = (el, detail) => el.dispatchEvent(new CustomEvent('homeems-nav', { detail, bubbles: true, composed: true }));
 const ymdText = (s, f) => new Intl.DateTimeFormat(f.lang, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(s + 'T12:00:00Z'));
@@ -7050,10 +7115,11 @@ function whyText(x, f, d) {
   return f.s(lv || (f.has(`l_${kind}_${x.act}`) ? `l_${kind}_${x.act}` : 'l_heating_normal'));
 }
 function whyFacts(x, f) {
-  const v = x.v || {}, out = [];
+  const v = x.v || {}, out = v.shadow ? [f.s('shadow')] : []; // only worked out, not carried out
   if (x.kind === 'battery' && Math.abs(v.w || 0) >= 20) out.push(f.watt(Math.abs(v.w)));
   if (x.kind === 'charger' && v.a > 0) out.push(`${f.n1(v.a)} A`);
-  if (v.price != null) out.push(f.s('wy_price', { v: f.price(v.price) }));
+  if (x.kind === 'solar') { if (v.export != null) out.push(f.s('wy_export', { v: f.price(v.export) })); } // the panels are limited on what exporting pays
+  else if (v.price != null) out.push(f.s('wy_price', { v: f.price(v.price) }));
   if (v.soc != null) out.push(f.s('wy_soc', { v: f.pct(v.soc) }));
   if (x.kind === 'charger' && x.act !== 'away') { if (v.goal != null) out.push(f.s('wy_goal', { v: f.pct(v.goal) })); if (x.act === 'wait' && v.next) out.push(f.s('wy_next', { t: f.when(v.next * 1000, x.t) })); }
   if (x.kind === 'appliance' && v.start && x.act === 'waiting') out.push(f.s('wy_start', { t: f.when(v.start * 1000, x.t) }));
@@ -7121,6 +7187,8 @@ const BACK_CSS = `
   .br .m{grid-column:1/-1;height:7px;border-radius:4px;background:rgba(127,127,127,.18);overflow:hidden;margin-bottom:6px} .br .m i{display:block;height:100%;border-radius:4px}
   .ba{margin:4px 0 0;padding-left:18px;color:var(--secondary-text-color);font-size:.88em;line-height:1.45} .ba li{margin-bottom:5px}
 `;
+const BACK_PRICES = { fixed: ['price'], day_night: ['price', 'low'] }; // what a contract cannot do without
+const isNumber = v => v !== '' && v != null && Number.isFinite(Number(v));
 class HomeEMSBacktestCard extends HomeEMSSingleCard {
   get slow() { return true; }
   static getConfigForm() { return withCommon({ schema: [{ name: 'title', selector: { text: {} } }] }); }
@@ -7144,13 +7212,13 @@ class HomeEMSBacktestCard extends HomeEMSSingleCard {
     const form = `<div class="bf">${sel('contract', f.s('bt_contract'), contracts.map(k => [k, f.s('bt_c_' + k)]))}${sel('battery', f.s('bt_battery'), ['current', ...(bat ? ['none'] : []), 'custom'].map(k => [k, k === 'current' && !bat ? f.s('bt_b_none') : f.s('bt_b_' + k)]))}${num('days', f.s('bt_period'), 1)}</div>
       ${cont ? `<div class="bf">${cont}</div>` : ''}${a.battery === 'custom' ? `<div class="bf">${num('capacity_kwh', f.s('bt_kwh') + ' (kWh)', 0.5)}${num('power_w', f.s('bt_w') + ' (W)', 100)}${chk('trading', f.s('bt_trade'))}</div>` : ''}
       <div class="btns"><button class="btn pri" id="btgo"${this._run ? ' disabled' : ''}>${esc(f.s(this._run ? 'bt_busy' : 'bt_go'))}</button></div>`;
-    return `<div class="eh"><div><div class="title">${esc(this._config.title || f.s('bt_title'))}</div><div class="sub s">${esc(f.s('bt_sub'))}</div></div></div>${form}${this._result(f)}`;
+    return `<div class="eh"><div><div class="title">${esc(this._config.title || f.s('bt_title'))}</div><div class="sub s">${esc(f.s('bt_sub'))}</div></div></div>${form}<div id="btres">${this._result(f)}</div>`;
   }
   _result(f) {
     const r = this._res;
     if (!r) return '';
     if (r.error) {
-      const t = { too_few_days: ['bt_e_few', { n: r.days, m: r.need }], no_hourly_prices: ['bt_e_hourly'], battery_size: ['bt_e_size'], busy: ['bt_e_busy'] }[r.error] || ['bt_e_other', { e: r.error }];
+      const t = { too_few_days: ['bt_e_few', { n: r.days, m: r.need }], no_hourly_prices: ['bt_e_hourly'], battery_size: ['bt_e_size'], price_missing: ['bt_e_price'], busy: ['bt_e_busy'] }[r.error] || ['bt_e_other', { e: r.error }];
       return `<div class="why" role="status">ⓘ ${esc(f.s(...t))}</div>`;
     }
     const s = r.saves, near = Math.abs(s) < 0.5, day = x => new Intl.DateTimeFormat(f.lang, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(x + 'T12:00:00Z'));
@@ -7165,16 +7233,19 @@ class HomeEMSBacktestCard extends HomeEMSSingleCard {
     super.afterRender(d, f);
     this.shadowRoot.querySelectorAll('[data-k]').forEach(i => i.addEventListener('change', () => {
       this._ask = { ...this._ask, [i.dataset.k]: i.type === 'checkbox' ? i.checked : i.value };
-      if (i.tagName === 'SELECT' && i.dataset.k !== 'net_metering') { this._res = null; this.rerender(); }
+      this._res = null; // the answer was to another question: gone at once, whatever field has the focus (it is below
+      const old = this.shadowRoot.getElementById('btres'); // the button, so a click on that still lands)
+      if (old) old.remove();
+      if (i.tagName === 'SELECT') { i.blur(); this.rerender(); } // other fields; a card with a focused field is not drawn
     }));
     const go = this.shadowRoot.getElementById('btgo');
     if (go) go.addEventListener('click', () => this._go());
   }
   // only the questions the choice asks; an empty one is left out (as now)
   _msg() {
-    const a = this._ask, out = { type: 'homeems/backtest', contract: a.contract, battery: a.battery }, n = k => { if (a[k] !== '' && a[k] != null && Number.isFinite(Number(a[k]))) out[k] = Number(a[k]); };
+    const a = this._ask, out = { type: 'homeems/backtest', contract: a.contract, battery: a.battery }, n = k => { if (isNumber(a[k])) out[k] = Number(a[k]); };
     if (Number(a.days) >= 3) out.days = Math.min(800, Math.round(Number(a.days)));
-    if (a.contract !== 'current') { ({ fixed: ['price'], day_night: ['price', 'low'], dynamic: ['add'] }[a.contract] || []).concat(['export', 'fixed_year']).forEach(n); if (a.net_metering !== '') out.net_metering = a.net_metering === '1'; }
+    if (a.contract !== 'current') { [...(BACK_PRICES[a.contract] || ['add']), 'export', 'fixed_year'].forEach(n); if (a.net_metering !== '') out.net_metering = a.net_metering === '1'; }
     if (a.contract === 'day_night') Object.assign(out, { low_start: a.low_start, low_end: a.low_end, weekend_low: !!a.weekend_low });
     if (a.battery === 'custom') { n('capacity_kwh'); n('power_w'); out.trading = !!a.trading; }
     if (this.entryId) out.entry_id = this.entryId;
@@ -7182,8 +7253,15 @@ class HomeEMSBacktestCard extends HomeEMSSingleCard {
   }
   async _go() {
     if (this._run) return;
+    const ask = this._ask;
+    if ((BACK_PRICES[ask.contract] || []).some(k => k in ask && !isNumber(ask[k]))) { // emptied, or not a number: never as a price of zero
+      this._res = { error: 'price_missing', t: Date.now() };
+      return this.rerender();
+    }
     this._run = true; this.rerender();
-    try { this._res = { ...await this._hass.callWS(this._msg()), t: Date.now() }; } catch (e) { this._res = { error: (e && (e.code || e.message)) || '?', t: Date.now() }; }
+    let res;
+    try { res = { ...await this._hass.callWS(this._msg()), t: Date.now() }; } catch (e) { res = { error: (e && (e.code || e.message)) || '?', t: Date.now() }; }
+    if (ask === this._ask) this._res = res; // else the question changed meanwhile
     this._run = false; this.rerender();
   }
   getCardSize() { return 7; }
@@ -7206,10 +7284,12 @@ class HomeEMSSmartCard extends HomeEMSSingleCard {
     if (r) { const learned = r.mode !== 'fixed' && r.learned; one(f.s('sm_reserve'), f.s('sm_res_v', { v: pc(r.pct) }), [r.mode === 'fixed' ? f.s('sm_res_fixed') : !learned ? f.s('sm_res_wait') : r.parts ? f.s('sm_res_parts', { a: pc(r.parts[0]), b: pc(r.parts[1]), c: pc(r.parts[2]), d: pc(r.parts[3]) }) : f.s('sm_res_one')]); }
     if (q) one(f.s('sm_peak'), q.peak_w > q.floor_w ? f.s('sm_peak_v', { v: f.kw(q.peak_w), l: f.kw(q.limit_w) }) : f.s('sm_peak_no', { l: f.kw(q.limit_w) }), [f.s('sm_peak_q', { v: f.kw(q.quarter_w) }) + (q.helping_w ? ' ' + f.s('sm_peak_help', { v: f.watt(q.helping_w) }) : ''), q.raised && f.s('sm_peak_up')],
       q.months.length > 1 ? bars(q.months.map(m => ({ v: m.w, t: `${m.m}: ${f.kw(m.w)}` })), b => b.t.startsWith(q.months[q.months.length - 1].m)) : '');
-    if (c) one(f.s('sm_co2'), c.now_g != null ? f.s('sm_co2_now', { v: f._n0.format(c.now_g) }) : '—', [c.source ? c.plan_g != null && c.mean_g != null && f.s('sm_co2_plan', { a: f._n0.format(c.plan_g), b: f._n0.format(c.mean_g) }) : f.s('sm_co2_wait')]);
-    if (w) one(f.s('sm_wx'), w.outdoor != null ? f.s('sm_wx_out', { t: f.temp(f.tu === '°F' ? w.outdoor * 1.8 + 32 : w.outdoor) }) : '—', [w.error && { warn: f.s('sm_wx_err', { e: w.error }) },
+    if (c) one(f.s('sm_co2'), c.now_g != null ? f.s('sm_co2_now', { v: f._n0.format(c.now_g) }) : '—', [!['none', 'learning'].includes(c.source || 'none') ? c.plan_g != null && c.mean_g != null && f.s('sm_co2_plan', { a: f._n0.format(c.plan_g), b: f._n0.format(c.mean_g) }) : f.s('sm_co2_wait')]);
+    // learned in °C
+    const fahr = f.tu === '°F', deg = v => f.temp(fahr ? v * 1.8 + 32 : v), perDeg = v => f.n1(fahr ? v / 1.8 : v);
+    if (w) one(f.s('sm_wx'), w.outdoor != null ? f.s('sm_wx_out', { t: deg(w.outdoor) }) : '—', [w.error && { warn: f.s('sm_wx_err', { e: w.error }) },
       w.used ? f.s('sm_wx_used', { v: f.pct((w.gain || 0) * 100) }) : w.need_days && (w.days || 0) < w.need_days ? f.s('sm_wx_wait', { n: w.days || 0, m: w.need_days }) : w.days ? f.s('sm_wx_not') : '',
-      w.used && w.heat_kwh_per_k > 0.05 && f.s('sm_wx_heat', { v: f.n1(w.heat_kwh_per_k), t: `${f.n1(w.heat_base)} °C` }), w.used && w.cool_kwh_per_k > 0.05 && f.s('sm_wx_cool', { v: f.n1(w.cool_kwh_per_k) })]);
+      w.used && w.heat_kwh_per_k > 0.05 && f.s('sm_wx_heat', { v: perDeg(w.heat_kwh_per_k), t: deg(w.heat_base) }), w.used && w.cool_kwh_per_k > 0.05 && f.s('sm_wx_cool', { v: perDeg(w.cool_kwh_per_k) })]);
     for (const l of d.loads || []) {
       const m = (x.models || {})[l.id];
       if (m) one(f.s('sm_th', { n: l.name }), f.s(m.ready ? 'sm_learned' : 'sm_learning'), [m.ready ? f.s(l.kind === 'cooling' ? 'sm_th_ready_c' : 'sm_th_ready', { a: t2(m.rate), b: t2(m.drift) }) : f.s('sm_th_wait', { a: m.off_seen, b: m.on_seen, n: m.need }),
@@ -7343,29 +7423,29 @@ class HomeEMSLiteCard extends HomeEMSBase {
     if (v.next) for (let i = 0; i < 3; i++) text('n' + i, v.next[i]);
   }
   _values(d, f) {
-    const p = this.pal, L = d.live || {}, b = d.battery, parts = this._parts(), tiles = [], kw = w => w == null ? '—' : f.watt(Math.abs(w));
+    const p = this.pal, now = liveNow(d), b = d.battery, parts = this._parts(), tiles = [], kw = w => w == null ? '—' : f.watt(Math.abs(w));
     const kwh = v => `${f.n1(v)} kWh`, soon = t => (t - d.now < 86400000 ? f.time(t) : f.when(t, d.now));
     // the totals of today change once per quarter
     if (this._hist !== d.history || this._ymd !== f.ymd(d.now)) { this._hist = d.history; this._ymd = f.ymd(d.now); this._tot = todayTotals(d, f); }
     const T = this._tot, has = x => parts.includes(x);
-    if (has('solar') && (L.has_solar != null ? L.has_solar : L.solar_w != null))
-      tiles.push({ id: 'solar', label: f.s('fl_solar'), value: kw(L.solar_w), sub: f.s('today_v', { v: kwh(T.solar) }), color: p.solar });
-    if (has('house') && L.house_w != null)
-      tiles.push({ id: 'house', label: f.s('fl_house'), value: kw((L.house_w || 0) + (L.devices_w || 0)), sub: f.s('today_v', { v: kwh(T.house) }), color: p.house });
+    if (has('solar') && now.hasSolar)
+      tiles.push({ id: 'solar', label: f.s('fl_solar'), value: kw(now.solar), sub: f.s('today_v', { v: kwh(T.solar) }), color: p.solar });
+    if (has('house') && now.house != null)
+      tiles.push({ id: 'house', label: f.s('fl_house'), value: kw(now.house + now.dev), sub: f.s('today_v', { v: kwh(T.house) }), color: p.house });
     if (has('grid')) {
-      const g = L.grid_w != null ? L.grid_w : d.grid_w;
+      const g = now.grid;
       tiles.push({ id: 'grid', label: f.s('fl_grid') + (g == null || Math.abs(g) < 15 ? '' : ' · ' + f.s(g > 0 ? 'fl_import' : 'fl_export')), value: kw(g),
         sub: `↓ ${f.n1(T.imp)}${T.exp >= 0.05 ? ` · ↑ ${f.n1(T.exp)}` : ''} kWh`, color: g < -15 ? p.solar : p.ink2 });
     }
     if (has('battery') && b) {
-      const w = L.battery_w ?? b.power_w ?? null;
+      const w = now.bat;
       tiles.push({ id: 'battery', label: b.name || f.s('fl_bat'), value: f.pct(b.soc), sub: w == null ? '—' : Math.abs(w) < 15 ? f.s('fl_idle') : `${f.s(w > 0 ? 'fl_charging' : 'fl_discharging')} · ${kw(w)}`,
         color: p.battery, bar: b.soc || 0 });
     }
     if (has('car')) (d.chargers || []).forEach((c, i) => {
-      const back = c.connected && c.v2x && c.v2x.giving, on = c.connected && c.power_w > 200, goal = c.goal_soc ?? c.target_soc;
-      tiles.push({ id: 'car' + i, label: c.name, value: !c.connected ? '—' : c.soc != null ? f.pct(c.soc) : on ? kw(c.power_w) : c.session_kwh != null ? kwh(c.session_kwh) : '—',
-        sub: evHold(c) ? f.s(c.offline ? 'st_offline' : 'c_waits_tag') : !c.connected ? f.s('not_connected_t') : back ? `${f.s('fl_giving')} · ${kw(c.v2x.power_w)}` : c.paused ? f.s('ev_paused_l') : on ? `${f.s('fl_charging')} · ${kw(c.power_w)}`
+      const back = c.connected && c.v2x && c.v2x.giving, on = evCharging(c, c.paused, d), goal = c.goal_soc ?? c.target_soc;
+      tiles.push({ id: 'car' + i, label: c.name, value: !c.connected ? '—' : c.soc != null ? f.pct(c.soc) : on && c.power_w != null ? kw(c.power_w) : c.session_kwh != null ? kwh(c.session_kwh) : '—',
+        sub: evHold(c) ? f.s(c.offline ? 'st_offline' : 'c_waits_tag') : !c.connected ? f.s('not_connected_t') : back ? `${f.s('fl_giving')} · ${kw(c.v2x.power_w)}` : c.paused ? f.s('ev_paused_l') : on ? f.s('fl_charging') + (c.power_w != null ? ` · ${kw(c.power_w)}` : '')
           : c.next_start && c.next_start > d.now ? f.s('ev_charge_at', { t: soon(c.next_start) }) : f.s('connected_t'),
         color: p.devices, ...(c.connected && c.soc != null ? { bar: c.soc, ...(goal != null ? { mark: goal } : {}) } : {}) });
     });
@@ -7376,7 +7456,7 @@ class HomeEMSLiteCard extends HomeEMSBase {
   // the price now and the mean per coming hour; made again only with other prices or in a new hour
   _price(d, f) {
     const H = 3600000, h0 = d.now - d.now % H, hours = clamp(Number(this._config.hours) || 24, 6, 36);
-    const key = [h0, d.import_price, hours, this.dark, f.lang].join('|');
+    const key = [h0, d.import_price, hours, this.dark, f.key].join('|');
     if (this._pk === key && this._ps === d.slots) return this._pv;
     this._pk = key; this._ps = d.slots;
     const by = new Map();
@@ -7479,17 +7559,11 @@ class HomeEMSSolarCard extends HomeEMSSingleCard {
     for (const b of root.querySelectorAll('[data-src]')) b.addEventListener('click', () => { this._pick = this._pick === b.dataset.src ? null : b.dataset.src; this.rerender(); });
     const w = root.querySelector('.sdw'), t = this._tip;
     if (!w || !t) return;
-    const svg = w.querySelector('svg'), tip = w.querySelector('.tip'), xl = svg.querySelector('.dy-x'), n = t.z - t.a + 1;
-    const hide = () => { tip.style.display = 'none'; xl.setAttribute('visibility', 'hidden'); };
+    const n = t.z - t.a + 1, hide = () => chartTip(w, null);
     const at = ev => {
-      const rect = svg.getBoundingClientRect(), i = t.a + Math.floor(((ev.clientX - rect.left) / rect.width * t.W - t.L) / (t.W - t.L) * n);
+      const rect = w.querySelector('svg').getBoundingClientRect(), i = t.a + Math.floor(((ev.clientX - rect.left) / rect.width * t.W - t.L) / (t.W - t.L) * n);
       if (i < t.a || i > t.z) return hide();
-      const x = t.L + (i - t.a + 0.5) / n * (t.W - t.L);
-      xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b>${esc(t.when(i))}</b>` + t.rows(i).map(([l, v, c]) => `<div class="row"><span class="k"><i class="sw" style="background:${c};margin-right:6px"></i>${esc(l)}</span><span>${esc(v == null ? '—' : f.watt(v))}</span></div>`).join('');
-      tip.style.display = 'block';
-      const px = x / t.W * svg.clientWidth, tw = tip.offsetWidth;
-      tip.style.left = `${Math.max(0, Math.min(svg.clientWidth - tw, px + 12 + tw > svg.clientWidth ? px - tw - 12 : px + 12))}px`; tip.style.top = '6px';
+      chartTip(w, t.L + (i - t.a + 0.5) / n * (t.W - t.L), t.W, t.when(i), t.rows(i).map(([l, v, c]) => [l, f.watt(v), c]));
     };
     w.addEventListener('pointermove', at); w.addEventListener('pointerdown', at); w.addEventListener('pointerleave', hide);
   }
@@ -7536,6 +7610,6 @@ for (const [tag, cls, name, description] of CARDS) {
 }
 Store.Fmt = Fmt;
 window.__homeemsStore = Store; // for debugging and the tests
-window.__homeemsTest = { Optim, Fmt, sendWhenDone, Scrolling, EXTRA_HOUSES };
+window.__homeemsTest = { liveNow, Optim, Fmt, sendWhenDone, Scrolling, EXTRA_HOUSES };
 console.info(`%c HOMEEMS-CARDS %c v${VERSION} `, 'background:#191919;color:#fff', 'background:#00b894;color:#fff');
 })();

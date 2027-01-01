@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from core import battery_plan
 from core.battery_plan import BatterySpec, optimise
 from core.consumption import ConsumptionForecast
 from core.ev import EVPlanRequest
@@ -188,3 +189,41 @@ def test_energy_left_at_the_end_is_worth_a_usual_low_price():
     # with a price below zero in it: worth nothing below zero
     negative = [Slot(k * H, (k + 1) * H, -0.20, -0.20, load_w=500) for k in range(4)]
     assert optimise(negative, _spec(terminal_factor=0.9), 9000, 9000).valid
+
+
+def _gated_case(seed: int, kwh_cost: float = 0.25) -> tuple[list[Slot], BatterySpec]:
+    r = random.Random(seed)
+    slots = [Slot(k * H, (k + 1) * H, r.uniform(0.18, 0.36), 0.08, load_w=r.choice([300, 800, 2500]),
+                  solar_w=3000.0 if 10 <= k % 24 < 15 and seed % 2 else 0.0) for k in range(24)]
+    stored = 5 * r.uniform(30, 90) / 100
+    return slots, BatterySpec(5, stored * 20, 10, 100, 2500, 2500, wear_cost=0.01, gate_energy_kwh=stored,
+                              gate_cost=stored * kwh_cost, gate_roundtrip=0.85)
+
+
+def test_the_economic_gate_works_out_the_whole_plan_once(monkeypatch):
+    """Which slots do not pay is found on a coarse grid; the plan is the one the full grid would have given."""
+    solve, steps = battery_plan._optimise, []
+    monkeypatch.setattr(battery_plan, "_optimise", lambda s, b, *a: steps.append(b.energy_step_kwh) or solve(s, b, *a))
+    for seed in range(8):
+        slots, b = _gated_case(seed)
+        whole = battery_plan._gate_rounds(slots, b, 17000, 17000, ())[0]
+        steps.clear()
+        plan = optimise(slots, b, 17000, 17000)
+        assert steps.count(0.0) == 1 and len(steps) > 1
+        assert [d.battery_w for d in plan.dispatch] == pytest.approx([d.battery_w for d in whole.dispatch], abs=1)
+        assert plan.cost == pytest.approx(whole.cost, abs=0.001)
+
+
+def test_a_wrong_outline_of_the_economic_gate_does_not_stay_in_the_plan(monkeypatch):
+    """The coarse grid can be wrong about a slot on the edge: one shut for nothing would cost money."""
+    slots, b = _gated_case(3)
+    whole = battery_plan._gate_rounds(slots, b, 17000, 17000, ())[0]
+    rounds = battery_plan._gate_rounds
+
+    def wrong(s, spec, *a):
+        plan, shut = rounds(s, spec, *a)
+        return plan, shut if spec.energy_step_kwh == 0 else frozenset(range(len(s)))
+
+    monkeypatch.setattr(battery_plan, "_gate_rounds", wrong)
+    assert any(d.battery_w < -50 for d in whole.dispatch)
+    assert optimise(slots, b, 17000, 17000).cost == pytest.approx(whole.cost, abs=0.001)

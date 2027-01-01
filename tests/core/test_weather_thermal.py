@@ -137,3 +137,11 @@ def test_yesterday_counts_in_the_temperature():
     w.load([(_ts(d, h), 10.0 * d) for d in range(3) for h in range(24)])
     assert w.day_temp(DAY0 + timedelta(days=1)) == pytest.approx(7.0)
     assert w.day_temp(DAY0 + timedelta(days=9)) is None
+
+
+def test_a_cold_spell_counts_the_same_on_every_day_ahead():
+    """The profile of a day ahead is made of measured days: the days still to come are no part of the comparison."""
+    w = WeatherEffect(used=True, heat=(100.0,) * 4, cool=(0.0,) * 4)
+    w.load((_ts(d, h), 5.0 if d < 14 else -5.0) for d in range(20) for h in range(24))
+    ahead = [w.delta_w(_ts(d, 12), now=_ts(14, 10)) for d in range(15, 20)]
+    assert ahead == pytest.approx([1000.0] * 5)

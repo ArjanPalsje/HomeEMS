@@ -155,8 +155,10 @@ const PdfDoc = (() => {
         const cid = obj(`<< /Length ${cBytes.length} >>\nstream\n${cBytes}\nendstream`);
         pageIds.push(obj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${f(W)} ${f(H)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> ${xobj} >> /Contents ${cid} 0 R >>`));
       }
-      const pdfStr = s => '(' + String(s).replace(/[\\()]/g, m => '\\' + m).replace(/[^\x20-\x7e]/g, '?') + ')';
-      const infoId = obj(`<< /Producer (HomeEMS EV report card) /Title ${pdfStr(this.meta.title || 'Report')} /Author ${pdfStr(this.meta.author || '')} /CreationDate (D:${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}Z) >>`);
+      // plain ASCII as it is, any other text as UTF-16 (in hex, so the file stays ASCII)
+      const pdfStr = s => (/[^\x20-\x7e]/.test(s) ? '<FEFF' + Array.from({ length: s.length }, (_, i) => s.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join('') + '>'
+        : '(' + s.replace(/[\\()]/g, m => '\\' + m) + ')');
+      const infoId = obj(`<< /Producer (HomeEMS EV report card) /Title ${pdfStr(String(this.meta.title || 'Report'))} /Author ${pdfStr(String(this.meta.author || ''))} /CreationDate (D:${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}Z) >>`);
       // catalog and pages tree
       offsets[catalogId] = len; push(`${catalogId} 0 obj\n<< /Type /Catalog /Pages ${pagesId} 0 R >>\nendobj\n`);
       offsets[pagesId] = len; push(`${pagesId} 0 obj\n<< /Type /Pages /Kids [${pageIds.map(i => i + ' 0 R').join(' ')}] /Count ${pageIds.length} >>\nendobj\n`);

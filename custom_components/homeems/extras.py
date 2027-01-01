@@ -40,9 +40,11 @@ from .core.ev import EV_MODE_FAST, EV_MODE_NORMAL, EV_MODE_OFF, EV_MODE_SMART, E
 from .core.month_peak import MonthPeak
 from .core.planner import PlanResult, goal_import_w, make_plan
 from .core.price_forecast import PriceForecaster
+from .core.tariff import DynamicTariff
 from .core.thermal_model import ThermalInput, ThermalModel
 from .core.weather_use import WeatherEffect
 from .core.week_report import advice, dear_hours, notable_device
+from .core.wording import is_dutch, money_sign
 
 if TYPE_CHECKING:
     from .runtime import HomeEMSRuntime
@@ -53,7 +55,8 @@ _LOGGER = logging.getLogger(__name__)
 WEATHER_REFRESH_S = 3 * 3600.0
 RETRY_S = 1800.0
 OUTSIDE_WAIT_S = 12.0  # a slow source of weather or CO₂ does not hold up the plan longer
-PEAK_FREE = ("below_min_soc", "charge_on", "priority_kwh", EV_MODE_NORMAL, EV_MODE_FAST)  # asked for: goes first
+# asked for, or only just in time for the departure (without a plan): goes before the month's highest quarter
+PEAK_FREE = ("below_min_soc", "charge_on", "priority_kwh", "no_plan", EV_MODE_NORMAL, EV_MODE_FAST)
 PEAK_GAIN = 0.2  # how fast the battery's help follows the grid meter
 HOLD_S = 120.0
 SAVE_S = 600.0
@@ -115,25 +118,44 @@ class Extras:
 
     @property
     def nl(self) -> bool:
-        return (self.hass.config.language or "").lower().startswith("nl")
+        return is_dutch(self.hass.config.language)
 
     # ------------------------------------------------------------- storage
     async def async_start(self) -> None:
-        data = await self.store.async_load() or {}
-        now = time.time()
+        """Each part on its own, as the main state: what cannot be read is no reason not to start."""
+        stored = await self.store.async_load() or {}
+        data = stored if isinstance(stored, dict) else {}
+        failed = self.rt._restore_failed
+        before = len(failed)
+        if data is not stored:
+            failed.append("extras")
+        part = self.rt._restore_part
         if self.peak is not None:
-            self.peak.restore(data.get("peak"), now)
+            part("extras.peak", self.peak.restore, data.get("peak"), time.time())
+        part("extras.co2", self._restore_co2, data)
+        for sid, m in self.models.items():
+            part(f"extras.models.{sid}", lambda sid=sid, m=m: m.restore((data.get("models") or {}).get(sid)))
+        if self.log is not None:
+            part("extras.log", self.log.restore, data.get("log"))
+        part("extras.week", self._restore_week, data)
+        part("extras.skips", self._restore_skips, data)
+        if len(failed) > before:
+            await self.rt._keep_unreadable(stored, self.store.key)
+        if self.rt.conf.get(CONF_NOTIFY_BUTTONS):
+            self.rt._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._on_button))
+
+    def _restore_co2(self, data: dict) -> None:
         co = data.get("co2") or {}
         if co.get("entity") == self.rt.conf.get(CONF_CO2_ENTITY):
             self.co2_fc.restore(co.get("fc"))
-        for sid, m in self.models.items():
-            m.restore((data.get("models") or {}).get(sid))
-        if self.log is not None:
-            self.log.restore(data.get("log"))
-        self.week_sent, self.week = data.get("week_sent"), data.get("week")
-        self.skips = {k: v for k, v in (data.get("skips") or {}).items() if isinstance(v, dict)}
-        if self.rt.conf.get(CONF_NOTIFY_BUTTONS):
-            self.rt._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._on_button))
+
+    def _restore_week(self, data: dict) -> None:
+        self.week_sent = data.get("week_sent")
+        self.week = data["week"] if isinstance(data.get("week"), dict) else None
+
+    def _restore_skips(self, data: dict) -> None:
+        self.skips = {k: v for k, v in (data.get("skips") or {}).items()
+                      if isinstance(v, dict) and isinstance(v.get("start") or 0, (int, float))}
 
     def data(self) -> dict:
         return {
@@ -266,7 +288,9 @@ class Extras:
             self.co2_fc.seed({h: v * scale for h, v in (await price_hours(self.hass, ent, days)).items()}, now)
         value = as_float(st.state) if st is not None else None
         if len(own) > 1:
-            self.co2_blocks, self.co2_source = own, "forecast"
+            # after it the learned pattern: an hour without a value would count as the cleanest there is
+            more = self.co2_fc.predict(own[-1][1], hour + 5 * 86400, now, self.rt._local_hour())
+            self.co2_blocks, self.co2_source = own + [(a, b, max(0.0, v)) for a, b, v in more], "forecast"
             return
         blocks = [(a, b, max(0.0, v)) for a, b, v in self.co2_fc.predict(hour, hour + 5 * 86400, now, self.rt._local_hour())]
         if blocks and value is not None:
@@ -416,6 +440,12 @@ class Extras:
                 out.setdefault(sid, []).append((day, (d.get("dev") or {}).get(sid, 0.0)))
         return out
 
+    def _paid_price(self) -> float:
+        """What a kWh from the grid cost on average over the last four weeks (the price of this moment says little)."""
+        today = dt_util.now().date()
+        t = self.rt.ledger.period(today - timedelta(days=28), today)
+        return max(0.0, t["cost"] / t["imp"]) if t.get("imp", 0) > 1 else 0.25
+
     def _watch(self, now: float) -> None:
         c = self.rt.conf
         today = dt_util.now().date().isoformat()
@@ -424,7 +454,7 @@ class Extras:
         self._watch_day = today
         how = c.get(CONF_ANOMALY_SENSITIVITY) or "normal"
         self.nights = standby_nights({k: v for k, v in self.rt.consumption._hours.items() if k[0] < today})
-        price = self.rt.import_price or 0.25
+        price = self._paid_price()
         r = standby_rise(self.nights, how)
         self.standby = None if r is None else {
             "w": round(r.now), "before_w": round(r.before), "more_w": round(r.more), "since": r.since,
@@ -482,7 +512,7 @@ class Extras:
         for k in range(1, 8):
             h = rt.ledger.hours.get((end - timedelta(days=k)).isoformat()) or {}
             rows += list(zip(h.get("imp") or [], h.get("ip") or [])) if h.get("ip") else []
-        price = week["cost"] / week["imp"] if week.get("imp", 0) > 1 else rt.import_price or 0.25
+        price = week["cost"] / week["imp"] if week.get("imp", 0) > 1 else self._paid_price()
         eff, meas = None, rt.battery_proven_roundtrip()
         notice = rt.notices.items.get("efficiency")
         if notice is not None and meas is not None:
@@ -491,7 +521,7 @@ class Extras:
         best = advice({
             "standby": self.standby, "dear": dear_hours(rows), "solar": rt.ledger.has_solar, "exp_kwh": week.get("exp"),
             "export_price": rt.export_price_nonet, "efficiency": eff,
-            "net_metering": bool(rt.conf.get(CONF_NET_METERING)) and rt.export_price == rt.import_price}, price)
+            "net_metering": bool((rt.net_metering_info() or {}).get("active"))}, price)
         return {"first": week["first"], "last": week["last"], "days": n, "use": round(week.get("use", 0.0), 1),
                 "use_before": round(before["use"], 1) if (before.get("days") or 0) >= 4 else None, "days_before": before.get("days") or 0,
                 "net": round(week["cost"] - week["rev"], 2), "saved": round(week.get("tsav", 0.0), 2),
@@ -500,8 +530,7 @@ class Extras:
 
     # ------------------------------------------------------------- messages
     def money(self, v: float) -> str:
-        cur = self.hass.config.currency or "EUR"
-        text = f"{ {'EUR': '€', 'USD': '$', 'GBP': '£'}.get(cur, cur)} {v:.2f}"
+        text = f"{money_sign(self.hass.config.currency)} {v:.2f}"
         return text.replace(".", ",") if self.nl else text
 
     def _n(self, v: float, digits: int = 1) -> str:
@@ -609,7 +638,7 @@ class Extras:
         elif not on:
             self.skips.pop(ch.subentry_id, None)
         ch.trip_checked = 0.0
-        ch.last_deadline, ch.overdue = None, False
+        ch.forget_departure()
         self.rt.request_replan()
         self.rt._schedule_save()
         self._saved_t = 0.0
@@ -636,6 +665,7 @@ class Extras:
         rt = self.rt
         tz = dt_util.get_time_zone(self.hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
         today, known = dt_util.now().date().isoformat(), rt.price_fc["imp"].hours
+        with_tax = rt.tariff.composition.apply if isinstance(rt.tariff, DynamicTariff) and rt.learns_bare_prices() else None
         exp_known, netted = rt.price_fc["exp"].hours, bool(rt.conf.get(CONF_NET_METERING))
         fixed = rt.tariff if rt.tariff is not None and type(rt.tariff).__name__ != "DynamicTariff" else None
         # what the battery may not supply, as it is set now: the control never lets it, so the look-back must not either
@@ -655,6 +685,8 @@ class Extras:
                 if imp is None:  # before HomeEMS kept the price per hour
                     now_p = fixed.prices(at) if fixed is not None else None
                     imp, exp = now_p if now_p else (known.get(int(at)), exp_known.get(int(at)))
+                    if imp is not None and with_tax is not None:
+                        imp = with_tax(imp)
                 if imp is None:
                     continue
                 if exp is None:
@@ -687,6 +719,8 @@ class Extras:
         if alt is not None and ask.get("trading") is not None:
             alt = replace(alt, allow_export=bool(ask["trading"]))
         kind = ask.get("contract") if ask.get("contract") in CONTRACTS else CURRENT
+        if (kind in ("fixed", "day_night") and ask.get("price") is None) or (kind == "day_night" and ask.get("low") is None):
+            return {"error": "price_missing"}  # not as a contract that costs nothing
         num = lambda k: float(ask[k]) if ask.get(k) is not None else 0.0  # noqa: E731
         contract = Contract(
             kind, num("price"), num("low"), _clock(ask.get("low_start"), "23:00"), _clock(ask.get("low_end"), "07:00"),

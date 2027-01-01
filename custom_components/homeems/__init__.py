@@ -30,11 +30,12 @@ from .const import (
     SERVICE_SAVE_REPORT, SERVICE_SET_EV_TARGET, VERSION,
 )
 from .core.ev import EV_MODES
+from .core.report import PERIOD_RE
 from .runtime import HomeEMSRuntime
 
 type HomeEMSConfigEntry = ConfigEntry[HomeEMSRuntime]
 
-LEFT_AS_IS = f"{DOMAIN}_left_as_is"  # hass.data: runtimes unloaded for a reload, with their chargers as they were
+LEFT_AS_IS = f"{DOMAIN}_left_as_is"  # hass.data: runtimes unloaded for a reload, with devices left as they were
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -57,8 +58,6 @@ EV_TARGET_SCHEMA = vol.Schema({
 })
 EV_SOC_SCHEMA = vol.Schema({_DEVICE: cv.string, vol.Required(ATTR_SOC): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))})
 REPLAN_SCHEMA = vol.Schema({})
-from .core.report import PERIOD_RE  # noqa: E402
-
 REPORT_SCHEMA = vol.Schema({vol.Optional("period"): vol.Match(PERIOD_RE)})
 
 
@@ -231,24 +230,26 @@ async def _migrate_solar(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> bool:
-    await _migrate_solar(hass, entry)
-    runtime = HomeEMSRuntime(hass, entry)
-    entry.runtime_data = runtime
-    # the hub device; battery, chargers and appliances are linked to it
-    hub = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={(DOMAIN, entry.entry_id)}, name=entry.title or NAME,
-        manufacturer=NAME, model="Energy management", sw_version=VERSION,
-    )
-    runtime.hub_device_id = hub.id
+    runtime = None
     try:
+        await _migrate_solar(hass, entry)
+        runtime = HomeEMSRuntime(hass, entry)
+        entry.runtime_data = runtime
+        # the hub device; battery, chargers and appliances are linked to it
+        hub = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(DOMAIN, entry.entry_id)}, name=entry.title or NAME,
+            manufacturer=NAME, model="Energy management", sw_version=VERSION,
+        )
+        runtime.hub_device_id = hub.id
         await runtime.async_start()
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         # a setup that fails halfway leaves nothing running: timers, listeners and tasks of this entry go
-        await runtime.async_stop()
+        if runtime is not None:
+            await runtime.async_stop()
         await _let_go(hass, entry)
         raise
-    hass.data.get(LEFT_AS_IS, {}).pop(entry.entry_id, None)  # reloaded: the chargers are steered again
+    hass.data.get(LEFT_AS_IS, {}).pop(entry.entry_id, None)  # reloaded: the devices are steered again
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -265,10 +266,10 @@ async def _async_reload(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
 
 
 async def _let_go(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:
-    """No new start after an unload: the chargers it left as they were are let go of after all."""
+    """No new start after an unload: the devices it left as they were are let go of after all."""
     old = hass.data.get(LEFT_AS_IS, {}).pop(entry.entry_id, None)
     if old is not None:
-        await old.async_let_go_chargers()
+        await old.async_let_go_left()
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HomeEMSConfigEntry) -> None:

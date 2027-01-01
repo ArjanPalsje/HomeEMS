@@ -147,6 +147,11 @@ class DebugMonitor:
             self._prev[key] = value
 
     # ------------------------------------------------------------- sensors
+    def _batteries(self) -> list[str]:
+        """The device ids of the home batteries: "battery", and of the others their own."""
+        fleet = self.rt.fleet
+        return ["battery", *(m.subentry_id for m in fleet.members[1:])] if fleet is not None else ["battery"]
+
     def _entities(self) -> list[tuple[str, str, str, str]]:
         """(device id, device name, settings key, entity) for every entity in the settings."""
         rt = self.rt
@@ -165,7 +170,10 @@ class DebugMonitor:
 
         add("grid", "grid", rt.conf, (*_HUB_KEYS, CONF_PHASE_CURRENTS, CONF_PHASE_CURRENTS_FAST))
         add("solar", "solar", rt.conf, _SOLAR_KEYS + ("pv_limit_entity",))
-        if rt.battery is not None:
+        if rt.fleet is not None:  # the whole has no sensors of its own
+            for dev, m in zip(self._batteries(), rt.fleet.members):
+                add(dev, m.name, m.conf)
+        elif rt.battery is not None:
             add("battery", rt.battery.name, rt.battery.conf)
         for group in (rt.chargers, rt.appliances, rt.loads, rt.monitors, rt.hybrids):
             for sid, x in group.items():
@@ -264,8 +272,8 @@ class DebugMonitor:
                 out["fast"] = _num(last.value, 0) if last is not None else None
             return out
 
-        def issues(dev: str) -> list[dict]:
-            return [{"entity": r["entity"], **i} for r in rows if r["device"] == dev for i in r["issues"]]
+        def issues(*devs: str) -> list[dict]:
+            return [{"entity": r["entity"], **i} for r in rows if r["device"] in devs for i in r["issues"]]
 
         out: dict[str, Any] = {"grid": {**meters("grid"), "issues": issues("grid")}}
         if rt.conf.get(CONF_SOLAR_POWER):
@@ -283,7 +291,7 @@ class DebugMonitor:
                 b["slow"] = _num(bat.adapter.raw_power(), 0)
             out["battery"] = {**b, "soc": _num(r.soc, 1), "name": bat.name, "setpoint": _num(bat.setpoint_w, 0),
                               "has_fast": bool(bat.conf.get(CONF_BATTERY_FAST_POWER)),
-                              "has_power": bool(bat.conf.get(CONF_BATTERY_POWER)), "issues": issues("battery")}
+                              "has_power": bool(bat.conf.get(CONF_BATTERY_POWER)), "issues": issues(*self._batteries())}
         devs = []
         for group, kind in ((rt.chargers, "charger"), (rt.appliances, "appliance"), (rt.loads, "load")):
             for sid, x in group.items():
@@ -293,7 +301,8 @@ class DebugMonitor:
         out["devices"] = devs
         # the house as the rest of the sum: below zero, the meters do not add up
         g, s, b = live.get("grid_w"), live.get("solar_w"), live.get("battery_w")
-        house_raw = None if g is None else g + (s or 0.0) - (b or 0.0) - live.get("ev_w", 0.0) + live.get("ev_given_w", 0.0) - live.get("devices_w", 0.0)
+        house_raw = None if g is None else g + (s or 0.0) - (b or 0.0) - (live.get("ev_w", 0.0) - live.get("ev_in_house_w", 0.0)) \
+            + live.get("ev_given_w", 0.0) - live.get("devices_w", 0.0)
         house_issues = []
         if house_raw is not None and house_raw < -BALANCE_W:
             house_issues.append({"code": "balance", "sev": "warn", "house": round(house_raw)})

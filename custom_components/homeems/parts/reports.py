@@ -7,15 +7,14 @@ from datetime import timedelta
 
 from homeassistant.util import dt as dt_util
 
-from ..adapters.sources import hourly_energy, hourly_means
-from ..const import (
-    ENERGY_COUNTER, CONF_BAT_CHARGE_ENERGY, CONF_BAT_DISCHARGE_ENERGY, CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT,
-    CONF_CHARGE_POWER, CONF_CHARGER_POWER, CONF_DISCHARGE_POWER, CONF_GRID_POWER, CONF_GRID_POWER_INVERT,
-    CONF_POWER_ENTITY, CONF_SOLAR_POWER,
-)
-from ..core.autotune import BatteryEnergyLearner, PowerLearner
+from ..adapters.sources import hourly_means
+from ..const import CONF_CHARGER_POWER, CONF_GRID_POWER, CONF_GRID_POWER_INVERT, CONF_POWER_ENTITY, CONF_SOLAR_POWER
+from ..core.autotune import PowerLearner
+from ..core.battery_learning import BatteryEnergyLearner
 from ..core.ev import ReactionLearners
 from ..core.timeline import interp_curve
+from ..core.wording import is_dutch
+from .common import battery_power_terms
 
 
 class ReportPart:
@@ -52,12 +51,13 @@ class ReportPart:
         from ..core.report import HOUR_KEYS, _derived  # noqa: PLC0415
 
         out = self.ledger.day(day)
-        source = "ems" if out and out.get("hours") else None
+        nothing = out is None or out["coverage"]["measured"] == 0.0  # a day HomeEMS was not running
+        source = "ems" if out and out.get("hours") and not nothing else None
         if source is None:
             rec = await self._day_from_recorder(day)
             if rec is not None:
                 source = "recorder"
-                if out is None:  # nothing counted that day: the totals are the sum of the hours
+                if out is None or nothing:  # nothing counted that day: the totals are the sum of the hours
                     out = _derived({k: sum(rec[k]) for k in HOUR_KEYS} | {"t": 0.0})
                     out["dev"] = {sid: sum(v) for sid, v in rec["dev"].items()}
                 out["hours"] = rec
@@ -83,12 +83,11 @@ class ReportPart:
         if not grid:
             return None
         solar = self.conf.get(CONF_SOLAR_POWER)
-        bats = self._battery_confs()
+        bats = [term for bc in self._battery_confs() for term in battery_power_terms(bc)]
         devs = {c.subentry_id: c.conf.get(CONF_CHARGER_POWER) for c in self.chargers.values()}
         devs |= {x.subentry_id: x.conf.get(CONF_POWER_ENTITY) for g in (self.appliances, self.loads, self.monitors) for x in g.values()}
         devs = {k: v for k, v in devs.items() if v}
-        ids = [grid, solar, *devs.values(), *(bc.get(k) for bc in bats
-                                              for k in (CONF_BATTERY_POWER, CONF_CHARGE_POWER, CONF_DISCHARGE_POWER))]
+        ids = [grid, solar, *devs.values(), *(ent for ent, _sign in bats)]
         stats = await hourly_means(self.hass, [i for i in ids if i], start, end, period)
         if not stats.get(grid):
             return None
@@ -100,23 +99,19 @@ class ReportPart:
         for ts in sorted(stats[grid]):
             g = stats[grid][ts] * (-1 if self.conf.get(CONF_GRID_POWER_INVERT) else 1)
             sol = max(0.0, at(solar, ts))
-            b = 0.0
-            for bc in bats:
-                if bc.get(CONF_BATTERY_POWER):
-                    b += at(bc[CONF_BATTERY_POWER], ts) * (-1 if bc.get(CONF_BATTERY_POWER_INVERT) else 1)
-                else:
-                    b += at(bc.get(CONF_CHARGE_POWER), ts) - at(bc.get(CONF_DISCHARGE_POWER), ts)
+            b = sum(at(ent, ts) * sign for ent, sign in bats)
             out.append((ts, {"grid": g, "sol": sol, "bat": b, "use": max(0.0, g + sol - b),
                              "dev": {sid: max(0.0, at(e, ts)) for sid, e in devs.items() if stats.get(e)}}))
         return out
 
     async def _day_from_recorder(self, day: str) -> dict | None:
+        from datetime import date as _date  # noqa: PLC0415
+
         rows = await self._day_series(day, "hour")
         if not rows:
             return None
         hours: dict = {k: [0.0] * 24 for k in ("imp", "exp", "sol", "bin", "bout", "use")}
         hours["dev"] = {}
-        counted = await self._counter_hours_of(day)  # the battery's own counters, where it has them
         for ts, r in rows:
             h = dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour
             for k, w in (("imp", max(0.0, r["grid"])), ("exp", max(0.0, -r["grid"])), ("sol", r["sol"]), ("bin", max(0.0, r["bat"])),
@@ -124,35 +119,12 @@ class ReportPart:
                 hours[k][h] += w / 1000
             for sid, w in r["dev"].items():
                 hours["dev"].setdefault(sid, [0.0] * 24)[h] += w / 1000
-        if counted and self.battery_energy_source() == ENERGY_COUNTER:
-            kin, kout = counted
-            for h in set(kin) & set(kout):
-                hours["bin"][h], hours["bout"][h] = kin[h], kout[h]
+        d0 = _date.fromisoformat(day)  # the battery's own counters, where it has them
+        counted = await self._counter_hours(dt_util.start_of_local_day(d0), dt_util.start_of_local_day(d0 + timedelta(days=1)))
+        kin, kout = counted.get(day, ({}, {}))
+        for h in kin:
+            hours["bin"][h], hours["bout"][h] = kin[h], kout[h]
         return hours
-
-    async def _counter_hours_of(self, day: str) -> tuple[dict[int, float], dict[int, float]] | None:
-        """The battery's own counters per local hour of ``day`` (kWh in, kWh out), from the recorder's statistics."""
-        from datetime import date as _date  # noqa: PLC0415
-
-        bat = self.battery
-        if bat is None or self._has_plug(bat):
-            return None
-        c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
-        if not c or not d:
-            return None
-        try:
-            d0 = _date.fromisoformat(day)
-        except ValueError:
-            return None
-        start = dt_util.start_of_local_day(d0)
-        stats = await hourly_energy(self.hass, [c, d], start, dt_util.start_of_local_day(d0 + timedelta(days=1)))
-        out: tuple[dict[int, float], dict[int, float]] = ({}, {})
-        for ent, i in ((c, 0), (d, 1)):
-            for ts, kwh in (stats.get(ent) or {}).items():
-                t = dt_util.as_local(dt_util.utc_from_timestamp(ts))
-                if t.date() == d0:
-                    out[i][t.hour] = out[i].get(t.hour, 0.0) + kwh
-        return out if out[0] or out[1] else None
 
     async def day_power(self, day: str) -> dict:
         """The power over a day for the history tab: per 5 minutes while the recorder still has those (about 10
@@ -188,7 +160,7 @@ class ReportPart:
 
         info = self.net_metering_info()
         ctx = ReportContext(
-            lang="nl" if str(self.hass.config.language or "").startswith("nl") else "en",
+            lang="nl" if is_dutch(self.hass.config.language) else "en",
             currency=self.hass.config.currency or "EUR", title=self.entry.title or "HomeEMS",
             today=dt_util.now().date(), devices=self.device_names(), has_battery=self.battery is not None,
             has_solar=self.ledger.has_solar or bool(self.conf.get(CONF_SOLAR_POWER)),
@@ -255,9 +227,8 @@ class ReportPart:
         """Forget everything learned and go back to the configured values."""
         if self.battery is not None and self.battery.tuner is not None:
             self.battery.tuner.clear()  # what was learned goes; the guard's damping (a safety state) stays
-            # learn the efficiency from the history again, but not from before a "forget" (that stays forgotten)
+            # what the counters say of the time before a "forget" stays forgotten
             self.battery.energy = BatteryEnergyLearner(reset_at=self.battery.energy.reset_at)
-            self._fits_seeded = False
             self._apply_gains()
         for ch in self.chargers.values():
             ch.power_ratio = PowerLearner(0.2, 1.15, min_s=900)

@@ -11,7 +11,9 @@ import gzip
 import json
 import os
 import re
+import shutil
 from typing import Any
+import zlib
 
 HEAD = """# HomeEMS technical log of {day}
 # Each line: time <tab> kind <tab> device <tab> details (JSON)
@@ -38,6 +40,9 @@ MAX_DAY_BYTES = 40_000_000
 MAX_ALL_BYTES = 250_000_000
 
 _FILE = re.compile(r"^homeems-(\d{4}-\d{2}-\d{2})\.log(\.gz)?$")
+# no part of the log: a packed file that is being made, and one that could not be read
+_ASIDE = re.compile(r"^homeems-(\d{4}-\d{2}-\d{2})\.log\.gz\.(tmp|bad)$")
+UNREADABLE = (EOFError, gzip.BadGzipFile, zlib.error)  # a packed file that was cut off
 
 
 def valid_day(day: str) -> bool:
@@ -45,6 +50,16 @@ def valid_day(day: str) -> bool:
         return date.fromisoformat(day).isoformat() == day
     except ValueError:
         return False
+
+
+def _whole(path: str) -> bool:
+    try:
+        with gzip.open(path, "rb") as fh:
+            while fh.read(1 << 20):
+                pass
+    except UNREADABLE:
+        return False
+    return True
 
 
 def line(t: float, kind: str, dev: str, data: Any, tz: tzinfo) -> str:
@@ -75,25 +90,64 @@ class LogFolder:
                 out.setdefault(m[1], []).append(os.path.join(self.path, name))
         return out
 
+    def _aside(self) -> list[tuple[str, str, str]]:
+        """(day, tmp or bad, path) of what is left of packing."""
+        names = os.listdir(self.path) if os.path.isdir(self.path) else []
+        return [(m[1], m[2], os.path.join(self.path, name)) for name in names if (m := _ASIDE.match(name))]
+
     def write(self, day: str, lines: Iterable[tuple[str, str]]) -> None:
-        """Add (kind, line) pairs to the file of ``day``."""
+        """Add (kind, line) pairs to the file of ``day``: all of them, or none when it fails (they can be offered again)."""
         os.makedirs(self.path, exist_ok=True)
         path = os.path.join(self.path, f"homeems-{day}.log")
         size = os.path.getsize(path) if os.path.exists(path) else 0
-        with open(path, "a", encoding="utf-8", newline="\n") as fh:
-            if not size:
-                fh.write(HEAD.format(day=day))
-            if size > self.max_day:
-                if self._full != day:
-                    self._full = day
-                    fh.write("# This file is very large: no more measurements today, only the rest\n")
-                lines = [x for x in lines if x[0] not in MEASURES]
-            fh.writelines(text for _, text in lines)
+        full = size > self.max_day
+        try:
+            with open(path, "a", encoding="utf-8", newline="\n") as fh:
+                if not size:
+                    fh.write(HEAD.format(day=day))
+                if full:
+                    if self._full != day:
+                        fh.write("# This file is very large: no more measurements today, only the rest\n")
+                    lines = [x for x in lines if x[0] not in MEASURES]
+                fh.writelines(text for _, text in lines)
+        except OSError:
+            if size:
+                os.truncate(path, size)
+            elif os.path.exists(path):
+                os.remove(path)
+            raise
+        if full:
+            self._full = day
+
+    def _pack(self, path: str) -> None:
+        """Pack a plain file, added to what may already be packed of that day (the clock went back). Made beside it and
+        put in its place when it is whole: a stop or a full disk halfway leaves everything as it was."""
+        packed, tmp = path + ".gz", path + ".gz.tmp"
+        if os.path.exists(packed) and not _whole(packed):
+            os.replace(packed, packed + ".bad")  # nothing can be added to it
+        try:
+            with open(tmp, "wb") as raw:
+                if os.path.exists(packed):
+                    with open(packed, "rb") as old:
+                        shutil.copyfileobj(old, raw)
+                with open(path, "rb") as src, gzip.GzipFile(filename="", mode="wb", fileobj=raw) as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+                raw.flush()
+                os.fsync(raw.fileno())
+            os.replace(tmp, packed)
+        except OSError:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+        os.remove(path)
 
     def tidy(self, today: str) -> None:
         """Pack the days before today, and remove what is too old or too much."""
         files = self._files()
         oldest = (date.fromisoformat(today) - timedelta(days=self.keep_days - 1)).isoformat()
+        for day, kind, p in self._aside():
+            if kind == "tmp" or day < oldest:
+                os.remove(p)
         for day, paths in files.items():
             if day < oldest:
                 for p in paths:
@@ -101,11 +155,7 @@ class LogFolder:
                 continue
             for p in paths:
                 if day < today and p.endswith(".log"):
-                    # in pieces, and added to what may already be packed (the clock went back, a stop halfway)
-                    with open(p, "rb") as src, gzip.open(p + ".gz", "ab") as dst:
-                        while piece := src.read(1 << 20):
-                            dst.write(piece)
-                    os.remove(p)
+                    self._pack(p)
         rows = [(day, sum(os.path.getsize(p) for p in paths), paths) for day, paths in sorted(self._files().items())]
         total = sum(r[1] for r in rows)
         for day, size, paths in rows:
@@ -131,9 +181,8 @@ class LogFolder:
         return out
 
     def remove(self) -> None:
-        for paths in self._files().values():
-            for p in paths:
-                os.remove(p)
+        for p in [*(p for paths in self._files().values() for p in paths), *(p for _, _, p in self._aside())]:
+            os.remove(p)
         try:
             os.rmdir(self.path)
         except OSError:

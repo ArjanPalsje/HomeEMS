@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 import math
 
@@ -39,8 +39,18 @@ class Slot:
         return (self.end - self.start) / HOUR
 
     @property
+    def surplus_w(self) -> float:
+        """The sun that all loads leave; below zero: what they take from the grid."""
+        return self.solar_w - self.load_w - self.fixed_load_w
+
+    @property
     def paid_price(self) -> float:
         return self.import_price - self.extra
+
+    @property
+    def expected_price(self) -> float:
+        """The price to show amounts with: for a predicted hour the prediction itself, without the caution on top."""
+        return self.paid_price if self.predicted is None else self.predicted
 
     @property
     def solar_price(self) -> float:
@@ -88,15 +98,6 @@ def average_over(
     return total / covered
 
 
-def sum_by_key(slots: Iterable[Slot]) -> dict[str, float]:
-    """Planned energy per named load in kWh."""
-    out: dict[str, float] = {}
-    for s in slots:
-        for key, watts in s.loads.items():
-            out[key] = out.get(key, 0.0) + watts * s.hours / 1000.0
-    return out
-
-
 def interp_curve(points: Sequence[tuple[float, float]], x: float) -> float:
     """Linear interpolation in a sorted ``(x, y)`` table, clamped at the ends."""
     if not points:
@@ -110,9 +111,6 @@ def interp_curve(points: Sequence[tuple[float, float]], x: float) -> float:
                 return y1
             return y0 + (x - x0) / (x1 - x0) * (y1 - y0)
     return pts[-1][1]
-
-
-Clock = Callable[[], float]
 
 
 def expected_roundtrip(charge: Sequence[tuple[float, float]], discharge: Sequence[tuple[float, float]],

@@ -16,16 +16,20 @@ from homeassistant.util import dt as dt_util
 from ..adapters import price_source
 from ..adapters.sources import tariff_type
 from ..const import (
-    CONF_EV_CALENDAR_GEOCODE, TARGET_PERCENT, TARGET_UNITS, GOAL_CALENDAR, GOAL_SOURCES, DEPARTURE_DAYS,
-    TARIFF_SERVICE, CONF_AUTO_SCHEDULE, CONF_AC_POWER, EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODES, check_roundtrip_table,
+    CONF_CHARGER_ENERGY, CONF_CHARGER_PHASES, CONF_EV_CALENDAR_GEOCODE, CONF_MAX_A, TARGET_PERCENT, TARGET_UNITS,
+    GOAL_CALENDAR, GOAL_SOURCES, DEPARTURE_DAYS, TARIFF_SERVICE, CONF_AUTO_SCHEDULE, CONF_AC_POWER, CONF_PV_LIMIT_ENTITY, SUBENTRY_BATTERY,
+    EFF_MODE_INTERNET, EFF_MODE_ROUNDTRIP, EFF_MODES, check_roundtrip_table,
 )
 from ..core.appliance import Job
 from ..core.battery_control import BATTERY_MODES, MODE_AUTO, ChargeCostLedger
 from ..core.ev import EV_MODE_SMART, EV_MODES, reaction_key
 from ..core.efficiency_test import KIND_ROUNDTRIP, TEST_PCT, EfficiencyTest
-from .common import ApplianceRuntime, ChargerRuntime, FlexRuntime, VehicleRuntime, _parse_time
+from .common import ApplianceRuntime, ChargerRuntime, FlexRuntime, VehicleRuntime, _f, _parse_time
 
 _LOGGER = logging.getLogger(__name__)
+
+# what the user chose for the battery, whichever one it is; the rest was learned or measured of it
+BATTERY_SETTINGS = ("mode", "trading", "trade_margin", "trade_reserve", "trade_conf", "eff_mode", "eff_learning")
 
 
 class StoragePart:
@@ -71,6 +75,7 @@ class StoragePart:
         for sid, hp in self.hybrids.items():
             part(f"hybrids.{sid}", lambda sid=sid, hp=hp: hp.load(of("hybrids", sid)))
         part("profile", self.profiles.restore, data.get("profile"))
+        part("conflicts", self._keep_left_out, data)
         if self._restore_failed and data:
             await self._keep_unreadable(data)
 
@@ -81,12 +86,49 @@ class StoragePart:
             self._restore_failed.append(name)
             _LOGGER.warning("The saved state of %s could not be used and starts afresh: %r", name, err)
 
-    async def _keep_unreadable(self, data: Any) -> None:
-        """What was stored, beside the state: the next save writes over the parts that could not be used."""
+    def _unreadable_store(self, key: str) -> Store:
+        return Store(self.hass, 1, f"{key}.unreadable")
+
+    async def _keep_unreadable(self, data: Any, key: str = "") -> None:
+        """What was stored (under ``key``, else the state), beside it: the next save writes over the parts that could
+        not be used."""
         try:
-            await Store(self.hass, 1, f"{self.store.key}.unreadable").async_save(data)
+            await self._unreadable_store(key or self.store.key).async_save(data)
         except Exception:  # noqa: BLE001 - only a copy
             _LOGGER.exception("Keeping a copy of the saved state failed")
+
+    def _keep_left_out(self, data: dict) -> None:
+        """Devices left out because they write the same entity (see ``_build_devices``): what was saved of them is
+        saved again as it is, for when that is solved."""
+        self._left_out, self._batteries_off = {}, []
+        if not self.conflicts:
+            return
+        tune, kept = data.get("tuning") or {}, {}
+        checks = tune.get("checks") or {}
+        for path, stored in ((("chargers",), data), (("appliances",), data), (("loads",), data), (("hybrids",), data),
+                             (("tuning", "chargers"), tune), (("tuning", "loads"), tune), (("tuning", "checks", "chargers"), checks)):
+            kept[path] = {k: v for k, v in (stored.get(path[-1]) or {}).items() if k in self.conflicts}
+        types = {self.entry.subentries[sid].subentry_type for sid in self.conflicts}
+        # what was learned is of all batteries together: also when only some of them are left out
+        if SUBENTRY_BATTERY in types and (self.battery is None or not self._same_battery(data)):
+            own = BATTERY_SETTINGS if self.battery is not None else ()  # those go on with the ones still used
+            kept[("battery",)] = {k: v for k, v in (data.get("battery") or {}).items() if k not in own}
+            kept[("tuning",)] = {k: tune[k] for k in ("battery_id", "loop", "battery_energy", "battery_roundtrip") if k in tune}
+            kept[("tuning", "checks")] = {k: checks[k] for k in ("battery_power", "setpoint") if k in checks}
+        self._left_out = kept
+        # also of one that is on its own now, and so has no switch
+        used = {m.subentry_id for m in self.fleet.members} if self.fleet is not None else set()
+        self._batteries_off = [sid for sid in data.get("batteries_off") or []
+                               if sid in self.entry.subentries and sid not in used]
+
+    def _with_left_out(self, data: dict) -> dict:
+        for path, kept in self._left_out.items():
+            at = data
+            for key in path:
+                at = at[key]
+            at.update(kept)
+        data["batteries_off"] += self._batteries_off
+        return data
 
     def _same_battery(self, data: dict) -> bool:
         # what was learned of another battery (replaced: removed and added again) does not apply to this one; saved
@@ -108,6 +150,8 @@ class StoragePart:
         self.ledger.restore(data.get("ledger") or {})
         self.remember_names()
         self.ledger.restore_hours(days)
+        if data.get("ledger_t"):  # the time since then was not measured
+            self._ledger_gap = max(0.0, time.time() - float(data["ledger_t"]))
         tz_day = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()  # noqa: E731
         tz_hour = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour  # noqa: E731
         self.ledger.seed(self.history, tz_day, tz_hour)
@@ -117,6 +161,24 @@ class StoragePart:
         self.pv_peak_w = float(data.get("pv_peak_w", 0.0))
         self._restore_pv(data)
         self.response_results = dict(data.get("response_results") or {})
+
+    def _restore_pv(self, data: dict) -> None:
+        """The solar limit kept from before a restart, for the actuator it was taken from only."""
+        self.pv_limited = bool(data.get("pv_limited", False))
+        self.pv_restore = data.get("pv_restore") if self.pv_limited else None
+        self.pv_restore_for = data.get("pv_restore_for") if self.pv_limited else None
+        if self.pv_limited:
+            # a give-back belongs to the actuator it was taken from: another entity or unit (a replaced inverter)
+            # or a record without that identity gets no write; the user sees the inverter as it is
+            ent = self.conf.get(CONF_PV_LIMIT_ENTITY)
+            st = self.hass.states.get(ent or "")
+            unit = str(st.attributes.get("unit_of_measurement") or "W") if st is not None else None
+            mine = self.pv_restore_for or {}
+            if (not ent or mine.get("entity") != ent
+                    or (mine.get("unit") is not None and unit is not None and mine.get("unit") != unit)):
+                _LOGGER.warning("A solar limit kept for %s is not given back to %s: another actuator",
+                                mine.get("entity") or "an unknown inverter", ent or "none")
+                self.pv_limited, self.pv_restore, self.pv_restore_for = False, None, None
 
     def _restore_plans(self, data: dict) -> None:
         plans = data.get("plans") or {}
@@ -136,9 +198,9 @@ class StoragePart:
             fc.restore((data.get("price_fc") or {}).get(key))
 
     def _price_kind(self) -> str | None:
-        """What the learned prices are; None for a sensor, as it always was."""
+        """What the learned prices are; None for a sensor with the price that is paid, as it always was."""
         if tariff_type(self.conf) != TARIFF_SERVICE:
-            return None
+            return "blocks:market" if self.learns_bare_prices() else None
         return f"{price_source.domain(self.conf)}:{'all_in' if price_source.all_in(self.conf) else 'market'}"
 
     def _restore_tuning(self, data: dict) -> None:
@@ -253,6 +315,14 @@ class StoragePart:
         ch.priority_kwh = float(c.get("priority_kwh") or 0.0)
         ch.session_kwh = float(c.get("session_kwh") or 0.0)
         ch.was_connected = bool(c.get("was_connected", False))
+        ch.tag_hides = bool(c.get("tag_hides", False))
+        ch.tag_held = str(c["tag_held"]) if c.get("tag_held") and ch.was_connected else None
+        ch.unplugged_t = float(c["unplugged_t"]) if c.get("unplugged_t") and not ch.was_connected else None
+        meter = c.get("session_meter")
+        if ch.was_connected and isinstance(meter, dict) and self._session_by_counter(ch) \
+                and meter.get("entity") == ch.conf.get(CONF_CHARGER_ENERGY):
+            most_w = _f(ch.conf, CONF_MAX_A) * self._voltage() * int(ch.conf.get(CONF_CHARGER_PHASES) or 1)
+            ch.session_energy.restore(meter, most_w)
         self._apply_charger_max(ch)
         if c.get("departure") and (form is None or form.get("departure") == now_form["departure"]):
             ch.departure = _parse_time(c["departure"], "07:00:00")
@@ -315,9 +385,13 @@ class StoragePart:
         load.enabled = bool(fl.get("enabled", True))
         if fl.get("period_end") and fl["period_end"] > time.time():
             load.period_end, load.run_today_s = fl["period_end"], float(fl.get("run_today_s", 0.0))
-        load.restored = bool(fl.get("restored", True))
-        load.held = fl.get("held") if isinstance(fl.get("held"), dict) else None
-        load.before_target = fl.get("before_target")
+        if fl.get("entity") in (None, load.adapter.entity):  # else found and set on another device than this one
+            load.restored = bool(fl.get("restored", True))
+            load.held = fl.get("held") if isinstance(fl.get("held"), dict) else None
+            load.before_target = fl.get("before_target")
+            load.ours = fl.get("ours") if isinstance(fl.get("ours"), bool) else None
+            load.by_user = bool(fl.get("by_user"))
+            load.sw.changed_t = min(float(fl.get("off_t") or 0.0), time.time())  # its minimum off time goes on
         if load.legionella is not None:
             load.legionella.load(fl.get("legionella") if isinstance(fl.get("legionella"), dict) else None)
 
@@ -327,7 +401,7 @@ class StoragePart:
         return {"target_soc": ch.target_soc, "departure": ch.departure.isoformat()}
 
     def _data(self) -> dict:
-        return {
+        return self._with_left_out({
             "active": self.active,
             "profile": self.profiles.to_dict(),
             "step_s": self._step_s,
@@ -339,6 +413,8 @@ class StoragePart:
             # the quarter running now: after a restart in the same quarter it goes on, an older one is finished
             "hist_now": copy.deepcopy(self._hist) if self._hist is not None else None,
             "ledger": self.ledger.to_dict(),
+            # up to when that is booked: what is still waiting to be booked as not measured comes after it
+            "ledger_t": (self.last_tick or time.time()) - self._ledger_gap,
             "pv_peak_w": self.pv_peak_w,
             "pv_limited": self.pv_limited,
             "pv_restore": self.pv_restore,
@@ -379,7 +455,9 @@ class StoragePart:
                       "departure_day": ch.departure_day, "departure_at": ch.departure_at,
                       "session_cost": ch.session_cost, "session_solar_kwh": ch.session_solar_kwh, "session_start": ch.session_start,
                       "max_current_a": ch.max_current_a, "price_cap": ch.price_cap, "priority_kwh": ch.priority_kwh,
-                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "paused": ch.paused, "overdue": ch.overdue, "charge_on": ch.charge_on,
+                      "session_kwh": ch.session_kwh, "was_connected": ch.was_connected, "tag_held": ch.tag_held, "tag_hides": ch.tag_hides, "unplugged_t": ch.unplugged_t,
+                      "session_meter": {**ch.session_energy.to_dict(), "entity": ch.conf.get(CONF_CHARGER_ENERGY)},
+                      "paused": ch.paused, "overdue": ch.overdue, "charge_on": ch.charge_on,
                       "stop_soc": ch.own_stop_soc, "car_done_t": ch.car_stop.done_t if ch.car_stop.done else None,
                       "start_lag_s": ch.start_lag_s, "range": ch.own_range.to_dict(),
                       "soc": ch.own_soc.to_dict(), "car": ch.car.subentry_id if ch.car else None,
@@ -407,11 +485,13 @@ class StoragePart:
             "loads": {
                 sid: {"form": fl.form, "comfort": fl.comfort, "daily_hours": fl.daily_hours, "enabled": fl.enabled,
                       "period_end": fl.period_end, "run_today_s": round(fl.run_today_s), "restored": fl.restored,
-                      "before_target": fl.before_target, "held": fl.held,
+                      "before_target": fl.before_target, "held": fl.held, "ours": fl.ours, "by_user": fl.by_user,
+                      "entity": fl.adapter.entity,
+                      "off_t": 0.0 if fl.sw.on else fl.sw.changed_t,
                       "legionella": fl.legionella.to_dict() if fl.legionella is not None else None}
                 for sid, fl in self.loads.items()
             },
-        }
+        })
 
     @callback
     def _schedule_save(self) -> None:

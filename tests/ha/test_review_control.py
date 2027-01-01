@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
@@ -230,6 +231,8 @@ async def test_a_slow_forecast_does_not_hold_up_the_control(hass, entry, freezer
         return await real(*a, **k)
 
     app.auto_schedule, app.last_ready = True, False
+    app.conf["ready_entity"] = app.adapter.conf["ready_entity"] = "binary_sensor.rdy"
+    hass.states.async_set("binary_sensor.rdy", "on")
     with patch.object(planning, "build_solar", slow):
         first = asyncio.ensure_future(rt._async_tick())
         for _ in range(50):
@@ -238,7 +241,7 @@ async def test_a_slow_forecast_does_not_hold_up_the_control(hass, entry, freezer
         for _ in range(12):
             freezer.tick(1)
             await rt._async_tick()
-        assert rt.last_tick - t0 >= 11
+        assert rt.last_tick - t0 >= 11 and app.job is not None
         gate.set()
         await first
 
@@ -255,6 +258,57 @@ async def test_ready_again_after_a_drop_out_is_not_a_new_run(hass, entry, freeze
         hass.states.async_set("binary_sensor.rdy", st)
         await rt._control_appliance(now + k, app)
     assert app.job.job_id == "old"
+
+
+async def test_planning_by_itself_needs_a_machine_that_tells_it_is_ready(hass, entry, freezer) -> None:
+    """Without that entity nobody knows a machine was filled: nothing is planned that nobody asked for."""
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    app = next(iter(rt.appliances.values()))
+    app.auto_schedule, app.last_ready = True, False
+    await rt._control_appliance(time.time(), app)
+    assert app.job is None
+    app.conf["ready_entity"] = app.adapter.conf["ready_entity"] = "binary_sensor.rdy"
+    for state in ("off", "on"):
+        hass.states.async_set("binary_sensor.rdy", state)
+        await rt._control_appliance(time.time(), app)
+    assert app.job is not None and app.job.status == "waiting"
+
+
+async def test_ready_too_late_for_the_usual_time_is_planned_for_the_next_day(hass, entry, freezer) -> None:
+    """Two hours, ready by 07:00, filled at 05:30: nobody asked for this morning, so it is tomorrow's. A time that was
+    asked for this run stays as it is."""
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    app = next(iter(rt.appliances.values()))
+    at = lambda job: dt_util.as_local(dt_util.utc_from_timestamp(job.finish_by)).strftime("%d %H:%M")  # noqa: E731
+    freezer.move_to("2026-12-07 05:30:00+01:00")
+    assert at(rt._new_job(app)) == "08 07:00"
+    assert at(rt._new_job(app, duration_min=60)) == "07 07:00"
+    assert at(rt._new_job(app, earliest=dt_util.now() + timedelta(hours=1), duration_min=60)) == "08 07:00"
+    app.conf["max_ahead_h"] = 72
+    later = dt_util.now() + timedelta(hours=26)  # not before 07:30 tomorrow: tomorrow's 07:00 is too early as well
+    assert at(rt._new_job(app, earliest=later)) == "09 07:00"
+    asked = dt_util.now().replace(hour=7, minute=0)
+    assert at(rt._new_job(app, finish_by=asked)) == "07 07:00"
+    app.finish_by = asked
+    assert at(rt._new_job(app)) == "07 07:00"
+    app.finish_by = None
+    freezer.move_to("2027-03-27 05:30:00+01:00")  # the clock goes forward that night
+    assert at(rt._new_job(app)) == "28 07:00"
+
+
+async def test_the_energy_asked_for_a_run_goes_before_the_learned_curve(hass, entry, freezer) -> None:
+    await _setup(hass, entry, freezer)
+    rt = entry.runtime_data
+    app = next(iter(rt.appliances.values()))
+    app.learned.add(0.1, 3600.0, [100.0] * 60)
+    rt._new_job(app, duration_min=60, energy_kwh=2.0)
+    asked = rt._appliance_inputs(time.time())[0].profile
+    assert asked.peak_w >= 2000 and asked.power_between(0.0, 0.0, 3600.0) == pytest.approx(2000)
+    rt._new_job(app)
+    assert rt._appliance_inputs(time.time())[0].profile.curve_w  # nothing asked: as it was learned
 
 
 async def test_a_running_machine_survives_a_drop_out_of_its_meter(hass, entry, freezer) -> None:
@@ -322,3 +376,17 @@ async def test_a_missed_departure_is_remembered(hass, entry, freezer) -> None:
     nl = dt_util.now() + timedelta(hours=20)
     rt.update_charger(ch.subentry_id, departure=nl.time().replace(microsecond=0))
     assert (rt._ev_inputs(now)[0].request.deadline - now) / 3600 == pytest.approx(20, abs=0.1)
+
+
+async def test_planning_by_itself_cannot_be_switched_on_without_a_ready_entity(hass, entry, freezer) -> None:
+    await _setup(hass, entry, freezer)
+    app = next(iter(entry.runtime_data.appliances.values()))
+    switch = {"entity_id": _entity(hass, "appliance_auto_schedule")}
+    app.auto_schedule = False
+    app.conf.pop("ready_entity", None)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("switch", "turn_on", switch, blocking=True)
+    assert not app.auto_schedule
+    app.conf["ready_entity"] = "binary_sensor.rdy"
+    await hass.services.async_call("switch", "turn_on", switch, blocking=True)
+    assert app.auto_schedule

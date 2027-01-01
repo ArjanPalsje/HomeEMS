@@ -91,7 +91,8 @@ class MonthPeak:
         data = data or {}
         self.peaks = {str(m): [float(v[0]), float(v[1])] for m, v in (data.get("peaks") or {}).items()
                       if isinstance(v, (list, tuple)) and len(v) == 2}
-        self.allow_w, self.allow_month = data.get("allow_w"), str(data.get("allow_month") or "")
+        allow = data.get("allow_w")
+        self.allow_w, self.allow_month = None if allow is None else float(allow), str(data.get("allow_month") or "")
         if data.get("q") == math.floor(now / QUARTER) * QUARTER:  # a restart within the quarter: it goes on
             self._q, self._ws, self._s = data["q"], float(data.get("ws") or 0), float(data.get("s") or 0)
             self.month = str(data.get("month") or "")

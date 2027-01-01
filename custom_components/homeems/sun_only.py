@@ -2,19 +2,22 @@
 
 The rest of the time such a device is left alone. When the surplus has lasted long enough, HomeEMS remembers how it
 found the device (on or off, its mode, its setpoint), switches it on and gives it the surplus setpoint, or the setpoint it
-had with some degrees added (then a device that is off stays off: it has no value to add to). When the surplus is gone the device gets back what it had. What somebody changes by hand meanwhile stays: HomeEMS lets go of the device
-and leaves it alone until the next surplus.
+had with some degrees added (then a device that is off stays off: it has no value to add to). When the surplus is gone
+the device gets back what it had. What somebody changes by hand meanwhile stays: HomeEMS lets go of the device and leaves
+it alone until the next surplus.
 
 ``held`` (kept over a restart):
 
 * ``on`` / ``mode`` / ``temp``: as found (``temp`` may only be known once the device is on);
 * ``want``: a device on a switch: what HomeEMS set it to; ``mode_set``: the mode it was switched on in;
-  ``set``: the setpoint HomeEMS wrote; ``set_done``: the setpoint was looked at;
+  ``set``: the setpoint HomeEMS wrote; ``over``: the one it showed then; ``shown``: what the device made of it (its
+  own rounding); ``set_done``: the setpoint was looked at;
 * ``t``: taken since; ``sent``: the last command; ``back``: giving back since; ``tries``: how often.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import TYPE_CHECKING
@@ -22,6 +25,8 @@ from typing import TYPE_CHECKING
 from .adapters.flexload import HvacModeUnsupported
 from .const import CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, DEFAULTS, KIND_COOLING
 from .core.flexload import LEVEL_FREE, LEVEL_LEGIONELLA, LEVEL_SURPLUS, SwitchInputs, switch_decision
+
+from .parts.common import shown_for
 
 if TYPE_CHECKING:
     from .runtime import HomeEMSRuntime
@@ -60,6 +65,7 @@ class SunOnly:
             if would and may:
                 await self._take(now, load, goal)
         elif a.available():
+            self._see_setpoint(now, load)
             if not (sun and may) or load.held.get("back"):
                 await self._give_back(now, load, may)
             elif self._by_hand(now, load):
@@ -84,6 +90,9 @@ class SunOnly:
             return
         if load.thermal and goal is None:
             load.reason = load.sun_goal()[1] or "no_comfort_temperature"
+            return
+        if load.shed_t is not None:
+            load.reason = "no_room"
             return
         if not self.rt._load_takes_sun(load):
             return  # warm (or cool) enough already
@@ -156,7 +165,7 @@ class SunOnly:
             if now - load.write_failed_t < RETRY_S or not await self._send(
                     now, load, a.async_set_temperature(goal, settings.min_temp, settings.max_temp), starts=True):
                 return
-            h["set"] = goal
+            h["set"], h["over"], h["shown"] = goal, current, None
         h["set_done"] = True
         self.rt._schedule_save()
 
@@ -169,6 +178,9 @@ class SunOnly:
         except HvacModeUnsupported as err:
             load.reason = "hvac_mode_unsupported"
             self.rt._log_failure(f"hvac:{load.subentry_id}", f"Not switching {load.name} on: {err}")
+        except asyncio.CancelledError:  # HomeEMS lets go while the call hangs: see _started
+            load.write_failed_t = now
+            raise
         except Exception as err:  # noqa: BLE001 - refused: tried again later
             _LOGGER.warning("%s refused a command: %s", load.name, err)
         else:
@@ -197,9 +209,16 @@ class SunOnly:
         return self._setpoint_changed(load)
 
     @staticmethod
+    def _see_setpoint(now: float, load: FlexRuntime) -> None:
+        h, current = load.held, load.adapter.device_setpoint()
+        if h["set"] is not None and h.get("shown") is None and current is not None:
+            h["shown"] = shown_for(h["set"], h.get("over"), current, now - h["sent"])
+
+    @staticmethod
     def _setpoint_changed(load: FlexRuntime) -> bool:
-        current, ours = load.adapter.device_setpoint(), load.held["set"]
-        return ours is not None and current is not None and abs(current - ours) >= SAME
+        current, h = load.adapter.device_setpoint(), load.held
+        return h["set"] is not None and current is not None \
+            and all(v is None or abs(current - v) >= SAME for v in (h["set"], h.get("shown")))
 
     # ------------------------------------------------------------- giving back
     def _let_go(self, load: FlexRuntime) -> None:
@@ -207,15 +226,21 @@ class SunOnly:
         load.level, load.reason, load.target = LEVEL_FREE, LEVEL_FREE, None
         self.rt._schedule_save()
 
+    @staticmethod
+    def _started(load: FlexRuntime) -> bool:
+        """A device on a switch that was off and HomeEMS switched on, also when that command failed halfway (it timed
+        out): the device may have carried it out all the same."""
+        h = load.held
+        return not h["on"] and (bool(h["want"]) or h["want"] is None and load.write_failed_t >= h["t"])
+
     def _left(self, load: FlexRuntime) -> list[str]:
         """What still is as HomeEMS set it, and so must go back (what somebody changed since stays)."""
         a, h = load.adapter, load.held
         if a.is_switch:
-            return ["switch"] if h["want"] and not h["on"] and a.is_on() else []
-        out = []
-        current = a.device_setpoint()
+            return ["switch"] if self._started(load) and a.is_on() else []
+        out, current = [], a.device_setpoint()
         if h["set"] is not None and h["temp"] is not None and abs(h["set"] - h["temp"]) >= SAME \
-                and (current is None or abs(current - h["set"]) < SAME):
+                and not self._setpoint_changed(load) and (current is None or abs(current - h["temp"]) >= SAME):
             out.append("setpoint")
         if h["mode_set"] and a.hvac_state() != "off":
             out.append("mode")
@@ -248,23 +273,42 @@ class SunOnly:
     def _shows(now: float, load: FlexRuntime) -> bool:
         return now - load.held["sent"] > CONFIRM_S
 
-    async def _put_back(self, now: float, load: FlexRuntime) -> None:
+    async def _put_back(self, now: float, load: FlexRuntime) -> bool:
+        """False: the device refused (a part of) it."""
         a, h = load.adapter, load.held
         if a.is_switch:
-            if h["want"] and not h["on"] and await self._send(now, load, a.async_switch(False)):
+            if self._started(load):
+                if not await self._send(now, load, a.async_switch(False)):
+                    return False
                 load.sw.on, load.sw.changed_t = False, now
-            return
+            return True
         # what somebody changed since stays; within the confirm time the device may still show the old value
         fresh = not self._shows(now, load)
-        left = self._left(load)
+        left, done = self._left(load), True
         if h["set"] is not None and h["temp"] is not None and (fresh or "setpoint" in left):
-            await self._send(now, load, a.async_set_temperature(h["temp"], exact=True))  # before the mode: some refuse it when off
+            # before the mode: some refuse it when off
+            done = await self._send(now, load, a.async_set_temperature(h["temp"], exact=True))
         if h["mode_set"] and (fresh or "mode" in left):
-            await self._send(now, load, a.async_set_mode(h["mode"]))
+            done = await self._send(now, load, a.async_set_mode(h["mode"])) and done
+        return done
+
+    async def make_room(self, now: float, load: FlexRuntime) -> None:
+        """Back to how it was found at once: too much on the connection. Refused: tried again as after the surplus."""
+        load.held["back"], load.held["tries"] = now, 1
+        await self._put_back(now, load)
 
     async def release(self, load: FlexRuntime) -> None:
         """HomeEMS lets go (switched off, unloaded, Home Assistant stops): back at once."""
         if load.held is None or not load.adapter.available():
             return  # not reachable: kept, and given back when it is there again
-        await self._put_back(time.time(), load)
-        self._let_go(load)
+        now = time.time()
+        if await self._put_back(now, load):
+            self._let_go(load)
+            return
+        load.held["back"], load.held["tries"] = now, 1  # refused: `control` goes on giving it back
+        self.rt._schedule_save()
+
+    async def meter_out(self, now: float, load: FlexRuntime) -> None:
+        """The grid meter is out for longer than the sun may be gone: the surplus is not known any more."""
+        if load.held is not None and load.adapter.available():
+            await self._give_back(now, load, self.rt.active and load.enabled)

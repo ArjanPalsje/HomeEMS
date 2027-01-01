@@ -45,6 +45,23 @@ def test_the_cost_does_not_jump_with_a_little_less_sun():
     assert max(costs) < 1.0
 
 
+def test_the_cost_per_slot_adds_up_to_the_cost_of_the_plan():
+    late = [Slot(k * Q, (k + 1) * Q, 0.20 + 0.01 * (k % 7), 0.05, solar_w=6000.0 if k % 5 == 0 else 1500.0) for k in range(24)]
+    for slots, req in (
+        (_day(9000.0), EVPlanRequest(8.0, 24 * H, 4140, 11040)),  # all on the sun
+        (_day(4000.0), EVPlanRequest(30.0, 24 * H, 4140, 11040)),  # partly on the sun, the rest at night
+        (_day(0.0), EVPlanRequest(5.3, 24 * H, 4140, 11040, volts=230, phases=3, start_delay_s=60)),  # less in the dearest slot
+        (late, EVPlanRequest(20.0, 5 * Q + 300, 1380, 7360, volts=230)),  # short: it charges on after the departure
+        (late, EVPlanRequest(0.0, None, 1380, 7360)),
+    ):
+        plan = plan_ev(slots, req, 17250)
+        assert len(plan.cost_by_slot) == len(slots)
+        assert sum(plan.cost_by_slot) == pytest.approx(plan.cost, abs=1e-9)
+        assert all(c == 0 for c, p in zip(plan.cost_by_slot, plan.power_by_slot) if p <= 0)
+    sunny = plan_ev(_day(9000.0), EVPlanRequest(8.0, 24 * H, 4140, 11040), 17250)
+    assert sunny.cost_by_slot[48] == pytest.approx(sunny.power_by_slot[48] * Q / 3_600_000 * 0.05)  # what selling it brings
+
+
 def test_a_little_sun_against_the_exact_plan():
     """Against every combination of powers, over random small days."""
     levels = (0.0, 4140.0, 6900.0, 11040.0)
@@ -74,7 +91,7 @@ def test_a_price_limit_still_counts_for_the_part_from_the_grid():
 
 
 def _tracker() -> JobTracker:
-    return JobTracker(TrackerConfig(start_window_s=600, await_send=True))
+    return JobTracker(TrackerConfig(start_window_s=600))
 
 
 @pytest.mark.parametrize("away_min", [5, 15, 60])

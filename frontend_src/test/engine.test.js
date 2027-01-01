@@ -391,3 +391,30 @@ test('One car with two tags: their meters as one, each session knows its tag and
   const plain = E.buildReport({ energy: t1, price: flatPrices(a - 7200000, b + 7200000, () => 0.3) }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
   assert.deepEqual(Array.from(plain.sessions[0].tags), []);
 });
+test('Charging now, seen by its power only: the session ends at its last energy, not at the end of the month', () => {
+  const now = at(2026, 11, 17, 13, 0), s = now - 3600000;
+  const energy = meter([{ s, e: now, kw: 7.2 }], 10, 60000), power = [{ t: s - 3600000, v: 0 }, { t: s, v: 7200 }];
+  const report = () => E.buildReport({ energy, power, price: [] }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  const [x] = report().sessions;
+  assert.equal(x.start, s); assert.equal(x.end, now);
+  close(x.kwh, 7.2, 1e-6);
+  // a session that did end keeps its end
+  power.push({ t: now, v: 0 });
+  assert.equal(report().sessions[0].end, now);
+});
+
+test('A meter with very many readings, and a coarse one next to a busy power sensor, are no trouble', () => {
+  const s = at(2026, 11, 3, 0, 0), many = [];
+  for (let i = 0; i < 300000; i++) many.push({ t: s + i * 1000, v: 1000 + i * 0.002 });
+  const r = E.buildReport({ energy: many, price: [] }, month, { model: 'fixed', fixed_price: 0.3 }, PC, {});
+  close(r.totals.kwh, 299999 * 0.002, 1e-6);
+  // whole kWh, 40 minutes apart; the power is 10 s on and 10 s off, and twice as high in the second half of a step
+  const energy = [], power = [], step = 40 * MIN;
+  for (let i = 0; i <= 100; i++) energy.push({ t: s + i * step, v: 100 + i });
+  for (let t = s, k = 0; t < s + 100 * step; t += 10000, k++) power.push({ t, v: k % 2 ? 0 : (t - s) % step < step / 2 ? 1000 : 2000 });
+  const t0 = Date.now(), pieces = E.buildPieces(energy, power, null, {}, []);
+  assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+  close(pieces.reduce((a, p) => a + p.kwh, 0), 100, 1e-6);
+  const first = pieces.filter(p => p.e <= s + step / 2), second = pieces.filter(p => p.s >= s + step / 2 && p.e <= s + step);
+  close(first.reduce((a, p) => a + p.kwh, 0), 1 / 3, 1e-6); close(second.reduce((a, p) => a + p.kwh, 0), 2 / 3, 1e-6);
+});

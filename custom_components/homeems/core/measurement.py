@@ -1,4 +1,4 @@
-"""Measurement handling: time-stamped buffers, lag alignment and meter fusion.
+"""Measurement handling: time-stamped buffers with the delay of the meter, and meter fusion.
 
 Meters report with different delays. A P1 meter may lag a second or more,
 a CT clamp or a charger may lag less or more. Comparing them as they arrive
@@ -110,36 +110,6 @@ class SignalBuffer:
     def at(self, moment: float) -> float | None:
         """Value describing physical ``moment`` (delay-corrected)."""
         return self.received_at(moment + self.delay)
-
-    def mean(self, start: float, end: float) -> float | None:
-        """Time-weighted mean over receive times [start, end]."""
-        if not self._t or end <= start:
-            return self.received_at(end)
-        total = 0.0
-        covered = 0.0
-        times = list(self._t)
-        values = list(self._v)
-        i = max(0, bisect_right(times, start) - 1)
-        while i < len(times):
-            t0 = max(start, times[i])
-            t1 = min(end, times[i + 1] if i + 1 < len(times) else end)
-            if t1 > t0 and times[i] <= end:
-                total += values[i] * (t1 - t0)
-                covered += t1 - t0
-            if i + 1 < len(times) and times[i + 1] > end:
-                break
-            i += 1
-        return total / covered if covered > 0 else self.received_at(end)
-
-    def max(self, start: float, end: float) -> float | None:
-        """Highest value active at any receive time in [start, end]."""
-        best = self.received_at(start)
-        for t, v in zip(self._t, self._v):
-            if t > end:
-                break
-            if t >= start:
-                best = v if best is None else max(best, v)
-        return best
 
 
 class FusedChannel:
@@ -269,15 +239,3 @@ class PeakHold:
 
     def reset(self) -> None:
         self._items.clear()
-
-
-def aligned(buffers: dict[str, SignalBuffer], now: float) -> tuple[float, dict[str, float | None]]:
-    """Read several meters at the same physical moment.
-
-    The moment is ``now - max(delay)``: the most recent moment every meter
-    has already reported on. Returns that moment and the values.
-    """
-    if not buffers:
-        return now, {}
-    moment = now - max(b.delay for b in buffers.values())
-    return moment, {name: b.at(moment) for name, b in buffers.items()}

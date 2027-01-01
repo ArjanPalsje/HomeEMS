@@ -23,12 +23,15 @@ from ..const import (
     CONF_PRICE_HISTORY_DAYS, CONF_PRICE_PREDICT_H, TARIFF_CURRENT, CONF_RECENT_WEIGHT, CONF_SOLAR_POWER,
     CONF_WEEKDAY_WEIGHT, DOMAIN, HOUSE_SENSOR, CONF_ENERGY_ENTITY,
 )
-from ..core.autotune import fits_from_history, hold_merge
 from ..core.consumption import LEARN_HISTORY_DAYS, ConsumptionSettings, reserve_quantile
 from ..core.autoconf import HouseMeterJudge, LagLearner, config_signature
-from .common import BatteryRuntime, HISTORY_RETRY_S, MonitorRuntime, _f, _minute_medians, house_rows
+from .common import (
+    BatteryRuntime, HISTORY_RETRY_S, MonitorRuntime, _f, _minute_medians, battery_power_terms, house_rows,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+COUNTER_STATS_MIN_S = 3 * 86400.0  # over less, what is still in the battery weighs too much in the counters' round trip
 
 
 class HistoryPart:
@@ -75,7 +78,10 @@ class HistoryPart:
         if any(choice(k) != house_meter for k in (CONF_DISPLAY_SOLAR, CONF_DISPLAY_GRID, CONF_DISPLAY_BATTERY)):
             hs, hg, hb = (self.meter_value(k, house_meter, now) for k in ("solar", "grid", "battery"))
         house = None if hg is None else max(0.0, hg + (hs or 0.0) - (hb or 0.0) - ev_house - apps)
-        return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "ev_given_w": given, "devices_w": apps, "house_w": house}
+        # what of the EV power is in the house as well: the chargers that count as house use
+        in_house = sum(max(0.0, c.adapter.power_w() or 0.0) for c in self.chargers.values() if not self._charger_off_house(c))
+        return {"solar_w": s, "grid_w": g, "battery_w": b, "ev_w": ev, "ev_given_w": given, "ev_in_house_w": in_house,
+                "devices_w": apps, "house_w": house}
 
     def house_meters(self) -> str:
         """The meters the house is computed from: as chosen, or (automatic) the ones judged most sensible."""
@@ -123,10 +129,9 @@ class HistoryPart:
             slow.delay = learner.ramp(now, target, current=slow.delay)
 
     def autoconf_info(self) -> dict:
-        names = {"grid": "grid", "solar": "solar", "battery": "battery"}
         return {
             "auto_delays": bool(self.conf.get(CONF_AUTO_DELAYS, True)),
-            "delays": {names[k]: {"learned": v.learned, "configured": v.configured, "votes": len(v.votes),
+            "delays": {k: {"learned": v.learned, "configured": v.configured, "votes": len(v.votes),
                                   "corr": None if v.last_corr is None else round(v.last_corr, 2), "deviation": v.deviation()}
                        for k, v in self.lag_learners.items()},
             "house_setting": self.conf.get(CONF_HOUSE_METERS) or METER_AUTO,
@@ -244,16 +249,22 @@ class HistoryPart:
         self._track_monitor_energy(now, h)
         if dt <= 0:
             return
+        devices = self._quarter_step(h, now, dt, grid_w, battery_w)
+        self._ledger_step(now, dt, grid_w, battery_w, dict(devices))
+
+    def _quarter_step(self, h: dict, now: float, dt: float, grid_w: float,
+                      battery_w: float) -> list[tuple[str, float | None]]:
+        """One control step in the running quarter ``h``, by the meters chosen for the house; gives each device's power."""
         solar_raw = self.solar_w()
         solar_w = solar_raw or 0.0
-        # the ledger (savings) keeps the control's values; the measured past follows the meters chosen for the house
-        ctl_grid, ctl_bat = grid_w, battery_w
         house_meter = self.house_meters()
         if house_meter != METER_COMBINED:
             g, b, so = (self.meter_value(k, house_meter, now) for k in ("grid", "battery", "solar"))
             grid_w = grid_w if g is None else g
             battery_w = battery_w if b is None else b
             solar_w = solar_w if so is None else max(0.0, so)
+        if solar_raw is None and self.conf.get(CONF_SOLAR_POWER) and not self._sun_down():
+            h["nosun"] = h.get("nosun", 0.0) + dt  # the sun is up and its meter gives nothing: not known, not 0 W
         h["t"] += dt
         h["grid"] += grid_w * dt
         h["bat"] += battery_w * dt
@@ -273,25 +284,6 @@ class HistoryPart:
         if given:
             h["giv"] = h.get("giv", 0.0) + given * dt  # what cars gave back
         dev_w = sum(max(0.0, w) for _sid, w in devices if w) - given
-        local = dt_util.as_local(dt_util.utc_from_timestamp(now))
-        day = local.date().isoformat()
-        gap, self._ledger_gap = min(self._ledger_gap, 7 * 86400.0), 0.0
-        stored, self._stored_change = self._stored_change, 0.0
-        # the energy of the day as each device is set to count it: its power (slow or fast meter) or its own counter
-        src = self.battery_energy_source()
-        self.ledger.use_counters = src == ENERGY_COUNTER
-        led_bat = ctl_bat
-        if src in (ENERGY_POWER, ENERGY_FAST):
-            b = self.meter_value("battery", METER_ACCURATE if src == ENERGY_POWER else METER_FAST, now)
-            led_bat = ctl_bat if b is None else b
-        self.ledger.add(day, dt, ctl_grid, led_bat,
-                        solar_raw, self.import_price, self.export_price,
-                        self.export_price_nonet, self._ledger_devices(dict(devices), dt),
-                        curtailed=self.active and self.pv_limited, hour=local.hour, gap_s=gap, stored=stored)
-        if src == ENERGY_COUNTER:
-            self._book_battery_counters(day, local.hour, dt)
-        else:
-            self._bat_counters_prev = None
         if self.active and self.pv_limited:
             h["cut"] = True  # the panels were limited: this quarter says nothing about the forecast
         fine = h["f"][min(2, int((now - h["s"]) // 300))]
@@ -309,6 +301,40 @@ class HistoryPart:
         h["m"][1] += dt
         h["m"][2] += grid_w * dt
         h["m"][3] += max(0.0, grid_w + solar_w - battery_w) * dt  # all use, devices included
+        return devices
+
+    def _ledger_step(self, now: float, dt: float, grid_w: float, battery_w: float, devices: dict[str, float | None]) -> None:
+        """One control step in the day ledger, by the values the control uses (as the savings)."""
+        local = dt_util.as_local(dt_util.utc_from_timestamp(now))
+        day = local.date().isoformat()
+        gap, self._ledger_gap = min(self._ledger_gap, 7 * 86400.0), 0.0
+        self._book_gap(now - dt, gap)
+        stored, self._stored_change = self._stored_change, 0.0
+        # the energy of the day as each device is set to count it: its power (slow or fast meter) or its own counter
+        src = self.battery_energy_source()
+        self.ledger.use_counters = src == ENERGY_COUNTER
+        led_bat = battery_w
+        if src in (ENERGY_POWER, ENERGY_FAST):
+            b = self.meter_value("battery", METER_ACCURATE if src == ENERGY_POWER else METER_FAST, now)
+            led_bat = battery_w if b is None else b
+        self.ledger.add(day, dt, grid_w, led_bat,
+                        self.solar_w(), self.import_price, self.export_price,
+                        self.export_price_nonet, self._ledger_devices(devices, dt),
+                        curtailed=self.active and self.pv_limited, hour=local.hour, stored=stored)
+        if src == ENERGY_COUNTER:
+            self._book_battery_counters(day, local.hour, dt)
+        else:
+            self._bat_counters_prev = None
+
+    def _book_gap(self, until: float, seconds: float) -> None:
+        """Time that was not measured (``seconds`` up to ``until``), on the days and hours it was in."""
+        t = until - seconds
+        while until - t > 1e-3:
+            local = dt_util.as_local(dt_util.utc_from_timestamp(t))
+            # to the next full hour in real time: the hour that comes twice as the clock goes back gets both
+            end = min(until, t + 3600 - local.minute * 60 - local.second - local.microsecond / 1e6)
+            self.ledger.add(local.date().isoformat(), 0.0, 0.0, 0.0, None, None, None, None, hour=local.hour, gap_s=end - t)
+            t = max(end, t + 1e-3)
 
     @staticmethod
     def _close_minute(h: dict) -> None:
@@ -380,24 +406,30 @@ class HistoryPart:
         if self.conf.get(CONF_HOUSE_EXCLUDE_PLANNED, True):
             planned = {*(k for k, c in self.chargers.items() if self._charger_off_house(c)), *self.appliances, *(k for k, fl in self.loads.items() if fl.daily)}
         fc_meas = max(0.0, grid + solar - bat + given - sum(w for k, w in loads.items() if k in planned))
+        # the solar meter was out while there was sun: what the panels gave and the house used is not known, and says
+        # nothing of the forecasts. An inverter that goes off at dusk, with the sun just up, did give nothing
+        raw = self._solar_raw if self._solar_raw is not None and self._solar_raw.available else None
+        blind = h.get("nosun", 0.0) > 0.1 * t and (raw is None or raw.mean_power(h["s"], h["s"] + 900) >= 50)
         expected = self.consumption.base_power_at(h["s"] + 450) if self.consumption.days else None
         sun_fc = None
-        if self._solar_raw is not None and self._solar_raw.available and self.conf.get(CONF_SOLAR_POWER) and not h.get("cut"):
-            sun_fc = self._solar_raw.mean_power(h["s"], h["s"] + 900)
-            day = dt_util.as_local(dt_util.utc_from_timestamp(h["s"])).date().isoformat()
-            self.solar_learner.observe(day, h["s"], sun_fc, solar, t / 3600 if t < 900 else 0.25)
-        if self.conf.get(CONF_SOLAR_POWER):
+        if raw is not None and self.conf.get(CONF_SOLAR_POWER) and not h.get("cut"):
+            sun_fc = raw.mean_power(h["s"], h["s"] + 900)
+            if not blind:
+                day = dt_util.as_local(dt_util.utc_from_timestamp(h["s"])).date().isoformat()
+                self.solar_learner.observe(day, h["s"], sun_fc, solar, t / 3600 if t < 900 else 0.25)
+        if self.conf.get(CONF_SOLAR_POWER) and not blind:
             day = dt_util.as_local(dt_util.utc_from_timestamp(h["s"])).date().isoformat()
             hours = min(t, 900) / 3600
             self.solar_sources.measured(day, solar * hours / 1000, hours, bool(h.get("cut")))
         self.history.append({
             "s": h["s"], "e": h["s"] + 900, "ip": h["ip"], "ep": h["ep"], "grid": round(grid), "bat": round(bat),
-            "solar": round(solar), "loads": loads, "house": round(max(0.0, grid + solar - bat + given - sum(loads.values()))),
+            "solar": None if blind else round(solar), "loads": loads,
+            "house": None if blind else round(max(0.0, grid + solar - bat + given - sum(loads.values()))),
             **({"giv": round(given)} if given >= 1 else {}),
             "soc": round(soc, 1) if soc is not None else None,
             # per charger with a car plugged in: the car's state of charge at the end of the quarter (for the session chart)
             "evsoc": {sid: round(ch.soc.soc, 1) for sid, ch in self.chargers.items() if ch.connected and ch.soc.soc is not None} or None,
-            "fc": round(expected) if expected is not None else None, "fc_meas": round(fc_meas),
+            "fc": round(expected) if expected is not None else None, "fc_meas": None if blind else round(fc_meas),
             "sf": round(sun_fc) if sun_fc is not None else None,  # the solar forecast for it (without correction)
             # what was planned for this quarter: first (usually the day ahead) and just before it began
             "plan0": self._plan_first.get(int(h["s"])), "plan1": self._plan_last.get(int(h["s"])),
@@ -411,7 +443,7 @@ class HistoryPart:
         cutoff = h["s"] - 48 * 3600
         self.history = [x for x in self.history if x["s"] >= cutoff]
         # the next hours follow what the house uses right now (when learning found that this helps)
-        self.consumption.observe(h["s"], h["s"] + 900, fc_meas)
+        self.consumption.observe(h["s"], h["s"] + 900, None if blind else fc_meas)
 
     # ------------------------------------------------------------- history
     async def async_refresh_history(self, quick: bool = False) -> None:
@@ -425,7 +457,6 @@ class HistoryPart:
         tz_now = dt_util.now()
         self._history_day = tz_now.date().isoformat()  # once a day, also when there is nothing to read
         if not quick:
-            await self._seed_battery_fits(tz_now)
             await self._battery_counter_stats(tz_now)
             await self._fill_battery_counter_hours(30)
         days = int(_f(self.conf, CONF_HISTORY_DAYS)) + 7 if quick else max(int(_f(self.conf, CONF_HISTORY_DAYS)), LEARN_HISTORY_DAYS)
@@ -441,14 +472,8 @@ class HistoryPart:
             if self.conf.get(CONF_SOLAR_POWER):
                 add.append(self.conf[CONF_SOLAR_POWER])
             for bc in self._battery_confs():
-                if bc.get(CONF_BATTERY_POWER):
-                    # signed sensor, + = charge (charging is not house load); inverted: + = discharge
-                    (add if bc.get(CONF_BATTERY_POWER_INVERT) else sub).append(bc[CONF_BATTERY_POWER])
-                else:
-                    if bc.get(CONF_CHARGE_POWER):
-                        sub.append(bc[CONF_CHARGE_POWER])
-                    if bc.get(CONF_DISCHARGE_POWER):
-                        add.append(bc[CONF_DISCHARGE_POWER])
+                for ent, sign in battery_power_terms(bc):
+                    (sub if sign > 0 else add).append(ent)  # charging is not house load
         if self.conf.get(CONF_HOUSE_EXCLUDE_PLANNED, True):
             sub += [c.conf[CONF_CHARGER_POWER] for c in self.chargers.values()
                     if c.conf.get(CONF_CHARGER_POWER) and self._charger_off_house(c)]
@@ -601,12 +626,16 @@ class HistoryPart:
             if kwh is None:
                 self._dev_counters.pop(sid, None)
                 continue  # unreadable now: its power meanwhile
-            self._dev_counters[sid] = kwh
+            now = time.time()
+            if prev is None or kwh != prev[0]:
+                self._dev_counters[sid] = (kwh, now)
             if prev is None or dt <= 0:
                 out[sid] = 0.0  # the first reading: the baseline
                 continue
-            delta = kwh - prev
-            out[sid] = delta * 3_600_000 / dt if 0 <= delta < 5 else 0.0  # a reset or a jump: nothing this step
+            delta = kwh - prev[0]
+            # a counter may report once an hour, or after a drop-out: as much as 30 kW gives since it last changed
+            most = max(5.0, 30.0 * min(now - prev[1], 86400.0) / 3600)
+            out[sid] = delta * 3_600_000 / dt if 0 <= delta < most else 0.0  # a reset or a jump: nothing this step
         return out
 
     def _book_battery_counters(self, day: str, hour: int, dt: float) -> None:
@@ -636,33 +665,32 @@ class HistoryPart:
         """The battery's own energy counters per hour from the recorder's statistics, into the day ledger: a day
         then counts what the battery measured itself (also the hours before HomeEMS read them live), not its power
         summed up on the AC side. ``days``: the days before today too."""
-        bat = self.battery
-        if bat is None or self._has_plug(bat) or self.battery_energy_source() != ENERGY_COUNTER:
-            return
-        c, d = bat.conf.get(CONF_BAT_CHARGE_ENERGY), bat.conf.get(CONF_BAT_DISCHARGE_ENERGY)
-        if not c or not d:
-            return
         now = dt_util.now()
-        start = dt_util.start_of_local_day(now) - timedelta(days=days)
-        stats = await hourly_energy(self.hass, [c, d], start, now)
-        if not stats.get(c) and not stats.get(d):
-            return
-        tz = now.tzinfo
+        for day, (kin, kout) in (await self._counter_hours(dt_util.start_of_local_day(now) - timedelta(days=days), now)).items():
+            self.ledger.set_counter_hours(day, kin, kout)
+            self._counter_hour = now.hour
+
+    async def _counter_hours(self, start: datetime, end: datetime) -> dict[str, tuple[dict[int, float], dict[int, float]]]:
+        """The battery's own counters from the recorder's statistics: per local day kWh in and kWh out per hour. Only
+        the hours both know: the statistics of one may come later. Nothing when its energy is not counted by them."""
+        bat = self.battery
+        if bat is None or self.battery_energy_source() != ENERGY_COUNTER:
+            return {}
+        ids = [bat.conf[CONF_BAT_CHARGE_ENERGY], bat.conf[CONF_BAT_DISCHARGE_ENERGY]]
+        stats = await hourly_energy(self.hass, ids, start, end)
         per: dict[str, tuple[dict[int, float], dict[int, float]]] = {}
-        for ent, i in ((c, 0), (d, 1)):
+        for i, ent in enumerate(ids):
             for ts, kwh in (stats.get(ent) or {}).items():
-                t = datetime.fromtimestamp(ts, tz)
+                t = dt_util.as_local(dt_util.utc_from_timestamp(ts))
                 hours = per.setdefault(t.date().isoformat(), ({}, {}))[i]
                 hours[t.hour] = hours.get(t.hour, 0.0) + kwh  # the hour that comes twice when the clock goes back
-        for day, (kin, kout) in per.items():
-            # an hour one counter has and the other not (the statistics of the other came late): not known yet
-            both = set(kin) & set(kout)
-            self.ledger.set_counter_hours(day, {h: kin[h] for h in both}, {h: kout[h] for h in both})
-        self._counter_hour = now.hour
+        return {day: ({h: v for h, v in kin.items() if h in kout}, {h: v for h, v in kout.items() if h in kin})
+                for day, (kin, kout) in per.items() if set(kin) & set(kout)}
 
     async def _battery_counter_stats(self, tz_now: datetime, days: int = 30) -> None:
         """Daily: energy charged and discharged by the battery's own counters over the last days, and the round
-        trip that follows (discharged against charged, corrected for the change of the state of charge)."""
+        trip that follows (discharged against charged, corrected for the change of the state of charge). Both over the
+        same time: as far back as the counters and the state of charge are known."""
         bat = self.battery
         if bat is None:
             return
@@ -676,54 +704,34 @@ class HistoryPart:
             start = max(start, datetime.fromtimestamp(bat.energy.reset_at, tz_now.tzinfo))
         stats = await hourly_energy(self.hass, [c, d], start, end)
         hours_in, hours_out = stats.get(c) or {}, stats.get(d) or {}
-        e_in, e_out = sum(hours_in.values()), sum(hours_out.values())
-        out = {"days": round((end - start).total_seconds() / 86400, 1), "in_kwh": round(e_in, 2), "out_kwh": round(e_out, 2)}
+        e_in, e_out, seconds = sum(hours_in.values()), sum(hours_out.values()), (end - start).total_seconds()
         soc_id = bat.conf.get(CONF_SOC_ENTITY)
         cap = bat.adapter.reading().capacity_kwh or _f(bat.conf, CONF_CAPACITY_KWH)
-        soc = ((await state_series(self.hass, [soc_id], start, end)).get(soc_id) or []) if soc_id else []
-        vals = [v for _t, v in soc if v is not None]
-        if e_in >= 5 and e_out > 0 and len(vals) >= 2 and cap:
-            stored = (vals[-1] - vals[0]) / 100 * cap  # still in the battery at the end, compared with the start
+        soc: list[tuple[float, float]] = []
+        if soc_id and cap:
+            # its hourly statistics go back as far as those of the counters (a mean counts for the middle of its hour);
+            # without them its states, which the recorder keeps for only some days
+            means = (await hourly_means(self.hass, [soc_id], start, end)).get(soc_id) or {}
+            states = [(ts + 1800, v) for ts, v in sorted(means.items())] or [
+                (t, v) for t, v in (await state_series(self.hass, [soc_id], start, end)).get(soc_id) or [] if v is not None]
+            # no further back (or on) than both counters go: one added or replaced last week says nothing before that
+            if hours_in and hours_out:
+                first, last = max(min(hours_in), min(hours_out)), min(max(hours_in), max(hours_out)) + 3600
+                held = [v for t, v in states if t <= first][-1:] if not means else []  # a state counts until the next
+                soc = [(first, v) for v in held] + [(t, v) for t, v in states if first < t <= last]
+        known = len(soc) >= 2 and soc[-1][0] - soc[0][0] >= COUNTER_STATS_MIN_S
+        if known:
+            t0, t1 = soc[0][0], soc[-1][0]
+            e_in, e_out = (sum(kwh * max(0.0, min(ts + 3600, t1) - max(ts, t0)) / 3600 for ts, kwh in hours.items())
+                           for hours in (hours_in, hours_out))
+            seconds = t1 - t0
+        out = {"days": round(seconds / 86400, 1), "in_kwh": round(e_in, 2), "out_kwh": round(e_out, 2)}
+        if known and e_in >= 5 and e_out > 0:
+            stored = (soc[-1][1] - soc[0][1]) / 100 * cap  # still in the battery at the end, compared with the start
             if e_in - stored > 0:
                 out["roundtrip"] = round(min(1.0, e_out / (e_in - stored)), 4)
                 out["stored_kwh"] = round(stored, 2)
         bat.counter_stats = out
-
-    async def _seed_battery_fits(self, tz_now: datetime) -> None:
-        """Once: learn the power-dependent efficiency from the battery's recorded history."""
-        bat = self.battery
-        if bat is None or bat.energy.charge_fit.runs or bat.energy.discharge_fit.runs or self._fits_seeded:
-            return
-        self._fits_seeded = True
-        bc = bat.conf
-        soc_id = bc.get(CONF_SOC_ENTITY)
-        signed, ch_id, dis_id = bc.get(CONF_BATTERY_POWER), bc.get(CONF_CHARGE_POWER), bc.get(CONF_DISCHARGE_POWER)
-        ids = [x for x in (soc_id, signed or ch_id, None if signed else dis_id) if x]
-        if not soc_id or len(ids) < 2:
-            return
-        days = max(1, int(_f(self.conf, CONF_HISTORY_DAYS)))
-        start = tz_now - timedelta(days=days)
-        if bat.energy.reset_at:  # wiped: only what came after counts
-            start = max(start, datetime.fromtimestamp(bat.energy.reset_at, tz_now.tzinfo))
-        if start >= tz_now - timedelta(hours=1):
-            return
-        soc = (await state_series(self.hass, [soc_id], start, tz_now)).get(soc_id) or []
-        data = await state_series(self.hass, ids[1:], start, tz_now, "power")
-        if signed:
-            sign = -1.0 if bc.get(CONF_BATTERY_POWER_INVERT) else 1.0
-            power = [(t, None if v is None else sign * v) for t, v in data.get(signed) or []]
-        elif dis_id:
-            power = [(t, None if c is None and d is None else (c or 0.0) - (d or 0.0))
-                     for t, (c, d) in hold_merge(data.get(ch_id) or [], data.get(dis_id) or [])]
-        else:
-            power = data.get(ch_id) or []
-        if not soc or not power:
-            return
-        seeded = await self.hass.async_add_executor_job(fits_from_history, soc, power)
-        bat.energy.charge_fit, bat.energy.discharge_fit = seeded.charge_fit, seeded.discharge_fit
-        _LOGGER.debug("Battery efficiency from history: %s charge and %s discharge runs",
-                      seeded.charge_fit.runs, seeded.discharge_fit.runs)
-        self._schedule_save()
 
     def _configured_consumption(self) -> ConsumptionSettings:
         return ConsumptionSettings(

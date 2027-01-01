@@ -63,6 +63,15 @@
       },
       "appliance_expected_energy": {
         "default": "mdi:lightning-bolt"
+      },
+      "load_status": {
+        "default": "mdi:home-thermometer"
+      },
+      "hybrid_source": {
+        "default": "mdi:heat-pump"
+      },
+      "self_tuning_status": {
+        "default": "mdi:tune"
       }
     },
     "select": {
@@ -86,6 +95,12 @@
         "state": {
           "fixed": "mdi:target"
         }
+      },
+      "profile": {
+        "default": "mdi:home-account"
+      },
+      "ev_car": {
+        "default": "mdi:car"
       }
     },
     "number": {
@@ -115,6 +130,9 @@
       },
       "ev_priority_kwh": {
         "default": "mdi:car-electric"
+      },
+      "battery_trade_margin": {
+        "default": "mdi:cash-plus"
       }
     },
     "time": {
@@ -125,6 +143,9 @@
     "datetime": {
       "appliance_finish_by": {
         "default": "mdi:timer-check"
+      },
+      "ev_departure_at": {
+        "default": "mdi:car-clock"
       }
     },
     "switch": {
@@ -155,6 +176,24 @@
         "state": {
           "on": "mdi:battery-arrow-up"
         }
+      },
+      "self_tuning": {
+        "default": "mdi:tune-variant"
+      },
+      "battery_trading": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "load_control": {
+        "default": "mdi:home-automation"
+      },
+      "ev_v2x": {
+        "default": "mdi:battery-arrow-down"
+      },
+      "ev_phase_auto": {
+        "default": "mdi:sine-wave"
+      },
+      "battery_used": {
+        "default": "mdi:home-battery"
       }
     },
     "button": {
@@ -175,6 +214,12 @@
       },
       "battery_test_resume": {
         "default": "mdi:play"
+      },
+      "legionella_now": {
+        "default": "mdi:water-boiler"
+      },
+      "reset_tuning": {
+        "default": "mdi:restore"
       }
     },
     "binary_sensor": {

@@ -10,7 +10,9 @@ Each source is reduced to blocks ``(start, end, mean W)``. Supported inputs:
 
 Several sources are combined per slot with ``mean``, ``median``, ``min``,
 ``max`` or ``first`` (first source that covers the slot), then multiplied
-by ``scale`` (for example 0.9 to plan a little pessimistically).
+by ``scale`` (the user's own factor, for a forecast that is always too high
+or too low). It counts until ``SolarLearner`` or ``SourceTracker`` has learned
+the lasting difference from the panels, which then takes its place.
 
 A source that forecasts (almost) nothing while the others do is left out:
 a forecast service that stopped working would otherwise pull the mean down.
@@ -295,14 +297,15 @@ class SourceTracker:
         return out
 
     @staticmethod
-    def _factor(rows: Sequence[tuple[float, float]]) -> float:
+    def _factor(rows: Sequence[tuple[float, float]], start: float = 1.0) -> float:
         f, m = sum(r[0] for r in rows), sum(r[1] for r in rows)
         if len(rows) < 2 or f <= 0 or m <= 0:
-            return 1.0
-        return 1.0 + (min(3.0, max(0.3, m / f)) - 1.0) * min(1.0, len(rows) / 7)
+            return start
+        return start + (min(3.0, max(0.3, m / f)) - start) * min(1.0, len(rows) / 7)
 
-    def rank(self, names: Sequence[str], today: str | None = None) -> list[dict[str, Any]]:
-        """The sources, closest first; one without enough days yet comes last, with ``error_kwh`` None."""
+    def rank(self, names: Sequence[str], today: str | None = None, start: float = 1.0) -> list[dict[str, Any]]:
+        """The sources, closest first; one without enough days yet comes last, with ``error_kwh`` None. ``start``: the
+        user's own factor, which what is learned takes the place of bit by bit in the first week."""
         rows = {n: self._rows(n, today) for n in dict.fromkeys(names)}
         ready = [n for n, r in rows.items() if len(r) >= self.MIN_DAYS]
         same = set.intersection(*(set(rows[n]) for n in ready)) if ready else set()
@@ -310,11 +313,11 @@ class SourceTracker:
         for n, r in rows.items():
             use = {k: v for k, v in r.items() if k in same} if n in ready and len(same) >= self.MIN_DAYS else r
             item = {"name": n, "days": len(use), "error_kwh": None, "error_pct": None, "ratio": None,
-                    "factor": round(self._factor(list(r.values())), 3)}
+                    "factor": round(self._factor(list(r.values()), start), 3)}
             f, m = sum(v[0] for v in use.values()), sum(v[1] for v in use.values())
             if n in ready and m > 0:
                 # each day judged with the correction the other days teach, not with its own outcome
-                err = sum(abs(v[0] * self._factor([w for j, w in use.items() if j != k]) - v[1]) for k, v in use.items())
+                err = sum(abs(v[0] * self._factor([w for j, w in use.items() if j != k], start) - v[1]) for k, v in use.items())
                 item.update(error_kwh=round(err / len(use), 2), error_pct=round(100 * err / m),
                             ratio=round(m / f, 2) if f > 0 else None)
             out.append(item)

@@ -24,12 +24,14 @@ from ..const import (
     DEPARTURE_DATE, DEPARTURE_NEXT, CONF_CHARGER_PHASES, CONF_CHARGER_POWER, CONF_CHARGER_ENERGY, CONF_DURATION_MIN,
     CONF_ENERGY_KWH, CONF_EV_EFFICIENCY, CONF_LEARN, CONF_PROFILE_SHAPE, DEFAULTS, CONF_LEARN_SEPARATE,
     CONF_ENERGY_ENTITY, CONF_VEHICLE_OWN_SETTINGS, CONF_VEHICLE_PLUG_ENTITY, CONF_BOOST_OFFSET, CONF_ECO_OFFSET,
-    CONF_HYSTERESIS, CONF_MAX_TEMP, CONF_MIN_TEMP, CONF_USE_SURPLUS, EFF_MODE_INTERNET,
+    CONF_BATTERY_POWER, CONF_BATTERY_POWER_INVERT, CONF_CHARGE_POWER, CONF_DISCHARGE_POWER,
+    CONF_HYSTERESIS, CONF_MAX_TEMP, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_SURPLUS_W, CONF_USE_SURPLUS, EFF_MODE_INTERNET,
 )
 from ..core.appliance import JOB_IDLE, Job, JobTracker, LearnedProfile, RunProfile
-from ..core.battery_control import MODE_AUTO, BatteryDecision, ChargeCostLedger, ZeroGridController
-from ..core.autotune import BatteryEnergyLearner, PlugDirectionCheck, RoundTripLearner, LoopTuner, PowerLearner
+from ..core.battery_control import MODE_AUTO, BatteryDecision, ChargeCostLedger, SteadyRoom, ZeroGridController
+from ..core.autotune import LoopTuner, PowerLearner
 from ..core.battery_health import BatteryHealth
+from ..core.battery_learning import BatteryEnergyLearner, PlugDirectionCheck, RoundTripLearner
 from ..core.bridge import BatteryBridge
 from ..core.grid_guard import GridGuard
 from ..core.guard_refill import ChargePause, GuardRefill
@@ -41,7 +43,7 @@ from ..core.flexload import (
 from ..core.legionella import LegionellaGuard
 from ..core.ev import (
     EV_MODE_SMART, CurrentController, ReactionLearner, ReactionLearners, SessionEnergy, SocEstimator, CarRange,
-    CarStop, SunBridge, SunHold, SunSurplus, SUN_MODES, SUN_PURE, SUN_STANDARD, reaction_key,
+    CarStop, DrawLimit, SunBridge, SunHold, SunSurplus, SUN_MODES, SUN_PURE, SUN_STANDARD, reaction_key,
 )
 from ..core import trips as trip_calc
 from ..v2x import ChargerV2X
@@ -57,12 +59,24 @@ def house_rows(required: str, add: list[str], sub: list[str],
                stats: dict[str, dict[float, float]]) -> list[tuple[float, float]]:
     """Hourly house use from hourly means: the sum of ``add`` minus ``sub``. ``required`` (the grid, or the house
     sensor) must have the hour; another sensor without it counts as 0: a solar inverter is unavailable at night, and a
-    sensor added later has no history yet, which must not throw away the hours the grid did measure."""
+    sensor added later has no history yet, which must not throw away the hours the grid did measure. Unless more went to
+    the grid than the others brought: then the one without a value did give something (an inverter that was out by day),
+    and what the house used is not known."""
     rows = []
     for ts in stats.get(required, {}):
         total = sum(stats.get(ent, {}).get(ts, 0.0) for ent in add) - sum(stats.get(ent, {}).get(ts, 0.0) for ent in sub)
+        if total < -100 and any(ts not in stats.get(ent, {}) for ent in add):
+            continue
         rows.append((ts, max(0.0, total)))
     return rows
+
+
+def battery_power_terms(conf: dict) -> list[tuple[str, int]]:
+    """The sensors a battery's power is made of, each with its sign for + = charging: one signed sensor (inverted:
+    + = discharging), or separate ones for charging and discharging."""
+    if conf.get(CONF_BATTERY_POWER):
+        return [(conf[CONF_BATTERY_POWER], -1 if conf.get(CONF_BATTERY_POWER_INVERT) else 1)]
+    return [(conf[key], sign) for key, sign in ((CONF_CHARGE_POWER, 1), (CONF_DISCHARGE_POWER, -1)) if conf.get(key)]
 
 
 def _wmedian(values: list[float], weights: list[float]) -> float:
@@ -132,7 +146,9 @@ def next_occurrence(t: dtime, now: datetime, days_later: int = 0) -> datetime:
     calendar days, not 24 h (a day with a clock change has 23 or 25)."""
     tz = now.tzinfo
     candidate = local_at(now.date(), t, tz)
-    if candidate <= now:
+    # compared as real moments: two datetimes of one time zone compare by the clock, which in the hour that comes twice
+    # puts a moment of an hour ago still ahead
+    if candidate.timestamp() <= now.timestamp():
         candidate = local_at(now.date() + timedelta(days=1), t, tz)
     if days_later:
         candidate = local_at(candidate.date() + timedelta(days=days_later), t, tz)
@@ -168,6 +184,8 @@ class BatteryRuntime:
     trade_margin: float = 0.0  # earnings per kWh sold before selling is worth it
     trade_reserve: float = 0.0  # never sell below this state of charge (%)
     energy: BatteryEnergyLearner = field(default_factory=BatteryEnergyLearner)
+    hole_s: float = 0.0  # how long its power or state of charge was not measured, up to now
+    seen_w: float = 0.0  # its power (W, without the sign) when it was last measured
     roundtrip: RoundTripLearner = field(default_factory=RoundTripLearner)  # by energy meters, over whole cycles
     plug_io: list = field(default_factory=lambda: [0.0, 0.0])  # the plug's energy in and out (kWh), added up here
     _plug_meter: float | None = None
@@ -190,6 +208,10 @@ class BatteryRuntime:
     pause: ChargePause = field(default_factory=ChargePause)  # grid charging waits a moment after it helped
     guard_base: float | None = None  # the setpoint when the guard started helping (the PI rests meanwhile)
     grid_capped: bool = False  # charging from the grid less than it wants: the connection has no more room
+    room: SteadyRoom = field(default_factory=SteadyRoom)  # what it may charge with (its own charging counted in)
+    phase_rooms: list[SteadyRoom] = field(default_factory=list)  # several batteries: the same per phase, to divide it
+    house: SteadyRoom = field(default_factory=SteadyRoom)  # the house's net use without it, for what it may deliver
+    house_w: float = 0.0  # ... as it counts in this step
 
 
 # what a car with settings of its own keeps (and its departure time)
@@ -258,9 +280,12 @@ class ChargerRuntime:
     start_lag_s: float | None = None  # how long the car took to draw power after a start (learned)
     draw_t: float | None = None  # when the car last drew power
     device_max_a: float | None = None  # the highest current the charger's setting takes now
+    tag_held: str | None = None  # the tag (card) of this charging session, also once the charger no longer shows it
+    tag_hides: bool = False  # it has charged on without showing the card that was held to it: showing none says nothing
     tag_wait_t: float | None = None  # plugged in, and the charger has no tag (card) for it: since when
     tag_missing: bool = False  # ... for so long that it waits for one
     car_stop: CarStop = field(default_factory=CarStop)  # the car stopped charging by itself
+    draw_limit: DrawLimit = field(default_factory=DrawLimit)  # it takes less than it is offered
     own_stop_soc: float | None = None  # where the charger's own car did so the last time (its own limit)
     sun: SunSurplus = field(default_factory=SunSurplus)  # the surplus it follows, without the blips
     sun_bridge: SunBridge = field(default_factory=SunBridge)  # hybrid: too little sun, filled up from the grid
@@ -273,9 +298,15 @@ class ChargerRuntime:
     session_energy: SessionEnergy = field(default_factory=SessionEnergy)  # this session's kWh (meter, else power)
     power_jump_t: float = -1e9  # when its power last jumped (a car starting or stopping)
     last_power_w: float | None = None
+    # the calendar and the feed: the events of the last time each could be read (used while it cannot)
+    trip_events: dict[str, list[dict]] = field(default_factory=dict)
     unplugged_t: float | None = None  # when the car was unplugged (None: plugged in, or not seen leaving)
     last_deadline: float | None = None  # the departure planned for (smart mode)
+    had_enough: bool = False  # the car had the state of charge that departure asked for
     overdue: bool = False  # that departure passed with the car still plugged in and not full: charge on now
+    # the last moment to begin at full power to be ready in time: without a plan (no prices) it charges from then on
+    latest_start: float | None = None
+    plan_for: tuple | None = None  # the mode and the session ``plan_power`` was made for
     own_soc: SocEstimator | None = None  # the charger's own car (from its settings): any car no tag tells apart
     car: VehicleRuntime | None = None  # the car set up of its own that charges now (by its tag); None: own_soc
     own_range: CarRange = field(default_factory=CarRange)  # the range of the charger's own car
@@ -321,7 +352,12 @@ class ChargerRuntime:
             self.departure = _parse_time(values["departure"], "07:00:00")
         if self.departure_day == DEPARTURE_DATE:  # a chosen moment was of that charge
             self.departure_day = DEPARTURE_NEXT
-        self.departure_at, self.last_deadline, self.overdue = None, None, False
+        self.departure_at = None
+        self.forget_departure()
+
+    def forget_departure(self) -> None:
+        """Another departure, goal or car: that the one before passed says nothing any more."""
+        self.last_deadline, self.had_enough, self.overdue, self.latest_start = None, False, False, None
 
     @property
     def car_conf(self) -> dict:
@@ -363,9 +399,7 @@ class ChargerRuntime:
         if rng.per_pct:
             return rng.per_pct
         cap = car.soc.capacity_kwh if car is not None else self.soc.capacity_kwh
-        # the car's own consumption when set, else the charger's
-        cons = _f(car.conf, CONF_EV_CONSUMPTION) if car is not None and car.conf.get(CONF_EV_CONSUMPTION) else 0.0
-        cons = cons or _f(self.conf, CONF_EV_CONSUMPTION)
+        cons = _f(self.conf, CONF_EV_CONSUMPTION)  # set on the charger: the form of a car has no such field
         return cap / cons if cons > 0 and cap > 0 else None
 
     @property
@@ -621,6 +655,9 @@ class FlexRuntime:
     last_write_t: float = 0.0
     write_failed_t: float = 0.0  # the thermostat refused the last setpoint (the next try waits the interval)
     written_target: float | None = None
+    over_target: float | None = None  # the setpoint it showed when that was written
+    shown_target: float | None = None  # what the device made of it (its own rounding)
+    written_n: int = 0  # how often that one was written in a row
     surplus_since: float | None = None
     surplus_low_since: float | None = None
     surplus_active: bool = False
@@ -632,11 +669,17 @@ class FlexRuntime:
     before_target: float | None = None  # the device's own setpoint before HomeEMS first changed it (to give back)
     form: dict | None = None  # what the settings form gave the values the dashboard can change
     ours: bool | None = None  # what HomeEMS last switched it to (None: nothing yet)
+    ours_t: float = 0.0  # when that was sent: its state may still be the one before it
     give_back_t: float = 0.0  # when giving the setpoint back was last tried
     setback: float = 0.0  # a profile: this many degrees less heating, or less cooling
     bridge: BatteryBridge = field(default_factory=BatteryBridge)  # running on surplus with the battery's help
     on_t: float | None = None  # when HomeEMS switched it on (pending in the budget until its power shows)
     open_dt: float = 0.0  # seconds since its last control step (one that was still busy skips some)
+    shed_t: float | None = None  # made room on an overloaded connection: since when there is room for it again
+    shed_on: bool = False  # it has not shown off yet since
+    shed_try_t: float = 0.0
+    shed_vain: dict[int, tuple[int, float]] = field(default_factory=dict)  # per phase: how often that did not help it, last
+    by_user: bool = False  # on, and somebody else switched it on
     held: dict | None = None  # only on surplus: taken now, with how it was found (see sun_only.py)
     sun_skip: bool = False  # changed by hand while taken: left alone until this surplus is over
     legionella: LegionellaGuard | None = None  # hot water: the weekly hot run, when that is on
@@ -649,6 +692,11 @@ class FlexRuntime:
     @property
     def uses_sun(self) -> bool:
         return self.sun_only or bool(self.conf.get(CONF_USE_SURPLUS))
+
+    @property
+    def surplus_threshold_w(self) -> float:
+        """The solar surplus (W) it starts on: as set, else its rated power. 0: neither is set, so it never does."""
+        return float(self.conf.get(CONF_SURPLUS_W) or self.conf.get(CONF_RATED_POWER_W) or 0)
 
     @property
     def thermal(self) -> bool:
@@ -687,6 +735,38 @@ class FlexRuntime:
             goal = found + (-self.sun_offset if self.kind == KIND_COOLING else self.sun_offset)
         return (goal if a.is_switch else a.setpoint_for(goal, settings.min_temp, settings.max_temp)), None
 
+    def shows_ours(self, current: float) -> bool:
+        """The setpoint it shows is the one HomeEMS wrote, or what the device made of that one."""
+        return any(v is not None and abs(current - v) < 0.05 for v in (self.written_target, self.shown_target))
+
+    def by_hand(self, current: float) -> bool:
+        """Somebody else set the setpoint it shows since HomeEMS wrote one. Not when it still shows the one of before:
+        then the device is slow, or did not take it."""
+        return self.written_target is not None and not self.shows_ours(current) \
+            and not (self.shown_target is None and self.unmoved(current))
+
+    def unmoved(self, current: float) -> bool:
+        """It still shows the setpoint it had when HomeEMS wrote another one."""
+        return self.over_target is not None and abs(current - self.over_target) < 0.05
+
+    def see_setpoint(self, now: float, current: float | None) -> None:
+        """Remember what the device made of the setpoint HomeEMS wrote (its own rounding). One that did not move may
+        have missed it: only after a second try that is its rounding."""
+        if current is not None and self.shown_target is None and self.last_write_t \
+                and (self.written_n > 1 or not self.unmoved(current)):
+            self.shown_target = shown_for(self.written_target, self.over_target, current, now - self.last_write_t)
+
+    def see_switch(self, now: float, on: bool) -> None:
+        """Follow the switch as it shows, and who switched it on: HomeEMS a moment ago (or before a restart), or
+        somebody else."""
+        if on == self.sw.on:
+            return
+        if on:
+            mine = not self.sw.changed_t or self.on_t is not None and now - self.on_t <= SWITCH_CONFIRM_S
+            known = self.by_user and not self.sw.changed_t  # on since before a restart, and known to be somebody else's
+            self.by_user = known or not (self.ours and mine)
+        self.sw.on, self.sw.changed_t = on, now
+
     def comfort_now(self) -> float | None:
         """The comfort temperature as set, without what a profile takes off."""
         return self.adapter.comfort_from_entity() or self.comfort
@@ -723,6 +803,18 @@ class FlexRuntime:
         return LEVEL_OFF if self.daily or self.kind not in THERMAL_KINDS else LEVEL_NORMAL
 
 
+def shown_for(written: float | None, before: float | None, current: float, since_s: float) -> float | None:
+    """What the device made of a setpoint written ``since_s`` ago. A thermostat may round by itself (to whole degrees)
+    without telling its step: shortly after the write that is another one than it showed before; one it still shows
+    after that time is what it rounds to as well. None: nothing to see (yet)."""
+    if written is None or abs(current - written) >= 1:
+        return None
+    if abs(current - written) < 0.05:
+        return current
+    unmoved = before is not None and abs(current - before) < 0.05
+    return current if unmoved == (since_s > THERMO_CONFIRM_S) else None
+
+
 def legionella_guard(kind: str | None, conf: dict) -> LegionellaGuard | None:
     if kind != KIND_HOT_WATER or not conf.get(CONF_LEGIONELLA):
         return None
@@ -733,13 +825,19 @@ def legionella_guard(kind: str | None, conf: dict) -> LegionellaGuard | None:
 # ======================================================================= runtime
 
 
+SHOWS_S = 120.0  # a switch shows a command within this
+CAR_HAS_ENOUGH = ("target_reached", "hard_limit", "full", "car_full")  # a charger's reasons to give it no more
 CHARGER_JUMP_W = 1000.0  # a change of a charger's power this large is a car starting or stopping
+LEAVE_RETRY_S = 60.0  # control is off: a battery that did not confirm its stop (or a charger) is asked again after this
+LEAVE_RETRY_MAX_S = 600.0  # ... each time a minute longer, up to this
 GRID_GRACE_S = 20.0  # grid meter gone: the devices hold their last setting this long before the safe state
 GRID_START_S = 60.0  # ... and after a start this long for its first value (Home Assistant is still starting it)
 BAT_SOC_STALE_S = 1800.0  # a state of charge not reported again (not even unchanged) for this long is unknown
 BAT_SOC_GRACE_S = 60.0  # battery state of charge gone: the battery holds this long before it goes to 0 W
 BAT_PLAN_SOC_KEEP_S = 900.0  # and the plan goes on with the last known one this long
 TAG_MISSING_S = 120.0  # plugged in without a tag (card) this long: the charger waits for one
+TAG_AGAIN_S = 600.0  # ... with a card held to it in this session already: asked again only after this long
+TAG_BEFORE_PLUG_S = 300.0  # a card may be held to the charger this long before plugging in
 UNPLUG_FORGET_S = 60.0  # unplugged this long: a state of charge entered by hand is forgotten
 RESPONSE_TEST_MAX_S = 600.0  # a reaction test takes a few minutes: past this it has stalled
 # a start (from a pause): how long a charger and car take until the car draws power (go-e: the simulated unplugging,
@@ -754,13 +852,16 @@ CAR_RESUME_S = 600.0  # a car that drew power this recently may start again by i
 START_WATCH_S = 300.0  # a start the car has not answered within this long is no longer "starting"
 CHARGER_RISE_GRACE_S = 10.0  # how long a rise on the charger's phase may wait for the charger's own meter
 CHARGER_RAISE_WINDOW_S = 60.0  # a rise counts as the car's only this long after HomeEMS sent it a higher current
+CHARGE_ON_METER_S = 900.0  # ... or its kWh meter has stood still this long (steps of 0.1 kWh), without a power reading
 CHARGE_ON_DONE_S = 180.0  # charging on by hand ends when the car has taken nothing this long while offered current
+LOAD_SHOWS_S = 60.0  # a load switched on: from then on 0 W on its meter is a measurement, no slow meter
 LOAD_PENDING_S = 30.0  # a load switched on counts as pending this long before its power must show
 WRITE_WAIT_S = 2.0  # a control step waits this long for a device call, then goes on without it
 STEP_WAIT_S = 1.0  # and this long for the steps of all appliances and heating loads together
 STEP_RETRY_S = 5.0  # a device whose step failed gets its next one after this, twice as long after each failure more
 STEP_RETRY_MAX_S = 60.0
 CONTROL_FAILS = 5  # the control failed this many steps in a row: the battery (or everything) to its safe state
+SWITCH_CONFIRM_S = 120.0  # a device shows within this that HomeEMS switched it on; later somebody else did
 THERMO_CONFIRM_S = 120.0  # a thermostat shows a setpoint HomeEMS wrote within this; after it a difference is by hand
 HA_STOP_WAIT_S = 20.0  # Home Assistant stops: leaving the devices takes at most this long
 HISTORY_RETRY_S = 900.0  # the recorder gave no history: read again after this
@@ -770,6 +871,8 @@ OFFLINE_SHOW_S = 10.0  # a charger that does not answer this long is shown as no
 ADOPT_WAIT_S = 90.0  # after a start: how long a charger's first reading is waited for before it is controlled
 PV_OFF_RETRY_S = 30.0  # an inverter on a switch that goes on producing is asked again this often
 PLAN_MAX_AGE_S = 6 * 3600.0  # planning that keeps failing: the last plan is followed at most this long
+TARGET_SLACK_PCT = 0.2  # a car this close to its goal (state of charge, %) has reached it
+NO_PRICES_NOTICE_S = 1800.0  # no prices to plan with for this long: a notice (a sensor that hiccups is no news)
 PV_RELEASE_TRIES = 10  # with control off the inverter gets its power back at most this often
 STOP_WAIT_S = 10.0  # unload / shadow mode: how long the stop is waited for (it still goes out after that)
 SAFE_BAT_RESIDUAL_W = 150.0  # a stopped battery measured above this has not stopped (a late command, ignored stop)

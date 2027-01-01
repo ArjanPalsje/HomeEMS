@@ -24,12 +24,40 @@ const plan = extra => Object.assign({ now: T0 + 60000, rev: 'r1', currency: 'EUR
   battery: { id: 'b', name: 'Battery', soc: 55, reason: 'plan_hold', windows: [] }, slots, ahead: [], history: [] }, extra);
 const hass = { language: 'en', locale: { language: 'en' }, config: { time_zone: 'Europe/Amsterdam', currency: 'EUR' }, themes: {}, states: {}, entities: {} };
 
+const build = (root, ...args) => require('node:child_process').spawnSync(process.execPath, [path.join(root, 'frontend_src/build.js'), ...args], { encoding: 'utf8' });
+
 test('the report card in the integration is the one built from the source', () => {
-  const built = require('node:child_process').execFileSync(process.execPath, ['-e', `
-    const fs = require('fs'), out = []; fs.writeFileSync = (p, d) => { out.push(String(d)); }; fs.copyFileSync = () => {}; fs.mkdirSync = () => {};
-    const log = console.log; console.log = () => {}; require('./build.js'); process.stdout.write(out[0]);`], { cwd: path.join(__dirname, '..'), maxBuffer: 1e8 }).toString();
-  const lf = s => s.replace(/\r\n/g, '\n').trimEnd();
-  assert.ok(lf(built) === lf(fs.readFileSync(path.join(dir, 'homeems-ev-report-card.js'), 'utf8')), 'run: node frontend_src/build.js');
+  const r = build(path.join(__dirname, '../..'), '--check');
+  assert.equal(r.status, 0, r.stderr);
+  // a report says which version made it
+  const { version } = JSON.parse(fs.readFileSync(path.join(dir, '../manifest.json'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(dir, 'homeems-ev-report-card.js'), 'utf8').match(/CARD_VERSION = '([^']*)'/)[1], version);
+});
+
+test('why an appliance was not started is a sentence in both languages', () => {
+  const py = f => fs.readFileSync(path.join(dir, '..', f), 'utf8');
+  const codes = new Set([...py('parts/loads.py').matchAll(/mark_not_sent\(job, "(\w+)"\)/g)].map(m => m[1]));
+  assert.ok(codes.size >= 3);
+  const cards = fs.readFileSync(path.join(dir, 'homeems-cards.js'), 'utf8');
+  for (const c of codes) assert.equal(cards.split(`am_${c}: '`).length - 1, 2, c);
+});
+
+test('the build only writes the report card when asked to', t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'homeems-build-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(__dirname, '../..'), out = path.join(root, 'custom_components/homeems');
+  fs.cpSync(path.join(repo, 'frontend_src/src'), path.join(root, 'frontend_src/src'), { recursive: true });
+  fs.copyFileSync(path.join(repo, 'frontend_src/build.js'), path.join(root, 'frontend_src/build.js'));
+  fs.mkdirSync(path.join(out, 'frontend'), { recursive: true });
+  fs.copyFileSync(path.join(dir, '../manifest.json'), path.join(out, 'manifest.json'));
+  const file = path.join(out, 'frontend/homeems-ev-report-card.js');
+  fs.writeFileSync(file, 'old');
+  assert.equal(build(root, '--help').status, 2);
+  assert.equal(build(root, '--check').status, 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'old');
+  assert.equal(build(root).status, 0);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\r?\n/g, '\r\n')); // as git checks it out on Windows
+  assert.equal(build(root, '--check').status, 0);
 });
 
 test('the store: the plan is kept when the answer leaves it out, and live values are no new plan', async () => {
@@ -164,7 +192,7 @@ test('B-26: a text with the same value twice, and a failed question in the why c
 
 test('a device only on surplus: every level and reason has its text in both languages', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../custom_components/homeems/frontend/homeems-cards.js'), 'utf8');
-  for (const k of ['l_free', 'l_surplus', 'lr_other_mode', 'lr_min_on_time']) assert.equal(src.split(k + ': ').length - 1, 2, k);
+  for (const k of ['l_free', 'l_surplus', 'lr_other_mode', 'lr_min_on_time', 'lr_no_room']) assert.equal(src.split(k + ': ').length - 1, 2, k);
 });
 
 // why, looking back and the smart functions: drawn in both languages without a text missing
@@ -399,4 +427,239 @@ test('a line turns blue while more than half of its power comes out of the batte
   assert.equal(lines([0, 500, 0, -500], { line_colors: { bat: '"><script>' } }), 'bb'); // nothing but a colour
   const c = new Flow(); // no flicker around the limit
   assert.deepEqual([260, 240, 220, 240].map(b => lines([0, 500, 0, -b], {}, {}, 'detached', c)), ['bbg', 'bbg', 'bgg', 'bgg']);
+});
+
+/* ---- the charger cards, the devices and the dialogs ---- */
+const bare = (tag, h = hass, extra = {}) => Object.assign(new cards[tag](), { style: {}, _hass: h, _config: {}, rerender() { this.drawn = (this.drawn || 0) + 1; } }, extra);
+const rootWith = (query, ...found) => ({ querySelectorAll: q => q === query ? found : [], querySelector: () => null, getElementById: () => null });
+
+test('the state of charge dialog: Enter saves from the number, on a button it does what the button says', () => {
+  const doc = { createElement: document.createElement, body: document.body, querySelectorAll: document.querySelectorAll, addEventListener: document.addEventListener, removeEventListener: document.removeEventListener };
+  const open = () => {
+    const parts = {}, part = k => parts[k] = parts[k] || Object.assign(el(''), { tagName: /cancel|save/.test(k) ? 'BUTTON' : 'INPUT', focus() {}, select() {} });
+    const root = { getElementById: part, querySelector: part, querySelectorAll: () => [], activeElement: null }, sent = [];
+    let key = null;
+    Object.assign(document, { createElement: () => ({ attachShadow: () => root, remove() {} }), body: { appendChild() {} }, querySelectorAll: () => [],
+      addEventListener: (k, fn) => { if (k === 'keydown') key = fn; }, removeEventListener() {} });
+    const c = bare('homeems-charger-card', { ...hass, callService: async (...a) => { sent.push(a); }, callWS: async () => plan() }, { hover() {} });
+    const b = Object.assign(el(), { dataset: { act: 'socdlg|number.soc||Car' }, tagName: 'BUTTON', classList: { contains: () => false } });
+    c.shadowRoot = rootWith('[data-act]', b);
+    cardWithActions(c).afterRender.call(c, plan(), new Store.Fmt(hass, plan()));
+    b.fire('click');
+    const enter = on => { root.activeElement = on; let own = true; key({ key: 'Enter', preventDefault() { own = false; } }); return own; };
+    return { part, sent, enter };
+  };
+  try {
+    const a = open();
+    assert.equal(a.enter(a.part('.cancel')), true); // the button's own click goes on
+    assert.deepEqual(a.sent, []);
+    a.enter(a.part('num'));
+    assert.deepEqual(a.sent, [['number', 'set_value', { entity_id: 'number.soc', value: 50 }]]);
+    const b = open(); // clicked beside the fields: nothing has the focus
+    b.enter(null);
+    assert.equal(b.sent.length, 1);
+  } finally { Object.assign(document, doc); }
+});
+
+test('a charger without a power reading: the speed is unknown, and it charges while it is given current', () => {
+  const c = { id: 'c', name: 'Car', connected: true, mode: 'smart', reason: 'planned', soc: null, target_soc: 80, power_w: null, current_a: 16, min_current_a: 6, session_kwh: 1 };
+  const show = (extra, more = {}) => {
+    const d = plan({ battery: null, chargers: [{ ...c, ...extra }], ...more }), f = new Store.Fmt(hass, d);
+    const [full, compact] = ['homeems-charger-card', 'homeems-charger-compact-card'].map(t => bare(t).body(d, f));
+    return { full, state: full.match(/<h3>(.*?)<\/h3>/)[1], compact: compact.match(/class="pl".*?<span>(.*?)<\/span>/)[1], lite: lite('homeems-lite-card', {}, d).tiles.find(t => t.id === 'car0').sub };
+  };
+  const on = show({});
+  assert.deepEqual([on.state, on.compact, on.lite], ['Charging', 'Charging', 'charging']);
+  assert.doesNotMatch(on.full, />0 kW</);
+  assert.match(show({ power_w: 11000 }).compact, /^Charging · 11 kW$/);
+  assert.match(show({ power_w: 0 }).full, />0 kW</); // measured: nothing
+  // the current is what HomeEMS gives, no measurement: not when the car is known to take nothing, or nothing is sent
+  for (const [extra, more] of [[{ current_a: 0 }], [{ reason: 'car_full' }], [{ starting: true }], [{}, { active: false }], [{ paused: true }]]) {
+    const x = show(extra, more);
+    assert.notEqual(x.state, 'Charging', JSON.stringify(extra));
+    assert.doesNotMatch(x.full, />0 kW</);
+  }
+});
+
+test('the full-screen charging plan: the cost per quarter adds up to the cost of the plan', () => {
+  const c = { id: 'c', name: 'Car', connected: true, mode: 'solar', soc: 40, capacity_kwh: 60, target_soc: 80, power_w: 7000, planned_cost: 0.36, planned_kwh: 7 };
+  const table = (now, slotsNow, extra = {}, more = {}) => {
+    const d = plan({ now, slots: slotsNow, chargers: [{ ...c, ...extra }], ...more }), el = bare('homeems-charger-card', hass, { _full: true });
+    Object.defineProperty(el, 'clientWidth', { value: 600 });
+    return [...el.body(d, new Store.Fmt(hass, d)).matchAll(/<td class="n">([^<]*)<\/td><\/tr>/g)].map(m => m[1]);
+  };
+  // 7 kW on 9 kW of sun: the import price of that quarter says nothing about what it costs
+  const sunny = slots.map((s, i) => i < 4 ? { ...s, ip: 0.3, ep: 0.05, solar: 9000, house: 300, loads: { c: 7000 }, cost: { c: 0.09 } } : s);
+  assert.deepEqual(table(T0, sunny), ['€0.09', '€0.09', '€0.09', '€0.09']);
+  assert.equal(table(T0 + 5 * 60000, sunny)[0], '€0.06'); // the rest of the quarter under way
+  // an integration from before this file does not tell: at the import price, as the total then is
+  assert.equal(table(T0, sunny.map(({ cost, ...s }) => s))[0], '€0.53');
+  // what was charged: the sun at what selling it would have brought, the battery at what was paid for it
+  const h = (i, x) => ({ s: T0 - (4 - i) * H / 4, e: T0 - (3 - i) * H / 4, ip: 0.3, ep: 0.04, loads: { c: 8000 }, evsoc: { c: 40 }, bat: 0, ...x });
+  const history = [h(0, { grid: -500 }), h(1, { grid: 9000 }), h(2, { grid: 4000 }), h(3, { grid: 0, bat: -8000 })];
+  const bat = { ...plan().battery, charge_cost: 0.2 };
+  assert.deepEqual(table(T0, slots, { session_start: T0 - H, session_kwh: 8 }, { history, battery: bat }), ['€0.08', '€0.60', '€0.34', '€0.40']);
+  // two cars at once share what comes from the grid
+  const two = [h(0, { grid: 8000, loads: { c: 8000, e: 8000 } })];
+  const other = { id: 'e', name: 'Other', connected: true };
+  assert.deepEqual(table(T0 - 0.75 * H, [], { session_start: T0 - H, session_kwh: 2 }, { history: two, battery: null, chargers: [{ ...c, session_start: T0 - H, session_kwh: 2 }, other] }), ['€0.34']);
+});
+
+test('looking back: an answer belongs to the question it was asked for', async () => {
+  let answer;
+  const c = bare('homeems-backtest-card', { ...hass, callWS: () => new Promise(r => { answer = r; }) }, { _ask: { contract: 'fixed', battery: 'current', price: 0.3 } });
+  const field = (k, tagName, value) => Object.assign(el(value), { dataset: { k }, tagName, type: tagName === 'SELECT' ? 'select-one' : 'number' });
+  let shown = false; // the result on the page, apart from the drawing: a card with a focused field is not drawn again
+  const change = (...x) => {
+    const i = Object.assign(field(...x), { blur() { this.left = true; } }), res = { remove() { shown = false; } };
+    c.shadowRoot = { ...rootWith('[data-k]', i), getElementById: id => id === 'btres' ? res : null };
+    c.afterRender(plan(), new Store.Fmt(hass, plan()));
+    i.fire('change');
+    return i;
+  };
+  const first = c._go();
+  change('contract', 'SELECT', 'day_night');
+  answer({ saves: 100 });
+  await first;
+  assert.equal(c._res || null, null);
+  assert.equal(c._run, false);
+  // asked again and left alone: shown, until something of the question changes
+  for (const x of [['price', 'INPUT', '0.9'], ['net_metering', 'SELECT', '1']]) {
+    const again = c._go();
+    answer({ error: 'busy', saves: 100 });
+    await again;
+    assert.equal(c._res.saves, 100);
+    assert.match(c.body(plan({ extras: { lookback: true } }), new Store.Fmt(hass, plan())), /<div id="btres">.+<\/div>$/s);
+    shown = true;
+    const drawn = c.drawn, i = change(...x);
+    assert.equal(c._res, null, x[0]);
+    assert.equal(shown, false);
+    // a number is left by a click on the button: the card is not rebuilt under that click. A choice may ask for other
+    // fields: drawn at once, which waits as long as the choice has the focus
+    assert.deepEqual([c.drawn - drawn, !!i.left], x[1] === 'SELECT' ? [1, true] : [0, false]);
+  }
+});
+
+test('a notification switch that is refused goes back to what it was, with the error beside it', async () => {
+  const c = bare('homeems-charger-card', { ...hass, callWS: async () => { throw { code: 'no_person', message: 'no person' }; } }, { _render() {}, _afterTrips() {}, _ntAt: Date.now(), _ntSig: 'x' });
+  c._ntSet({ me: 'p', events: ['start', 'done'], chargers: [{ id: 'c', tags: [{ tag: 'a', linked: false, mine: null }, { tag: 'b', linked: true, mine: ['done'] }] }] });
+  const before = JSON.stringify(c._nt), d = plan({ chargers: [{ id: 'c', name: 'Car' }] });
+  for (const quick of [['link|a|1'], ['pref|b|start'], ['link|a|1', 'pref|b|start']]) { // also two before the first answer
+    for (const nt of quick) {
+      const b = Object.assign(el(), { dataset: { nt } });
+      c.shadowRoot = rootWith('[data-nt]', b);
+      c.afterRender(d, new Store.Fmt(hass, d));
+      b.fire('click');
+    }
+    assert.notEqual(JSON.stringify(c._nt), before); // shown at once
+    await new Promise(r => setTimeout(r, 2));
+    assert.equal(JSON.stringify(c._nt), before);
+    assert.equal(c._ntErr, 'no person');
+  }
+});
+
+test('the 12 or 24-hour clock chosen in Home Assistant goes before that of the language', () => {
+  const at = (language, time_format) => new Store.Fmt({ ...hass, locale: { language, time_format } }, {});
+  const t = Date.UTC(2026, 11, 24, 14, 5);
+  assert.equal(at('en', '24').time(t), '15:05');
+  assert.match(at('nl', '12').time(t), /^0?3:05/);
+  for (const own of ['language', 'system', undefined]) {
+    assert.match(at('en', own).time(t), /03:05\sPM/);
+    assert.equal(at('nl', own).time(t), '15:05');
+  }
+  assert.equal(at('en', '12').hm(t), '15:05'); // the time fields keep HH:MM
+  assert.equal(at('en', '24').time(Date.UTC(2026, 11, 24, 23, 30)), '00:30');
+  assert.notEqual(at('en', '24').key, at('en', '12').key); // what is drawn is drawn again
+  assert.equal(at('en', '24')._timeS.format(new Date(t)), '15:05:00'); // the log of the debug card
+});
+
+test('the price axis in another currency: every line has its own number', () => {
+  const draw = (lo, hi, currency) => {
+    const d = plan({ currency, slots: slots.map((s, i) => ({ ...s, ip: lo + (hi - lo) * (i % 16) / 15, ep: 0.05, bat: 0, grid: 0, soc: 50 })) });
+    const svg = { setAttribute() {}, style: {}, _zoomWired: true, addEventListener() {}, getBoundingClientRect: () => ({}), querySelectorAll: () => [], querySelector: () => null };
+    const c = bare('homeems-plan-card', { ...hass, callWS: async () => [] });
+    Object.defineProperty(c, 'clientWidth', { value: 800 });
+    c.shadowRoot = { getElementById: () => svg, querySelector: () => null, querySelectorAll: () => [] };
+    try { c._draw(d, new Store.Fmt({ ...hass, config: { ...hass.config, currency } }, d)); } catch (e) { if (!svg.innerHTML) throw e; }
+    const [head, ...rest] = String(svg.innerHTML).split(/<text[^>]*>(?=Power|House)/);
+    const from = head.indexOf('/kWh)');
+    return { ticks: [...head.slice(from).matchAll(/text-anchor="end"[^>]*>(-?[\d.]+)</g)].map(m => m[1]), legend: (head.match(/Export price[^<]*/) || [''])[0], rest };
+  };
+  const usd = draw(0.15, 0.3, 'USD');
+  assert.deepEqual(usd.ticks.slice(0, 4), ['0.15', '0.2', '0.25', '0.3']);
+  assert.match(usd.legend, /0\.05/);
+  const flat = draw(0.2, 0.205, 'USD').ticks;
+  assert.ok(flat.length > 1 && new Set(flat).size === flat.length, flat.join());
+  assert.deepEqual(draw(0.15, 0.3, 'EUR').ticks.slice(0, 4), ['15', '20', '25', '30']);
+  const cents = draw(0.1, 0.1, 'EUR').ticks; // lines half a cent apart
+  assert.deepEqual(cents.slice(0, 5), ['9', '9.5', '10', '10.5', '11']);
+});
+
+test('a device that does not answer is not shown as off', () => {
+  const d = plan({ loads: [null, false, true].map((on, i) => ({ id: 'l' + i, name: 'Boiler', kind: 'boiler', on, enabled: true, level: 'off' })), battery: null });
+  assert.deepEqual([...bare('homeems-devices-card').body(d, new Store.Fmt(hass, d)).matchAll(/class="big"><span class="v">(.*?)</g)].map(m => m[1]), ['—', 'Off', 'on']);
+});
+
+test('every switch and every − / + says what it is for, and a switch whether it is on', () => {
+  const d = plan({ extras: {}, tuning: { state: 'learning', enabled: true, loads: {} }, hybrids: [{ id: 'y', name: 'Heat pump', enabled: false, source: 'gas', hours: [] }],
+    battery: { ...plan().battery, trading: true, trade_margin: 0.02, trade_reserve: 20 },
+    loads: [{ id: 'l', name: 'Boiler', kind: 'boiler', on: true, enabled: true, level: 'on', daily: true, daily_hours: 4, run_today_h: 1 }], appliances: [{ id: 'a', name: 'Washer', status: 'idle' }],
+    chargers: [{ id: 'c', name: 'Car', mode: 'smart', connected: true, soc: 40, target_soc: 80, min_soc: 20 }],
+    entities: { hub: { self_tuning: 'switch.t' }, l: { load_control: 'switch.l', load_daily_hours: 'number.l' }, y: { load_control: 'switch.y' }, a: { appliance_auto_schedule: 'switch.a' }, b: { battery_trading: 'switch.b', battery_trade_margin: 'number.m', battery_trade_reserve: 'number.r' },
+      c: { ev_target_soc: 'number.c', ev_min_soc: 'number.p' } } });
+  const nt = { me: 'p', name: 'P', events: ['start'], chargers: [{ id: 'c', tags: [{ tag: 'blue', linked: true, mine: [] }] }] };
+  const h = { ...hass, states: { 'switch.a': { state: 'on', attributes: {} } } };
+  let switches = 0, steps = 0;
+  for (const tag of ['homeems-devices-card', 'homeems-appliance-card', 'homeems-charger-card', 'homeems-charger-compact-card', 'homeems-battery-card']) {
+    const html = bare(tag, h, { _nt: nt }).body(d, new Store.Fmt(h, d));
+    for (const [b] of html.matchAll(/<button class="tg[^>]*>/g)) { switches++; assert.match(b, /aria-label="[^"]+"/, `${tag} ${b}`); assert.match(b, /aria-pressed="(true|false)"/, `${tag} ${b}`); }
+    for (const [b] of html.matchAll(/<span class="step"[^>]*>/g)) { steps++; assert.match(b, /role="group" aria-label="[^"]+"/, `${tag} ${b}`); }
+  }
+  assert.ok(switches >= 8 && steps >= 6, `${switches} ${steps}`);
+  // two devices on one page: whose switch it is
+  const names = [...bare('homeems-devices-card', h).body(d, new Store.Fmt(h, d)).matchAll(/<button class="tg[^>]*aria-label="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(names.some(n => n.includes('Boiler')) && names.some(n => n.includes('Heat pump')) && names.some(n => n.includes('Washer')), names.join());
+});
+
+test('a browser that keeps nothing: the plan and schedule are drawn, and the panel can change tabs', () => {
+  const was = global.localStorage, no = () => { throw new Error('SecurityError'); }, { history, scrollTo } = window;
+  global.localStorage = { getItem: no, setItem: no };
+  Object.assign(window, { history: { state: null, replaceState() {} }, scrollTo() {} });
+  try {
+    for (const tag of ['homeems-plan-card', 'homeems-schedule-card']) assert.equal(typeof bare(tag).extraKey(), 'string');
+    const p = Object.create(cards['homeems-panel'].prototype);
+    let drawn = 0;
+    Object.defineProperty(p, '_update', { value: () => { drawn++; } });
+    assert.equal(p._tab, 'overview');
+    p._go('settings');
+    assert.equal(drawn, 1);
+  } finally { global.localStorage = was; Object.assign(window, { history, scrollTo }); }
+});
+
+test('saving the efficiency table: a failure that is not about the table says what it is', async () => {
+  const f = new Store.Fmt(hass, plan()), save = async err => { const c = bare('homeems-efficiency-card', { ...hass, callWS: async () => { throw err; } }); await c._saveTable([[100, 80]], f); return c._tblMsg; };
+  const lost = await save({ code: 'not_found', message: 'No loaded HomeEMS entry' });
+  assert.deepEqual([lost.bad, lost.text], [true, 'Not saved: No loaded HomeEMS entry']);
+  assert.equal((await save({ code: 'invalid_format', message: 'x' })).text, f.s('em_tbl_bad'));
+});
+
+test('the efficiency test asks for as many powers as it will test', () => {
+  const asked = [], ask = window.confirm;
+  window.confirm = m => { asked.push(m); return false; };
+  try {
+    for (const [lang, w] of [['en', 5000], ['en', 2500], ['en', 830], ['nl', 5000]]) {
+      const h = { ...hass, language: lang, locale: { language: lang } };
+      const d = plan({ active: true, entities: { b: { battery_efficiency_test: 'switch.t' } } });
+      Object.assign(d.battery, { capacity_kwh: 5, efficiency: { mode: 'roundtrip', max_charge_w: w, max_discharge_w: w, points: [], test_pct: 10 } });
+      const c = bare('homeems-efficiency-card', h, { _config: { details: true } }), html = c.body(d, new Store.Fmt(h, d)), [, attrs] = html.match(/<button([^>]*data-test="switch\.t"[^>]*)>/);
+      const b = Object.assign(el(), { dataset: Object.fromEntries([...attrs.matchAll(/data-(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]])) });
+      c.shadowRoot = rootWith('button[data-test]', b);
+      c.afterRender(d, new Store.Fmt(h, d));
+      b.fire('click');
+    }
+  } finally { window.confirm = ask; }
+  assert.match(asked[0], /at 5 powers/);
+  assert.match(asked[1], /at 4 powers/);
+  assert.match(asked[2], /at 3 powers/); // 800 and 830 W are one test
+  assert.match(asked[3], /op 5 vermogens/);
 });

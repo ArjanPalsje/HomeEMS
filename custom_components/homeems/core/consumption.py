@@ -313,14 +313,13 @@ class ConsumptionForecast:
         cached = self._cache.get(day)  # one read: the cache may be cleared meanwhile (a history refresh beside a plan)
         if cached is not None:
             return cached
-        if True:
-            target = datetime.fromisoformat(day).date()
-            if self.part_settings:
-                rest = _profile(self._days_of(self._rest_hours(self.part_settings)), target, replace(self.settings, parts=()))
-                parts = [_profile(self._days_of(self._parts[i]), target, ps) for i, ps in self.part_settings.items()]
-                prof = [None if (w := rest[h]) is None else w + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
-            else:
-                prof = _profile(self._days(), target, self.settings)
+        target = datetime.fromisoformat(day).date()
+        if self.part_settings:
+            rest = _profile(self._days_of(self._rest_hours(self.part_settings)), target, replace(self.settings, parts=()))
+            parts = [_profile(self._days_of(self._parts[i]), target, ps) for i, ps in self.part_settings.items()]
+            prof = [None if (w := rest[h]) is None else w + sum(pp[h] or 0.0 for pp in parts) for h in range(24)]
+        else:
+            prof = _profile(self._days(), target, self.settings)
         self._cache[day] = prof
         return prof
 

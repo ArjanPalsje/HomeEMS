@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "homeems"
 NAME = "HomeEMS"
-VERSION = "1.11.0"
+VERSION = "2.0.0"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -69,14 +69,14 @@ CONF_SOLAR_FAST_POWER = "solar_fast_power_entity"
 CONF_SOLAR_FAST_DELAY_S = "solar_fast_delay_s"
 CONF_PHASE_CURRENTS = "phase_current_entities"
 CONF_PHASE_CURRENTS_FAST = "phase_current_fast_entities"
-# without phase meters on a multi-phase connection: how the house use is put on the phases. "worst_case" (the
-# default): the unknown part of it may all be on one phase; "even": spread evenly (only when the loads are known to
-# be balanced). Devices with a known phase (chargers, the battery) are on their own phases either way.
 # a climate entity turned on by HomeEMS: the mode it is put in ("auto": heat for heating and hot water, cool for
 # cooling; a switched load: the one heating or cooling mode it has, else the device's own last mode via turn_on)
 CONF_HVAC_ON_MODE = "hvac_on_mode"
 HVAC_ON_AUTO = "auto"
 HVAC_ON_MODES = [HVAC_ON_AUTO, "heat", "cool", "dry", "fan_only", "heat_cool"]
+# without phase meters on a multi-phase connection: how the house use is put on the phases. "worst_case" (the
+# default): the unknown part of it may all be on one phase; "even": spread evenly (only when the loads are known to
+# be balanced). Devices with a known phase (chargers, the battery) are on their own phases either way.
 CONF_PHASE_ESTIMATE = "phase_estimate"
 PHASE_WORST = "worst_case"
 PHASE_EVEN = "even"
@@ -412,11 +412,11 @@ CONF_GRID_GUARD_A = "grid_guard_a"  # empty: the main fuse + GRID_GUARD_OVER_A
 CONF_GUARD_REFILL = "guard_refill"  # nearly empty after a peak: charge between the peaks, for the next one
 CONF_GUARD_REFILL_LOW = "guard_refill_low"  # % left above the lowest state of charge: below it that starts
 CONF_GUARD_REFILL_TO = "guard_refill_to"  # ... and up to here
-CONF_BATTERY_PHASE = "battery_phase"
+CONF_BATTERY_PHASE = "battery_phase"  # the phase the battery is on (with more than one phase coming in)
 # Battery Care Mode: keep the state of charge between two values when that costs nothing
 CONF_CARE_MODE = "care_mode"
 CONF_CARE_MIN_SOC = "care_min_soc"
-CONF_CARE_MAX_SOC = "care_max_soc"  # the phase the battery is on (with three phases coming in)
+CONF_CARE_MAX_SOC = "care_max_soc"
 GRID_GUARD_OVER_A = 2.0
 CONF_MIN_A = "min_current_a"
 CONF_MAX_A = "max_current_a"
@@ -442,10 +442,10 @@ CONF_VEHICLE_V2X = "vehicle_v2x"  # this car may give power back (only at a char
 CONF_VEHICLE_V2X_MIN_SOC = "vehicle_v2x_min_soc"  # empty: the charger's
 # the car as a battery (V2H / V2G): the charger can discharge it
 CONF_V2X_MODE = "v2x_mode"
-# switching between one and all phases while charging: a select, a switch (on: all phases) or a number
 # a pause by a current of 0 A, the on/off entity only to start (OCPP: switching off ends the session, and many cars do
 # not start again after that without being plugged in anew)
 CONF_PAUSE_BY_CURRENT = "pause_by_current"
+# switching between one and all phases while charging: a select, a switch (on: all phases) or a number
 CONF_PHASE_ENTITY = "phase_switch_entity"
 CONF_PHASE_ONE = "phase_option_one"  # its option or value for one phase
 CONF_PHASE_MANY = "phase_option_many"  # ... and for all phases
@@ -465,8 +465,6 @@ CONF_V2X_MIN_SOC = "v2x_min_soc"
 CONF_V2X_MARGIN = "v2x_margin"  # what a kWh from the car must earn at least
 CONF_V2X_WEAR = "v2x_wear_cost"
 CONF_V2X_EFFICIENCY = "v2x_efficiency"  # of discharging
-V2X_KEYS = (CONF_V2X_MODE, CONF_V2X_SETPOINT, CONF_V2X_INVERT, CONF_V2X_OPTION_ENTITY, CONF_V2X_OPTION_DISCHARGE,
-            CONF_V2X_OPTION_CHARGE, CONF_V2X_POWER, CONF_V2X_MAX_W, CONF_V2X_MIN_SOC, CONF_V2X_MARGIN, CONF_V2X_WEAR, CONF_V2X_EFFICIENCY)
 # a profile: every value is optional, an empty one leaves the setting as it is
 CONF_PROFILE_KIND = "profile_kind"
 PROFILE_KINDS = ["home", "away", "vacation", "saving", "outage", "custom"]
@@ -594,7 +592,6 @@ ENERGY_AUTO = "auto"
 ENERGY_POWER = "power"
 ENERGY_FAST = "fast"
 ENERGY_COUNTER = "counter"
-ENERGY_SOURCES = [ENERGY_AUTO, ENERGY_POWER, ENERGY_FAST, ENERGY_COUNTER]
 CONF_FLEX_CONTROL = "flex_control"
 FLEX_THERMOSTAT = "thermostat"
 FLEX_SWITCH = "switch"
@@ -674,6 +671,22 @@ FREEZER_DEFAULTS: dict[str, object] = {
     CONF_RATED_POWER_W: 100.0, CONF_COMFORT_TEMP: -18.0, CONF_MIN_TEMP: -26.0, CONF_MAX_TEMP: -15.0,
     CONF_SUN_ONLY: True, CONF_SURPLUS_OFFSET: 4.0,
 }
+
+
+def kind_defaults(kind: str | None, fahrenheit: bool = False, freezer: bool = False) -> dict[str, object]:
+    """The starting values of a kind of appliance. They are in °C: with ``fahrenheit`` the same temperatures in °F."""
+    base = {**KIND_DEFAULTS.get(kind or "", {}), **(FREEZER_DEFAULTS if freezer else {})}
+    if fahrenheit:
+        for key in (CONF_COMFORT_TEMP, CONF_MIN_TEMP, CONF_MAX_TEMP, CONF_LEGIONELLA_TEMP):
+            if isinstance(value := base.get(key), (int, float)):
+                base[key] = round(float(value) * 1.8 + 32)
+        for key in (CONF_BOOST_OFFSET, CONF_ECO_OFFSET, CONF_SURPLUS_OFFSET):
+            if isinstance(value := base.get(key), (int, float)):
+                base[key] = round(float(value) * 1.8 * 2) / 2
+        if isinstance(value := base.get(CONF_HYSTERESIS), (int, float)):
+            base[CONF_HYSTERESIS] = round(float(value) * 1.8, 1)
+    return base
+
 
 # ---------------------------------------------------------------- defaults
 DEFAULTS: dict[str, object] = {
@@ -886,8 +899,6 @@ DEFAULTS: dict[str, object] = {
     CONF_READY_BY: "07:00:00",
     CONF_SETPOINT_INTERVAL_MIN: 15.0,
 }
-
-SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"
 
 ATTR_FINISH_BY = "finish_by"
 ATTR_EARLIEST_START = "earliest_start"

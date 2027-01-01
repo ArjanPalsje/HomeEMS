@@ -18,7 +18,7 @@ The **energy plan** over the coming hours. The import price runs from green (che
 
 ## History
 
-**Day in review** for any day. It shows solar, house use (with the car apart), what went into the car, import and export with their cost, battery charge with the part from the sun, net cost and savings. The day is drawn per hour (energy) or per minute (power), and every device gets its share.
+**Day in review** for any day. It shows solar, house use (with the car apart), what went into the car, import and export with their cost, battery charge with the part from the sun, net cost and savings. The day is drawn per hour (energy) or per minute (power), and every device gets its share. An hour that is still to come, or in which nothing was measured, shows no value instead of zero.
 
 <img src="images/history.png" alt="The History tab: day in review">
 

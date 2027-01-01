@@ -142,14 +142,16 @@ class BatteryTestStepNumber(HomeEMSEntity, NumberEntity):
 
 
 def _remove_replaced(hass: HomeAssistant, entry: ConfigEntry, rt: HomeEMSRuntime) -> None:
-    """Numbers a sensor set in the settings took over (the state of charge by hand, the comfort temperature): gone
-    from the registry too, not left behind as unavailable."""
+    """Numbers a sensor set in the settings took over (the state of charge by hand, the comfort temperature), and what
+    belongs to a hot run that is off: gone from the registry too, not left behind as unavailable."""
     gone = {(sid, "ev_manual_soc") for sid, c in rt.chargers.items() if c.conf.get(CONF_EV_SOC_ENTITY)}
+    gone |= {(sid, "vehicle_manual_soc") for sid, v in rt.vehicles.items() if v.conf.get(CONF_EV_SOC_ENTITY)}
     gone |= {(sid, "load_comfort_temperature") for sid, fl in rt.loads.items() if not fl.thermal or fl.conf.get(CONF_COMFORT_ENTITY)}
     gone |= {(sid, "load_daily_hours") for sid, fl in rt.loads.items() if not (fl.daily or fl.kind == "switched")}
+    gone |= {(sid, key) for sid, fl in rt.loads.items() if fl.legionella is None for key in ("legionella_last", "legionella_now")}
     reg = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
-        if ent.domain == "number" and (ent.config_subentry_id, ent.translation_key) in gone:
+        if (ent.config_subentry_id, ent.translation_key) in gone:
             reg.async_remove(ent.entity_id)
 
 

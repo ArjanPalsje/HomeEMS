@@ -81,6 +81,47 @@ async def test_the_ways_of_the_sun_only_when_asked(hass: HomeAssistant, freezer)
     assert rt._sun_ways(SolarForecast(), now) is None
 
 
+@pytest.mark.parametrize("method", ["mean", "best"])
+async def test_the_correction_factor_gives_way_to_what_was_learned(hass: HomeAssistant, freezer, method: str) -> None:
+    """The sources are right, the user set 0.8: once that is learned the plan takes the sun as it is, whatever way the
+    sources are combined; with learning off the user's factor always counts."""
+    from custom_components.homeems.core.timeline import Slot
+
+    rt = await _runtime(hass, freezer)
+    rt.battery.conf["keep_sun_room"] = True
+    now, noon = dt_util.utcnow().timestamp(), _day(1) + 12 * 3600
+
+    def forecast():
+        return SolarForecast([[(_day(1) + 9 * 3600, _day(1) + 15 * 3600, 3000.0)]] * 2, method, 0.8, ["A", "B"])
+
+    assert rt._prepare_solar(forecast(), now).mean_power(noon, noon + 900) == 2400
+    for k in range(1, 11):
+        day = (dt_util.now() - timedelta(days=k)).date().isoformat()
+        for name in ("A", "B"):
+            rt.solar_sources.forecast(day, name, 18.0)
+        rt.solar_sources.measured(day, 18.0, 24)
+        rt.solar_learner.observe(day, 0.0, 2400.0, 3000.0, 6.0)
+    solar = rt._prepare_solar(forecast(), now)
+    assert solar.mean_power(noon, noon + 900) == pytest.approx(3000)
+    ways = rt._sun_ways(solar, now)([Slot(noon, noon + 900, 0.2, 0.0, solar_w=3000.0)])
+    assert [round(c[0]) for _p, c in ways] == [3000] * (2 + 10)  # both sources, and the past days: as forecast
+    rt.conf["solar_learn"] = False
+    assert rt._prepare_solar(forecast(), now).mean_power(noon, noon + 900) == 2400
+
+
+async def test_the_correction_factor_goes_over_into_what_is_learned_bit_by_bit(hass: HomeAssistant, freezer) -> None:
+    """The user's 0.5 is right. After three days, with little learned yet, the plan does not go back to the forecast."""
+    rt = await _runtime(hass, freezer)
+    now, noon = dt_util.utcnow().timestamp(), _day(1) + 12 * 3600
+    for k in range(1, 4):
+        day = (dt_util.now() - timedelta(days=k)).date().isoformat()
+        rt.solar_sources.forecast(day, "A", 18.0)
+        rt.solar_sources.measured(day, 9.0, 24)
+    solar = SolarForecast([[(_day(1) + 9 * 3600, _day(1) + 15 * 3600, 3000.0)]], "best", 0.5, ["A"])
+    solar = rt._prepare_solar(solar, now)
+    assert solar.ranking and solar.mean_power(noon, noon + 900) == pytest.approx(1500)
+
+
 async def test_the_question_over_the_websocket(hass: HomeAssistant, freezer) -> None:
     from unittest.mock import MagicMock
 

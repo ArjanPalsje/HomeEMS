@@ -472,10 +472,11 @@ async def test_battery_counters_give_the_round_trip(hass: HomeAssistant, entry: 
     hass.states.async_set("sensor.bat_out", "700.25", {"unit_of_measurement": "kWh", "device_class": "energy"})
 
     async def energy(_hass, ids, start, end):
-        return {"sensor.bat_in": {0.0: 60.0, 3600.0: 40.0}, "sensor.bat_out": {0.0: 80.0}}
+        rest = {h * 3600.0: 0.0 for h in range(2, 96)}  # hours without energy are in the statistics too
+        return {"sensor.bat_in": {0.0: 60.0, 3600.0: 40.0, **rest}, "sensor.bat_out": {0.0: 80.0, 3600.0: 0.0, **rest}}
 
     async def series(_hass, ids, start, end, kind=None):
-        return {"sensor.bat_soc": [(0.0, 30.0), (1.0, 50.0)]}
+        return {"sensor.bat_soc": [(0.0, 30.0), (4 * 86400.0, 50.0)]}
 
     monkeypatch.setattr(rt_mod, "hourly_energy", energy)
     monkeypatch.setattr(rt_mod, "state_series", series)
@@ -1027,6 +1028,8 @@ async def test_negative_prices_limit_the_panels(hass: HomeAssistant, entry: Mock
     writes = async_mock_service(hass, "number", "set_value")
     hass.states.async_set("number.pv_limit", "4000", {"unit_of_measurement": "W", "min": 0, "max": 4000, "step": 1})
     rt.conf = {**rt.conf, "pv_limit_entity": "number.pv_limit", "pv_peak_w": 4000}
+    for ch in rt.chargers.values():
+        rt.update_charger(ch.subentry_id, mode="off")  # a car that waits for the sun would get to see it first
     rt.import_price, rt.export_price = 0.20, -0.05
     assert rt.negative_price_now()
     now = time.time()
@@ -1149,16 +1152,21 @@ async def test_surplus_load_with_the_battery_bridging(hass: HomeAssistant, entry
     await hass.async_block_till_done()
     rt._rest_surplus_kwh = lambda now: 3.0
     now = time.time()
-    rt._battery_w = 0.0
+    rt._bat_shown_w = 0.0
     assert not rt._surplus_state(now, load, -500.0)  # 500 W delivered, 700 W needed: within the battery's help
     assert rt._surplus_state(now + 70, load, -500.0) and load.bridge.state == "bridging"
     # the battery now supplies the 200 W: the load keeps running, and the battery may discharge for it
-    rt._battery_w = -200.0
+    rt._bat_shown_w = -200.0
     assert rt._surplus_state(now + 80, load, 0.0)
     # without the battery's help a discharging battery is not surplus: the load stops after the delay
     load.conf = {**load.conf, "battery_bridge_w": 0}
     rt._surplus_state(now + 100, load, 0.0)
     assert not rt._surplus_state(now + 200, load, 0.0)
+    # all it takes comes from the battery (nothing from the grid, no sun): that is no surplus either
+    adapter.power_w.return_value, adapter.is_on.return_value, rt._bat_shown_w = 700.0, True, -700.0
+    load.surplus_active = True
+    rt._surplus_state(now + 300, load, 0.0)
+    assert not rt._surplus_state(now + 400, load, 0.0)
 
 
 async def test_solar_forecast_needs_a_solar_sensor(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
@@ -1538,8 +1546,6 @@ async def test_planned_quarter_is_not_stopped_by_a_new_plan(hass: HomeAssistant,
     ch.session_start = t0 - 10
     ch.plan_power = [(t0 - 100, t0 + 800, 3600.0)]
     await rt._control_charger(t0, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
-    if ch.reason == "target_reached":
-        pytest.skip("the test car is full")
     assert ch.reason == "planned" and ch.slot_hold is None
     # charging a while: a planned quarter is held
     ch.session_start = rt._start_t = t0 - HOLD_SETTLE_S - 1
@@ -2071,8 +2077,6 @@ async def test_a_planned_start_is_switched_on_early_and_shown_as_starting(hass: 
     q = t0 + 300  # the planned quarter
     ch.plan_power = [(q, q + 900, 3600.0)]
     await rt._control_charger(t0, ch, 0.0, [0.0, 0.0, 0.0], 0.0)
-    if ch.reason == "target_reached":
-        pytest.skip("the test car is full")
     assert ch.wanted_a == 0 and not rt.charger_starting(ch)
     # within the start's lead before the quarter: switched on now, at once (no start delay for a planned start)
     t1 = q - START_LAG_DEFAULT_S + 2
@@ -2207,7 +2211,7 @@ async def test_the_order_of_the_solar_surplus(hass: HomeAssistant, entry: MockCo
     await hass.async_block_till_done()
     avail = rt._share_sun(time.time(), -1500.0, 1000.0)
     assert avail["heater"] == 2500.0 and avail["freezer"] == 1800.0 and avail["battery"] == 1500.0
-    rt._battery_w = 1000.0
+    rt._bat_shown_w = 1000.0
     load = rt.loads["heater"]
     rt._sun_avail = avail
     assert not rt._surplus_state(time.time(), load, -1500.0)  # enough, but waits its delay
@@ -2377,3 +2381,20 @@ async def test_a_higher_setpoint_that_would_start_the_device_needs_room(hass: Ho
     with patch.object(rt, "_load_fits", return_value=False):
         await rt._control_thermostat(now, load, settings)
     assert a.async_set_temperature.await_args.args[0] == 21.5 and load.before_target == 20.0
+
+
+async def test_the_panel_uses_the_cards_already_loaded(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Loaded as a script beside the module, the file would run twice: two stores, two sets of listeners."""
+    from custom_components.homeems import frontend  # noqa: PLC0415
+
+    class Http:
+        async def async_register_static_paths(self, paths) -> None:
+            pass
+
+    loaded: list[str] = []
+    monkeypatch.setattr(hass, "http", Http())
+    monkeypatch.setattr(frontend, "add_extra_js_url", lambda _hass, url: loaded.append(url))
+    await frontend.async_register_card(hass)
+    panel = hass.data["frontend_panels"][DOMAIN].config["_panel_custom"]
+    assert "js_url" not in panel
+    assert panel["module_url"] in loaded and "homeems-cards.js?v=" in panel["module_url"]

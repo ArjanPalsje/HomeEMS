@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
@@ -15,7 +16,9 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
 from custom_components.homeems.const import DOMAIN
+from custom_components.homeems.core.report import EnergyLedger
 from custom_components.homeems.core.thermal_model import ThermalModel
+from custom_components.homeems.extras import PEAK_FREE
 from test_init import BATTERY, CHARGER, MONITOR, OPTIONS, _set_states
 
 START = "2026-12-07 20:00:00+00:00"
@@ -76,6 +79,38 @@ async def test_the_battery_keeps_the_quarter_down(hass: HomeAssistant, freezer: 
     assert rt.battery.decision.reason == "peak_guard" and rt.battery.setpoint_w < -500
     await _run(hass, freezer, 60, grid=500)
     assert rt.battery.setpoint_w == 0
+
+
+async def test_a_short_peak_of_the_house_does_not_stop_a_car(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt = await _start(hass, _entry(hass, {"peak_guard": True}), freezer)
+    ch, extras, now = next(iter(rt.chargers.values())), rt.extras, time.time()
+    rt.grid_w, ch.reason, extras.own_limit_w = 3000.0, "solar", None
+    # the quarter leaves 2000 W for all of its rest, and more for two minutes
+    for hold, may in ((5000.0, 2500.0), (2600.0, 2100.0), (2100.0, 1600.0), (2000.0, 1500.0)):
+        extras.peak = SimpleNamespace(room_w=lambda _now: 2000.0, hold_w=lambda _now, _s, hold=hold: hold)
+        assert extras.charger_room_w(now, ch, 2500.0) == may, hold  # never more than it takes already
+    assert "no_plan" in PEAK_FREE  # it starts at the last moment, counted with its full power
+    for reason in PEAK_FREE:  # asked for at once: goes before the month's highest quarter
+        ch.reason, extras.own_limit_w = reason, None
+        assert extras.charger_room_w(now, ch, 2500.0) is None
+        extras.own_limit_w = 4000.0
+        assert extras.charger_room_w(now, ch, 2500.0) == 3500.0
+
+
+async def test_the_battery_is_not_emptied_for_a_car_that_goes_first(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt = await _start(hass, _entry(hass, {"peak_guard": True}), freezer)
+    ch, extras = next(iter(rt.chargers.values())), rt.extras
+    extras.peak = SimpleNamespace(room_w=lambda _now: 4000.0)
+
+    def helps() -> bool:
+        extras.peak_help_w = 0.0
+        return extras.battery_setpoint(time.time(), 0.0, 6000.0, 50.0, 10.0, 2000.0, 0.0)[1]
+
+    with patch.object(rt, "_ev_w", lambda _ch: 3680.0), patch.object(rt, "battery_may_charge_car", lambda _ch: True):
+        ch.reason = "fast"
+        assert not helps()
+        ch.reason = "plan"
+        assert helps()
 
 
 async def test_a_new_peak_is_told_and_kept(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -231,6 +266,13 @@ async def test_what_another_contract_would_have_cost(hass: HomeAssistant, freeze
     assert (await ws.receive_json())["result"]["saves"] > 0
     await ws.send_json({"id": 4, "type": "homeems/backtest", "battery": "custom", "capacity_kwh": 0})
     assert (await ws.receive_json())["result"]["error"] == "battery_size"
+    # without the price of the contract there is no answer (never one that counts it as nothing)
+    for k, ask in enumerate(({"contract": "fixed"}, {"contract": "day_night", "low": 0.1}, {"contract": "day_night", "price": 0.3}), 5):
+        await ws.send_json({"id": k, "type": "homeems/backtest", **ask})
+        assert (await ws.receive_json())["result"] == {"error": "price_missing"}
+    for k, ask in enumerate(({"contract": "fixed", "price": 0}, {"contract": "day_night", "price": 0.2, "low": -0.01}), 8):
+        await ws.send_json({"id": k, "type": "homeems/backtest", **ask})
+        assert (await ws.receive_json())["result"]["days"] == 6
 
 
 # ------------------------------------------------------------- messages
@@ -294,6 +336,18 @@ def _measured_days(rt, days: int, last_w: float = 0.0, washer: float = 1.0) -> N
             rt.consumption._hours[(day, h)] = 130.0 + k % 3 + (last_w if k <= 3 else 0.0)
 
 
+async def test_the_standby_cost_of_a_year_goes_by_what_was_paid(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    rt = await _start(hass, _entry(hass, {"anomaly_notice": True}, battery=False), freezer)
+    _measured_days(rt, 30, last_w=120.0)
+    paid = (17 * 0.15 + 7 * 0.35) / 24
+    rt.import_price = -0.02  # the look is just after midnight: that price is no price of a year
+    rt.extras._watch_day = None
+    rt.extras._watch(time.time())
+    assert rt.extras.standby["year"] == pytest.approx(120 * 8.76 * paid, rel=0.05)
+    rt.ledger.days.clear()
+    assert rt.extras._paid_price() == 0.25
+
+
 async def test_standby_and_a_device_that_uses_more(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     rt = await _start(hass, _entry(hass, {"anomaly_notice": True, "notify_people": ["person.a"]}, battery=False), freezer)
     _measured_days(rt, 30)
@@ -331,18 +385,38 @@ async def test_the_week(hass: HomeAssistant, freezer: FrozenDateTimeFactory, lan
     assert x.build_week(dt_util.now().date()) is None
 
 
-async def test_a_battery_that_charges_goes_down_first(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-    """A kettle while the battery charges from the grid: it charges with less, it does not swing to giving power."""
+async def test_no_tip_to_use_your_own_sun_while_net_metering_with_a_fee(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """With net metering a kWh delivered gives the import price less the supplier's fee: using more of the sun saves
+    only that fee, not the whole difference with the price without net metering."""
+    opts = {"export_mode": "fixed", "export_price_fixed": 0.05, "export_cost": 0.02, "solar_power_entity": "sensor.pv"}
+    for netting in (True, False):
+        rt = await _start(hass, _entry(hass, {**opts, "net_metering": netting, "net_metering_end": "2030-01-01"}, battery=False), freezer)
+        end = dt_util.now().date()
+        rt.ledger = EnergyLedger()
+        for k in range(7 * 24):
+            sun = 10 <= k % 24 < 15
+            rt.ledger.add((end - timedelta(days=1 + k // 24)).isoformat(), 3600, -3000.0 if sun else 400.0, 0, 3400.0 if sun else 0.0,
+                          0.25, 0.23 if netting else 0.03, 0.03, {}, hour=k % 24)
+        tip = rt.extras.build_week(end)["advice"]
+        assert tip is None if netting else tip["key"] == "use_sun"
+        await hass.config_entries.async_unload(rt.entry.entry_id)
+
+
+@pytest.mark.parametrize("sensor", [True, False])
+async def test_a_battery_that_charges_goes_down_first(hass: HomeAssistant, freezer: FrozenDateTimeFactory, sensor: bool) -> None:
+    """A kettle while the battery charges from the grid: it charges with less, it does not swing to giving power (also
+    when only what it was asked tells what it takes)."""
     rt = await _start(hass, _entry(hass, {"peak_guard": True, "peak_floor_w": 2500}), freezer)
     bat, house, seen = rt.battery, 400.0, []
-    bat.mode = "charge"
+    async_mock_service(hass, "number", "set_value")
+    bat.mode, rt.active = "charge", True
     for k in range(90):
         if k == 40:
             house = 2000.0
         freezer.tick(timedelta(seconds=1))
         power = bat.setpoint_w
         _states(hass, grid=house + power)
-        hass.states.async_set("sensor.bat_power", str(power), {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.bat_power", str(power) if sensor else "unavailable", {"unit_of_measurement": "W"})
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
         seen.append(round(bat.setpoint_w))
@@ -486,7 +560,10 @@ async def test_told_when_the_charger_waits_for_a_card(hass: HomeAssistant, freez
     assert "tag" not in kinds() and not told
     await _run(hass, freezer, 6, 10, select__goe_trx=("null", text))
     assert "tag" not in kinds()  # a moment without it is nothing
-    await _run(hass, freezer, 20, 10, select__goe_trx=("null", text))
+    await _run(hass, freezer, 30, 10, select__goe_trx=("null", text))
+    assert "tag" not in kinds()  # a card was held to it: it may only not show it
+    await _run(hass, freezer, 32, 10, select__goe_trx=("null", text))
+    assert "no longer shows the card" in told[0][2]
     assert "tag" in kinds() and [t[0] for t in told] == ["person.someone"]  # once
     assert plan_payload(rt)["chargers"][0]["limitation"] == "no_tag"
     await _run(hass, freezer, 3, 10, select__goe_trx=("1", text))

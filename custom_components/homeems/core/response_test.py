@@ -135,7 +135,8 @@ class ResponseTest:
     def _cross(self, seen: list[tuple[float, float]], base: float, change: float, share: float) -> float | None:
         start = self.sent_t if self.sent_t is not None else self.phase_t
         for t, w in seen:
-            if t >= start - self.meter_delay and (w - base) / change >= share:
+            # what comes in sooner than the meter's delay happened before the sending
+            if t >= start + self.meter_delay and (w - base) / change >= share:
                 return round(max(0.0, t - start - self.meter_delay), 1)
         return None
 

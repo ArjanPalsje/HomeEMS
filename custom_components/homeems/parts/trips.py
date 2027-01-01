@@ -57,29 +57,30 @@ class TripPart:
         if now - ch.trip_checked < TRIP_REFRESH_S and not passed:
             return
         ch.trip_checked = now
-        events: list[dict] = []
-        read = False
+        read: dict[str, list[dict]] = {}
         if cal:
             try:
                 resp = await self.hass.services.async_call(
                     "calendar", "get_events", {"entity_id": cal, "duration": {"days": DEPARTURE_MAX_DAYS}},
                     blocking=True, return_response=True)
-                events += ((resp or {}).get(cal) or {}).get("events") or []
-                read = True
+                read["calendar"] = ((resp or {}).get(cal) or {}).get("events") or []
             except Exception as err:  # noqa: BLE001 - a calendar that is gone must not stop the rest
                 _LOGGER.debug("Reading calendar %s failed: %s", cal, err)
         if url:
             feed = await self._read_ical(ch, url, now)
             if feed is not None:
-                events += feed
-                read = True
+                read["feed"] = feed
         if not read:
             return
-        events = self.extras.filter_events(ch, events, now)
+        # one of the two that cannot be read now: its events of the last time, or its trip would be gone meanwhile
+        ch.trip_events.update(read)
+        events = self.extras.filter_events(ch, [ev for part in ch.trip_events.values() for ev in part], now)
         trip = trip_calc.next_departure(events, now, _f(ch.conf, CONF_EV_CALENDAR_LEAD_MIN) * 60,
                                         ch.conf.get(CONF_EV_CALENDAR_FILTER))
         if trip is not None and ch.conf.get(CONF_EV_CALENDAR_DISTANCE):
             await self._trip_distance(ch, trip, events)
+        if ch.trip_checked != now:
+            return  # asked to read again meanwhile (this trip skipped, an event changed): that reading decides
         old = ch.trip or {}
         ch.trip = trip
         if old.get("at") != (trip or {}).get("at") or old.get("km") != (trip or {}).get("km") \

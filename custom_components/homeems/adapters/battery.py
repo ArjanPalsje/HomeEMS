@@ -143,7 +143,6 @@ class BatteryAdapter:
         self._stall_warned = False
         self._stopped_via_mode = False  # the battery was stopped with the stop option of the mode entity
         self.requested_w: float | None = None  # the last power asked, also when it was not (fully) written
-        self.last_result: BatteryWriteResult | None = None
 
     def _c(self, key: str) -> Any:
         return self.conf.get(key)
@@ -338,11 +337,16 @@ class BatteryAdapter:
         return await self._do(res, *set_value_call(entity, out), out, entity)
 
     async def _mode_step(self, res: BatteryWriteResult, entity: str, option: str) -> bool:
-        """Put the mode entity on ``option`` (a select, or a switch with on / off), recorded in ``res``."""
+        """Put the mode entity on ``option``, recorded in ``res``."""
+        return await self._do(res, *self._mode_call(entity, option), option)
+
+    @staticmethod
+    def _mode_call(entity: str, option: str) -> tuple[str, str, dict]:
+        """(domain, service, data) that put the mode entity on ``option``: a select, or a switch with on / off."""
         domain = entity.split(".", 1)[0]
         if domain in ("switch", "input_boolean"):
-            return await self._do(res, domain, "turn_on" if option == "on" else "turn_off", {"entity_id": entity}, option)
-        return await self._do(res, domain, "select_option", {"entity_id": entity, "option": option}, option)
+            return domain, "turn_on" if option == "on" else "turn_off", {"entity_id": entity}
+        return domain, "select_option", {"entity_id": entity, "option": option}
 
     def _numbers(self) -> list[str]:
         """Every power number the device has (one, or one per direction)."""
@@ -399,7 +403,6 @@ class BatteryAdapter:
                 if not await self._number_step(res, value, self._c(CONF_SETPOINT_ENTITY)):
                     res.fail(f"power_write_failed: {res.steps[-1].error}")
             self._last_write_t = now  # also after a failure: the next try waits the normal interval
-            self.last_result = res
             if res:
                 self.last_error = None
                 self._last_written = watts
@@ -463,13 +466,16 @@ class BatteryAdapter:
             return
         state = self.hass.states.get(dir_entity)
         if state is None or state.state != want:
-            if current is None or current != 0:
-                # direction change: first 0 W (on every number when the old direction is not known)
-                zero = self._numbers() if current is None else [self._setpoint_entity(current < 0)]
-                for entity in zero:
-                    if not await self._number_step(res, 0, entity):
-                        res.fail(f"zero_before_direction_failed: {res.steps[-1].error}")
-                        return
+            # direction change: first 0 W, on every number when the old direction is not known; else on the old one, and
+            # on the new one when a power was left there (by the maker's app): it would run once the direction is set
+            zero = self._numbers() if current is None else [self._setpoint_entity(current < 0)] if current else []
+            to = self._setpoint_entity(watts < 0)
+            if to not in zero and read(self.hass, to, "power") != 0:
+                zero.append(to)
+            for entity in zero:
+                if not await self._number_step(res, 0, entity):
+                    res.fail(f"zero_before_direction_failed: {res.steps[-1].error}")
+                    return
             # a select or an input_select
             if not await self._do(res, dir_entity.split(".", 1)[0], "select_option",
                                   {"entity_id": dir_entity, "option": want}, want):
@@ -479,12 +485,8 @@ class BatteryAdapter:
             res.fail(f"power_write_failed: {res.steps[-1].error}")
 
     async def _select_mode(self, entity: str, option: str) -> None:
-        """Put the mode entity on ``option``: a select, or a switch with on / off."""
-        domain = entity.split(".", 1)[0]
-        if domain in ("switch", "input_boolean"):
-            await self._call(domain, "turn_on" if option == "on" else "turn_off", {"entity_id": entity})
-        else:
-            await self._call(domain, "select_option", {"entity_id": entity, "option": option})
+        """Put the mode entity on ``option``."""
+        await self._call(*self._mode_call(entity, option))
 
     async def async_stop(self) -> BatteryWriteResult:
         """Stop the battery now (no write filter). The result says whether it really went to 0 W."""

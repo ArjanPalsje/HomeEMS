@@ -203,7 +203,7 @@ function reportMock(period) {
   const rows = month ? Array.from({ length: 11 }, (_, k) => day(k + 1)) : Array.from({ length: 12 }, (_, k) => k < 10 ? { month: k + 1, days: 0 } : { month: k + 1, days: k === 10 ? 20 : 11, imp: 150 + k * 20, exp: 40 - k, cost: 45, rev: 8, sol: 120 });
   const sum = k => (month ? rows : rows.filter(r => r.days)).reduce((a, r) => a + (r[k] || 0), 0);
   const data = { kind: month ? 'month' : 'year', year: y, month: m, length: month ? 31 : 365, days: month ? 11 : 31,
-    imp: sum('imp'), exp: sum('exp'), cost: sum('cost'), rev: sum('rev'), sol: sum('sol'), bin: 44, bout: 35, sav: 4.95,
+    imp: sum('imp'), exp: sum('exp'), cost: sum('cost'), rev: sum('rev'), sol: sum('sol'), bin: 44, bout: 35, sav: 4.95, ssav: 6.4, tsav: 11.35,
     net: 1.2, neg_s: 3 * 3600, nearn: 0.42, ncost: 0.08, cut_s: 5400, rows };
   data.net_cost = data.cost - data.rev; data.avg_imp = data.cost / data.imp; data.self_use = 1 - data.exp / data.sol;
   return { period, periods: ['2026-12', '2026-11', '2026'], data, has_solar: true, has_battery: true,

@@ -10,6 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
@@ -75,6 +76,13 @@ def tariff_type(conf: dict[str, Any]) -> str:
     if kind == TARIFF_FIXED and conf.get(CONF_FIXED_DUAL):
         return TARIFF_DAY_NIGHT
     return kind
+
+
+def all_in(conf: dict[str, Any]) -> bool:
+    """Whether the prices read are what is paid; else tax, VAT and markup come on top."""
+    if tariff_type(conf) == TARIFF_SERVICE:
+        return price_source.all_in(conf)
+    return bool(conf.get(CONF_PRICE_ALL_IN, True))
 
 
 def _day_bounds(hass: HomeAssistant, now: float, offset_days: int) -> tuple[float, float]:
@@ -244,13 +252,28 @@ def price_periods(conf: dict[str, Any]) -> list[PricePeriod]:
     return out
 
 
+def _keep(hass: HomeAssistant, kept: dict[tuple, list] | None, what: tuple, entities: list[str | None], now: float,
+          blocks: list) -> list:
+    """The prices read. While a sensor of them is away (its integration reloads, the internet is down) the last ones it
+    gave fill in until they are past: prices published ahead do not change, and ``price_source`` does the same."""
+    if kept is None:
+        return blocks
+    states = [hass.states.get(e) for e in entities if e]
+    if any(st is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) for st in states):
+        blocks = merge_blocks([b for b in kept.get(what, ()) if b[1] > now], blocks)
+    kept[what] = blocks
+    return blocks
+
+
 def build_tariff(
     hass: HomeAssistant, conf: dict[str, Any], now: float | None = None, profile: dict[int, float] | None = None,
+    kept: dict[tuple, list] | None = None,
 ) -> Tariff:
     """Build the tariff for the configured price type.
 
     ``profile`` is the price per quarter of the day learned from history; it
-    is only used for the "current price" type.
+    is only used for the "current price" type. ``kept``: the price lists read before, for while a sensor is away
+    (None: only what the sensors say now).
     """
     now = time.time() if now is None else now
     nm = _net_metering(hass, conf)
@@ -287,7 +310,8 @@ def build_tariff(
         if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
             export_blocks = _export_blocks(
                 hass, conf[CONF_EXPORT_ENTITIES], 1.0, now, market or imp,
-                lambda e: day_blocks(hass, now, e, None, None, None, conf.get(CONF_EXPORT_VALUE_KEY), 1.0))
+                lambda e: _keep(hass, kept, (e, conf.get(CONF_EXPORT_VALUE_KEY)), [e], now,
+                                day_blocks(hass, now, e, None, None, None, conf.get(CONF_EXPORT_VALUE_KEY), 1.0)))
     elif kind == TARIFF_CURRENT:
         forecast = conf.get(CONF_PRICE_FORECAST, PRICE_FORECAST_HISTORY)
         use_profile = profile if forecast == PRICE_FORECAST_HISTORY else None
@@ -297,30 +321,39 @@ def build_tariff(
     elif conf.get(CONF_PRICE_ENTITY):
         args = (conf.get(CONF_PRICE_ENTITY), conf.get(CONF_PRICE_ATTRIBUTE),
                 conf.get(CONF_PRICE_TOMORROW_ENTITY), conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE))
-        imp = day_blocks(hass, now, *args, value_key, scale)
+
+        def listed(entity: str | None, attr: str | None, entity2: str | None, attr2: str | None, key: str | None) -> list:
+            return _keep(hass, kept, (entity, attr, entity2, attr2, key, scale), [entity, entity2], now,
+                         day_blocks(hass, now, entity, attr, entity2, attr2, key, scale))
+
+        imp = listed(*args, value_key)
         if conf.get(CONF_MARKET_VALUE_KEY):
-            market = day_blocks(hass, now, *args, conf.get(CONF_MARKET_VALUE_KEY), scale)
+            market = listed(*args, conf.get(CONF_MARKET_VALUE_KEY))
         if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
             export_blocks = _export_blocks(
                 hass, conf[CONF_EXPORT_ENTITIES], scale, now, market or imp,
-                lambda e: day_blocks(hass, now, e, conf.get(CONF_PRICE_ATTRIBUTE), None, conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE),
-                                     conf.get(CONF_EXPORT_VALUE_KEY), scale))
+                lambda e: listed(e, conf.get(CONF_PRICE_ATTRIBUTE), None, conf.get(CONF_PRICE_TOMORROW_ATTRIBUTE),
+                                 conf.get(CONF_EXPORT_VALUE_KEY)))
     else:  # older configuration: a list of forecast sensors
         entities = conf.get(CONF_PRICE_ENTITIES) or []
         attribute = conf.get(CONF_PRICE_ATTRIBUTE)
-        imp = _blocks(hass, entities, attribute, value_key, scale)
+
+        def from_all(ids: list[str], key: str | None) -> list:
+            return _keep(hass, kept, (*ids, attribute, key, scale), [*ids], now, _blocks(hass, ids, attribute, key, scale))
+
+        imp = from_all(entities, value_key)
         if conf.get(CONF_MARKET_VALUE_KEY):
-            market = _blocks(hass, entities, attribute, conf.get(CONF_MARKET_VALUE_KEY), scale)
+            market = from_all(entities, conf.get(CONF_MARKET_VALUE_KEY))
         if mode == EXPORT_ENTITY and conf.get(CONF_EXPORT_ENTITIES):
             export_blocks = _export_blocks(
                 hass, conf[CONF_EXPORT_ENTITIES], scale, now, market or imp,
-                lambda e: _blocks(hass, [e], attribute, conf.get(CONF_EXPORT_VALUE_KEY), scale))
+                lambda e: from_all([e], conf.get(CONF_EXPORT_VALUE_KEY)))
     return DynamicTariff(
         import_blocks=imp,
         export_blocks=export_blocks,
         market_blocks=market,
         composition=PriceComposition(
-            all_in=price_source.all_in(conf) if kind == TARIFF_SERVICE else bool(conf.get(CONF_PRICE_ALL_IN, True)),
+            all_in=all_in(conf),
             markup_pct=float(conf.get(CONF_MARKUP_PCT) or 0),
             markup_fixed=float(conf.get(CONF_MARKUP_FIXED) or 0),
             energy_tax=float(conf.get(CONF_ENERGY_TAX) or 0),
@@ -396,15 +429,12 @@ def price_signature(hass: HomeAssistant, conf: dict[str, Any]) -> tuple:
     return tuple(sig)
 
 
-async def price_hours(hass: HomeAssistant, entity_id: str | None, days: int) -> dict[int, float]:
-    """The price sensor's state per whole hour (epoch hour start -> time-weighted mean) over the last ``days``."""
+async def _price_points(hass: HomeAssistant, entity_id: str | None, start: datetime, end: datetime) -> list[tuple[float, float]]:
+    """(timestamp, price) of every change of the price sensor, in time order; nothing without a recorder."""
     if not entity_id or "recorder" not in hass.config.components:
-        return {}
+        return []
     from homeassistant.components.recorder import get_instance
     from homeassistant.components.recorder.history import state_changes_during_period
-
-    end = dt_util.utcnow()
-    start = end - timedelta(days=days)
 
     def _query() -> dict:
         return state_changes_during_period(hass, start, end, entity_id, include_start_time_state=True)
@@ -413,13 +443,15 @@ async def price_hours(hass: HomeAssistant, entity_id: str | None, days: int) -> 
         raw = await get_instance(hass).async_add_executor_job(_query)
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Reading price history failed: %s", err)
-        return {}
-    pts = []
-    for st in raw.get(entity_id, []):
-        value = as_float(st.state)
-        if value is not None:
-            pts.append((max(st.last_changed.timestamp(), start.timestamp()), value))
-    pts.sort()
+        return []
+    return sorted((max(st.last_changed.timestamp(), start.timestamp()), value)
+                  for st in raw.get(entity_id, []) if (value := as_float(st.state)) is not None)
+
+
+async def price_hours(hass: HomeAssistant, entity_id: str | None, days: int) -> dict[int, float]:
+    """The price sensor's state per whole hour (epoch hour start -> time-weighted mean) over the last ``days``."""
+    end = dt_util.utcnow()
+    pts = await _price_points(hass, entity_id, end - timedelta(days=days), end)
     sums: dict[int, list[float]] = {}
     stop = end.timestamp() // 3600 * 3600  # the running hour is not whole yet
     for i, (t0, v) in enumerate(pts):
@@ -437,27 +469,8 @@ async def price_hours(hass: HomeAssistant, entity_id: str | None, days: int) -> 
 
 async def price_profile(hass: HomeAssistant, entity_id: str | None, days: int) -> dict[int, float]:
     """Mean price per quarter of the day over the last ``days`` (from the recorder)."""
-    if not entity_id or "recorder" not in hass.config.components:
-        return {}
-    from homeassistant.components.recorder import get_instance
-    from homeassistant.components.recorder.history import state_changes_during_period
-
     end = dt_util.utcnow()
-    start = end - timedelta(days=days)
-
-    def _query() -> dict:
-        return state_changes_during_period(hass, start, end, entity_id, include_start_time_state=True)
-
-    try:
-        raw = await get_instance(hass).async_add_executor_job(_query)
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Reading price history failed: %s", err)
-        return {}
-    points = []
-    for st in raw.get(entity_id, []):
-        value = as_float(st.state)
-        if value is not None:
-            points.append((max(st.last_changed.timestamp(), start.timestamp()), value))
+    points = await _price_points(hass, entity_id, end - timedelta(days=days), end)
     return profile_from_history(points, PROFILE_SLOT_S, offset_fn(hass), end.timestamp(), days)
 
 
@@ -672,7 +685,3 @@ async def hourly_energy(
                 series[float(ts)] = change
         out[entity_id] = series
     return out
-
-
-def local_today_start(hass: HomeAssistant) -> datetime:
-    return dt_util.start_of_local_day()

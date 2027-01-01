@@ -116,3 +116,9 @@ def test_the_state_of_charge_goes_down() -> None:
     assert back.soc == pytest.approx(est.soc)
     est.reading(4000, 55, 4000)
     assert est.soc == 55
+
+
+def test_selling_counts_the_sun_that_goes_to_the_grid_already() -> None:
+    assert give_now_w(3000, 5000, -4000, True, 5000, 0) == 1000
+    assert give_now_w(3000, 5000, -6000, True, 5000, 0) == 0
+    assert give_now_w(3000, 5000, 500, True, 5000, 0) == 3000

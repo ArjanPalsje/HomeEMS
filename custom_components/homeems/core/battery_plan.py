@@ -25,7 +25,7 @@ Per slot the decision is the battery AC power ``b`` (W, + = charge):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 import math
 
@@ -37,6 +37,7 @@ OVERLOAD_PENALTY = 10.0  # currency per kWh above the connection limit (at price
 # after selling, house use that the battery does not cover (it buys from the grid) costs this much extra per kWh:
 # selling may only use what the house will not need until the battery is charged again
 UNCOVERED_AFTER_SALE = 1.0
+ROUGH_STEPS = 50  # steps of the stored energy where only an outline of the plan is needed
 
 
 @dataclass(slots=True)
@@ -144,24 +145,25 @@ def price_scale(slots: Sequence[Slot]) -> float:
     return max(1.0, prices[len(prices) // 2]) if prices else 1.0
 
 
-def _surplus(s: Slot, solar_w: float | None = None) -> float:
+def battery_surplus(s: Slot, solar_w: float | None = None) -> float:
     """The sun the battery may take: what the loads before it in the order leave."""
     return max(0.0, (s.solar_w if solar_w is None else solar_w) - s.load_w - (s.fixed_load_w - s.after_battery_w))
 
 
-def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False,
-               penalty: float = OVERLOAD_PENALTY) -> float:
+def grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: float, real: bool = False,
+              penalty: float = OVERLOAD_PENALTY) -> float:
     """What the grid exchange costs; with self-consumption (``s.solar_free``) the plan counts the sun exported at its
-    solar price (nothing), so it keeps the sun at home; ``real``: what it really costs, for the totals shown."""
+    solar price (nothing), so it keeps the sun at home; ``real``: what it really costs, for the totals shown (the
+    penalty for more than the connection may take or give only steers)."""
     if grid_w >= 0:
         cost = grid_w * h / 1000 * (s.paid_price if real else s.import_price)
-        if grid_w > max_import:
+        if grid_w > max_import and not real:
             cost += (grid_w - max_import) * h / 1000 * penalty
         return cost
     exp = -grid_w
-    sun = 0.0 if real or not s.solar_free else min(exp, _surplus(s))
+    sun = 0.0 if real or not s.solar_free else min(exp, battery_surplus(s))
     cost = -((exp - sun) * s.export_price + sun * s.solar_price) * h / 1000
-    if exp > max_export:
+    if exp > max_export and not real:
         cost += (exp - max_export) * h / 1000 * penalty
     return cost
 
@@ -169,7 +171,7 @@ def _grid_cost(grid_w: float, h: float, s: Slot, max_import: float, max_export: 
 def baseline_cost(slots: Sequence[Slot], max_import: float, max_export: float) -> float:
     total = 0.0
     for s in slots:
-        total += _grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import, max_export, real=True)
+        total += grid_cost(s.load_w + s.fixed_load_w - s.solar_w, s.hours, s, max_import, max_export, real=True)
     return total
 
 
@@ -183,17 +185,42 @@ def optimise(
     """Cheapest battery schedule for ``slots``; with the economic gate, without discharging where it does not pay
     against the cost of the stored energy (which the plan's own charging changes: solved again until it holds).
     ``sun``: the ways the sun can go per day; what is stored before and during it is then weighed over all of them."""
-    plan = _optimise(slots, battery, max_import_w, max_export_w, frozenset(), sun)
-    if battery.gate_roundtrip is None or not plan.valid:
+    if battery.gate_roundtrip is None:
+        return _optimise(slots, battery, max_import_w, max_export_w, frozenset(), sun)
+    # which slots those are shows on a rough grid too, so that the plan itself is worked out in full only once (on a small
+    # home server a plan of two days in quarters takes many seconds, and one is made every few minutes)
+    outline = rough(battery)
+    plan, blocked = _gate_rounds(slots, outline, max_import_w, max_export_w, sun)
+    if not plan.valid or outline.energy_step_kwh == battery.energy_step_kwh:
         return plan
+    plan = _optimise(slots, battery, max_import_w, max_export_w, blocked, sun)
+    found = gated_slots(slots, plan, battery)
+    if blocked <= found and not any(plan.dispatch[k].battery_w < 0 for k in found - blocked):
+        return plan
+    # now and then a slot is on the edge and the rough grid was wrong about it: then all of it in full
+    return _gate_rounds(slots, battery, max_import_w, max_export_w, sun)[0]
+
+
+def _gate_rounds(slots: Sequence[Slot], battery: BatterySpec, max_import_w: float, max_export_w: float,
+                 sun: Sequence[SunRun]) -> tuple[BatteryPlan, frozenset[int]]:
+    """The plan without the discharging that does not pay, and the slots where it does not."""
     blocked: frozenset[int] = frozenset()
+    plan = _optimise(slots, battery, max_import_w, max_export_w, blocked, sun)
+    if not plan.valid:
+        return plan, blocked
     for k in range(4):
         found = gated_slots(slots, plan, battery)
         if found == blocked or (k and found <= blocked):
             break
         blocked = found if k == 0 else blocked | found  # grows from the second round: always ends
         plan = _optimise(slots, battery, max_import_w, max_export_w, blocked, sun)
-    return plan
+    return plan, blocked
+
+
+def rough(b: BatterySpec) -> BatterySpec:
+    """The same battery on a coarser grid (one with a grid of its own keeps it)."""
+    return b if b.energy_step_kwh else replace(
+        b, energy_step_kwh=max(0.02, b.capacity_kwh * (b.max_soc - b.min_soc) / 100 / ROUGH_STEPS))
 
 
 def gated_slots(slots: Sequence[Slot], plan: BatteryPlan, b: BatterySpec) -> frozenset[int]:
@@ -231,7 +258,7 @@ def care_bands(slots: Sequence[Slot], b: BatterySpec, charge_eff: float) -> list
     full_kwh = b.capacity_kwh * (b.max_soc - b.min_soc) / 100 / max(0.01, charge_eff)
     runs: list[list[int]] = []
     for k, s in enumerate(slots):
-        if _surplus(s) <= 50:
+        if battery_surplus(s) <= 50:
             continue
         if runs and s.start - slots[runs[-1][-1]].end <= 2 * 3600 + 1:
             runs[-1].append(k)  # a cloud or a short load: still the same stretch of sun
@@ -239,7 +266,7 @@ def care_bands(slots: Sequence[Slot], b: BatterySpec, charge_eff: float) -> list
             runs.append([k])
     prev_end = -1
     for run in runs:
-        surplus = sum(_surplus(slots[k]) * slots[k].hours / 1000
+        surplus = sum(battery_surplus(slots[k]) * slots[k].hours / 1000
                       for k in range(run[0], run[-1] + 1))
         if surplus >= full_kwh * b.care_sun_margin:
             for k in range(prev_end + 1, run[-1] + 1):
@@ -250,6 +277,244 @@ def care_bands(slots: Sequence[Slot], b: BatterySpec, charge_eff: float) -> list
     return [(a, z) for a, z in bands]
 
 
+def _solve_rising(f: Callable[[float], float], target: float, lo: float, hi: float) -> float:
+    """The x in [lo, hi] where the rising f(x) reaches ``target`` (bisection: no overshoot, whatever the curve)."""
+    if f(hi) <= target:
+        return hi
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if f(mid) < target:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+class Efficiency:
+    """What a battery loses on the way in and out, and the AC power that goes with a power of the cells (DC).
+
+    The dynamic programme asks the same conversions millions of times: each one is computed once and kept (a plan took
+    minutes on a small home server otherwise)."""
+
+    __slots__ = ("_charge_curve", "_discharge_curve", "_charging", "_discharging")
+
+    def __init__(self, charge: float | Sequence[tuple[float, float]], discharge: Sequence[tuple[float, float]]) -> None:
+        """``charge`` and ``discharge`` as in ``BatterySpec``."""
+        points = [(0.0, float(charge))] if isinstance(charge, (int, float)) else list(charge)
+        self._charge_curve = sorted(points or [(0.0, 0.95)])
+        self._discharge_curve = sorted(discharge or [(0.0, 0.95)])
+        self._charging: dict[float, float] = {}
+        self._discharging: dict[float, float] = {}
+
+    def charge(self, ac_w: float) -> float:
+        """Charge efficiency at a charging power."""
+        return min(1.0, max(0.01, interp_curve(self._charge_curve, ac_w)))
+
+    def discharge(self, ac_w: float) -> float:
+        """Discharge efficiency at an AC power."""
+        return min(1.0, max(0.01, interp_curve(self._discharge_curve, ac_w)))
+
+    def ac_to_store(self, dc_w: float) -> float:
+        """The charging power that stores ``dc_w``: ac * eta(ac) = dc."""
+        if dc_w <= 0:
+            return 0.0
+        key = round(dc_w, 4)
+        v = self._charging.get(key)
+        if v is None:
+            v = self._charging[key] = _solve_rising(lambda ac: ac * self.charge(ac), key, key, key / 0.01)
+        return v
+
+    def ac_given(self, dc_w: float) -> float:
+        """The AC power a DC power gives: ac / eta(ac) = dc. Taking eta at the DC power instead would give a
+        few watts too much, and a plan that covers the house exactly would look like selling those watts."""
+        if dc_w <= 0:
+            return 0.0
+        key = round(dc_w, 4)
+        v = self._discharging.get(key)
+        if v is None:
+            v = self._discharging[key] = _solve_rising(lambda ac: ac / self.discharge(ac), key, 0.0, key)
+        return v
+
+
+@dataclass(slots=True)
+class Store:
+    """The energy the plan works with: kWh above the minimum state of charge, on a grid of ``steps`` steps."""
+
+    low_kwh: float  # what the minimum state of charge holds
+    capacity_kwh: float  # from there to the maximum state of charge
+    steps: int
+    step_kwh: float
+    reserve_kwh: float  # the trade reserve
+    refilled_kwh: float  # charged this far again after selling: the buffer is free for the house
+
+    @classmethod
+    def of(cls, b: BatterySpec) -> Store:
+        low = b.capacity_kwh * b.min_soc / 100
+        capacity = b.capacity_kwh * (b.max_soc - b.min_soc) / 100
+        step = b.energy_step_kwh or max(0.02, capacity / 150)
+        n = max(1, math.ceil(capacity / step)) if capacity > 0 else 0
+        reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
+        return cls(low, capacity, n, capacity / n if n else 1.0, reserve, reserve + 0.5 * (capacity - reserve))
+
+    def above_minimum(self, total_kwh: float) -> float:
+        """What ``total_kwh`` in the battery is on this scale, within its ends."""
+        return min(self.capacity_kwh, max(0.0, total_kwh - self.low_kwh))
+
+    def value_at(self, values: list[float], e: float) -> float:
+        """``values`` (one per step of the grid) at energy ``e``, between two steps in proportion."""
+        n = self.steps
+        if not n:
+            return values[0]
+        x = min(n, max(0.0, e / self.step_kwh))
+        i = int(x)
+        f = x - i
+        if i >= n or f < 1e-9:
+            return values[min(i, n)]
+        return values[i] * (1 - f) + values[i + 1] * f
+
+
+@dataclass(slots=True)
+class Stage:
+    """What the battery may do in one slot. Powers are AC (W); the energies are what they do to the store in the whole
+    slot, with the losses."""
+
+    k: int
+    slot: Slot
+    hours: float
+    net_w: float  # house and other loads less the sun (+ = from the grid), without a load after the battery in the order
+    supply_w: float  # what discharging may cover
+    max_charge_w: float
+    max_discharge_w: float
+    gain_kwh: float  # at full charging power
+    loss_kwh: float  # at full discharging power
+    sun_kwh: float | None  # taking just the sun that is left (None: none left, or no charging)
+    cover_kwh: float | None  # covering just what is taken from the grid (None: nothing, or no discharging)
+    house_kwh: float  # covering just what it may supply
+    care_soc: tuple[float, float] | None  # the Battery Care Mode band (state of charge, %); None: off
+    care_kwh: tuple[float, float] | None  # the same band on the scale of the store
+
+
+def make_stage(k: int, s: Slot, b: BatterySpec, store: Store, eff: Efficiency, blocked: bool = False,
+               care_soc: tuple[float, float] | None = None) -> Stage:
+    """The limits of slot ``k``. ``blocked``: discharging does not pay against what the stored energy cost."""
+    h = s.hours
+    # without a load after the battery in the order (a car): it takes from the grid what the sun leaves it. This is
+    # what the battery may take and supply; what the grid costs is counted with that load (``best_step``)
+    net = s.load_w + s.fixed_load_w - s.after_battery_w - s.solar_w
+    supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
+    # selling stored energy only when allowed and the grid pays for it (never at a negative export price); not while
+    # a load the battery may not supply (a car) still takes from the grid: what the battery gives beyond the house
+    # would go to that load first, not to the grid
+    sell = b.allow_export and s.export_price > 0 and net + s.after_battery_w - supp <= 1.0
+    max_dis_w = min(b.max_discharge_w, supp)
+    if sell:
+        limit = b.max_discharge_w if b.trade_max_export_w <= 0 else max(supp, net + b.trade_max_export_w)
+        max_dis_w = min(b.max_discharge_w, max(max_dis_w, limit))
+    if blocked:
+        max_dis_w = 0.0
+    if b.allow_grid_charge:
+        max_ch_w = b.max_charge_w
+    else:
+        max_ch_w = min(b.max_charge_w, max(0.0, -net))
+
+    def stored(ac_w: float) -> float:
+        return ac_w * h / 1000 * eff.charge(ac_w)
+
+    def taken(ac_w: float) -> float:  # discharge energy (DC), limited by AC power / efficiency
+        return ac_w * h / 1000 / eff.discharge(ac_w)
+
+    return Stage(
+        k, s, h, net, supp, max_ch_w, max_dis_w,
+        gain_kwh=stored(max_ch_w),
+        loss_kwh=taken(max_dis_w) if max_dis_w > 0 else 0.0,
+        sun_kwh=stored(min(-net, max_ch_w)) if net < 0 and max_ch_w > 0 else None,
+        cover_kwh=taken(min(net, max_dis_w)) if net > 0 and max_dis_w > 0 else None,
+        house_kwh=taken(min(supp, max_dis_w)) if supp > 0 and max_dis_w > 0 else 0.0,
+        care_soc=care_soc,
+        care_kwh=(store.above_minimum(b.capacity_kwh * care_soc[0] / 100),
+                  store.above_minimum(b.capacity_kwh * care_soc[1] / 100)) if care_soc else None)
+
+
+def candidates(e: float, stage: Stage, store: Store, eff: Efficiency) -> list[tuple[float, float, bool]]:
+    """Everything worth trying from energy ``e`` in this slot, as (energy at the end, battery power W, whether that is
+    below the reserve: allowed only while nothing was sold)."""
+    h, net, care = stage.hours, stage.net_w, stage.care_kwh
+    max_ch_w, max_dis_w = stage.max_charge_w, stage.max_discharge_w
+    reserve, n, q = store.reserve_kwh, store.steps, store.step_kwh
+    if h <= 0:
+        return [(e, 0.0, False)]
+    gain = min(stage.gain_kwh, store.capacity_kwh - e)
+    loss = min(stage.loss_kwh, e)
+    lo, hi = e - max(0.0, loss), e + max(0.0, gain)
+    ends = {lo, hi, e}
+    # exact self-consumption points
+    if stage.cover_kwh is not None:
+        ends.add(max(lo, e - stage.cover_kwh))
+    first = e
+    if stage.sun_kwh is not None:
+        full_sun = min(hi, e + stage.sun_kwh)
+        ends.add(full_sun)
+        # a car after the battery in the order: while there is room the battery takes the sun first, as the control does,
+        # also when that makes the car buy dearer. Leaving that sun to the car is no choice the plan has
+        if stage.slot.after_battery_w > 0:
+            first = full_sun
+            if care:
+                first = min(first, max(e, care[1]))  # the control stops at the care band
+            ends.add(first)
+    if care:
+        ends.update(x for x in care if lo <= x <= hi)  # exactly to the edge of the care band
+    if lo < reserve < e:
+        ends.add(reserve)  # sell, or after selling supply the house, down to the reserve
+    house = e - stage.house_kwh
+    ends.add(max(lo, house))
+    ends.add(max(lo, house, reserve))
+    j0 = max(0, math.ceil((lo - 1e-9) / q)) if n else 0
+    j1 = min(n, math.floor((hi + 1e-9) / q)) if n else 0
+    for j in range(j0, j1 + 1):
+        ends.add(j * q)
+    out = []
+    for end in ends:
+        if end < lo - 1e-9 or end > hi + 1e-9:
+            continue  # more than the battery charges or discharges in this slot (e.g. "up to the reserve")
+        if e - 1e-9 <= end < first - 1e-9:
+            continue  # less than the sun it takes first
+        delta = end - e
+        below = False
+        if delta >= 0:  # never more than the battery takes or gives, whatever the efficiency curve
+            bw = min(max_ch_w, eff.ac_to_store(delta / (h / 1000))) if delta > 0 else 0.0
+        else:
+            bw = -min(max_dis_w, eff.ac_given(-delta / (h / 1000)))
+            selling = -bw > max(0.0, net) + 1
+            below = end < reserve - 1e-9
+            if selling and below:
+                continue  # the reserve is a buffer once energy is sold: not for selling, not for the house
+        out.append((end, bw, below))
+    return out
+
+
+def sold_after(sold: bool, battery_w: float, net_w: float, end: float, store: Store) -> bool:
+    """Whether energy was sold and the battery not charged again since, after a slot that ends at ``end`` kWh."""
+    if max(0.0, -battery_w - max(0.0, net_w)) > 1:
+        return True
+    if battery_w > 25 and end >= store.refilled_kwh - 1e-9:
+        return False
+    return sold
+
+
+# the cheapest cost-to-go per step of the stored energy: as it is, and with the trade reserve holding (sold since charged)
+Values = tuple[list[float], list[float]]
+
+
+@dataclass(slots=True)
+class Step:
+    """The best decision in a slot from one state of charge."""
+
+    cost: float  # of this slot and all after it
+    end: float  # the stored energy after it
+    battery_w: float
+    sold: bool  # sold since charged, after it
+
+
 def _optimise(
     slots: Sequence[Slot],
     battery: BatterySpec,
@@ -258,6 +523,8 @@ def _optimise(
     blocked: frozenset[int],
     sun: Sequence[SunRun] = (),
 ) -> BatteryPlan:
+    """The cheapest schedule with no discharging in the slots ``blocked``: what every state of charge is worth, worked
+    out backwards, and then the way through it from the charge now (``_follow``)."""
     if not slots:
         return BatteryPlan(False, "no_slots")
     b = battery
@@ -269,212 +536,65 @@ def _optimise(
 
     scale = price_scale(slots)
     penalty = OVERLOAD_PENALTY * scale
-    low = b.capacity_kwh * b.min_soc / 100
-    capacity = b.capacity_kwh * (b.max_soc - b.min_soc) / 100
-    step = b.energy_step_kwh or max(0.02, capacity / 150)
-    n = max(1, math.ceil(capacity / step)) if capacity > 0 else 0
-    q = capacity / n if n else 1.0
-    ccurve = [(0.0, float(b.charge_efficiency))] if isinstance(b.charge_efficiency, (int, float)) else list(b.charge_efficiency)
-    ccurve = sorted(ccurve or [(0.0, 0.95)])
-    curve = sorted(b.discharge_efficiency or [(0.0, 0.95)])
-    # the dynamic programme asks the same conversions millions of times: each one computed once (a plan took minutes
-    # on a small home server otherwise)
-    memo_c: dict[float, float] = {}
-    memo_d: dict[float, float] = {}
-
-    def eta_c(ac_w: float) -> float:
-        """Charge efficiency at a charging power."""
-        return min(1.0, max(0.01, interp_curve(ccurve, ac_w)))
-
-    def _solve(f, target: float, lo: float, hi: float) -> float:
-        """The x in [lo, hi] where the rising f(x) reaches ``target`` (bisection: no overshoot, whatever the curve)."""
-        if f(hi) <= target:
-            return hi
-        for _ in range(40):
-            mid = (lo + hi) / 2
-            if f(mid) < target:
-                lo = mid
-            else:
-                hi = mid
-        return (lo + hi) / 2
-
-    def ac_for_stored(dc_w: float) -> float:
-        """The charging power that stores ``dc_w``: ac * eta(ac) = dc."""
-        if dc_w <= 0:
-            return 0.0
-        key = round(dc_w, 4)
-        v = memo_c.get(key)
-        if v is None:
-            v = memo_c[key] = _solve(lambda ac: ac * eta_c(ac), key, key, key / 0.01)
-        return v
-
-    def eta_d(ac_w: float) -> float:
-        """Discharge efficiency at an AC power."""
-        return min(1.0, max(0.01, interp_curve(curve, ac_w)))
-
-    def ac_from_dc(dc_w: float) -> float:
-        """The AC power a DC power gives: ac / eta(ac) = dc. Taking eta at the DC power instead would give a
-        few watts too much, and a plan that covers the house exactly would look like selling those watts."""
-        if dc_w <= 0:
-            return 0.0
-        key = round(dc_w, 4)
-        v = memo_d.get(key)
-        if v is None:
-            v = memo_d[key] = _solve(lambda ac: ac / eta_d(ac), key, 0.0, key)
-        return v
-
+    store = Store.of(b)
+    eff = Efficiency(b.charge_efficiency, b.discharge_efficiency)
+    n, q = store.steps, store.step_kwh
     # what is left at the end is worth a usual low price (a third of the time is cheaper): one very cheap hour says
     # little about the day after, and going by it emptied the battery for too little on the last evening
     prices = sorted(s.import_price for s in slots)
-    terminal_price = max(0.0, prices[len(prices) // 3]) * b.terminal_factor * eta_d(b.max_discharge_w / 2)
+    terminal_price = max(0.0, prices[len(prices) // 3]) * b.terminal_factor * eff.discharge(b.max_discharge_w / 2)
+    care = care_bands(slots, b, eff.charge(b.max_charge_w))
 
-    def interp(values: list[float], e: float) -> float:
-        if not n:
-            return values[0]
-        x = min(n, max(0.0, e / q))
-        i = int(x)
-        f = x - i
-        if i >= n or f < 1e-9:
-            return values[min(i, n)]
-        return values[i] * (1 - f) + values[i + 1] * f
+    def stage_of(k: int, s: Slot) -> Stage:
+        return make_stage(k, s, b, store, eff, k in blocked, care[k] if care else None)
 
-    care_soc = care_bands(slots, b, eta_c(b.max_charge_w))
-    # the band as stored energy above the minimum (kWh)
-    care = [(min(capacity, max(0.0, b.capacity_kwh * a / 100 - low)), min(capacity, max(0.0, b.capacity_kwh * z / 100 - low)))
-            for a, z in care_soc] if care_soc else None
-    reserve = max(0.0, b.capacity_kwh * max(b.trade_reserve_soc, b.min_soc) / 100 - low)
-    refilled = reserve + 0.5 * (capacity - reserve)  # charged this far again: the buffer is free for the house
-
-    def make_stage(k: int, s: Slot) -> tuple[Slot, float, float, float, float, float, int]:
-        h = s.hours
-        # without a load after the battery in the order (a car): it takes from the grid what the sun leaves it. This is
-        # what the battery may take and supply; what the grid costs is counted with that load (``stage_cost``)
-        net = s.load_w + s.fixed_load_w - s.after_battery_w - s.solar_w
-        supp = max(0.0, min(s.load_w, net))  # what battery discharge may cover
-        # selling stored energy only when allowed and the grid pays for it (never at a negative export price); not while
-        # a load the battery may not supply (a car) still takes from the grid: what the battery gives beyond the house
-        # would go to that load first, not to the grid
-        sell = b.allow_export and s.export_price > 0 and net + s.after_battery_w - supp <= 1.0
-        max_dis_w = min(b.max_discharge_w, supp)
-        if sell:
-            limit = b.max_discharge_w if b.trade_max_export_w <= 0 else max(supp, net + b.trade_max_export_w)
-            max_dis_w = min(b.max_discharge_w, max(max_dis_w, limit))
-        if k in blocked:
-            max_dis_w = 0.0  # discharging does not pay against what the stored energy cost
-        if b.allow_grid_charge:
-            max_ch_w = b.max_charge_w
-        else:
-            max_ch_w = min(b.max_charge_w, max(0.0, -net))
-        return s, h, net, max_ch_w, max_dis_w, supp, k
-
-    stages = [make_stage(k, s) for k, s in enumerate(slots)]
+    stages = [stage_of(k, s) for k, s in enumerate(slots)]
     seen: dict[tuple[int, float], list[tuple[float, float, bool]]] = {}
 
-    def decisions(e: float, stage, sold: bool) -> list[tuple[float, float]]:
+    def decisions(e: float, stage: Stage, sold: bool) -> list[tuple[float, float]]:
         """Candidate (end_energy, battery_w) pairs from energy ``e``."""
-        key = (stage[6], e)
+        key = (stage.k, e)
         found = seen.get(key)
         if found is None:
-            found = seen[key] = _decisions(e, stage)
+            found = seen[key] = candidates(e, stage, store, eff)
         return [(end, bw) for end, bw, below in found if not (below and sold)]
 
-    def _decisions(e: float, stage) -> list[tuple[float, float, bool]]:
-        """All candidates, each with whether it goes below the reserve (allowed only while nothing was sold)."""
-        s, h, net, max_ch_w, max_dis_w, supp, k = stage
-        if h <= 0:
-            return [(e, 0.0, False)]
-        gain = min(max_ch_w * h / 1000 * eta_c(max_ch_w), capacity - e)
-        # discharge energy (DC) limited by AC power / efficiency
-        loss = min(max_dis_w * h / 1000 / eta_d(max_dis_w), e) if max_dis_w > 0 else 0.0
-        lo, hi = e - max(0.0, loss), e + max(0.0, gain)
-        ends = {lo, hi, e}
-        # exact self-consumption points
-        if net > 0 and max_dis_w > 0:
-            dc = min(net, max_dis_w) * h / 1000 / eta_d(min(net, max_dis_w))
-            ends.add(max(lo, e - dc))
-        if net < 0 and max_ch_w > 0:
-            ends.add(min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c(min(-net, max_ch_w))))
-        # a car after the battery in the order: while there is room the battery takes the sun first, as the control does,
-        # also when that makes the car buy dearer. Leaving that sun to the car is no choice the plan has
-        first = e
-        if s.after_battery_w > 0 and net < 0 and max_ch_w > 0:
-            first = min(hi, e + min(-net, max_ch_w) * h / 1000 * eta_c(min(-net, max_ch_w)))
-            if care:
-                first = min(first, max(e, care[k][1]))  # the control stops at the care band
-            ends.add(first)
-        if care:
-            ends.update(x for x in care[k] if lo <= x <= hi)  # exactly to the edge of the care band
-        if lo < reserve < e:
-            ends.add(reserve)  # sell, or after selling supply the house, down to the reserve
-        house = e - min(supp, max_dis_w) * h / 1000 / eta_d(min(supp, max_dis_w)) if supp > 0 and max_dis_w > 0 else e
-        ends.add(max(lo, house))
-        ends.add(max(lo, house, reserve))
-        j0 = max(0, math.ceil((lo - 1e-9) / q)) if n else 0
-        j1 = min(n, math.floor((hi + 1e-9) / q)) if n else 0
-        for j in range(j0, j1 + 1):
-            ends.add(j * q)
-        out = []
-        for end in ends:
-            if end < lo - 1e-9 or end > hi + 1e-9:
-                continue  # more than the battery charges or discharges in this slot (e.g. "up to the reserve")
-            if e - 1e-9 <= end < first - 1e-9:
-                continue  # less than the sun it takes first
-            delta = end - e
-            below = False
-            if delta >= 0:  # never more than the battery takes or gives, whatever the efficiency curve
-                bw = min(max_ch_w, ac_for_stored(delta / (h / 1000))) if delta > 0 else 0.0
-            else:
-                bw = -min(max_dis_w, ac_from_dc(-delta / (h / 1000)))
-                selling = -bw > max(0.0, net) + 1
-                below = end < reserve - 1e-9
-                if selling and below:
-                    continue  # the reserve is a buffer once energy is sold: not for selling, not for the house
-            out.append((end, bw, below))
-        return out
-
-    def next_sold(sold: bool, bw: float, net: float, end: float) -> bool:
-        if max(0.0, -bw - max(0.0, net)) > 1:
-            return True
-        if bw > 25 and end >= refilled - 1e-9:
-            return False
-        return sold
-
-    def stage_cost(e: float, stage, nxt: tuple[list[float], list[float]], sold: bool) -> tuple[float, float, float, bool]:
-        s, h, net, _, _, supp, k = stage
-        best = (INF, e, 0.0, sold)
+    def best_step(e: float, stage: Stage, after: Values, sold: bool) -> Step:
+        s, h, net, supp, band = stage.slot, stage.hours, stage.net_w, stage.supply_w, stage.care_kwh
+        best = Step(INF, e, 0.0, sold)
         for end, bw in decisions(e, stage, sold):
             grid = net + s.after_battery_w + bw  # the whole meter: sun stored is sun a car that charges has to buy
-            cost = _grid_cost(grid, h, s, max_import_w, max_export_w, penalty=penalty)
+            cost = grid_cost(grid, h, s, max_import_w, max_export_w, penalty=penalty)
             sold_w = max(0.0, -bw - max(0.0, net))  # battery power that goes to the grid
             if sold_w > 0:
                 cost += b.trade_min_margin * sold_w * h / 1000
             if sold and supp > 0 and bw < 0.5 * b.max_charge_w:
                 cost += UNCOVERED_AFTER_SALE * scale * max(0.0, supp + min(0.0, bw)) * h / 1000
-            flag = next_sold(sold, bw, net, end)
-            cost += b.wear_cost * abs(end - e) + interp(nxt[flag], end) + abs(end - e) * 1e-7
-            if care:
-                outside = max(0.0, end - care[k][1]) + max(0.0, care[k][0] - end)
+            flag = sold_after(sold, bw, net, end, store)
+            cost += b.wear_cost * abs(end - e) + store.value_at(after[flag], end) + abs(end - e) * 1e-7
+            if band:
+                outside = max(0.0, end - band[1]) + max(0.0, band[0] - end)
                 cost += b.care_cost * scale * outside * h
-            if cost < best[0] - 1e-12:
-                best = (cost, end, bw, flag)
+            if cost < best.cost - 1e-12:
+                best = Step(cost, end, bw, flag)
         return best
 
-    # values[k][sold][i]: cheapest cost-to-go from stage k with energy i*q, with or without the buffer holding
+    # values[k]: what every state of charge costs from stage k on
     trading = b.allow_export
     terminal = [-(i * q) * terminal_price for i in range(n + 1)]
-    values: list[tuple[list[float], list[float]]] = [([], [])] * (len(stages) + 1)
+    values: list[Values] = [([], [])] * (len(stages) + 1)
     values[-1] = (terminal, terminal)
 
-    def back(stage, after: tuple[list[float], list[float]]) -> tuple[list[float], list[float]]:
-        free = [stage_cost(i * q, stage, after, False)[0] for i in range(n + 1)]
-        held = [stage_cost(i * q, stage, after, True)[0] for i in range(n + 1)] if trading else free
+    def back(stage: Stage, after: Values) -> Values:
+        free = [best_step(i * q, stage, after, False).cost for i in range(n + 1)]
+        held = [best_step(i * q, stage, after, True).cost for i in range(n + 1)] if trading else free
         seen.clear()  # only this stage asks again
         return free, held
 
     # a day of sun is worked out for every way it can go; what a state of charge is worth before and during it is their
     # mean, so energy bought at night counts with the chance that it takes the room of free sun
     day_of = {k: run for run in sun for k in range(run.first, min(run.last, len(stages)))}
-    ways: list[tuple[list[float], list[float]]] = []
+    ways: list[Values] = []
     for k in range(len(stages) - 1, -1, -1):
         run = day_of.get(k)
         if run is None:
@@ -482,42 +602,55 @@ def _optimise(
             continue
         if day_of.get(k + 1) is not run:
             ways = [values[k + 1]] * len(run.cases)
-        ways = [back(make_stage(k, replace(slots[k], solar_w=power[k - run.first])), after)
+        ways = [back(stage_of(k, replace(slots[k], solar_w=power[k - run.first])), after)
                 for (_p, power), after in zip(run.cases, ways)]
         free = [sum(p * w[0][i] for (p, _c), w in zip(run.cases, ways)) for i in range(n + 1)]
         held = [sum(p * w[1][i] for (p, _c), w in zip(run.cases, ways)) for i in range(n + 1)] if trading else free
         values[k] = (free, held)
 
-    energy = min(capacity, max(0.0, b.capacity_kwh * b.soc / 100 - low))
-    sold = bool(trading and b.sold_since_charge)
-    objective = stage_cost(energy, stages[0], values[1], sold)[0]
+    return _follow(stages, values, best_step, b, store, terminal_price, max_import_w, max_export_w)
+
+
+def _follow(stages: Sequence[Stage], values: Sequence[Values], best_step: Callable[[float, Stage, Values, bool], Step],
+            b: BatterySpec, store: Store, terminal_price: float, max_import_w: float, max_export_w: float) -> BatteryPlan:
+    """The plan from the charge now: the best step slot after slot, with the energy as it comes out (not rounded to the
+    grid), what the battery then does, and what it all costs."""
+    energy = store.above_minimum(b.capacity_kwh * b.soc / 100)
+    sold = bool(b.allow_export and b.sold_since_charge)
+    objective = 0.0
     dispatch: list[DispatchSlot] = []
     total = 0.0
     for k, stage in enumerate(stages):
-        s, h, net, *_ = stage
-        _, end, bw, sold = stage_cost(energy, stage, values[k + 1], sold)
+        s, net = stage.slot, stage.net_w
+        step = best_step(energy, stage, values[k + 1], sold)
+        bw, sold = step.battery_w, step.sold
+        # the sum of what the steps chosen cost, not the value of the start: that is interpolated on the grid
+        objective += step.cost - store.value_at(values[k + 1][sold], step.end)
         grid = net + s.after_battery_w + bw
-        total += _grid_cost(grid, h, s, max_import_w, max_export_w, real=True)
-        surplus = max(0.0, -net)
-        solar_charge = min(max(0.0, bw), surplus)
+        total += grid_cost(grid, stage.hours, s, max_import_w, max_export_w, real=True)
+        solar_charge = min(max(0.0, bw), max(0.0, -net))
         grid_charge = max(0.0, bw - solar_charge)
-        if grid_charge > 25:
-            action = "charge_grid"
-        elif solar_charge > 25:
-            action = "charge_solar"
-        elif bw < -25 and grid < -25 and -bw > max(0.0, net) + 25:
-            action = "export"  # selling: discharging more than the house uses
-        elif bw < -25:
-            action = "discharge"
-        elif net > 25 and b.max_discharge_w > 0 and energy > 1e-6:
-            action = "hold"  # load present but the plan keeps the energy for later
-        else:
-            action = "idle"
-        energy = end
+        action = _action(bw, grid, net, grid_charge, solar_charge, b.max_discharge_w > 0 and energy > 1e-6)
+        energy = step.end
         dispatch.append(DispatchSlot(
             s.start, s.end, s.paid_price, s.export_price, s.load_w, s.fixed_load_w, s.solar_w,
-            bw, grid, grid_charge, solar_charge, 100 * (low + energy) / b.capacity_kwh, action,
-            *(care_soc[k] if care_soc else (b.min_soc, b.max_soc)),
+            bw, grid, grid_charge, solar_charge, 100 * (store.low_kwh + energy) / b.capacity_kwh, action,
+            *(stage.care_soc or (b.min_soc, b.max_soc)),
         ))
-    return BatteryPlan(True, None, dispatch, total, baseline_cost(slots, max_import_w, max_export_w),
-                       objective)
+    return BatteryPlan(True, None, dispatch, total, baseline_cost([st.slot for st in stages], max_import_w, max_export_w),
+                       objective - energy * terminal_price)
+
+
+def _action(battery_w: float, grid_w: float, net_w: float, grid_charge_w: float, solar_charge_w: float, can_give: bool) -> str:
+    """What the battery does in a slot, in one word. ``can_give``: it holds energy it could discharge."""
+    if grid_charge_w > 25:
+        return "charge_grid"
+    if solar_charge_w > 25:
+        return "charge_solar"
+    if battery_w < -25 and grid_w < -25 and -battery_w > max(0.0, net_w) + 25:
+        return "export"  # selling: discharging more than the house uses
+    if battery_w < -25:
+        return "discharge"
+    if net_w > 25 and can_give:
+        return "hold"  # load present but the plan keeps the energy for later
+    return "idle"

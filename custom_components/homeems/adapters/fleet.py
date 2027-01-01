@@ -28,6 +28,8 @@ from .battery import BatteryAdapter, BatteryReading, BatteryWriteResult, SocRead
 
 SOC_GRACE_S = 120.0  # a battery's state of charge gone: its last one counts this long
 SOC_STALE_S = 1800.0  # not reported again for this long: unknown
+STOP_RETRY_S = 5.0  # a battery let go of that did not stop is asked again after this, twice as long each time more
+STOP_RETRY_MAX_S = 600.0
 FLEET_KEY = "fleet"  # in the settings of the whole: the ids of the batteries
 
 # measured or set per battery: the whole has none of its own
@@ -46,6 +48,9 @@ class FleetMember:
     adapter: BatteryAdapter
     enabled: bool = True
     target_w: float = 0.0  # its part of the last power asked
+    stopped: bool = False  # it confirmed 0 W as its last command
+    stop_t: float | None = None  # let go of, its stop not confirmed yet: when it is tried (again)
+    stop_wait_s: float = 0.0  # and how long after that once more
     good: tuple[float, BatteryReading] | None = field(default=None, repr=False)  # last reading with a state of charge
 
     @property
@@ -88,7 +93,6 @@ class BatteryFleet:
         self.members = members
         self.conf = {**DEFAULTS, **merged_conf(members)}
         self.last_error: str | None = None
-        self.last_result: BatteryWriteResult | None = None
         self.requested_w: float | None = None
         self.phase_room_w: list[float] | None = None  # what each phase takes for charging (W), set by the control
         self.guard: tuple[int, float] | None = None  # (phase, W) of the power asked that relieves a phase
@@ -146,11 +150,14 @@ class BatteryFleet:
         total = sum(out)
         return [x / total for x in out] if total else [1.0 / phases] * phases
 
-    def phase_power_w(self, phases: int) -> list[float]:
-        """The batteries' measured power on each phase (+ charging)."""
+    def phase_power_w(self, phases: int, asked: bool = False) -> list[float]:
+        """The batteries' measured power on each phase (+ charging). ``asked``: for one that does not measure its power,
+        what it was asked last."""
         out = [0.0] * phases
         for m in self.used:
-            w = m.adapter.measured_power() or 0.0
+            w = m.adapter.measured_power()
+            if w is None:
+                w = m.target_w if asked and m.online() else 0.0
             for p in range(phases):
                 if m.phase is None or phases == 1:
                     out[p] += w / phases
@@ -265,15 +272,34 @@ class BatteryFleet:
         parts = split(watts, self.units(), self.phase_room_w, phase, extra) if watts or extra else [0.0] * len(self.members)
         return await self._send(watts, [(m, w) for m, w in zip(self.members, parts) if m.enabled and m.online()], force)
 
-    async def async_stop(self) -> BatteryWriteResult:
-        """Every battery HomeEMS uses, also one that does not answer: the result says so."""
+    async def async_stop(self, again: bool = False) -> BatteryWriteResult:
+        """Every battery HomeEMS uses, also one that does not answer, and one let go of that still has to stop: the
+        result says so. ``again``: only those that did not confirm it yet (something else may have the others now)."""
         self.requested_w, self.guard = 0.0, None
-        return await self._send(0.0, [(m, 0.0) for m in self.used], True)
+        left = [m for m in self.members if m.stop_t is not None]
+        for m in left:
+            m.stop_t = 0.0
+        todo = [m for m in self.used if not (again and m.stopped)]
+        if todo or not (left or again):
+            res = await self._send(0.0, [(m, 0.0) for m in todo], True)
+        else:
+            res = BatteryWriteResult("ok", 0.0)
+            await self.async_stop_left()
+        late = [f"{m.name}: {m.adapter.last_error if m.online() and m.adapter.last_error else 'no answer'}"
+                for m in left if m.stop_t is not None]
+        if late:
+            res.status = "partial" if res.status == "ok" else res.status
+            res.reason = self.last_error = "; ".join([*([res.reason] if res.reason else []), *late])
+            self.last_result = res
+        return res
 
     async def _send(self, watts: float, parts: list[tuple[FleetMember, float]], force: bool) -> BatteryWriteResult:
         for m, w in parts:
             m.target_w = float(round(w))
-        done = await asyncio.gather(*(m.adapter.async_set(m.target_w, force=force) for m, _w in parts))
+        done, _left = await asyncio.gather(
+            asyncio.gather(*(m.adapter.async_set(m.target_w, force=force) for m, _w in parts)), self.async_stop_left())
+        for (m, _w), r in zip(parts, done):
+            m.stopped = m.target_w == 0 and (r.status == "ok" or m.stopped and r.status == "skipped")
         res = BatteryWriteResult("ok", watts, steps=[s for r in done for s in r.steps])
         bad = [f"{m.name}: {r.reason}" for (m, _w), r in zip(parts, done) if r.status in ("failed", "partial")]
         if not parts:
@@ -283,16 +309,33 @@ class BatteryFleet:
             res.reason = "; ".join(bad)
         elif all(r.status == "skipped" for r in done):
             res.status, res.reason = "skipped", done[0].reason
-        self.last_result = res
         self.last_error = res.reason if bad or not parts else None
         return res
 
-    async def async_enable(self, m: FleetMember, on: bool) -> None:
-        """Use a battery or leave it alone; one that is let go is stopped first."""
-        if m.enabled and not on:
-            m.target_w = 0.0
-            await m.adapter.async_stop()
+    def enable(self, m: FleetMember, on: bool, stop: bool = False) -> None:
+        """Use a battery or leave it alone. ``stop``: HomeEMS drives it, so it must stop (see ``async_stop_left``);
+        it no longer counts from now on, so no power asked meanwhile can follow that stop. A stop still to come is
+        only forgotten when the battery is used again."""
         m.enabled = on
+        if on:
+            m.stop_t = None
+        else:
+            m.target_w = 0.0
+            if stop:
+                m.stop_t, m.stop_wait_s = 0.0, STOP_RETRY_S
+
+    async def async_stop_left(self) -> None:
+        """The batteries let go of go to 0 W: with every command for the others, until each has confirmed it. One that
+        goes on refusing (or hanging) is asked less and less often: it holds up the others."""
+        now = time.monotonic()
+        due = [m for m in self.members if m.stop_t is not None and m.stop_t <= now and m.online()]
+        for m, r in zip(due, await asyncio.gather(*(m.adapter.async_stop() for m in due))):
+            if m.stop_t is None:
+                continue  # used again meanwhile
+            if r.status == "ok":
+                m.stop_t = None
+            else:
+                m.stop_t, m.stop_wait_s = now + m.stop_wait_s, min(STOP_RETRY_MAX_S, 2 * m.stop_wait_s)
 
     # ----------------------------------------------------------------- watchdogs, each battery by its own part
     async def async_watchdog(self, now: float) -> str | None:

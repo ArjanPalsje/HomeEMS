@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigSubentryData
@@ -130,6 +131,39 @@ async def test_a_switch_that_was_on_stays_on(hass: HomeAssistant, freezer) -> No
     await h.sun(2500)
     await h.sun(0, n=20)
     assert h.on == "on" and h.calls == [] and h.load.held is None
+
+
+async def test_min_off_time_before_it_goes_on_again(hass: HomeAssistant, freezer) -> None:
+    h = House(hass, freezer, {**SWITCH, "min_off_min": 10})
+    await h.start()
+    h.load.sw.changed_t = 0.0
+    await h.sun(2500)
+    await h.sun(0)
+    assert [c[0] for c in h.calls] == ["turn_on", "turn_off"]
+    await h.sun(2500)
+    assert h.on == "off" and h.load.held is None and h.load.reason == "min_off_time"
+    await h.sun(2500, n=120)
+    assert h.on == "on"
+
+
+async def test_no_room_on_the_connection_is_left_alone(hass: HomeAssistant, freezer) -> None:
+    h = House(hass, freezer, SWITCH)
+    rt = await h.start()
+    with patch.object(rt, "_load_fits", return_value=False):
+        await h.sun(2500)
+        assert h.calls == [] and h.load.held is None and h.load.reason == "no_room"
+    await h.sun(2500, n=2)
+    assert h.on == "on"
+
+
+async def test_one_that_does_not_go_back_is_given_up(hass: HomeAssistant, freezer) -> None:
+    h = House(hass, freezer, SWITCH)
+    await h.start()
+    await h.sun(2500)
+    assert h.on == "on"
+    h.deaf, h.spare = True, 0.0
+    await h.tick(40, 30)
+    assert [c[0] for c in h.calls] == ["turn_on", *["turn_off"] * 5] and h.load.held is None
 
 
 async def test_min_on_time_before_it_goes_back(hass: HomeAssistant, freezer) -> None:

@@ -2,7 +2,7 @@
 
 # Cards
 
-All cards are loaded automatically and have their own settings form in the dashboard editor. Every card takes an optional `title` and, with more than one HomeEMS entry, `entry_id`. Cards for one device take `device` (its name or id); without it they show the first device of that kind. Hover a chart for the details of a time slot. The cards follow Home Assistant's language (English/Dutch), currency, time zone and dark mode.
+All cards are loaded automatically and have their own settings form in the dashboard editor. Every card takes an optional `title` and, with more than one HomeEMS entry, `entry_id`. Cards for one device take `device` (its name or id); without it they show the first device of that kind. Hover a chart for the details of a time slot. The cards follow Home Assistant's language (English/Dutch), currency, time zone, 12 or 24-hour clock and dark mode.
 
 <table>
 <tr>
@@ -65,7 +65,8 @@ hours: 12                             #   energy, the coming hours (height = cha
 type: custom:homeems-flow-card           # right now as a picture: a house at dusk seen from the front, solar panels on the roof, the
                                          #   home battery on the wall, a garage with the charger and the car on the driveway in front
                                          #   (each only when configured); the cables light up where power flows (solar yellow). Below it: what
-                                         #   powers the house now and the battery's next step (for example "Discharging at 17:45")
+                                         #   powers the house now (sun, battery, a car that gives power, grid) and the battery's next step
+                                         #   (for example "Discharging at 17:45")
 status: false                            #   optional: only the picture
 weather: weather.home                    #   optional: the weather in the sky (sun, moon and stars, clouds, rain, snow, fog,
                                          #   lightning); default: the weather entity under Configure → Display
@@ -81,7 +82,8 @@ type: custom:homeems-stats-card          # one tile per part (solar, battery, ho
 ```
 ```yaml
 type: custom:homeems-energy-card         # energy today (or tomorrow, expected): solar, house use and battery charging as areas,
-                                         #   measured solid and expected dashed, with a "now" line and the value under the pointer
+                                         #   measured solid and expected dashed, with a "now" line and the value under the pointer;
+                                         #   tomorrow goes on with the predicted prices, there without the battery (not planned yet)
 ```
 ```yaml
 type: custom:homeems-battery-budget-card  # the battery as a picture: discharge limit, house until the next charge, buffer,
@@ -117,4 +119,6 @@ type: custom:homeems-ev-report-card
 title: EV Charging Reports
 ```
 
-It finds the charger's energy meter, power and status, and the import price, through HomeEMS. Time zone, language and currency follow Home Assistant. Everything else (tariff model, report details, options) can be set in the card editor or in the card itself. The card is folded by default, like the calendar. It reads the recorder history, so keep those entities in the recorder.
+It finds the charger's energy meter, power and status, and the import price, through HomeEMS. Time zone, language and currency follow Home Assistant. Everything else (tariff model, report details, options) can be set in the card editor or in the card itself. The card remembers what you choose on it, until you change that same setting in the editor. It always opens on the current month. The card is folded by default, like the calendar. It reads the recorder history, so keep those entities in the recorder.
+
+The dates and numbers in the PDF and Excel files follow the report language. An archive (JSON) holds all the data of a report: open it later to make the same report again, or a report of a shorter period inside it.

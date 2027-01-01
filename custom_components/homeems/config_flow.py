@@ -1,9 +1,9 @@
 """Config flow, options flow and subentry flows for HomeEMS.
 
 * Main flow: grid connection -> tariff -> forecasts. Creates the hub.
-* Options (menu): grid & meters, tariff, forecasts & solar, control tuning.
-* Subentries (added from the integration page): home batteries, EV chargers,
-  cars, deferrable appliances and profiles (any number of each).
+* Options (menu): one form per topic, see ``async_step_init`` of the options flow.
+* Subentries (added from the integration page): the solar panels (one), and home
+  batteries, EV chargers, cars, appliances and profiles (any number of each).
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ from .const import (
     TARIFF_FIXED, CONF_EXPORT_BELOW, CONF_PRICE_ENTITY, CONF_PRICE_FORECAST, CONF_PRICE_HISTORY_DAYS,
     CONF_PRICE_TOMORROW_ATTRIBUTE, CONF_PRICE_TOMORROW_ENTITY, EXPORT_IMPORT_MINUS, PRICE_FORECAST_FLAT,
     PRICE_FORECAST_HISTORY, TARIFF_BLOCKS, TARIFF_CURRENT, TARIFF_DAY_NIGHT, TARIFF_TYPES,
-    KIND_FREEZER, KIND_HYBRID, FREEZER_DEFAULTS, CONF_SURPLUS_OFFSET, CONF_LEGIONELLA, CONF_LEGIONELLA_TEMP,
+    KIND_FREEZER, KIND_HYBRID, kind_defaults, CONF_SURPLUS_OFFSET, CONF_LEGIONELLA, CONF_LEGIONELLA_TEMP,
     CONF_LEGIONELLA_HOLD_MIN, CONF_LEGIONELLA_DAYS, CONF_VOICE, CONF_HYBRID_ELECTRIC, CONF_HYBRID_GAS, CONF_HYBRID_INVERT,
     CONF_GAS_PRICE, CONF_GAS_PRICE_ENTITY, CONF_GAS_KWH, CONF_BOILER_EFF, CONF_COP_COLD, CONF_COP_MILD, CONF_HYBRID_MARGIN,
     CONF_HYBRID_MIN_TEMP, CONF_HYBRID_INTERVAL_MIN,
@@ -99,7 +99,7 @@ from .const import (
     CONF_DAILY_HOURS, CONF_ECO_OFFSET, CONF_EXPENSIVE_PCT, CONF_FLEX_CONTROL, CONF_HYSTERESIS, CONF_KIND, CONF_MAX_TEMP,
     CONF_MIN_OFF_MIN, CONF_MIN_ON_MIN, CONF_MIN_TEMP, CONF_RATED_POWER_W, CONF_READY_BY, CONF_SETPOINT_INTERVAL_MIN,
     CONF_SURPLUS_DELAY_S, CONF_SURPLUS_W, CONF_SUN_ONLY, CONF_BRIDGE_W, CONF_TEMP_ENTITY, CONF_USE_SURPLUS, FLEX_SWITCH, FLEX_THERMOSTAT,
-    KIND_COOLING, KIND_DEFAULTS, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
+    KIND_COOLING, KIND_HEATING, KIND_HOT_WATER, KIND_PROGRAM, KIND_SWITCHED,
     CONF_ROUNDTRIP_EFF, roundtrip_setting, CONF_BATTERY_PHASE, CONF_GRID_GUARD, CONF_GRID_GUARD_A,
     CONF_GUARD_REFILL, CONF_GUARD_REFILL_LOW, CONF_GUARD_REFILL_TO,
     CONF_CARE_MAX_SOC, CONF_CARE_MIN_SOC, CONF_CARE_MODE, CONF_BATTERY_CHARGES_CAR,
@@ -812,6 +812,11 @@ def _main_keys(schema: vol.Schema) -> set[str]:
     return {str(k) for k, v in schema.schema.items() if not isinstance(v, section)}
 
 
+def _shown_keys(schema: vol.Schema) -> set[str]:
+    """Every field of a form, those in its sections too."""
+    return _main_keys(schema).union(*(_main_keys(v.schema) for v in schema.schema.values() if isinstance(v, section)))
+
+
 async def _default_name(hass: HomeAssistant, key: str, fallback: str) -> str:
     """Device name in the user's language (from the translations)."""
     lang = hass.config.language
@@ -822,7 +827,20 @@ async def _default_name(hass: HomeAssistant, key: str, fallback: str) -> str:
 
 
 class _DeviceSubentryFlow(ConfigSubentryFlow):
+    """Common steps: choose a preset (+ device), then fill in the details."""
+
+    presets: list[str] = [PRESET_GENERIC]
+    preset_kind: str | None = None  # "solar", "vehicle": presets of their own
+    detect_kind = ""  # what to look for on a device of any other integration
+    name_key = "device"
+    name_fallback = "Device"
     keep_keys: tuple[str, ...] = ()  # saved values no longer in the form, kept as they are
+    # fields that are only in the form with something else set up: kept while they are not shown (shown and emptied: gone)
+    hidden_keys: tuple[str, ...] = ()
+
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+
     def _hub_phases(self) -> int:
         """The number of phases coming in (the grid connection of the HomeEMS entry)."""
         try:
@@ -838,16 +856,11 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         except Exception:  # noqa: BLE001
             return []
 
-    """Common steps: choose a preset (+ device), then fill in the details."""
+    def _temp_unit(self) -> str:
+        return self.hass.config.units.temperature_unit
 
-    presets: list[str] = [PRESET_GENERIC]
-    preset_kind: str | None = None  # "solar", "vehicle": presets of their own
-    detect_kind = ""  # what to look for on a device of any other integration
-    name_key = "device"
-    name_fallback = "Device"
-
-    def __init__(self) -> None:
-        self._data: dict[str, Any] = {}
+    def _fahrenheit(self) -> bool:
+        return "F" in str(self._temp_unit())
 
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         raise NotImplementedError
@@ -885,7 +898,8 @@ class _DeviceSubentryFlow(ConfigSubentryFlow):
         name = self._data.get(CONF_NAME) or await _default_name(self.hass, self.name_key, self.name_fallback)
         schema = self._schema(c, name)
         if user_input is not None:
-            data = {**{k: v for k, v in self._data.items() if k in (CONF_PRESET, CONF_KIND, *self.keep_keys)},
+            keep = {CONF_PRESET, CONF_KIND, *self.keep_keys, *(set(self.hidden_keys) - _shown_keys(schema))}
+            data = {**{k: v for k, v in self._data.items() if k in keep},
                     **_clean(_normalise(_flatten(user_input)))}
             data[CONF_NAME] = str(data.get(CONF_NAME) or "").strip() or name  # an emptied name: the default
             self._complete(data)
@@ -1005,6 +1019,7 @@ class BatterySubentryFlow(_DeviceSubentryFlow):
     detect_kind = "battery"
     name_key = "battery"
     name_fallback = "Home battery"
+    hidden_keys = (CONF_BATTERY_PHASE, CONF_BATTERY_CHARGES_CAR)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """The form shows trading as it is now: the dashboard switch and numbers change it after setup."""
@@ -1123,6 +1138,9 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
     detect_kind = "ev_charger"
     # the battery's help as set per charger by an older version, until the battery's own setting replaces it
     keep_keys = (CONF_EV_SOLAR_PRIORITY, CONF_BATTERY_MAY_SUPPLY, CONF_EV_CALENDAR_GEOCODE_CONSENT)  # the sun before the battery: now set in the order of the solar surplus
+    # the car's own fields go to the car once one is set up; they stay for a car no tag is known of
+    hidden_keys = (CONF_CHARGER_PHASE, CONF_EV_CAPACITY_KWH, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY,
+                   CONF_EV_EFFICIENCY)
     name_key = "ev_charger"
     name_fallback = "EV charger"
 
@@ -1242,11 +1260,6 @@ class ChargerSubentryFlow(_DeviceSubentryFlow):
                    for s in self._get_entry().subentries.values())
 
     def _validate(self, data: dict[str, Any]) -> dict[str, str]:
-        if self._has_cars():  # the fields not shown keep what they were (for a car no tag is known of)
-            for k in (CONF_EV_CAPACITY_KWH, CONF_EV_SOC_ENTITY, CONF_EV_CAPACITY_ENTITY, CONF_EV_RANGE_ENTITY,
-                      CONF_EV_EFFICIENCY):
-                if k not in data and self._data.get(k) is not None:
-                    data[k] = self._data[k]
         errors = {}
         if float(data.get(CONF_MIN_A, 6)) > float(data.get(CONF_MAX_A, 16)):
             errors[CONF_MIN_A] = "min_above_max"
@@ -1279,21 +1292,28 @@ class VehicleSubentryFlow(_DeviceSubentryFlow):
     preset_kind = detect_kind = "vehicle"
     name_key = "vehicle"
     name_fallback = "Car"
+    hidden_keys = (CONF_VEHICLE_V2X, CONF_VEHICLE_V2X_MIN_SOC)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         # the tag entity: one that says which card started the charging (go-e: "trx"); its state now is the tag of
         # the car plugged in, a good guess for the car being set up
         tag = next((s.entity_id for s in self.hass.states.async_all(["select", "sensor"])
                     if s.entity_id.endswith(("_trx", "_id_tag"))), None)
-        if tag:
+        now = self.hass.states.get(tag) if tag else None
+        # both or neither: the form does not take the entity without a tag
+        if now is not None and now.state not in ("unknown", "unavailable", "null", "none", "0", ""):
             self._data[CONF_VEHICLE_TAG_ENTITY] = tag
-            now = self.hass.states.get(tag)
-            if now is not None and now.state not in ("unknown", "unavailable", "null", "none", "0", ""):
-                self._data[CONF_VEHICLE_TAG] = [now.state]
+            self._data[CONF_VEHICLE_TAG] = [now.state]
         chargers = self._chargers()
         if chargers:
             self._data[CONF_VEHICLE_CHARGER] = chargers[0].subentry_id
         return await self._preset_step("user", user_input)
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        self._data = dict(self._get_reconfigure_subentry().data)
+        if self._data.get(CONF_VEHICLE_CHARGER) not in {s.subentry_id for s in self._chargers()}:
+            self._data.pop(CONF_VEHICLE_CHARGER, None)  # that charger was removed: the user chooses another
+        return await self.async_step_details()
 
     def _schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         chargers = [sel.SelectOptionDict(value=s.subentry_id, label=s.title) for s in self._chargers()]
@@ -1373,10 +1393,19 @@ class ProfileSubentryFlow(_DeviceSubentryFlow):
         if user_input is not None:
             kind = user_input[CONF_PROFILE_KIND]
             self._data = {CONF_PROFILE_KIND: kind, **PROFILE_PRESETS.get(kind, {})}
+            setback = self._data.get(CONF_PROFILE_SETBACK)
+            if setback and self._fahrenheit():  # set in °C: the same difference in °F, in the steps of the field
+                self._data[CONF_PROFILE_SETBACK] = round(float(setback) * 1.8 * 2) / 2
             return await self.async_step_details()
         return self.async_show_form(step_id="user", data_schema=vol.Schema({
             vol.Required(CONF_PROFILE_KIND, default=PROFILE_KINDS[0]): sel.SelectSelector(sel.SelectSelectorConfig(
                 options=PROFILE_KINDS, translation_key="profile_kind", mode=sel.SelectSelectorMode.LIST))}))
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        self._data = dict(self._get_reconfigure_subentry().data)
+        there = {d["value"] for d in self._devices()}  # a removed device is no choice any more: the form would refuse it
+        self._data[CONF_PROFILE_PAUSE] = [i for i in self._data.get(CONF_PROFILE_PAUSE) or [] if i in there]
+        return await self.async_step_details()
 
     def _devices(self) -> list[sel.SelectOptionDict]:
         """The devices a profile can pause: programs HomeEMS starts, and the loads it switches or sets."""
@@ -1449,15 +1478,7 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
 
     async def async_step_details(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         step_id = "details" if self._kind == KIND_PROGRAM else self._kind
-        base = {**KIND_DEFAULTS.get(self._kind, {}), **(FREEZER_DEFAULTS if self._freezer else {})}
-        if self._fahrenheit():  # the defaults are in °C: the same temperatures in °F
-            for key in (CONF_COMFORT_TEMP, CONF_MIN_TEMP, CONF_MAX_TEMP, CONF_LEGIONELLA_TEMP):
-                if isinstance(base.get(key), (int, float)):
-                    base[key] = round(float(base[key]) * 1.8 + 32)
-            for key in (CONF_BOOST_OFFSET, CONF_ECO_OFFSET, CONF_SURPLUS_OFFSET):
-                if isinstance(base.get(key), (int, float)):
-                    base[key] = round(float(base[key]) * 1.8 * 2) / 2
-        return await self._form(step_id, user_input, base)
+        return await self._form(step_id, user_input, kind_defaults(self._kind, self._fahrenheit(), self._freezer))
 
     # one step per kind, so each gets its own title and texts
     async def async_step_heating(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -1532,12 +1553,6 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 _req(CONF_PROTECTED, c): BOOL,
             }, True),
         )
-
-    def _temp_unit(self) -> str:
-        return self.hass.config.units.temperature_unit
-
-    def _fahrenheit(self) -> bool:
-        return "F" in str(self._temp_unit())
 
     def _hybrid_schema(self, c: dict[str, Any], name: str) -> vol.Schema:
         return _layout(
@@ -1685,6 +1700,8 @@ class ApplianceSubentryFlow(_DeviceSubentryFlow):
                 options = list((st.attributes.get("options") if st is not None else None) or [])
                 if not data.get(CONF_START_OPTION) or (options and data[CONF_START_OPTION] not in options):
                     return {CONF_START_OPTION: "start_option_required"}
+            if data.get(CONF_AUTO_SCHEDULE) and not data.get(CONF_READY_ENTITY):
+                return {CONF_AUTO_SCHEDULE: "ready_entity_required"}  # nothing else tells that a machine was filled
             return {}
         if kind == KIND_MONITOR:  # only measured: nothing to control
             return {}

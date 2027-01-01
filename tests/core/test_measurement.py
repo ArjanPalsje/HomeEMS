@@ -1,15 +1,13 @@
-from core.measurement import FusedChannel, PeakHold, SignalBuffer, aligned
+from core.measurement import FusedChannel, PeakHold, SignalBuffer
 
 
-def test_buffer_delay_and_mean():
+def test_buffer_delay():
     b = SignalBuffer(delay=2.0)
     b.add(10, 100)
     b.add(20, 200)
     assert b.at(9) == 100  # received at 11 -> describes 9
     assert b.at(17) == 100  # received at 19 still old value
     assert b.at(18) == 200
-    assert abs(b.mean(10, 30) - 150) < 1e-9
-    assert b.max(12, 25) == 200
 
 
 def test_fused_channel_follows_fast_steps_with_accurate_level():
@@ -46,17 +44,6 @@ def test_peak_hold_window():
     assert p.value(30) == 15
     assert p.value(69) == 15  # value 15 was active until t=20, within 60 s of 69
     assert p.value(81) == 5
-
-
-def test_aligned_reads_same_moment():
-    a = SignalBuffer(delay=1.0)
-    b = SignalBuffer(delay=4.0)
-    for t in range(0, 11):
-        a.add(t, t)
-        b.add(t, t * 10)
-    moment, values = aligned({"a": a, "b": b}, 10)
-    assert moment == 6
-    assert values == {"a": 7, "b": 100}
 
 
 def test_fused_channel_falls_back_to_fast_when_the_calibration_is_stale():

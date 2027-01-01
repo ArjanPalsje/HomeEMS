@@ -3,6 +3,8 @@ what is too little for the car (after the time the curve of the shortfall gives)
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
@@ -44,6 +46,32 @@ async def test_the_battery_does_not_charge_from_the_grid(hass: HomeAssistant, fr
     await h.run(120)
     bat, grid = _last(h)
     assert abs(bat - (2600 - CAR_W)) < 120 and abs(grid) < 100
+
+
+async def test_the_car_keeps_the_sun_from_a_battery_that_does_not_measure_its_power(
+        hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """What the battery was asked tells what it takes; also after a cloud the car gets the sun back."""
+    h = await _sunny(hass, freezer)
+    show = hass.states.async_set
+    with patch.object(type(hass.states), "async_set",
+                      lambda _self, e, *a, **k: None if e == "sensor.bat_power" else show(e, *a, **k)):
+        hass.states.async_remove("sensor.bat_power")
+        h.load = -1500.0
+        await h.run(150)
+        assert h.rt.battery.adapter.reading().power_w is None
+        bat, grid = _last(h)
+        assert abs(bat) < 60 and abs(grid - (CAR_W - 1500)) < 80
+        h.load = -600.0  # a cloud: too little for the car, so the battery's
+        await h.run(170)
+        assert not h.ch.sun_hold.has and _last(h)[0] > 400
+        h.load = -1500.0
+        await h.run(170)
+        bat, grid = _last(h)
+        assert h.ch.sun_hold.has and abs(bat) < 60 and abs(grid - (CAR_W - 1500)) < 80
+        h.load = -2600.0
+        await h.run(120)
+        bat, grid = _last(h)
+        assert abs(bat - (2600 - CAR_W)) < 130 and abs(grid) < 110
 
 
 async def test_too_little_for_the_car_goes_to_the_battery(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

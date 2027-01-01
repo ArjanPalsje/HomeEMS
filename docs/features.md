@@ -12,12 +12,13 @@
 | **Home battery** | An optimiser over the whole price horizon (dynamic programming) decides when to charge from the grid, store solar, hold or discharge. Between plan updates a PI controller keeps the grid at zero ("zero on the meter"). An economic gate stops discharging when the current price is below what the stored energy cost. Optionally the battery **trades**: it sells to the grid when that pays (see [below](#trading-and-negative-export-prices)). It never feeds in at a negative export price. |
 | **EV charging** | Modes: *off*, *solar*, *normal*, *fast* and *smart*. *Smart* charges in the cheapest slots before the departure time. The goal is a **fixed target** or it **follows a calendar**: the next appointment sets the departure and, from its location, the charge needed for the trip there and back. The charging current always stays within the free capacity of the grid connection. |
 | **Phases** | On a multi-phase connection without phase meters, HomeEMS by default assumes the house use it cannot place may all be on one phase (*Safe*, `worst_case`). A charger or battery then never takes room on a phase that may be full. *Evenly spread* is only right when your loads are known to be balanced. |
-| **Appliances** | HomeEMS plans the cheapest start so the run is finished by a chosen time, and starts the appliance remotely. It learns the power profile from earlier runs. You can add as many appliances as you like. |
+| **Appliances** | HomeEMS plans the cheapest start so the run is finished by a chosen time, and starts the appliance remotely. It learns the power profile from earlier runs that were measured in full. You can add as many appliances as you like. With *Plan automatically when ready*, HomeEMS plans a run as soon as the entity *Ready for remote start* says so. If the usual finish time can no longer be met, the run is planned for the next day; a time you ask for yourself is kept. |
 | **Heating, cooling, hot water** | Thermostats (climate / water heater) get a higher setpoint when power is cheap or the sun shines, and a lower one when it is expensive, always within your limits. Devices on a plain switch use hysteresis, minimum on/off times and hard temperature limits. |
 | **Degrees on solar surplus** | For a thermostat, or a `number` / `input_number` with the set temperature (a freezer, for example). HomeEMS remembers the value it finds, adds the degrees you choose while there is solar surplus (or takes them off, for cooling), and writes exactly the old value back when the surplus is gone. It stays within your lower and upper limit. A thermostat that is off stays off, and a value you change by hand is yours. |
 | **Against legionella** | A boiler gets a hot run every so many days, planned at the cheapest or sunniest moment of the two days before it is due. If the water already got hot enough on solar surplus, the run is skipped. Needs a sensor for the water temperature. It helps, but it is no guarantee: follow the advice of the maker and your installer. |
 | **Hybrid heat pump** | HomeEMS compares the cost of heat from gas (price, boiler efficiency) and from electricity (price, solar surplus, and the heat pump's efficiency at the outdoor temperature) for every hour, and sets the source: an option of a select, or a switch. It keeps a minimum time between changes and does not switch for a small difference. |
-| **Switched loads** | Pumps, dehumidifiers and the like run a set number of hours per day, in the cheapest hours before a "ready by" time, and on solar surplus. |
+| **Switched loads** | Pumps, dehumidifiers and the like run a set number of hours per day, in the cheapest hours before a "ready by" time, and on solar surplus. The solar surplus in the plan is a forecast: the device only starts when the surplus is really there. |
+| **Overloaded connection** | The chargers and the battery make room first. If a phase then still stays above the main fuse, HomeEMS switches off the devices it switched on itself (see [below](#when-the-connection-is-overloaded)). |
 | **Self-tuning** | HomeEMS learns how fast the battery and the meter respond and tunes its own control loop; a guard damps any swinging at once. It also learns the real battery efficiency, the real power of each device and the real charging power per ampere (e.g. a car that charges on one phase), and plans with those values. |
 | **Dashboard** | A **HomeEMS** page in the sidebar with tabs, notifications and settings. Nothing to set up. |
 | **Report card** | A Lovelace card for EV charging reimbursement reports (PDF / Excel) is included and loaded automatically. |
@@ -55,6 +56,29 @@ Many cars do not report their state of charge (SOC) while charging, or not at al
 
 </details>
 
+<details>
+<summary><b>When the prices are missing</b></summary>
+
+The prices HomeEMS has read stay in use while their sensor or integration is away, until they are past (not over a restart), and a plan made with them is followed on, the home battery's part of it for at most six hours. Without a usable plan a car in *smart* mode starts at full power at the last moment that still gets it to its goal before the departure (with about a quarter of an hour to spare), and charges on at once when the departure has passed. With a price limit set it does not charge from the grid while the price is unknown. After half an hour without prices to plan with there is a notice.
+
+</details>
+
+## When the connection is overloaded
+
+HomeEMS starts a device only when its power fits on the connection. The house can still ask for more afterwards, for example when the hob and the oven go on. Then room is made in this order:
+
+1. **The chargers** go down and pause if needed. **The battery** helps when its connection guard is on. Both react at once.
+2. **Heating, hot water and switched devices** follow when a phase stays above the main fuse for 10 seconds. The chargers and the battery get their reaction time first, so with those it takes longer. So it does with a meter that is slow: one reading is not enough. The device that uses the most goes first, and the next one only if the meter shows after 15 seconds or more that it is still too much.
+
+What happens to a device:
+
+- A device on a switch goes off, **also within its minimum on time**. A thermostat gets the setpoint it had before HomeEMS raised it. A device that only runs on solar surplus gets back what it had.
+- It comes back when there has been room for it for **5 minutes on end**, and not before its minimum off time (a thermostat: the time between two changes of its setpoint) has passed. So it does not follow a hob that goes on and off.
+- A hot run against legionella is interrupted and does not count as done. It is planned again when it is due; one you started yourself before that you start again yourself.
+- A device **you switched on yourself** stays on, and a dishwasher or washing machine finishes its run.
+
+On a three-phase connection HomeEMS does not know which phase a device is on. If switching it off does not help the overloaded phase, the next device follows, and the first one may come back as soon as there is room. If that happens twice, the device stays on for the next hour when that phase is overloaded. Without phase meters, HomeEMS cannot see a single overloaded phase: devices are then switched off only when the total is more than the three phases can carry together.
+
 ## Charging on the sun
 
 **How the car follows the solar surplus** is a setting of the charger (*Settings → the charger → Car*):
@@ -70,6 +94,8 @@ For *Hybrid* you set the curve yourself: a graph with four points you can drag, 
 An orange dot on the axis shows how much it is short now, and the line that rises from it how long already. Where that meets the curve the charging stops. The *Today* tab counts down to it.
 
 A charger before the home battery in the order of the solar surplus keeps the sun while the car charges, also when it charges for another reason (planned, normal, fast): the battery does not charge meanwhile, and only takes what the car leaves. With too little sun for the lowest current the battery gets it, after the time of the way chosen here (for *Hybrid* the curve).
+
+Several cars on the sun share it while there is enough for the lowest current of each. With less, the first in the order of the solar surplus takes what it can use and the next one gets what is left. When you have not set an order yourself it goes the same way, in the order that is shown, but a car that is already charging is not stopped for one that is not.
 
 ## Trading and negative export prices
 
@@ -94,6 +120,8 @@ The minimum profit and the reserve are also number entities on the battery. You 
 When the export price is **zero or negative**, HomeEMS never sells, even with trading on. The battery then only covers the house and stores solar surplus instead of exporting it. If the export price turns negative while a sale is running, the controller drops back to "zero on the meter" at once.
 
 HomeEMS can limit the solar inverter when delivering costs money, if you set the entity of its power limit (a number, or a switch for on/off only) under *Solar panels*. Without one, surplus solar is still exported when the battery is full and the export price is negative.
+
+What can use the sun goes before limiting it. When a car or a device on solar surplus waits for sun while the panels are held back, HomeEMS lets them produce for a few minutes, so that it can start; if it does not (too little sun for it, or a car that is full), the limit comes back and there is another try half an hour later. While a car on solar surplus charges below its maximum, about one step of its current (some 300 W on one phase) is still exported: from that the car sees that it can go up. This is for a power limit as a number, and not when taking power from the grid is paid for as well: then the panels go off.
 
 The price chart's scale follows the import price instead of starting from zero, so cheap and expensive hours stand out. The import price line runs from green (cheap) to red (expensive), on the same scale as the schedule. An export price far below the import price (e.g. a fixed 0) is not drawn, so it does not flatten the chart; the legend names it instead. In the power and battery charts, measured values are solid lines and expected values dashed.
 

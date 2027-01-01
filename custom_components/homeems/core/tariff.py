@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from .prices import Block
+from .prices import Block, coverage_end
 
 HOUR = 3600.0
 
@@ -86,6 +86,9 @@ class Tariff:
     """Base class."""
 
     kind = "base"
+    # from here on the prices are predicted (core.price_forecast), not known; None: all known
+    forecast_from: float | None = None
+    forecast_margin: float = 0.0  # the caution added to a predicted import price when planning
 
     def prices(self, ts: float, netting: bool = True) -> tuple[float, float] | None:
         """(import, export) price at ``ts`` or None when unknown; ``netting=False``: as if net metering had ended
@@ -99,7 +102,7 @@ class Tariff:
     def known_end(self, now: float) -> float:
         """Until when prices are known for sure (after that: predicted, see ``forecast_from``)."""
         end = self.horizon_end(now)
-        fc = getattr(self, "forecast_from", None)
+        fc = self.forecast_from
         return min(end, fc) if fc is not None else end
 
     def blocks(self, start: float, end: float) -> list[tuple[float, float, float, float]]:
@@ -119,9 +122,8 @@ class DynamicTariff(Tariff):
     export_rule: ExportRule = field(default_factory=ExportRule)
     net_metering: NetMetering = field(default_factory=NetMetering)
     export_cost: float = 0.0  # per kWh delivered
-    # from here on the prices are predicted (core.price_forecast), not known; None: all known
     forecast_from: float | None = None
-    forecast_margin: float = 0.0  # the caution added to a predicted import price when planning
+    forecast_margin: float = 0.0
     # the export price has a sensor of its own: without its value it is not known (``export_known``), and planning
     # uses the last known distance to the market (or import) price
     export_own: bool = False
@@ -165,14 +167,7 @@ class DynamicTariff(Tariff):
         return imp, self.export_rule.apply(market, imp) - self.export_cost
 
     def horizon_end(self, now: float) -> float:
-        t = now
-        for b0, b1, _ in sorted(self.import_blocks):
-            if b1 <= t:
-                continue
-            if b0 > t + 1:
-                break
-            t = b1
-        return t
+        return coverage_end(self.import_blocks, now)
 
     def blocks(self, start: float, end: float) -> list[tuple[float, float, float, float]]:
         """Split at every boundary that changes a price: the import blocks, but also the export and market blocks

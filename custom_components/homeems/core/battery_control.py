@@ -246,6 +246,43 @@ class ZeroGridController:
 
 
 @dataclass(slots=True)
+class SteadyRoom:
+    """What a limit of the grid connection leaves the battery (W), steady although its meters are never equal in time.
+
+    That room is what the grid meter shows with the battery's own power taken out. The two meters tell at different
+    moments: right after a change of the battery the sum is off by that change, and a setpoint that follows it at
+    once swings between nothing and everything. So it is averaged, over new readings of the grid meter only: between
+    two of them the battery's newer power would be held against an old grid. More room comes gradually; less at once
+    when the grid meter itself is over the limit (``over``), or when more is kept for something else (``kept_w``,
+    e.g. a car that was sent a current the meters do not show yet)."""
+
+    smooth_s: float = 12.0  # steady with meters up to 5 s apart, and with a grid meter that reports every 10 s
+    settled_s: float = 30.0  # a reading this old was followed by nothing new: the meters agree by now
+    value: float | None = None
+    kept: float = 0.0
+    t: float = 0.0
+    read_t: float | None = None
+
+    def step(self, now: float, raw_w: float, over: bool, kept_w: float = 0.0, read_t: float | None = None) -> float:
+        """``now``: monotonic (s); ``raw_w``: the room as the meters give it now, ``kept_w`` not taken off yet;
+        ``read_t``: when the grid's reading came in (None: each step is a new one)."""
+        dt = now - self.t
+        if self.value is None or not 0 <= dt <= 2 * self.settled_s:
+            self.value, self.kept, self.t, self.read_t = raw_w - kept_w, kept_w, now, read_t
+            return self.value
+        seen = raw_w - kept_w
+        if kept_w > self.kept:
+            # not below what the meters say now: one that goes up and down (a car's meter does) is not taken off each time
+            self.value = max(self.value - (kept_w - self.kept), min(self.value, seen))
+        self.kept = kept_w
+        if read_t is None or read_t != self.read_t or dt >= self.settled_s:
+            mean = self.value + (seen - self.value) * dt / (dt + self.smooth_s)
+            self.value = min(seen, mean) if over else mean
+            self.t, self.read_t = now, read_t
+        return self.value
+
+
+@dataclass(slots=True)
 class BatteryInputs:
     """Everything :func:`decide` needs for one control step."""
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date as Date, datetime, timedelta
+import time
 from zoneinfo import ZoneInfo
 
 PARTS = ((0, 6), (6, 12), (12, 18), (18, 24))
@@ -62,20 +63,24 @@ class WeatherEffect:
         t = self.day_temp(day)
         return None if t is None else (max(0.0, base - t), max(0.0, t - COOL_BASE))
 
-    def _against_profile(self, day: Date, base: float) -> tuple[float, float] | None:
-        """The degrees of ``day`` above the mean of the days the profile is made of."""
+    def _against_profile(self, day: Date, base: float, today: Date | None = None) -> tuple[float, float] | None:
+        """The degrees of ``day`` above the mean of the days the profile is made of: measured ones, so before
+        ``today`` (the days in between are only forecast)."""
         own = self._degrees(day, base)
-        ref = [x for k in range(1, self.window_days + 1) if (x := self._degrees(day - timedelta(days=k), base))]
+        days = [day - timedelta(days=k) for k in range(1, self.window_days + 1)]
+        ref = [x for d in days if (today is None or d < today) and (x := self._degrees(d, base))]
         if own is None or len(ref) < max(3, self.window_days // 3):
             return None
         return own[0] - sum(x[0] for x in ref) / len(ref), own[1] - sum(x[1] for x in ref) / len(ref)
 
     # ------------------------------------------------------------- use
-    def delta_w(self, ts: float) -> float:
+    def delta_w(self, ts: float, now: float | None = None) -> float:
         if not self.used:
             return 0.0
-        local = datetime.fromtimestamp(ts, ZoneInfo(self.timezone))
-        x = self._against_profile(local.date(), self.heat_base)
+        tz = ZoneInfo(self.timezone)
+        local = datetime.fromtimestamp(ts, tz)
+        x = self._against_profile(local.date(), self.heat_base,
+                                  datetime.fromtimestamp(time.time() if now is None else now, tz).date())
         if x is None:
             return 0.0
         p = part_of(local.hour)

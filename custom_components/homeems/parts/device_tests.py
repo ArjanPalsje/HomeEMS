@@ -15,6 +15,7 @@ from ..core.ev import EV_MODE_OFF
 from ..core.measurement import SignalBuffer
 from ..core.response_test import ResponseRefused, ResponseTest
 from ..core.efficiency_test import TEST_RUN_DELTA, EfficiencyTest, TestRefused
+from .battery import BatteryLimits
 from .common import BatteryRuntime, ChargerRuntime, _f
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,10 +24,10 @@ _LOGGER = logging.getLogger(__name__)
 class DeviceTestPart:
     """The reaction and efficiency tests of battery, solar inverter and chargers. A part of :class:`..runtime.HomeEMSRuntime`."""
 
-    def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, headroom_w: float,
-                                  grid_w: float | None) -> BatteryDecision | None:
+    def _efficiency_test_decision(self, now: float, bat: BatteryRuntime, r, limits: BatteryLimits) -> BatteryDecision | None:
         """While an efficiency test runs: its fixed power, within the grid connection: charging no more than its
-        headroom, discharging no more than the house uses plus what may go to the grid."""
+        headroom, discharging no more than the house uses plus what may go to the grid. Takes the test a step further;
+        with the battery off or in shadow mode it goes on hold."""
         test = bat.test
         normal = type(bat.energy).min_delta
         if test is None or not test.running:
@@ -67,11 +68,7 @@ class DeviceTestPart:
             self._schedule_save()
             self._notify()
             return None
-        if sp > 0:
-            sp = min(sp, headroom_w)
-        elif sp < 0 and grid_w is not None:
-            sp = max(sp, self._discharge_floor(grid_w, self._bat_measured(r)))
-        return BatteryDecision("fixed", sp, reason="efficiency_test")
+        return BatteryDecision("fixed", limits.test_power(sp), reason="efficiency_test")
 
     # ------------------------------------------------------------- reaction test
     def response_meter(self, device: str) -> SignalBuffer | None:
@@ -188,8 +185,9 @@ class DeviceTestPart:
             self._notify()
         return test.command()
 
-    def _response_test_decision(self, now: float, r, headroom_w: float, grid_w: float | None) -> BatteryDecision | None:
-        """While the battery's reaction test runs: its fixed power, within the grid connection."""
+    def _response_test_decision(self, now: float, r, limits: BatteryLimits) -> BatteryDecision | None:
+        """While the battery's reaction test runs: its fixed power, within the grid connection. Takes the test a step
+        further; with the battery off it ends."""
         bat = self.battery
         cmd = self._response_step(now, "battery")
         if cmd is None or bat is None:
@@ -198,12 +196,7 @@ class DeviceTestPart:
             self.response_tests["battery"].stop(now, "mode_off", failed=True)
             self._keep_response(self.response_tests["battery"])
             return None
-        sp = cmd
-        if sp > 0:
-            sp = min(sp, headroom_w)
-        elif sp < 0 and grid_w is not None:
-            sp = max(sp, self._discharge_floor(grid_w, self._bat_measured(r)))
-        return BatteryDecision("fixed", sp, reason="response_test")
+        return BatteryDecision("fixed", limits.test_power(cmd), reason="response_test")
 
     async def _response_test_charger(self, now: float, ch: ChargerRuntime, phase_i: list[float]) -> bool:
         """While this charger's reaction test runs: its fixed current (True: the test drove the charger)."""
@@ -335,7 +328,6 @@ class DeviceTestPart:
         bat.roundtrip.forget()
         bat.test_results = {}
         bat.counter_stats = None  # the counters' round trip covers the time before too: again from the next refresh
-        self._fits_seeded = True  # and not again from the history before now
         self.request_replan()
         self._schedule_save()
         self._notify()

@@ -43,7 +43,7 @@ async def async_register_card(hass: HomeAssistant) -> None:
     await _async_register_panel(hass, urls["homeems-cards.js"])
 
 
-async def _async_register_panel(hass: HomeAssistant, js_url: str) -> None:
+async def _async_register_panel(hass: HomeAssistant, url: str) -> None:
     """The HomeEMS dashboard in the sidebar (all cards on one page)."""
     from homeassistant.components import panel_custom  # noqa: PLC0415
 
@@ -51,6 +51,7 @@ async def _async_register_panel(hass: HomeAssistant, js_url: str) -> None:
         return
     await panel_custom.async_register_panel(
         hass, frontend_url_path=PANEL_URL, webcomponent_name="homeems-panel", sidebar_title="HomeEMS",
-        sidebar_icon="mdi:home-lightning-bolt-outline", js_url=js_url,
+        sidebar_icon="mdi:home-lightning-bolt-outline",
+        module_url=url,  # the module the cards are already loaded as (the same URL): as a script it would run once more
         embed_iframe=False, require_admin=False, config={},
     )

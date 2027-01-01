@@ -6,17 +6,17 @@ const TEXT = {
   en: {
     hint: 'Drag a point, or type the values.', reset: 'Default curve', h: 'h',
     curve: 'How long the charging goes on, for each shortfall of solar power', short: 'Shortfall', stop: 'Stops after', on: 'charges on', off: 'stops', at: '{w} short: stops after {s}', now: 'now', now_stop: 'Now {w} short: stops in {s}', now_battery: 'Now {w} short: the battery gets the sun in {s}', now_ok: 'Now: enough sun', now_off: 'Now: not charging on the sun',
-    never: 'never used', use: 'in use', pays: 'only when it pays', full: 'never charged', empty: 'too empty', refill: 'refills', enough: 'enough', keep: 'for the house', sell: 'may be sold', over: 'above the lowest state of charge',
+    never: 'never used', use: 'in use', pays: 'only when it pays', full: 'never charged', empty: 'too empty', refill: 'refills', enough: 'enough', keep: 'for the house', sell: 'may be sold',
     goal: 'charges up to the target', extra: 'extra only', hard: 'never', pause: 'pause', range: 'HomeEMS chooses in here', high: 'never', cold: 'never', stay: 'stays in here', wish: 'set',
-    night: 'low', day: 'normal', nowe: 'Weekends: low all day.', cheap: 'cheap: extra', dear: 'expensive: economical', price: 'example of a day: price', temp: 'temperature', hours: 'about {h} hours a day',
+    night: 'low', day: 'normal', nowe: 'Weekends: low all day.', price: 'example of a day: price', temp: 'temperature', hours: 'about {h} hours a day',
     n: 'N', e: 'E', s: 'S', w: 'W', flat: 'flat', up: 'upright', dirs: 'north,northeast,east,southeast,south,southwest,west,northwest', weigh: 'How heavily each past day counts (as a start; HomeEMS tunes it further)', yest: 'yesterday', ago: '{n} days ago', same: 'same weekday', recent: 'last 7 days', times: '{n}×',
   },
   nl: {
     hint: 'Versleep een punt, of typ de waarden.', reset: 'Standaardcurve', h: 'u',
     curve: 'Hoe lang het laden doorgaat, per tekort aan zonnestroom', short: 'Tekort', stop: 'Stopt na', on: 'laadt door', off: 'stopt', at: '{w} tekort: stopt na {s}', now: 'nu', now_stop: 'Nu {w} tekort: stopt over {s}', now_battery: 'Nu {w} tekort: de accu krijgt de zon over {s}', now_ok: 'Nu: genoeg zon', now_off: 'Nu: laadt niet op de zon',
-    never: 'nooit gebruikt', use: 'in gebruik', pays: 'alleen als het loont', full: 'nooit geladen', empty: 'te leeg', refill: 'laadt bij', enough: 'genoeg', keep: 'voor het huis', sell: 'mag verkocht worden', over: 'boven de laagste laadtoestand',
+    never: 'nooit gebruikt', use: 'in gebruik', pays: 'alleen als het loont', full: 'nooit geladen', empty: 'te leeg', refill: 'laadt bij', enough: 'genoeg', keep: 'voor het huis', sell: 'mag verkocht worden',
     goal: 'laadt tot het doel', extra: 'alleen extra', hard: 'nooit', pause: 'pauze', range: 'HomeEMS kiest hierbinnen', high: 'nooit', cold: 'nooit', stay: 'blijft hierbinnen', wish: 'ingesteld',
-    night: 'dal', day: 'normaal', nowe: 'Weekend: de hele dag dal.', cheap: 'goedkoop: extra', dear: 'duur: zuinig', price: 'voorbeeld van een dag: prijs', temp: 'temperatuur', hours: 'ongeveer {h} uur per dag',
+    night: 'dal', day: 'normaal', nowe: 'Weekend: de hele dag dal.', price: 'voorbeeld van een dag: prijs', temp: 'temperatuur', hours: 'ongeveer {h} uur per dag',
     n: 'N', e: 'O', s: 'Z', w: 'W', flat: 'plat', up: 'rechtop', dirs: 'noord,noordoost,oost,zuidoost,zuid,zuidwest,west,noordwest', weigh: 'Hoe zwaar elke dag meetelt (als begin; HomeEMS stelt het zelf verder bij)', yest: 'gisteren', ago: '{n} dagen terug', same: 'zelfde weekdag', recent: 'laatste 7 dagen', times: '{n}×',
   },
 };
@@ -89,7 +89,7 @@ function bar({ keys, below = [], need = keys, unit, step = 1, gap = 1, span, zon
     keys, need,
     scale(v, W, env) {
       const ks = keys.filter(k => v[k] !== undefined), two = ks.some(k => below.includes(k)), T = 40, bh = body === 'battery' ? 64 : 46, L = 16, R = W - (body === 'battery' ? 26 : 16), [lo, hi] = span(v, env);
-      return { W, L, R, T, B: T + bh, H: T + bh + (two ? 62 : 26) + (note ? 0 : 0), two, lo, hi, ks, x: a => L + (a - lo) / (hi - lo) * (R - L), a: x => lo + (x - L) / (R - L) * (hi - lo) };
+      return { W, L, R, T, B: T + bh, H: T + bh + (two ? 62 : 26), two, lo, hi, ks, x: a => L + (a - lo) / (hi - lo) * (R - L), a: x => lo + (x - L) / (R - L) * (hi - lo) };
     },
     draw(v, c, t, env) {
       const h = c.B - c.T, zs = zones(v, env, c).filter(z => z && z[1] > z[0]);
@@ -187,7 +187,7 @@ GRAPHS.price = {
     kind.forEach((k, i) => { const y = c.z(sg * (k > 0 ? v.boost_offset : k < 0 ? -eco : 0)); bg += k ? rect(c.x(i / 2), Math.min(y, c.z(0)), w + 0.4, Math.abs(y - c.z(0)), k > 0 ? 'z1' : 'zo') : ''; pts.push([c.x(i / 2), y], [c.x((i + 1) / 2), y]); });
     bg += [sg * v.boost_offset, 0, -sg * eco].filter((d, i) => i === 1 || Math.abs(c.z(d) - c.z(0)) > 13).map(d => `<path class="gr" d="M${c.L},${f1(c.z(d))}H${c.R}"/>` + txt(c.L - 6, c.z(d) + 4, base ? `${near(base + d, 0.1)}°` : `${d > 0 ? '+' : ''}${near(d, 0.1)}°`, 'end')).join('');
     bg += `<path class="ln" d="${line(pts)}"/>` + (c.W < 460 ? [0, 6, 12, 18, 24] : [0, 3, 6, 9, 12, 15, 18, 21, 24]).map(h => txt(c.x(h), c.H - 6, `${h}:00`, 'middle')).join('');
-    const at = (k, d) => { let b = -1, n = 0, run = 0; kind.forEach((q, i) => { run = q === k ? run + 1 : 0; if (run > n) { n = run; b = i - run / 2 + 1; } }); return b < 0 ? d : b / 2 + 0; }; // the middle of the longest such stretch
+    const at = (k, d) => { let b = -1, n = 0, run = 0; kind.forEach((q, i) => { run = q === k ? run + 1 : 0; if (run > n) { n = run; b = i - run / 2 + 1; } }); return b < 0 ? d : b / 2; }; // the middle of the longest such stretch
     const hs = [{ id: 'cheap_share_pct', x: c.x(24) - 4, y: c.y(pc), n: '1', d: `M${f1(c.L - c.x(24) + 4)},0H-12`, k: 'g', c: 'ns' }, { id: 'expensive_share_pct', x: c.x(0) + 8, y: c.y(pe), n: '2', d: `M12,0H${f1(c.R - c.x(0) - 8)}`, k: 'o', c: 'ns' }];
     hs.push({ id: 'boost_offset', x: c.x(at(1, 13)), y: c.z(sg * v.boost_offset), n: '1', k: 'g', c: 'ns' });
     if (v.eco_offset !== undefined) hs.push({ id: 'eco_offset', x: c.x(at(-1, 19)), y: c.z(-sg * eco), n: '2', k: 'o', c: 'ns' });
@@ -362,6 +362,7 @@ class HomeEMSGraphic extends Base {
   }
   // what goes on now, in the drawing (each second)
   _now() {
+    if (document.hidden || !this.clientWidth) return; // nobody sees it: nothing asked of HomeEMS
     if (!this._svg || !this._g.now || !this._s.live) return;
     const l = this._s.live(), n = this._g.now(l, this._v, this._c, (k, v) => this.t(k, v)), g = this._svg.querySelector('.nw'), el = this.shadowRoot.querySelector('.nowl');
     if (g.innerHTML !== (n ? n.mark : '')) g.innerHTML = n ? n.mark : '';

@@ -80,6 +80,27 @@ def test_it_is_kept_over_a_restart():
     assert h.last_t is None and not h.active
 
 
+def test_the_time_home_assistant_was_away_is_no_heating_time():
+    g = _guard(last_t=0.0)
+    now = 7 * DAY_S
+    g.start(now)
+    assert g.step(now + H, 5.0, 45.0) is None
+    kept = g.to_dict()
+    g = _guard()
+    g.load(kept)
+    back = now + H + 9 * H
+    assert g.step(back, 5.0, 42.0) is None and g.active
+    left = g.spec(back, 2000.0).run_s
+    assert left == pytest.approx(g.run_s() - H, abs=10)  # an hour of it was done
+    # hot at last: how long it took says nothing about an ordinary run
+    assert g.step(back + H, 1.0, 60.0) is None
+    assert g.step(back + H + 1800, 1800.0, 60.0) == "done" and g.heat_s == HEAT_S
+    # controlled all the time and still not there: failed as ever
+    g.start(back + DAY_S)
+    end = back + DAY_S + max(GIVE_UP_S, 2.5 * g.run_s()) + 1
+    assert g.step(end, 5.0, 42.0) == "failed"
+
+
 def test_the_cheapest_run_before_the_deadline():
     slots = _slots([0.30, 0.25, 0.10, 0.12, 0.40, 0.02, 0.02])
     leg = LegionellaSpec(2 * H, 2000.0, 5 * H)
